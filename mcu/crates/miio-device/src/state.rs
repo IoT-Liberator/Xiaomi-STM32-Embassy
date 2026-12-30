@@ -48,7 +48,7 @@ pub struct DeviceState {
     /// Filter door 15:5, `true` when open. Read only; not reported.
     pub door_open: bool,
     /// The stock properties beyond the ESP32 map: EEPROM settings, statistics, tag strings.
-    pub values_3h: Values3h,
+    pub v17: V17Values,
     /// Service 91, our extension.
     pub service91: Service91,
 }
@@ -56,7 +56,9 @@ pub struct DeviceState {
 /// Stock v17 properties the ESP32 map does not read. `None` (or the default) where this unit
 /// has no value: a GET answers [`crate::code::FAILED`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Values3h {
+pub struct V17Values {
+    /// The host link can accept writes to the v17 settings record.
+    pub settings_loaded: bool,
     /// Filter lifetime 9:1, hours (2000–6000).
     pub filter_max_h: Option<u32>,
     /// Raw maximum used by the EEPROM write validator. `None` without a recognised image.
@@ -76,7 +78,7 @@ pub struct Values3h {
     pub purify_volume: Option<u32>,
     /// Sum and count of the AQI samples: 13:2 is the mean, 13:3 the count.
     pub aqi_sum: Option<u32>,
-    /// See [`Values3h::aqi_sum`].
+    /// See [`V17Values::aqi_sum`].
     pub aqi_samples: Option<u32>,
     /// AQI band limits 13:4; the second is 13:6.
     pub aqi_bands: Option<[u16; 5]>,

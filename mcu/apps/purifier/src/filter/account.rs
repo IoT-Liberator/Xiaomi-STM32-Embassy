@@ -49,6 +49,7 @@ pub(crate) struct TagAccount {
     presence: Presence,
     explicit: bool,
     checkpoint: bool,
+    statistics: Option<Statistics>,
     clock: WearClock,
 }
 
@@ -58,7 +59,6 @@ struct Mirror {
     valid: bool,
     interrupted: bool,
     dirty: bool,
-    statistics: Option<Statistics>,
 }
 
 impl TagAccount {
@@ -71,6 +71,7 @@ impl TagAccount {
             presence: Presence::Unconfirmed,
             explicit: false,
             checkpoint: false,
+            statistics: None,
             clock: WearClock::new(),
         }
     }
@@ -193,6 +194,7 @@ impl TagAccount {
         band: u8,
         pm25: Option<u16>,
         requested_rpm: u16,
+        profile: &purifier_core::profile::SpeedProfile,
     ) {
         let Some(wear) = self.clock.charge(now, on, || Some(band)) else {
             return;
@@ -207,12 +209,12 @@ impl TagAccount {
         if let Some(stats) = self.account.tick(
             Some(wear.half_seconds()),
             pm25,
-            u32::from(requested_rpm),
-            volume,
+            requested_rpm,
+            |seconds, rpm| profile.volume_at(seconds, rpm),
         ) {
             self.checkpoint = true;
+            self.statistics = Some(stats);
             if let Some(record) = &mut self.mirror {
-                record.statistics = Some(stats);
                 record.dirty |= record.valid;
             }
         }
@@ -221,9 +223,6 @@ impl TagAccount {
         self.use_s() / 3600
     }
     pub(crate) fn life(&self) -> Option<FilterLife> {
-        if self.mirror.is_some() {
-            return self.available().then(|| self.account.life());
-        }
         self.available().then(|| FilterLife {
             life_pct: self.life.percent(self.hours()),
             used_hours: u16::try_from(self.hours()).unwrap_or(u16::MAX),
@@ -239,16 +238,10 @@ impl TagAccount {
 
 impl Appliance {
     /// Seed the optional EEPROM mirror once, before accepting reader events.
-    pub fn restore_filter_mirror(
-        &mut self,
-        uid: Option<Uid>,
-        seconds: u32,
-        max_hours: u32,
-        interrupted: bool,
-    ) {
+    pub fn restore_filter_mirror(&mut self, uid: Option<Uid>, seconds: u32, interrupted: bool) {
         let filter = &mut self.io.filter;
         let valid = !interrupted && seconds != u32::MAX;
-        filter.account = Accounting::from_stored(if valid { seconds } else { 0 }, max_hours);
+        filter.account.set_use(if valid { seconds } else { 0 });
         filter.mirror = Some(Mirror {
             uid,
             valid,
@@ -281,7 +274,8 @@ impl Appliance {
 
     /// Update the configurable lifetime without changing wear.
     pub fn set_filter_max(&mut self, hours: u32) {
-        self.io.filter.account.set_max_hours(hours);
+        let hours = purifier_core::FilterAccount::from_stored(0, hours).max_hours();
+        self.io.filter.life.hours = u32::from(hours);
     }
 
     /// Drain one reconciled mirror request. A UID and its value travel together.
@@ -293,20 +287,6 @@ impl Appliance {
 
     /// Machine statistics at the same running-second boundary as the tag.
     pub fn take_filter_statistics(&mut self) -> Option<Statistics> {
-        self.io.filter.mirror.as_mut()?.statistics.take()
+        self.io.filter.statistics.take()
     }
-}
-
-/// Preserve each calibrated level's exact delivery despite clock quantization.
-/// Continuous Auto can also land between levels, where the profile interpolates.
-fn volume(seconds: u32, requested_rpm: u32) -> u32 {
-    let hz = requested_rpm / u32::from(purifier_core::profile::Rpm::RPM_PER_HZ);
-    use link_service::eeprom_values::{EepromValues, FAVORITE_RPM};
-    // The speed list is in rpm, four per hertz, rounded down to the clock (390 rpm -> 97 Hz).
-    let rpm = FAVORITE_RPM
-        .iter()
-        .copied()
-        .find(|rpm| rpm / u32::from(purifier_core::profile::Rpm::RPM_PER_HZ) == hz)
-        .unwrap_or_else(|| hz.saturating_mul(u32::from(purifier_core::profile::Rpm::RPM_PER_HZ)));
-    EepromValues::volume_for(seconds, rpm)
 }

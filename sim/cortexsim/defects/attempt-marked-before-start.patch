@@ -2,10 +2,10 @@ Board: meb1 mb5 vb4 za1
 Suite: transfer_boot
 Fails: attempts::{board}::marks_a_good_start: not healthy yet
 
---- a/mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs
-+++ b/mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs
-@@ -230,3 +230,3 @@
+--- a/mcu/boards/purifier-boards/src/boot/reset_entry.rs
++++ b/mcu/boards/purifier-boards/src/boot/reset_entry.rs
+@@ -57,3 +57,3 @@
      let (action, next) = on_boot(word);
--    write_record(next);
-+    write_record(encode(0));
+-    retained_state::write_record(next);
++    retained_state::write_record(purifier_core::boot::encode(0));
      if action == Action::ReturnToLoader {

@@ -7,7 +7,8 @@
 
 mod harness;
 use harness::{
-    image::{slot_with_host, POWER_WORD},
+    image::{slot_with_host, store_word, POWER_WORD},
+    miio::reported_properties,
     sim::{MiioLink, SlotSim},
 };
 
@@ -30,6 +31,61 @@ fn wait_log(s: &mut SlotSim, text: &str, limit: u64) -> Option<u64> {
 
 fn digest(s: &SlotSim) -> String {
     format!("{:08x}", s.b.ee.borrow().digest())
+}
+
+#[test]
+fn v17_air_bands_default_only_on_the_wire_until_an_explicit_write() {
+    const GOOD: usize = 0x01f4;
+    for (stored, good, band) in [
+        (u32::MAX, 75, 2),
+        (35, 75, 2),
+        (36, 36, 2),
+        (75, 75, 2),
+        (114, 114, 1),
+        (115, 75, 2),
+    ] {
+        let mut s = slot_with_host();
+        store_word(&s.b, GOOD, stored);
+        {
+            let mut sensor = s.b.pms.borrow_mut();
+            sensor.header = 0x44;
+            sensor.pm25 = 100;
+        }
+        s.establish();
+        s.run(4_000);
+        assert!(s.log_contains("nv: recognised"));
+        let reply = s.ask("down get_properties 3 6 13 4 13 6 13 8");
+        assert_eq!(
+            reply,
+            format!(
+                "result 3 6 0 100 13 4 0 \"35,{good},115,150,250\" 13 6 0 {good} 13 8 0 {band}"
+            ),
+            "stored threshold {stored}"
+        );
+        let reports = reported_properties(&s.host().lines);
+        assert_eq!(
+            reports.iter().rev().find(|r| r.0 == (13, 6)).map(|r| &r.1),
+            Some(&good.to_string()),
+            "threshold after restore"
+        );
+        assert!(!reports.iter().any(|r| matches!(r.0, (13, 4 | 8))));
+        for (i, byte) in stored.to_le_bytes().into_iter().enumerate() {
+            assert_eq!(s.b.ee.borrow().peek(GOOD + i), byte);
+        }
+        if stored == u32::MAX {
+            assert_eq!(s.set(13, 6, "115"), -4005);
+            s.run(500);
+            nv_should_not_be_written(&s);
+            let start = s.host().lines.len();
+            s.change(13, 6, "114");
+            s.run(1_000);
+            assert_eq!(s.get(13, 8), "1");
+            assert_eq!(s.b.ee.borrow().write_log, vec![(GOOD, vec![114, 0, 0, 0])]);
+            let reports = reported_properties(&s.host().lines[start..]);
+            assert!(reports.contains(&((13, 6), "114".into())));
+            assert!(!reports.iter().any(|r| matches!(r.0, (13, 4 | 8))));
+        }
+    }
 }
 
 #[test]

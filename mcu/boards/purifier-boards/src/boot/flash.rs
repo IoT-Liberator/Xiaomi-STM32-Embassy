@@ -9,7 +9,7 @@ pub(super) fn write_unlock_keys() {
     FLASH.keyr().write_value(0xCDEF_89AB);
 }
 
-#[cfg(feature = "backup-registers")]
+#[cfg(any(update_receiver = "application", update_receiver = "page_mark"))]
 pub(super) fn unlock_if_locked() {
     if FLASH.cr().read().lock() {
         write_unlock_keys();
@@ -17,7 +17,7 @@ pub(super) fn unlock_if_locked() {
 }
 
 /// The STM32F412 reports the same programming faults for bytes and words.
-#[cfg(any(feature = "mb3", feature = "meb1"))]
+#[cfg(stm32f4)]
 pub(super) fn succeeded(sr: embassy_stm32::pac::flash::regs::Sr) -> bool {
     !(sr.operr() || sr.wrperr() || sr.pgaerr() || sr.pgperr() || sr.pgserr())
 }

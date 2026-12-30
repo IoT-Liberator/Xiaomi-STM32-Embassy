@@ -19,6 +19,15 @@ pub(crate) const STORAGE_HZ: u32 = 100_000;
 
 pub(crate) use super::idle::PC13 as IONIZER;
 
+pub use crate::resources::keys::Scanned as KeyInputs;
+pub(crate) const KEY_LINE: crate::KeyLine = crate::KeyLine::ActiveLow;
+pub(crate) const HOST_BUFFER: usize = 512;
+pub(crate) const FAN_START_HZ: u32 = 225;
+pub(crate) const FAN_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::Low;
+pub(crate) const SPI_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::Low;
+pub(crate) const I2C_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::Low;
+pub(crate) type Reserved = [embassy_stm32::gpio::Flex<'static>; 10];
+
 pinout! {
     profile: VB4,
     fan: TIM4, PB8, 3, ITR2,

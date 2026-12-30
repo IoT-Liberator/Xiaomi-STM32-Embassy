@@ -12,6 +12,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 use slot_image::{Error, crc, word};
+pub mod boot;
+use boot::Transfer;
 
 /// An OLED product selector names one firmware image. Multiple products can
 /// share a [Hardware] design. Use [Target] for either display family.
@@ -274,10 +276,7 @@ impl Target {
     /// included.
     #[must_use]
     pub const fn program_len(self, used: usize) -> usize {
-        match self.oled_hardware() {
-            Some(Hardware::Mb3) | Some(Hardware::Meb1) => used,
-            _ => self.payload_limit(),
-        }
+        self.transfer().program_len(used, self.payload_limit())
     }
 
     /// Number of bytes to allocate before filling an envelope.
@@ -288,19 +287,19 @@ impl Target {
         if used > self.payload_limit() {
             return Err(Error::TooLong);
         }
-        Ok(match self.oled_hardware() {
-            Some(Hardware::Mb3) => used + self.vector_offset(),
-            Some(Hardware::Meb1) => used + 12,
-            _ => self.payload_limit() + 6,
+        Ok(match self.transfer() {
+            Transfer::Slot => used + self.vector_offset(),
+            Transfer::LengthPrefixed => used + 12,
+            Transfer::Padded => self.payload_limit() + 6,
         })
     }
 
     /// Offset of the initial stack pointer within a transfer.
     pub const fn vector_offset(self) -> usize {
-        match self.oled_hardware() {
-            Some(Hardware::Mb3) => MB3_SLOT.vector_offset as usize,
-            Some(Hardware::Meb1) => 8,
-            _ => 0,
+        match self.transfer() {
+            Transfer::Slot => MB3_SLOT.vector_offset as usize,
+            Transfer::LengthPrefixed => 8,
+            Transfer::Padded => 0,
         }
     }
 
@@ -310,11 +309,11 @@ impl Target {
         if image.len() != self.transfer_len(used)? {
             return Err(Error::LengthMismatch);
         }
-        if self.oled_hardware() == Some(Hardware::Mb3) {
+        if self.transfer() == Transfer::Slot {
             return slot_image::seal(image, &MB3_SLOT).map(|_| ());
         }
         let crc_pos = image.len() - 4;
-        if self.oled_hardware() == Some(Hardware::Meb1) {
+        if self.transfer() == Transfer::LengthPrefixed {
             let checksum = crc(&image[8..crc_pos]);
             image[..4].copy_from_slice(&checksum.to_le_bytes());
             image[4..8].copy_from_slice(&(used as u32).to_le_bytes());
@@ -333,13 +332,13 @@ impl Target {
     /// Validate the observed envelope and return the executable region,
     /// including any fixed-size padding but excluding all transport verification bytes.
     pub fn verify(self, image: &[u8]) -> Result<&[u8], Error> {
-        if self.oled_hardware() == Some(Hardware::Mb3) {
+        if self.transfer() == Transfer::Slot {
             slot_image::verify(image, &MB3_SLOT)?;
             return Ok(&image[self.vector_offset()..]);
         }
-        let used = match self.oled_hardware() {
-            Some(Hardware::Meb1) if image.len() >= 8 => word(image, 4) as usize,
-            Some(Hardware::Meb1) => return Err(Error::TooShort),
+        let used = match self.transfer() {
+            Transfer::LengthPrefixed if image.len() >= 8 => word(image, 4) as usize,
+            Transfer::LengthPrefixed => return Err(Error::TooShort),
             _ => self.payload_limit(),
         };
         if image.len() != self.transfer_len(used)? {
@@ -350,8 +349,8 @@ impl Target {
             return Err(Error::CrcMismatch);
         }
         let data = &image[self.vector_offset()..][..used];
-        let valid = match self.oled_hardware() {
-            Some(Hardware::Meb1) => word(image, 0) == crc(data),
+        let valid = match self.transfer() {
+            Transfer::LengthPrefixed => word(image, 0) == crc(data),
             _ => image[used..end] == checksums(data),
         };
         if !valid {

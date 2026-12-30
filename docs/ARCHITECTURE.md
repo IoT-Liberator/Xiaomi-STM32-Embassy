@@ -83,11 +83,14 @@ and synchronizing the confirmed report state. The [restore tests](../mcu/apps/pu
 check that every value in the supported records passes numeric validation.
 
 The [image codec](../mcu/crates/purifier-storage/src/layout/settings.rs)
-decodes gesture, ionizer, plasma and UV preferences only on prefix layouts.
-There the [settings owner](../mcu/apps/purifier/src/storage/settings.rs)
-waits for the initial read before accepting commands. On the full-image
-layout, commands can arrive during the read. That layout has none of
-these auxiliary fields.
+identifies auxiliary settings such as gesture, ionizer, plasma and UV.
+The [settings owner](../mcu/apps/purifier/src/storage/settings.rs)
+restores these and any gas history before their first input poll. A
+controller-only map can process commands during the read because each
+controller field records whether an accepted command already owns it.
+Image length controls I/O only. The [capability test](../mcu/apps/purifier/tests/capabilities.rs)
+combines an Elite settings image, Smartmi panel art, a 3H drive and an H44
+input without registering a new product.
 
 The [ordering tests](../mcu/crates/purifier-runtime/tests/pass.rs) exercise
 a contact transition between samples. The [motor deadline](SUPERVISOR.md)

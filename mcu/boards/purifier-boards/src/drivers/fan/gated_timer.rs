@@ -4,6 +4,7 @@ use super::{Divider, FanDrive, FanHw, FanOutput};
 use crate::board::wiring::{
     FAN_CHANNEL as CHANNEL, FAN_TIMER as TIMER, FAN_TRIGGER, FanPin, FanTimer, MOTOR,
 };
+use crate::drivers::pwm::Word;
 use embassy_stm32::{
     Peri,
     gpio::OutputType,
@@ -21,16 +22,13 @@ pub(crate) struct Fan {
 pub(crate) fn new(timer: Peri<'static, FanTimer>, pin: Peri<'static, FanPin>) -> FanOutput {
     // The timer starts with the channel disabled. The first drive request
     // replaces the startup divider before enabling the output.
-    #[cfg(feature = "mb3")]
-    let pin = PwmPin::new(pin, OutputType::PushPull);
-    #[cfg(not(feature = "mb3"))]
     let config = embassy_stm32::timer::simple_pwm::PwmPinConfig {
-        #[cfg(feature = "meb1")]
+        #[cfg(stm32f4)]
         pull: embassy_stm32::gpio::Pull::None,
         output_type: OutputType::PushPull,
-        speed: embassy_stm32::gpio::Speed::Low,
+        speed: crate::board::wiring::FAN_SLEW,
     };
-    #[cfg(feature = "meb1")]
+    #[cfg(stm32f4)]
     let pin = PwmPin::new_with_config(pin, config);
     #[cfg(any(feature = "mb5", feature = "za1"))]
     let pin = PwmPin::<_, _, embassy_stm32::gpio::AfioRemap<0>>::new_with_config(pin, config);
@@ -45,7 +43,7 @@ pub(crate) fn new(timer: Peri<'static, FanTimer>, pin: Peri<'static, FanPin>) ->
         ch2,
         ch3,
         None,
-        Hertz(if cfg!(feature = "mb3") { 1000 } else { 225 }),
+        Hertz(crate::board::wiring::FAN_START_HZ),
         CountingMode::EdgeAlignedUp,
     );
     TIMER
@@ -69,17 +67,9 @@ impl FanHw for Fan {
     fn clock_start(&mut self, d: Divider) {
         // Write the complete divider while disabled, then latch it in one update.
         TIMER.psc().write_value(d.psc);
-        #[cfg(feature = "mb3")]
-        {
-            TIMER.arr().write_value(d.arr);
-            TIMER.ccr(CHANNEL).write_value(d.ccr);
-        }
-        #[cfg(not(feature = "mb3"))]
-        {
-            // The profile's RPM codec has checked the period fits these registers.
-            TIMER.arr().write(|w| w.set_arr(d.arr as u16));
-            TIMER.ccr(CHANNEL).write(|w| w.set_ccr(d.ccr as u16));
-        }
+        // The RPM codec checks that both values fit the routed registers.
+        TIMER.arr().write(|w| w.put(d.arr));
+        TIMER.ccr(CHANNEL).write(|w| w.put(d.ccr));
         TIMER.egr().write(|w| w.set_ug(true));
         TIMER.ccer().modify(|w| w.set_cce(CHANNEL, true));
         TIMER.cr1().modify(|w| w.set_cen(true));

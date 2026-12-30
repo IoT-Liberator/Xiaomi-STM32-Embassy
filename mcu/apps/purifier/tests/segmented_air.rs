@@ -39,11 +39,22 @@ fn property_ranges_follow_the_fresh_sensor_and_keep_get_and_set_distinct() {
             peer.ask(
                 "range_get 91 62 91 11 0",
                 if kind == Kind::H43 {
-                    "91 62 -4003"
+                    "91 62 -4004"
                 } else {
                     r#"91 62 0 "1,91,11,0,0,65535,1,0""#
                 },
             );
+            peer.ask(
+                "range_get 91 62 91 12 0",
+                if kind == Kind::H42 {
+                    r#"91 62 0 "1,91,12,0,0,65535,1,0""#
+                } else {
+                    "91 62 -4004"
+                },
+            );
+            if kind != Kind::H44 {
+                peer.ask("range_get 91 62 91 15 0", "91 62 -4004");
+            }
         }
         peer.ask(
             "range_get 91 62 91 15 0",

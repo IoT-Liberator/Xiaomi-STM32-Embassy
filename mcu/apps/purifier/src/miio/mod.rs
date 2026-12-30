@@ -1,7 +1,7 @@
 //! MIIO UART input for every purifier. The buffered adapter passes a byte
 //! slice to `HostLink`. The polling adapter feeds one byte to `miot_session`.
 //!
-//! GET 91:5 reports the installed firmware. Paths below start at `mcu/`.
+//! GET 91:5 reports the compiled application version. Paths below start at `mcu/`.
 //! - Buffered requests queue a GET in `crates/miio-device/src/device/downlink.rs`.
 //!   `HostLink::poll_tx` obtains the startup identity through
 //!   `crates/link-service/src/host_link/property_state.rs`.

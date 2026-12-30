@@ -4,16 +4,15 @@ use super::{INPUTS, Sample};
 use crate::runtime::shared_bus::SharedBus;
 use embassy_time::{Instant, Timer};
 use embedded_hal_async::i2c::I2c;
-use purifier_boards::{KeyInputs, KeySample};
+use purifier_boards::keys::{KeySample, Scanned};
 use purifier_sensors::bus::Shared;
 use purifier_ui::panel::Input;
 
 #[embassy_executor::task]
-pub(crate) async fn sample(mut ports: KeyInputs, bus: &'static SharedBus) {
+pub(crate) async fn sample(mut ports: Scanned, bus: &'static SharedBus) {
     let mut touch = Touch::new(bus);
     loop {
         purifier_boards::retained_state::note_step(purifier_core::boot::step::KEYS);
-        #[cfg(hardware = "za1")]
         while let Some(byte) = ports.gesture_read() {
             INPUTS
                 .send((Instant::now().as_millis(), Sample::Byte(byte)))
@@ -43,7 +42,7 @@ impl Touch {
 }
 
 /// The keys that are down, or None when that is not known.
-async fn sample_keys(ports: &mut KeyInputs, touch: &mut Touch) -> Option<u8> {
+async fn sample_keys(ports: &mut Scanned, touch: &mut Touch) -> Option<u8> {
     let asserted = match ports.sample() {
         KeySample::Buttons(mask) => return Some(mask),
         KeySample::TouchInterrupt(active) => active,

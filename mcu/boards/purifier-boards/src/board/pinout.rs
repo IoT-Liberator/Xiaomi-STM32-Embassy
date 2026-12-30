@@ -100,12 +100,11 @@ macro_rules! pinout {
             $(pub(crate) lid_irq: Peri<'static, peripherals::$lid>,)?
             pub(crate) fan_timer: Peri<'static, FanTimer>,
             pub(crate) miio: Peri<'static, peripherals::$uart>,
-            #[cfg(feature = "mb3")]
+            #[cfg(not(feature = "note-sequencer"))]
             pub(crate) buzzer_timer: Peri<'static, peripherals::$tone_timer>,
-            #[cfg(feature = "mb3")]
+            #[cfg(not(feature = "note-sequencer"))]
             pub(crate) buzzer: Peri<'static, peripherals::$tone_pin>,
-            #[cfg(feature = "polled-io")]
-            pub(crate) reserved: super::idle::Reserved,
+            pub(crate) reserved: Reserved,
             $(pub(crate) $bus: (Peri<'static, peripherals::$controller>, pac::i2c::I2c),)+
             $(pub(crate) $name: Peri<'static, peripherals::$pin>,)+
         }
@@ -115,11 +114,10 @@ macro_rules! pinout {
             // until its fixed timer is running silently before connecting the pin.
             let $tone = $p.$tone_pin;
             Pins {
-                #[cfg(feature = "mb3")]
+                #[cfg(not(feature = "note-sequencer"))]
                 buzzer_timer: $p.$tone_timer,
-                #[cfg(feature = "mb3")]
+                #[cfg(not(feature = "note-sequencer"))]
                 buzzer: $tone,
-                #[cfg(feature = "polled-io")]
                 reserved: $reserved,
                 fan_pwm: $p.$pwm,
                 tach_irq: $p.$tach,

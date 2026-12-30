@@ -218,7 +218,7 @@ impl UnitSpeeds {
         }
         let [sleep, one, _, two, three, high] = levels;
         self.sleep_rpm = sleep;
-        self.manual_rpm = Some([one, two, three]);
+        self.manual_rpm = self.manual_rpm.map(|_| [one, two, three]);
         self.sleep_curve_rpm = levels;
         self.auto_rpm = crate::curve::auto_targets(sleep, high);
         Some(self)

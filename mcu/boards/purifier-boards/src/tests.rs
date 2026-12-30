@@ -3,7 +3,7 @@ use super::flash_map::*;
 fn running() -> purifier_core::Settings {
     purifier_core::Settings {
         power: true,
-        ..super::boot_settings()
+        ..purifier_core::Settings::FACTORY
     }
 }
 #[test]
@@ -62,7 +62,8 @@ fn reference_targets_follow_the_common_curve_at_one_rpm_resolution() {
 #[test]
 fn stored_rpm_endpoints_scale_auto_without_quantizing_manual_or_sleep() {
     use purifier_core::{Controller, CurveSet, Mode, Request, profile::AirSample};
-    use purifier_profiles::calibration::{calibrated_favorite, calibrated_speeds as load};
+    use purifier_profiles::wire::MB3;
+    let load = |levels| MB3.calibrated_speeds(levels);
     let mut ctl = Controller::new(running(), load([403, 773, 1300, 1539, 1851, 2127]));
     assert_eq!(ctl.anchor_y(), Some([403, 1006, 1356, 1496, 1707, 2127]));
     assert_eq!(
@@ -98,7 +99,7 @@ fn stored_rpm_endpoints_scale_auto_without_quantizing_manual_or_sleep() {
 
     ctl.apply(Request::SetMode(Mode::Favorite)).unwrap();
     for (rpm, command) in [(300, 388), (1235, 1235), (2200, 2200)] {
-        ctl.set_calibrated_favorite(calibrated_favorite(rpm));
+        ctl.set_calibrated_favorite(MB3.bounded_favorite(rpm));
         assert_eq!(ctl.fixed_demand().unwrap().get(), command);
     }
 }

@@ -7,11 +7,10 @@
 //! link-service for selection and `wire_value.rs` in miio-device for encoding.
 
 use miio_device::profile::{Dialect, FaultEncoding};
-use miio_device::{DeviceState, LastStop, Service91, Values3h, capabilities};
+use miio_device::{DeviceState, LastStop, Service91, V17Values, capabilities};
 use purifier_core::Settings;
 
 use super::HostLink;
-use crate::eeprom_values;
 use crate::{Snapshot, fault_mask, mode_code};
 
 impl HostLink {
@@ -47,22 +46,17 @@ impl HostLink {
                 cause: self.reboot_cause,
                 note: None,
             }),
-            pm1: particles.pm1,
-            pm10: particles.pm10,
-            sensor_fan: particles.fan,
+            particles: particles.words(self.model_state.coarse),
             sensor_serial: particles.serial,
             sensor_kind: particles.kind,
-            coarse: self.model_state.coarse,
             tvoc_ppb: self.air.as_ref().and_then(|air| air.native_ppb(now_ms)),
             estimated_tvoc_ppb: self.air.as_ref().and_then(|air| air.estimated_ppb(now_ms)),
-            curve: snap
-                .curve
-                .map(|c| c.wire_fields(self.miio.profile().dialect)),
+            curve: snap.curve.map(|c| c.record.fields()),
         };
         let profile = self.miio.profile();
-        let values_3h = match profile.dialect {
+        let v17 = match profile.dialect {
             Dialect::V17 => self.v17_values(snap),
-            Dialect::Mapped => Values3h::default(),
+            Dialect::Mapped => V17Values::default(),
         };
         DeviceState {
             model_state: miio_device::profile::ModelState {
@@ -102,9 +96,11 @@ impl HostLink {
             brightness: self.miio.profile().brightness(settings.brightness),
             buzzer: settings.buzzer,
             motor_rpm: snap.motor.map(|motor| motor.rpm),
-            motor_set_rpm: snap.motor.map(|motor| motor.target_rpm),
+            motor_set_rpm: snap
+                .motor
+                .map(|motor| self.product.reported_target(motor.target_rpm)),
             door_open: snap.door_open,
-            values_3h,
+            v17,
             service91,
         }
     }
@@ -121,27 +117,28 @@ impl HostLink {
         Some(pm25)
     }
 
-    /// Legacy v17 fields backed by the unit's EEPROM and live readings.
-    fn v17_values(&self, snap: Snapshot) -> Values3h {
-        let bands = self
-            .eeprom_values
-            .map_or(purifier_core::indicator::MB3_PM25_LIMITS, |s| s.bands());
-        let radio_settings = self
-            .eeprom_values
-            .map(eeprom_values::EepromValues::for_radio);
-        Values3h {
+    /// v17 fields backed by the unit's EEPROM and live readings.
+    fn v17_values(&self, snap: Snapshot) -> V17Values {
+        let bands =
+            miio_device::profile::ranges::v17_aqi_bands(self.eeprom_values.map(|s| s.aqi_good));
+        let radio_settings = self.eeprom_values.map(|s| s.for_radio(self.product.speeds));
+        V17Values {
+            settings_loaded: self.eeprom_values.is_some(),
             filter_max_h: radio_settings.map(|s| s.filter_max_h),
             filter_write_max_h: self.eeprom_values.map(|s| s.filter_max_h),
             tag_writable: self.tag_present,
             filter_use_h: snap.filter.map(|life| u32::from(life.used_hours)),
             speeds: radio_settings.map(|s| s.speeds),
-            favorite_index: radio_settings.map(|s| s.favorite_index()),
+            favorite_index: radio_settings
+                .and_then(|s| self.product.speeds.favorite_index(s.favorite_rpm())),
             use_time_s: self.eeprom_values.map(|s| s.use_time_s),
             purify_volume: self.eeprom_values.map(|s| s.purify_volume),
             aqi_sum: self.eeprom_values.map(|s| s.aqi_sum),
             aqi_samples: self.eeprom_values.map(|s| s.aqi_samples),
             aqi_bands: Some(bands),
-            aqi_level: snap.pm25.map(|pm| eeprom_values::aqi_band(pm, bands)),
+            aqi_level: snap
+                .pm25
+                .map(|pm| purifier_core::indicator::band(pm, bands)),
             aqi_heartbeat: self.aqi_heartbeat,
             tag_uid: snap.filter_tag.map(|tag| tag.uid),
             tag_pages: snap.filter_tag.and_then(|tag| tag.pages),

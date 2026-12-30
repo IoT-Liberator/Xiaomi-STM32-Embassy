@@ -8,7 +8,7 @@ embassy_stm32::bind_interrupts!(pub(crate) struct UartIrqs {
     USART1 => usart::BufferedInterruptHandler<peripherals::USART1>;
     #[cfg(not(any(feature = "mb5",feature="mb3")))]
     USART2 => usart::BufferedInterruptHandler<peripherals::USART2>;
-    #[cfg(not(any(feature = "meb1",feature="mb3")))]
+    #[cfg(not(stm32f4))]
     UART4 => usart::BufferedInterruptHandler<peripherals::UART4>;
     #[cfg(feature="mb3")]
     USART6 => usart::BufferedInterruptHandler<peripherals::USART6>;
@@ -16,9 +16,9 @@ embassy_stm32::bind_interrupts!(pub(crate) struct UartIrqs {
 
 // USART1 uses interrupt buffering. It never claims the SPI2 DMA channel.
 embassy_stm32::bind_interrupts!(pub(crate) struct DisplayIrq {
-    #[cfg(any(feature="meb1",feature="mb3"))]
+    #[cfg(stm32f4)]
     DMA1_STREAM4 => embassy_stm32::dma::InterruptHandler<peripherals::DMA1_CH4>;
-    #[cfg(not(any(feature = "meb1",feature="mb3")))]
+    #[cfg(not(stm32f4))]
     DMA1_CHANNEL5 => embassy_stm32::dma::InterruptHandler<peripherals::DMA1_CH5>;
 });
 
@@ -45,10 +45,7 @@ pub(crate) fn serial_config(baud: u32) -> usart::Config {
 
 pub(crate) fn spi_config() -> spi::Config {
     let mut c = spi::Config::default();
-    #[cfg(feature = "polled-io")]
-    {
-        c.gpio_speed = hal::gpio::Speed::Low;
-    }
+    c.gpio_speed = crate::board::wiring::SPI_SLEW;
     // Ask HAL for a divider, not an absolute rate in its old clock domain.
     let kernel = hal::rcc::frequency::<hal::peripherals::SPI2>();
     c.frequency = Hertz(kernel.0 / CLOCKS.spi_div);
@@ -96,7 +93,6 @@ pub(crate) fn retime() {
 /// Embassy defaults to medium-speed UART TX and a pull on SPI SCK.
 /// Match each product's observed GPIO settings after the HAL claims the pins.
 #[cfg(feature = "meb1")]
-#[cfg(feature = "polled-io")]
 pub(crate) fn finish_pins() {
     use hal::pac::{
         GPIOA, GPIOB, GPIOC,
@@ -119,8 +115,7 @@ pub(crate) fn finish_pins() {
     // controller selected the PA2 alternate function but disabled TE.
 }
 
-#[cfg(not(feature = "meb1"))]
-#[cfg(feature = "polled-io")]
+#[cfg(not(stm32f4))]
 pub(crate) fn finish_pins() {
     use hal::pac::{AFIO, GPIOA, GPIOC, gpio::vals::Mode};
     // PA2 on 4 is reserved for its diagnostic UART.

@@ -36,6 +36,35 @@ pub const EXTENSION_VERSION: u16 = 1;
 /// Control policy revision, independent of the air transport version.
 pub const AIR_POLICY: u16 = 2;
 
+/// Fresh numeric particle fields for both GET and `range_get`. Sensor identity
+/// survives a measurement gap and is kept separately.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ParticleWords {
+    /// 91:10, H42 PM1.0 in µg/m³ or the H44 compatibility word at offset 4.
+    pub pm1: Option<u16>,
+    /// 91:11, H42 PM10 in µg/m³ or the H44 compatibility word at offset 8.
+    /// Matter treats both as PM10. The H44 mass interpretation is provisional.
+    pub pm10: Option<u16>,
+    /// 91:12, speed of the particle sensor's own fan.
+    pub sensor_fan: Option<u16>,
+    /// 91:15, fresh unitless coarse index, independent of the factory schema.
+    pub coarse: Option<u16>,
+}
+
+impl ParticleWords {
+    /// Resolve a numeric channel. A measured zero is distinct from an absent field.
+    #[must_use]
+    pub const fn get(&self, piid: u16) -> Option<u16> {
+        match piid {
+            10 => self.pm1,
+            11 => self.pm10,
+            12 => self.sensor_fan,
+            15 => self.coarse,
+            _ => None,
+        }
+    }
+}
+
 /// Service 91 values (`docs/MIIO_EXTENSIONS.md` §3). `None` is answered [`crate::code::FAILED`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Service91 {
@@ -51,19 +80,12 @@ pub struct Service91 {
     pub uid: Option<[u8; 12]>,
     /// 91:7, how the start before this one ended.
     pub last_stop: LastStop,
-    /// 91:10, H42 PM1.0 in µg/m³ or the H44 compatibility word at offset 4.
-    pub pm1: Option<u16>,
-    /// 91:11, H42 PM10 in µg/m³ or the H44 compatibility word at offset 8.
-    /// Matter treats both as PM10. The H44 mass interpretation is provisional.
-    pub pm10: Option<u16>,
-    /// 91:12, speed of the particle sensor's own fan.
-    pub sensor_fan: Option<u16>,
+    /// Current, unexpired values from the particle sensor.
+    pub particles: ParticleWords,
     /// 91:13, serial number of the particle sensor.
     pub sensor_serial: Option<[u16; 5]>,
     /// 91:14, header byte of the particle sensor's frames, which names its kind.
     pub sensor_kind: Option<u8>,
-    /// 91:15, fresh unitless coarse index, independent of the factory schema.
-    pub coarse: Option<u16>,
     /// 91:16, native local TVOC concentration from the sensor in ppb.
     pub tvoc_ppb: Option<u16>,
     /// 91:17, response-equivalent estimate when only a local index is available.
@@ -93,16 +115,13 @@ pub(crate) fn service91_value(siid: u16, piid: u16, ext: &Service91) -> Option<W
         7 => Some(WireValue::Identity(Service91Identity::LastStop(
             ext.last_stop,
         ))),
-        10 => ext.pm1.map(WireValue::Num),
-        11 => ext.pm10.map(WireValue::Num),
-        12 => ext.sensor_fan.map(WireValue::Num),
+        10..=12 | 15 => ext.particles.get(piid).map(WireValue::Num),
         13 => ext
             .sensor_serial
             .map(|words| WireValue::Identity(Service91Identity::SensorSerial(words))),
         14 => ext
             .sensor_kind
             .map(|header| WireValue::Identity(Service91Identity::SensorKind(header))),
-        15 => ext.coarse.map(WireValue::Num),
         16 => ext.tvoc_ppb.map(WireValue::Num),
         17 => ext.estimated_tvoc_ppb.map(WireValue::Num),
         // The v1 air transport is independent of the Auto response policy.
@@ -163,8 +182,8 @@ impl Service91 {
     pub(crate) fn report(&self) -> Service91Report {
         Service91Report {
             faults: Some(self.faults),
-            pm1: self.pm1,
-            pm10: self.pm10,
+            pm1: self.particles.pm1,
+            pm10: self.particles.pm10,
             curve: self.curve.map(|mut fields| {
                 let start = CURVE_FIELDS.saturating_sub(CURVE_RUNNING);
                 for field in fields.iter_mut().skip(start) {

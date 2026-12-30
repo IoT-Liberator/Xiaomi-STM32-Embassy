@@ -31,8 +31,13 @@ does not stretch a note. The duty cycle is 50%.
 | 4, Smartmi | TIM8 channel 3 on PC8 |
 | 4 Pro | TIM8 channel 4 on PC9. PB14 goes high with the first tone and stays high |
 
-The [tone profiles](../mcu/crates/profiles/src/tone.rs) define the
-requests below. Pitch is in Hz and length in ms. The timer rounds each
+[Panel feedback](../mcu/apps/purifier/src/power_and_tone.rs) selects
+an event from the previous and current settings, key edges, contacts and
+update state. Each [panel contract](../mcu/apps/purifier/src/model.rs)
+specifies which changes are audible and whether the lock can override
+mute. The [sound set](../mcu/crates/profiles/src/tone.rs) only turns an
+accepted event into notes. The [waveform tests](../sim/cortexsim/tests/buzzer/chimes.rs)
+exercise the resulting output at the timer. Pitch is in Hz and length in ms. The timer rounds each
 period down to a whole microsecond. At 2445 Hz it uses 408 µs, about 2451 Hz
 on the pin. The Elite acknowledgement keeps the PA1 strike and the
 one-second decay interval.

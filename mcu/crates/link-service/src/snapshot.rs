@@ -8,7 +8,7 @@ use crate::CurveState;
 pub struct MotorSpeeds {
     /// Measured speed, rpm.
     pub rpm: u16,
-    /// Speed the controller aims for, rpm.
+    /// Nominal RPM accepted by the drive, before MIIO field conversion.
     pub target_rpm: u16,
 }
 
@@ -37,6 +37,17 @@ pub struct Particles {
 }
 
 impl Particles {
+    /// The two MIIO adapters present the same measurements for GET and `range_get`.
+    #[must_use]
+    pub const fn words(self, coarse: Option<u16>) -> miio_device::ParticleWords {
+        miio_device::ParticleWords {
+            pm1: self.pm1,
+            pm10: self.pm10,
+            sensor_fan: self.fan,
+            coarse,
+        }
+    }
+
     /// Advertise only the service 91 fields available from the current sensor.
     #[must_use]
     pub fn capabilities(self) -> u16 {

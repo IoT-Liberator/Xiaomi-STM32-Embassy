@@ -5,9 +5,8 @@ use core::ops::RangeInclusive;
 
 use super::{Address, Dialect, Field, ModelProperty, Profile, model_state};
 use crate::range::{Domain, Query};
-use crate::service91::service91_value;
 use crate::wire_value::WireValue;
-use crate::{DeviceState, EXTENSION_SERVICE, Service91, Values3h, code};
+use crate::{DeviceState, EXTENSION_SERVICE, ParticleWords, V17Values, code};
 
 /// Accepted range of a v17 speed write, in RPM.
 pub const SPEED_RPM: RangeInclusive<i32> = 300..=2200;
@@ -26,10 +25,27 @@ pub(super) const BAND_MAX: u8 = 5;
 pub(super) const GAS_INDEX_MAX: u16 = 500;
 pub(super) const DISPLAY_UNITS: RangeInclusive<i32> = 1..=2;
 
+/// The v17 reporting table in µg/m³. The controller, lamps and filter
+/// accounting use their own shared thresholds.
+const V17_AQI_DEFAULTS: [u16; 5] = [35, 75, 115, 150, 250];
+
 /// The v17 good threshold lies strictly between its fixed neighbours.
 #[must_use]
-pub fn aqi_good_range([low, _, high, ..]: [u16; 5]) -> RangeInclusive<i32> {
+pub fn aqi_good_range() -> RangeInclusive<i32> {
+    let [low, _, high, ..] = V17_AQI_DEFAULTS;
     i32::from(low).saturating_add(1)..=i32::from(high).saturating_sub(1)
+}
+
+/// Effective limits shared by 13:4, 13:6 and 13:8. An erased or out-of-range
+/// word selects the factory limit for reporting and stays intact in storage.
+#[must_use]
+pub fn v17_aqi_bands(stored: Option<u32>) -> [u16; 5] {
+    let [first, default, third, fourth, fifth] = V17_AQI_DEFAULTS;
+    let good = stored
+        .and_then(|raw| u16::try_from(raw).ok())
+        .filter(|&value| aqi_good_range().contains(&i32::from(value)))
+        .unwrap_or(default);
+    [first, good, third, fourth, fifth]
 }
 
 /// Controller limits selected with the product's speed and panel settings.
@@ -95,7 +111,7 @@ impl Profile {
             return Err(code::BAD_VALUE);
         }
         if query.siid == EXTENSION_SERVICE {
-            return extension_range(query, &view.service91);
+            return service91_range(query, view.service91.particles);
         }
         let address = (query.siid, query.piid);
         let field = self.field(address).ok_or(code::UNKNOWN)?;
@@ -140,7 +156,7 @@ impl Profile {
             Field::Mode => integral(0, self.controls.mode_max()),
             Field::Favorite => integral(0, self.controls.favorite_level_max),
             Field::Preset => return self.controls.manual_domain(),
-            Field::Stored((13, 6)) => aqi_domain(&view.values_3h)?,
+            Field::Stored((13, 6)) => aqi_domain(&view.v17)?,
             Field::Stored((13, 9)) => integral(0, AQI_HEARTBEAT_MAX),
             Field::Stored((15, 12)) => integral(0, 1),
             Field::ModelSpecific(property) => return self.model_get_range(property),
@@ -182,7 +198,7 @@ impl Profile {
             Field::Favorite => integral(0, self.controls.favorite_level_max),
             Field::Preset => return self.controls.manual_domain(),
             Field::Stored(address) if self.dialect == Dialect::V17 => {
-                return v17_stored_set_range(address, &view.values_3h);
+                return v17_stored_set_range(address, &view.v17);
             }
             Field::ModelSpecific(property) => return self.model_set_range(property, view),
             _ => return Err(code::UNKNOWN),
@@ -218,13 +234,23 @@ fn available_domain(domain: Domain, value: Option<WireValue>) -> Result<Domain, 
         Some(WireValue::Big(n)) => i32::try_from(n).map_err(|_| code::FAILED)?,
         _ => return Err(code::FAILED),
     };
+    checked_domain(domain, value)
+}
+
+fn checked_domain(domain: Domain, value: i32) -> Result<Domain, i32> {
     (domain.min..=domain.max)
         .contains(&value)
         .then_some(domain)
         .ok_or(code::FAILED)
 }
 
-fn extension_range(query: Query, view: &Service91) -> Result<Domain, i32> {
+/// Uniform numeric domains on service 91, shared by both MIIO transports.
+/// Callers validate the query and negotiation before asking for a domain.
+///
+/// # Errors
+/// Returns UNKNOWN for fields and directions outside the published range
+/// contract. A supported field with no current reading returns FAILED.
+pub fn service91_range(query: Query, words: ParticleWords) -> Result<Domain, i32> {
     let domain = match (query.piid, query.op) {
         // These are raw 16-bit fields. In particular H44 compatibility words
         // establish neither a calibrated mass range nor particle counts.
@@ -233,18 +259,20 @@ fn extension_range(query: Query, view: &Service91) -> Result<Domain, i32> {
         (21, 1) => return Ok(integral(0, IDENTIFY_MAX_S)),
         _ => return Err(code::UNKNOWN),
     };
-    available_domain(domain, service91_value(query.siid, query.piid, view))
+    checked_domain(
+        domain,
+        i32::from(words.get(query.piid).ok_or(code::FAILED)?),
+    )
 }
 
-fn aqi_domain(values: &Values3h) -> Result<Domain, i32> {
+fn aqi_domain(values: &V17Values) -> Result<Domain, i32> {
     values
         .aqi_bands
-        .map(aqi_good_range)
-        .map(integers)
+        .map(|_| integers(aqi_good_range()))
         .ok_or(code::FAILED)
 }
 
-fn v17_stored_set_range(address: Address, values: &Values3h) -> Result<Domain, i32> {
+fn v17_stored_set_range(address: Address, values: &V17Values) -> Result<Domain, i32> {
     if address == (13, 9) {
         return Ok(integral(0, AQI_HEARTBEAT_MAX));
     }
@@ -254,14 +282,17 @@ fn v17_stored_set_range(address: Address, values: &Values3h) -> Result<Domain, i
     ) {
         return Err(code::UNKNOWN);
     }
-    let lifetime = values.filter_write_max_h.ok_or(code::FAILED)?;
+    if !values.settings_loaded {
+        return Err(code::FAILED);
+    }
     Ok(match address {
         (9, 1) => integers(FILTER_MAX_H),
         (9, 2) if values.tag_writable => {
+            let lifetime = values.filter_write_max_h.ok_or(code::FAILED)?;
             integral(0, i32::try_from(lifetime).map_err(|_| code::UNKNOWN)?)
         }
         (10, _) => integers(SPEED_RPM),
-        (13, 6) => return aqi_domain(values),
+        (13, 6) => integers(aqi_good_range()),
         (15, 1 | 11) => integral(i32::MIN, i32::MAX),
         (15, 12) if values.country == Some(1) => integral(0, 1),
         _ => return Err(code::FAILED),

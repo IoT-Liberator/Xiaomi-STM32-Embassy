@@ -2,6 +2,7 @@
 //! Hardware variants live next to the operation they implement.
 
 /// Timeout for a blocking I2C transaction, including recovery.
+#[cfg(feature = "hal")]
 pub const BUS_TIMEOUT_MS: u32 = 5;
 #[cfg(feature = "hal")]
 #[allow(unsafe_code)]

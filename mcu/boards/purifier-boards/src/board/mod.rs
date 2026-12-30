@@ -10,7 +10,7 @@
 //! peripheral ownership and `resources/motor.rs` applies the final interlock.
 #[cfg(feature = "ports")]
 use embassy_stm32::gpio::Level;
-#[cfg(feature = "polled-io")]
+#[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4", feature = "za1"))]
 pub(crate) mod idle;
 #[cfg(feature = "hal")]
 mod pinout;
@@ -23,7 +23,7 @@ mod rmb1;
 pub use mb4::MB4;
 pub use mb4a::MB4A;
 pub use profile::{
-    BoardProfile, ClimateBus, I2cBus, KeyLayout, PanelBus, Pin, STOCK_APPLICATION_BASE,
+    BoardProfile, ClimateBus, I2cBus, KeyLayout, KeyLine, PanelBus, Pin, STOCK_APPLICATION_BASE,
     STOCK_SYSTEM_CLOCK_HZ, TimerOutput, UartPins,
 };
 pub use rmb1::RMB1;

@@ -2,13 +2,14 @@
 use core::future::{Future, ready};
 use purifier_core::{
     Door, Drive, Inhibit, Inputs, Instant, Output, RpmMeter,
-    fan::{Divider, FanDrive, FanHw, TimerCodec},
+    fan::{Divider, FanDrive, FanHw},
     motor::{MotorIo, MotorLoop, MotorStep, RpmLimits, RpmSupervisor, Safety},
     profile::{Rpm, SpeedProfile},
 };
 use purifier_profiles::{
     MB3, MB5, MEB1, VB4, ZA1,
     motor::{self, Edge, MotorProfile},
+    wire::{self, Product},
 };
 use std::cell::RefCell;
 
@@ -105,11 +106,143 @@ fn every_model_drives_its_timer_reads_its_speed_and_stops() {
 
 #[test]
 fn reported_speed_follows_the_protocol_even_on_timers_with_whole_hz_resolution() {
-    let target = Rpm::new(1199).unwrap();
-    assert_eq!(motor::MB3.reported_target(target), 1196);
-    for profile in [motor::MEB1, motor::MB5, motor::VB4, motor::ZA1] {
-        assert_eq!(profile.reported_target(target), 1199);
+    assert_eq!(wire::MB3.reported_target(1199), 1196);
+    for product in [&wire::MEB1, &wire::MB5, &wire::VB4, &wire::ZA1] {
+        assert_eq!(product.reported_target(1199), 1199);
     }
+}
+
+#[test]
+fn nominal_updates_follow_the_timer_step_without_delaying_a_real_change() {
+    for (product, whole_hz) in [
+        (&wire::MB3, true),
+        (&wire::MEB1, false),
+        (&wire::MB5, true),
+        (&wire::VB4, true),
+        (&wire::ZA1, true),
+    ] {
+        let motor = product.motor;
+        let mut safety = motor.supervisor(product.speeds);
+        let timer = Timer::default();
+        let mut fan = FanDrive::new(&timer, motor.codec);
+        for (ms, request, contact, coarse, fine, changed) in [
+            (0, 1200, Door::Closed, 1200, 1200, true),
+            (50, 1203, Door::Closed, 1203, 1200, false),
+            (500, 1203, Door::Closed, 1203, 1203, !whole_hz),
+            (501, 1204, Door::Closed, 1204, 1203, whole_hz),
+            (999, 1208, Door::Closed, 1204, 1203, false),
+            (1000, 1208, Door::Closed, 1204, 1208, !whole_hz),
+            (1001, 1208, Door::Closed, 1208, 1208, whole_hz),
+            (1002, 1209, Door::Open, 0, 0, true),
+            (1501, 1209, Door::Closed, 0, 0, false),
+            (1502, 1209, Door::Closed, 1209, 1209, true),
+        ] {
+            safety.request_speed(Rpm::new(request));
+            let out = safety.decide(
+                Instant::from_millis(ms),
+                Inputs {
+                    door: contact,
+                    tach_pulses: 1,
+                },
+            );
+            timer.0.borrow_mut().clear();
+            let applied = fan.apply(out.drive);
+            let expected =
+                Rpm::new(if whole_hz { coarse } else { fine }).map_or(Drive::Stop, Drive::Run);
+            assert_eq!(applied, expected, "{:?} at {ms} ms", product.model);
+            assert_eq!(
+                !timer.0.borrow().is_empty(),
+                changed,
+                "{:?} at {ms} ms",
+                product.model
+            );
+        }
+    }
+}
+
+#[test]
+fn each_distinct_timer_period_is_rate_limited_including_adjacent_hz_aliases() {
+    for product in [&wire::MB3, &wire::MEB1, &wire::MB5, &wire::VB4, &wire::ZA1] {
+        let motor = product.motor;
+        let limits = motor.limits_for(product.speeds).unwrap();
+        let timer = Timer::default();
+        let mut drive = FanDrive::new(&timer, motor.codec);
+        let mut safety = motor.supervisor(product.speeds);
+        let mut previous = None;
+        let mut last_change = None;
+        let mut now = 0;
+        for value in limits.minimum.get()..=limits.maximum.get() {
+            let speed = Rpm::new(value).unwrap();
+            let period = motor.codec.divider(speed).unwrap();
+            let changed = Some(period) != previous;
+            safety.request_speed(Some(speed));
+            let input = Inputs {
+                door: Door::Closed,
+                tach_pulses: 1,
+            };
+            if let Some(at) = last_change {
+                now += 1;
+                let early = safety.decide(Instant::from_millis(now), input);
+                assert_eq!(
+                    early.drive == Drive::Run(speed),
+                    !changed,
+                    "{:?} at {value} RPM {period:?}",
+                    product.model
+                );
+                if changed {
+                    now = at + 500;
+                }
+            }
+            let allowed = safety.decide(Instant::from_millis(now), input);
+            assert_eq!(allowed.drive, Drive::Run(speed));
+            timer.0.borrow_mut().clear();
+            assert_eq!(drive.apply(allowed.drive), allowed.drive);
+            if changed {
+                assert_eq!(timer.0.borrow().as_slice(), [None, Some(period)]);
+                last_change = Some(now);
+                previous = Some(period);
+            } else {
+                assert!(
+                    timer.0.borrow().is_empty(),
+                    "{:?} at {value} RPM",
+                    product.model
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn changing_only_the_timer_keeps_the_radio_contract() {
+    use miio_device::profile::{Dialect, Profile};
+    let target = Rpm::new(1199).unwrap();
+    let other_timer = Product {
+        wire: miio_device::profile::MB3,
+        motor: MotorProfile {
+            codec: motor::MEB1.codec,
+            ..motor::MB3
+        },
+        ..wire::MB3
+    };
+    assert_eq!(other_timer.reported_target(target.get()), 1196);
+    assert_ne!(
+        other_timer.motor.codec.divider(target),
+        wire::MB3.motor.codec.divider(target)
+    );
+    let other_radio = Product {
+        wire: Profile {
+            dialect: Dialect::Mapped,
+            ..miio_device::profile::MB3
+        },
+        ..wire::MB3
+    };
+    assert_eq!(other_radio.reported_target(target.get()), 1199);
+    assert_eq!(
+        other_radio.motor.codec.divider(target),
+        wire::MB3.motor.codec.divider(target)
+    );
+    assert_eq!(other_radio.reported_target(0), 0);
+    assert_eq!(other_timer.reported_target(0), 0);
 }
 
 #[test]
@@ -149,7 +282,7 @@ fn an_unusable_limit_never_falls_back_to_another_calibration() {
 }
 
 struct Port<'a> {
-    fan: FanDrive<&'a Timer, purifier_core::fan::RpmTimer>,
+    fan: FanDrive<&'a Timer>,
     target: Option<Rpm>,
     door: Door,
     decision: Option<Output<Rpm>>,

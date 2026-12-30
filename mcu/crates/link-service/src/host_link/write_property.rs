@@ -87,7 +87,7 @@ impl HostLink {
             }
             return result;
         }
-        self.write_3h_property(ctl, index, prop)
+        self.write_v17_property(ctl, index, prop)
     }
 }
 

@@ -4,16 +4,13 @@
 use super::{EVENTS, wiring::LINES};
 use embassy_stm32::{interrupt, pac};
 
-#[cfg(feature = "mb3")]
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 
-#[cfg(feature = "mb3")]
 pub(super) static TOUCH: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 fn handle(group: u32) {
     let pending = LINES.pending(group, pac::EXTI.pr(0).read().0);
-    #[cfg(feature = "mb3")]
-    if pending & LINES.key != 0 {
+    if super::wiring::KEY_LINE.rearm_after_read() && pending & LINES.key != 0 {
         pac::EXTI.imr(0).modify(|w| w.0 &= !LINES.key);
     }
     // Write one to clear only the bits from this vector's snapshot.
@@ -21,12 +18,15 @@ fn handle(group: u32) {
     if pending & (LINES.door | LINES.lid) != 0 {
         crate::drivers::fan::emergency_stop();
         // Reset can arrive before the motor task samples this edge.
-        #[cfg(feature = "backup-registers")]
-        crate::retained_state::note_contact_stop();
+        if matches!(
+            super::wiring::MOTOR.open,
+            purifier_profiles::motor::OpeningPolicy::StopOnEdge
+        ) {
+            crate::retained_state::note_contact_stop();
+        }
     }
     EVENTS.record(LINES, pending);
-    #[cfg(feature = "mb3")]
-    if pending & LINES.key != 0 {
+    if super::wiring::KEY_LINE.rearm_after_read() && pending & LINES.key != 0 {
         TOUCH.signal(());
     }
 }

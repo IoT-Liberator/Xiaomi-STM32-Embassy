@@ -10,6 +10,15 @@ pub(crate) const KEY_PULL: Pull = Pull::None;
 pub(crate) const KEY_EDGE: TriggerEdge = TriggerEdge::Rising;
 pub(crate) const STORAGE_HZ: u32 = 100_000;
 
+pub use crate::resources::keys::DedicatedTouch as KeyInputs;
+pub(crate) const KEY_LINE: crate::KeyLine = crate::KeyLine::DedicatedInterrupt;
+pub(crate) const HOST_BUFFER: usize = 1024;
+pub(crate) const FAN_START_HZ: u32 = 1000;
+pub(crate) const FAN_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::VeryHigh;
+pub(crate) const SPI_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::VeryHigh;
+pub(crate) const I2C_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::Medium;
+pub(crate) type Reserved = ();
+
 pinout! {
     profile: MB3,
     fan: TIM5, PA1, 2, ITR2,

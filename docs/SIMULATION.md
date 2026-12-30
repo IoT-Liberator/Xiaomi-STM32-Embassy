@@ -126,7 +126,7 @@ internal oscillator and the external crystal as the inherited PLL input.
 The application must mark the start healthy, accept power on and produce
 a fan clock without a reset. The real loaders' register state is unknown.
 
-On Elite, 4, 4 Pro and Smartmi, the [reset stub](../mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs)
+On Elite, 4, 4 Pro and Smartmi, the [reset stub](../mcu/boards/purifier-boards/src/boot/reset_entry.rs)
 `__wrap_Reset` executes `cpsid i` as its first instruction. The [linker](../mcu/apps/purifier/build.rs)
 routes the reset vector and ELF entry through that stub. Only then does the runtime
 select the application stack and vector table. The [interrupt tests](../sim/cortexsim/tests/startup/interrupts.rs)

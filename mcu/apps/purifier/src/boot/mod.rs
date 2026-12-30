@@ -5,5 +5,5 @@
 mod fault;
 pub(crate) use fault::hard_fault;
 
-#[cfg(hardware = "mb3")]
+#[cfg(loader_entry = "call")]
 pub(crate) mod slot_entry;

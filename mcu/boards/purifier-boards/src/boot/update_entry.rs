@@ -27,7 +27,7 @@ pub fn enter() -> ! {
         use embassy_stm32::pac::{FLASH, flash::vals::Psize};
         // Bounded wait: several seconds at the core clock (a few cycles per pass), well above
         // the erase time of a 16 KiB sector when the processor can execute.
-        const WAIT_ITERATIONS: u32 = crate::clocks::SYSCLK_HZ;
+        const WAIT_ITERATIONS: u32 = crate::clocks::CLOCKS.sys;
         let wait = || {
             for _ in 0..WAIT_ITERATIONS {
                 crate::drivers::watchdog::feed();

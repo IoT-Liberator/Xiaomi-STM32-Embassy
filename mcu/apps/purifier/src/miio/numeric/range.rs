@@ -1,7 +1,7 @@
 //! Domains come from the segment panel's wire values and write validators.
 //! Querying a SET domain never attempts the write.
 use super::{Appliance, Numeric, code};
-use drv_pms::{CoarseIndex, Kind};
+use drv_pms::Kind;
 use miio_device::range::{self, Domain, Query};
 use miot_session::{Frame, wire::Line};
 use purifier_profiles::segmented::DIRECT_FAVORITE_RPM;
@@ -39,21 +39,15 @@ impl Appliance<Numeric> {
                     drv_sht4x::TEMPERATURE_C
                 }
             }
-            (91, 10..=12 | 15, 0) if self.io.sensors.pm.is_none() => return Err(code::FAILED),
-            (91, 10, 0) if self.io.sensors.particles.pm1.is_some() => (0, word_max),
-            (91, 11, 0) if self.io.sensors.particles.pm10.is_some() => (0, word_max),
-            (91, 12, 0) if self.io.sensors.particles.fan.is_some() => (0, word_max),
-            (91, 15, 0) if self.io.sensors.coarse.is_some() => (
-                CoarseIndex::from_raw(0).get().into(),
-                CoarseIndex::from_raw(u16::MAX).get().into(),
-            ),
+            (miio_device::EXTENSION_SERVICE, _, _) => {
+                return miio_device::profile::ranges::service91_range(query, self.particle_words());
+            }
             (9, 3, _) if !indexed => (*DIRECT_FAVORITE_RPM.start(), *DIRECT_FAVORITE_RPM.end()),
             (9, 11, _) if indexed => (0, self.favorite_level_max()),
             (7, 2, _) if !indexed => (0, self.brightness_max()),
             (13, 2, _) if indexed => (0, self.brightness_max()),
             (9, 4, _) if !indexed => (0, i32::MAX),
             (11, 4, _) if indexed => (0, word_max),
-            (91, 21, 1) => (0, link_service::IDENTIFY_MAX_S.into()),
             _ => return Err(code::UNKNOWN),
         };
         Ok(Domain {

@@ -3,7 +3,7 @@
 Start with the model in the [startup announcement](LINK_SERVICE.md#startup).
 An address such as `2:1` can mean fault on one purifier and power on another.
 Properties, actions and events also use independent namespaces. The [3H v17
-cache](../mcu/crates/miio-device/src/properties_3h.rs) and [other four profiles](../mcu/crates/profiles/src/wire.rs)
+cache](../mcu/crates/miio-device/src/properties_v17.rs) and [other four profiles](../mcu/crates/profiles/src/wire.rs)
 share a line parser and [service 91](MIIO_EXTENSIONS.md). The tables say what the
 firmware of each model answers. [Where the original does otherwise](#differences-from-the-original-firmware)
 is a table of its own.
@@ -180,8 +180,9 @@ remaining interval. Expiry leaves the motor request unchanged.
 
 4 Lite actions `2:1`, `9:1` and `4:1` toggle power, cycle the mode and
 reset filter use. An unknown action returns bare `result`. 3C has no
-action handler and answers `result -4006`. Unknown GETs return `-4005`
-on 3C and `-4003` on 4 Lite. When reports are enabled, both families
+action handler and answers `result -4006`. Unknown factory GETs return `-4005`
+on 3C and `-4003` on 4 Lite. Unknown service 91 GETs return `-4001` on
+every board. When reports are enabled, both families
 use events `9:1` for a latched stall and `9:3` for an opening during a run.
 [UART tests](../sim/cortexsim/tests/segmented/radio.rs) check the reply
 forms and sequencing. The [settings map](EEPROM_LAYOUT.md#3c-and-4-lite)
@@ -308,7 +309,7 @@ validates them before application and schedules writes on change.
 | 13:2, 13:3 | R | Mean PM2.5 and sample count from `0x5B` and `0x5C` |
 | 13:4 | R | Quoted band limits. Defaults to `"35,75,115,150,250"` |
 | 13:5 | R | `"ready"` with a reading, `"waiting"` otherwise |
-| 13:6 | R W | Second threshold for the OEM wire band only, 36–114, stored at `0x71` |
+| 13:6 | R W | Second threshold for the OEM wire band only, 36–114, stored at `0x71`. An erased or invalid word reads as 75 in 13:4 and 13:6. The same limit determines 13:8. Only an accepted write changes the stored threshold |
 | 13:7, 13:8 | R | Waiting flag and band 0–5 |
 | 13:9 | R W | Legacy AQI heartbeat value, 0–65534, retained in RAM. Local operation and boot qualification are independent of this value. |
 | 14:1 | R | Filter tag UID, colon-separated hex, last byte first |

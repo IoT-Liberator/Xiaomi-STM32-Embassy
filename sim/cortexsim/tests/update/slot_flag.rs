@@ -38,6 +38,66 @@ pub fn the_running_image_is_described_on_service_91() {
     assert!(image == "-4004" || is_image(&image), "91:4 is {image}");
 }
 
+/// Change only the synthetic signature metadata on a packed image. The
+/// transfer CRC covers that metadata. Authentication belongs to the ESP32.
+pub fn slot_metadata_cannot_change_the_running_version() {
+    let mut image = crate::harness::image::file().expect("packed slot");
+    let base = 0x0800_c000;
+    let length = image.len() as u32;
+    assert_eq!(slot_image::word(&image, 4), length);
+    let mut plain = slot_with_host();
+    plain.establish();
+    let running = plain.get(91, 5);
+    if let (Ok(version), Ok(build)) = (std::env::var("SIM_VERSION"), std::env::var("SIM_BUILD")) {
+        let build = u32::from_str_radix(&build, 16).unwrap_or(0);
+        assert_eq!(running, format!("\"{version}+{build:08x}\""));
+    }
+    let (version, build) = running.trim_matches('"').split_once('+').unwrap();
+    let version = version
+        .split('.')
+        .map(|v| v.parse::<u16>().unwrap())
+        .collect::<Vec<_>>();
+    let build = u32::from_str_radix(build, 16).unwrap();
+    let wire = format!(
+        "mcu_version {:02}{:02}",
+        version[1].min(99),
+        version[2].min(99)
+    );
+    let identity = |s: &mut crate::harness::sim::SlotSim, crc| {
+        assert_eq!(s.get(91, 4), format!("\"{length},{crc:08x}\""));
+        assert_eq!(s.get(91, 5), running);
+        assert!(s.b.host.lines_since("mcu_version ", 0).contains(&wire));
+    };
+    identity(&mut plain, crate::harness::crc32(&image[8..]));
+    for matching in [true, false] {
+        image[8..16].copy_from_slice(b"MSIG\x01\x00\x01\x01");
+        let fields = if matching {
+            (&version[..], build)
+        } else {
+            (&[2, 3, 4][..], 0xabcd)
+        };
+        for (pair, n) in image[16..22].chunks_exact_mut(2).zip(fields.0) {
+            pair.copy_from_slice(&n.to_le_bytes());
+        }
+        image[22..24].fill(0);
+        image[24..28].copy_from_slice(&fields.1.to_le_bytes());
+        image[28..32].copy_from_slice(&length.to_le_bytes());
+        let crc = crate::harness::crc32(&image[8..]);
+        image[..4].copy_from_slice(&crc.to_le_bytes());
+        slot_image::verify(&image, &purifier_models::MB3_SLOT).unwrap();
+        assert_eq!(
+            slot_image::signed_version(&image),
+            Some((fields.0[0], fields.0[1], fields.0[2], fields.1))
+        );
+        let mut s = slot_with_host();
+        for (i, &b) in image[..32].iter().enumerate() {
+            s.write8(base + i as u32, b);
+        }
+        s.establish();
+        identity(&mut s, crc);
+    }
+}
+
 pub fn miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets() {
     let mut s = slot_with_host();
     // The host answers every 10 ms in this test.

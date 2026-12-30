@@ -1,5 +1,5 @@
-//! Stock 3H v17 property cache, encodings and report order.
-use super::Values3h;
+//! MIIO v17 property cache, encodings and report order.
+use super::V17Values;
 use crate::profile::{Address, Bindings, Field, ranges};
 use crate::wire_value::{WireValue, big};
 use Field::{
@@ -69,8 +69,8 @@ pub(super) const QUIET: Bindings = &[
     stored(15, 11),
 ];
 
-/// Values from [`Values3h`], in the v17 formats.
-pub(super) fn value_3h(siid: u16, piid: u16, ext: &Values3h) -> Option<WireValue> {
+/// Values from [`V17Values`], in the v17 formats.
+pub(super) fn value(siid: u16, piid: u16, ext: &V17Values) -> Option<WireValue> {
     match (siid, piid) {
         (9, 1) => ext.filter_max_h.and_then(big),
         (9, 2) => ext.filter_use_h.and_then(big),
@@ -96,8 +96,8 @@ pub(super) fn value_3h(siid: u16, piid: u16, ext: &Values3h) -> Option<WireValue
         })),
         (13, 6) => ext
             .aqi_bands
-            .and_then(|bands @ [_, good, ..]| {
-                ranges::aqi_good_range(bands)
+            .and_then(|[_, good, ..]| {
+                ranges::aqi_good_range()
                     .contains(&i32::from(good))
                     .then_some(good)
             })

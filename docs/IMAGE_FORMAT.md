@@ -85,8 +85,11 @@ sends the file. All numbers are little-endian unless noted.
 | `0x200` | | The program of the 3H, or the complete transfer file of the other models |
 
 The kind keeps a file of the 4 away from a 4 Pro. The unsigned files cannot do that.
-On the 3H the application reads its [version](../mcu/crates/slot-image/src/lib.rs) from this header. The controller
-does not check the signature. That is the updater's part, before the first byte goes out.
+The ESP32 updater verifies the signature before sending the transfer. The 3H
+loader retains all 512 header bytes in the slot, including the package metadata.
+The running application reads the length and CRC for `91:4`. Its
+[compiled version](../mcu/crates/link-service/src/firmware_version.rs) supplies
+`91:5` on every profile.
 
 The [release tool](../mcu/xtask/src/release.rs) turns a signed file back into the packer's output
 and compares it with the [files that ran on a unit](UNITS.md). The scenarios of `cargo xtask sim`

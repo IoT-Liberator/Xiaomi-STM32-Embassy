@@ -16,7 +16,7 @@ mod za1;
 use crate::{Codec, Field};
 pub use mb5_vb4::{FOUR_ADDRESSES, FOUR_MARKER, decode_four_mode, encode_four_mode};
 use purifier_profiles::{Hardware, Model};
-pub use settings::Stored;
+pub use settings::{Auxiliary, Favorite, Stored};
 pub use za1::{GAS_OFFSET, GAS_SLOTS, GESTURE_ENABLE};
 
 /// Start of the 3H and 4 family markers.
@@ -144,21 +144,29 @@ impl Layout {
         }
     }
 
-    /// This layout stores the legacy v17 settings record.
-    #[must_use]
-    pub const fn has_v17_settings(self) -> bool {
-        matches!(self.model.hardware(), Hardware::Mb3)
-    }
-
     /// Resolve a typed cell only against the v17 map. Its numeric index
     /// can refer to an unrelated field in another layout.
     #[must_use]
     pub const fn v17_slot(self, cell: mb3::Cell) -> Option<usize> {
-        if self.has_v17_settings() {
+        if matches!(self.model.hardware(), Hardware::Mb3) {
             Some(cell.index())
         } else {
             None
         }
+    }
+
+    /// Physical slots for optional per-unit calibration, in increasing level order.
+    #[must_use]
+    pub fn level_slot(self, index: usize) -> Option<usize> {
+        (index < 6)
+            .then(|| mb3::Cell::level_speed(index))
+            .and_then(|cell| self.v17_slot(cell))
+    }
+
+    /// Maximum filter life is a preference independent of the UID mirror.
+    #[must_use]
+    pub const fn filter_lifetime_slot(self) -> Option<usize> {
+        self.v17_slot(mb3::Cell::FILTER_MAX)
     }
 
     /// Resolve an original v17 counter without exposing its physical mapping.

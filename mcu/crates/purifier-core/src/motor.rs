@@ -5,9 +5,10 @@
 //! See apps/purifier/src/motor/mod.rs for the interrupt adapter and
 //! apps/purifier/src/polling/motor.rs for the polled adapter.
 pub use crate::motor_params::SpeedLimits;
+pub use crate::supervisor::RpmSupervisor;
 use crate::{
-    Door, Drive, Inputs, Instant, Output, ParamsError, RpmMeter, Standstill, Supervisor,
-    motor_params::timing, profile::Rpm,
+    Door, Drive, Inputs, Instant, Output, ParamsError, RpmMeter, Standstill, motor_params::timing,
+    profile::Rpm,
 };
 use core::future::Future;
 
@@ -122,6 +123,17 @@ pub trait MotorIo<S>: MotorStep<S> {
 pub type RpmLimits = SpeedLimits<Rpm>;
 
 impl RpmLimits {
+    /// Validate the same envelope for calibration and supervision.
+    ///
+    /// # Errors
+    /// The stall threshold is outside the drive range or the timings are invalid.
+    pub fn validate(&self) -> Result<(), ParamsError> {
+        if self.minimum > self.stall_threshold || self.stall_threshold > self.maximum {
+            return Err(ParamsError::Frequency);
+        }
+        self.validate_timing()
+    }
+
     /// Apply the shared stall and retry policy to nominal RPM limits.
     #[must_use]
     pub const fn for_range(minimum: Rpm, maximum: Rpm) -> Self {
@@ -136,31 +148,6 @@ impl RpmLimits {
             healthy_reset_ms: timing::HEALTHY_RESET_MS,
             min_change_interval_ms: timing::MIN_CHANGE_INTERVAL_MS,
         }
-    }
-}
-
-/// The supervisor and its output share a single unit, including during clamping.
-pub type RpmSupervisor = Supervisor<Rpm>;
-
-impl Supervisor<Rpm> {
-    /// Invalid or absent RPM limits prohibit drive, as with a missing calibration.
-    #[must_use]
-    pub fn validated(limits: Option<RpmLimits>) -> Self {
-        Self::new(limits).unwrap_or_else(|_| Self::with_limits(None))
-    }
-
-    /// Construct an RPM-domain supervisor. Absent limits inhibit operation.
-    ///
-    /// # Errors
-    /// The limits are unordered or a timing value is invalid.
-    pub fn new(limits: Option<RpmLimits>) -> Result<Self, ParamsError> {
-        if let Some(v) = limits {
-            if v.minimum > v.stall_threshold || v.stall_threshold > v.maximum {
-                return Err(ParamsError::Frequency);
-            }
-            v.validate_timing()?;
-        }
-        Ok(Self::with_limits(limits))
     }
 }
 
@@ -181,10 +168,10 @@ pub trait Safety {
 impl Safety for RpmSupervisor {
     type Speed = Rpm;
     fn drive_withheld(&mut self) {
-        Supervisor::drive_withheld(self);
+        RpmSupervisor::drive_withheld(self);
     }
     fn request_speed(&mut self, speed: Option<Rpm>) {
-        self.request_speed_in_unit(speed);
+        self.request_rpm(speed);
     }
     fn clear_latch(&mut self) -> bool {
         self.clear_fault()

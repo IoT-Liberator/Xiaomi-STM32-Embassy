@@ -11,7 +11,7 @@ use super::eeprom::{self, LAYOUT, NvState, want_slot};
 use crate::{MODEL, runtime::shared_bus::SharedBus};
 use embassy_executor::Spawner;
 use purifier::{Appliance, Stats};
-use purifier_storage::layout::{GAS_SLOTS, Property, Stored};
+use purifier_storage::layout::{Auxiliary, Favorite, GAS_SLOTS, Property, Stored};
 
 const TRACKS_PM25: bool = LAYOUT.slot(Property::Pm25Sum).is_some();
 
@@ -24,11 +24,11 @@ fn requested(app: &Appliance) -> Stored {
         plasma_in_sleep: extra.plasma.in_sleep,
         uv: extra.uv,
         ionizer: extra.ionizer,
-        // The v17 protocol record owns its nominal Favorite RPM.
-        favorite_rpm: if LAYOUT.has_v17_settings() {
-            None
-        } else {
-            app.controller().favorite_rpm().map(|(rpm, _)| rpm)
+        // The raw word is staged by the host adapter. It can differ
+        // from the active command when a motor limit applies.
+        favorite_rpm: match LAYOUT.favorite() {
+            Favorite::Rpm => app.controller().favorite_rpm().map(|(rpm, _)| rpm),
+            Favorite::RawRpm | Favorite::Level => None,
         },
     }
 }
@@ -53,9 +53,9 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
-    /// Accept commands during both full-image reads. Motor demand stays
-    /// inhibited until the writer resolves the boot image. Short prefixes supply
-    /// the first input poll and, where fitted, the gas sensor's boot state.
+    /// Controller preferences track early commands per field. Auxiliary
+    /// controls and gas history need their initial state before the first
+    /// poll. Motor demand waits for resolution in either case.
     pub(crate) async fn start(
         spawner: Spawner,
         bus: &'static SharedBus,
@@ -66,7 +66,7 @@ impl Settings {
             ..Self::default()
         };
         spawner.spawn(eeprom::writer(bus).expect("settings writer"));
-        if eeprom::PREFIX {
+        if LAYOUT.auxiliary() != Auxiliary::None || LAYOUT.has_gas_history() {
             eeprom::LOADED.wait().await;
             store.restore_ready(app);
         }
@@ -111,31 +111,53 @@ impl Settings {
         saved: Stored,
         favorite_requested: bool,
     ) {
-        // layout/settings.rs decodes these auxiliary fields only for prefix
-        // layouts, which finish before the first command. A full-image read
-        // can overlap input and has no such fields. Its controller settings
-        // were merged through restore_untouched above.
-        let extra = &mut app.link_mut().model_state;
-        extra.gestures = saved.gestures;
-        (extra.plasma.on, extra.plasma.in_sleep) = (saved.plasma, saved.plasma_in_sleep);
-        extra.uv = saved.uv;
-        extra.ionizer = saved.ionizer;
         let word = |property| LAYOUT.read(image, LAYOUT.slot(property)?);
+        if LAYOUT.auxiliary() != Auxiliary::None {
+            let extra = &mut app.link_mut().model_state;
+            extra.gestures = saved.gestures;
+            (extra.plasma.on, extra.plasma.in_sleep) = (saved.plasma, saved.plasma_in_sleep);
+            extra.uv = saved.uv;
+            extra.ionizer = saved.ionizer;
+        }
+        let product = purifier::product(MODEL);
+        if let Some(hours) = eeprom::filter_max_hours() {
+            app.set_filter_max(hours);
+        }
+        if product.speeds.per_unit_calibration
+            && let Some(levels) = eeprom::level_speeds()
+        {
+            calibration::apply_levels(app.controller_mut(), levels);
+        }
 
-        if LAYOUT.has_v17_settings() {
-            if let Some(values) = v17::load(image) {
-                // An early command owns the preference even if it selected
-                // the default level over a previously stored custom RPM.
-                if !favorite_requested {
-                    app.controller_mut()
-                        .set_calibrated_favorite(values.favorite_demand());
+        // A command accepted during the read owns Favorite even if it
+        // repeated the boot default over a previously stored custom RPM.
+        if !favorite_requested {
+            match LAYOUT.favorite() {
+                Favorite::Level => {}
+                Favorite::Rpm => {
+                    if let Some(rpm) = saved.favorite_rpm {
+                        let _ = app
+                            .controller_mut()
+                            .apply(purifier_core::Request::SetFavoriteRpm(rpm));
+                    }
+                }
+                Favorite::RawRpm => {
+                    let rpm = saved
+                        .favorite_rpm
+                        .and_then(|rpm| {
+                            link_service::eeprom_values::accepted_speed_rpm(u32::from(rpm))
+                        })
+                        .and_then(|rpm| product.bounded_favorite(rpm));
+                    app.controller_mut().set_calibrated_favorite(rpm);
                     self.favorite_level = Some(saved.settings.favorite_level);
                 }
-                calibration::apply_levels(app.controller_mut(), &values);
-                app.link_mut().set_eeprom_values(Some(values));
             }
+        }
+        if product.wire.dialect == miio_device::profile::Dialect::V17 {
+            app.link_mut().set_eeprom_values(v17::load(image));
         } else {
             // Only a verified, erased field carries a wire sentinel.
+            let extra = &mut app.link_mut().model_state;
             self.favorite_unset = LAYOUT.favorite_erased(image);
             extra.favorite_unset = self.favorite_unset;
             let unit = word(Property::TemperatureUnit);
@@ -147,11 +169,6 @@ impl Settings {
             if let Some(code) = word(Property::Country) {
                 self.country = Some(code.cast_signed());
                 extra.country = self.country;
-            }
-            if !favorite_requested && let Some(rpm) = saved.favorite_rpm {
-                let _ = app
-                    .controller_mut()
-                    .apply(purifier_core::Request::SetFavoriteRpm(rpm));
             }
         }
 
@@ -198,7 +215,7 @@ impl Settings {
             next.changes(MODEL, &previous, want_slot);
             self.last_submitted = Some(next);
         }
-        if LAYOUT.has_v17_settings() {
+        if app.link().eeprom_values().is_some() {
             let favorite_level = app
                 .controller()
                 .favorite_rpm()
@@ -207,7 +224,7 @@ impl Settings {
                 v17::observe(app.link_mut(), favorite_level, &mut self.favorite_level)
             {
                 if changes.levels {
-                    calibration::apply_levels(app.controller_mut(), &changes.values);
+                    calibration::apply_levels(app.controller_mut(), changes.values.level_speeds());
                 }
                 if changes.filter_max {
                     app.set_filter_max(changes.values.filter_max_h);

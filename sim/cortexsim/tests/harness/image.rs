@@ -159,7 +159,7 @@ pub fn slot_with(f: impl FnOnce(&mut Options)) -> SlotSim {
 /// Where the settings memory keeps on or off.
 pub const POWER_WORD: usize = 0x01E0;
 
-fn store_word(b: &Board, at: usize, value: u32) {
+pub fn store_word(b: &Board, at: usize, value: u32) {
     for (i, byte) in value.to_le_bytes().into_iter().enumerate() {
         b.ee.borrow_mut().poke(at + i, byte);
     }

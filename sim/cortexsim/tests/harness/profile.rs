@@ -64,6 +64,9 @@ pub fn assert_startup(lines: &[(u64, String)]) {
     );
 }
 
+/// Nominal drive ratio. Tachometer pulses per revolution are independent.
+pub const RPM_PER_HZ: u32 = 4;
+
 type Property = (u32, u32);
 enum Properties {
     Slot,
@@ -79,7 +82,6 @@ pub struct Expected {
     ids: Properties,
     pub set_filter_hours: Property,
     pub cleaned_air: [Property; 2],
-    pub speed_per_hz: u32,
     pub sleep_cap_one: i32,
     pub top_favorite: u8,
     auto: [i32; 6],
@@ -97,10 +99,9 @@ pub fn expected(id: &str) -> Expected {
             ids: Properties::Slot,
             set_filter_hours: (9, 2),
             cleaned_air: [(13, 1), (13, 2)],
-            speed_per_hz: 1,
-            sleep_cap_one: 192,
+            sleep_cap_one: 770,
             top_favorite: 14,
-            auto: [97, 251, 340, 376, 430, 537],
+            auto: [390, 1005, 1363, 1506, 1721, 2150],
         },
         Hardware::Meb1 => Expected {
             motor_irq: SPI4,
@@ -110,7 +111,6 @@ pub fn expected(id: &str) -> Expected {
             ids: Properties::Modern { favorite: (14, 1) },
             set_filter_hours: (10, 1),
             cleaned_air: [(11, 1), (11, 2)],
-            speed_per_hz: 4,
             sleep_cap_one: 900,
             top_favorite: 14,
             auto: [470, 900, 1150, 1250, 1400, 1700],
@@ -123,7 +123,6 @@ pub fn expected(id: &str) -> Expected {
             ids: Properties::Modern { favorite: (9, 5) },
             set_filter_hours: (10, 1),
             cleaned_air: [(11, 1), (11, 2)],
-            speed_per_hz: 4,
             sleep_cap_one: 900,
             top_favorite: 11,
             auto: [450, 992, 1307, 1433, 1622, 2000],
@@ -136,7 +135,6 @@ pub fn expected(id: &str) -> Expected {
             ids: Properties::Modern { favorite: (9, 5) },
             set_filter_hours: (10, 1),
             cleaned_air: [(11, 1), (11, 2)],
-            speed_per_hz: 4,
             sleep_cap_one: 860,
             top_favorite: 11,
             auto: [490, 896, 1131, 1226, 1367, 1650],
@@ -149,7 +147,6 @@ pub fn expected(id: &str) -> Expected {
             ids: Properties::Smartmi,
             set_filter_hours: (9, 2),
             cleaned_air: [(13, 1), (13, 2)],
-            speed_per_hz: 4,
             sleep_cap_one: 640,
             top_favorite: 14,
             auto: [420, 1025, 1376, 1517, 1728, 2150],
@@ -195,22 +192,10 @@ impl Unit {
     }
 
     /// Expected Auto targets at the six shared PM2.5 concentrations. Each
-    /// profile spans its own calibrated range. The 3H reports whole Hz.
+    /// profile spans its own calibrated range in nominal RPM.
     pub fn anchors(&self) -> ([i32; 6], [i32; 6]) {
         let p = self.expected();
         ([0, 20, 35, 55, 100, 150], p.auto)
-    }
-
-    /// Nominal Auto targets before any quantization by the reporting protocol.
-    pub fn nominal_auto_rpm(&self) -> [i32; 6] {
-        let profile = self.expected();
-        if matches!(profile.ids, Properties::Slot) {
-            // Map the Elite anchors from 470–1700 to the calibrated slot
-            // range of 390–2150 RPM, rounding half up before wire conversion.
-            [390, 1005, 1363, 1506, 1721, 2150]
-        } else {
-            profile.auto
-        }
     }
 
     pub fn ids(&self) -> Ids {
@@ -225,7 +210,7 @@ impl Expected {
             !matches!(self.ids, Properties::Slot),
             "calibrated slot clock"
         );
-        (self.auto[0] as u32 / self.speed_per_hz, self.auto[5] as u32)
+        (self.auto[0] as u32 / RPM_PER_HZ, self.auto[5] as u32)
     }
 
     pub fn ids(&self) -> Ids {

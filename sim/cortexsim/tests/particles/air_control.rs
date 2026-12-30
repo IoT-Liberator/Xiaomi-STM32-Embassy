@@ -1,5 +1,4 @@
-//! Exercise the motor clock as well as the radio reading. Transfer targets
-//! expose RPM in 91:30. The calibrated slot uses whole hertz on that wire.
+//! Compare the physical drive clock with nominal RPM from 91:30.
 
 use crate::harness::{
     gas::Gas,
@@ -25,7 +24,7 @@ fn powered(header: u8, raw: u16) -> Unit {
 }
 
 fn clock_reaches(u: &mut Unit, rpm: i32, within_ms: u64) {
-    let scale = u.expected().speed_per_hz;
+    let scale = crate::harness::profile::RPM_PER_HZ;
     for _ in 0..within_ms / 50 {
         if (u.clock() * scale).abs_diff(rpm as u32) <= scale {
             return;

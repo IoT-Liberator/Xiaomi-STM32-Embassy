@@ -1,14 +1,11 @@
 //! Effective clocks are owned here. No writes to Embassy's private clock table.
-#[cfg(not(feature = "polled-io"))]
-mod crystal;
+pub mod crystal;
 pub mod timing;
 #[cfg(feature = "hal")]
 pub(crate) use crate::board::wiring::CLOCKS;
-#[cfg(not(feature = "polled-io"))]
-pub use crystal::*;
 #[cfg(feature = "hal")]
 use embassy_stm32 as hal;
-#[cfg(feature = "polled-io")]
+#[cfg(feature = "hal")]
 use hal::rcc::*;
 
 #[cfg(feature = "hal")]
@@ -22,11 +19,16 @@ pub(crate) fn take() -> hal::Peripherals {
     p
 }
 
-#[cfg(feature = "polled-io")]
+#[cfg(feature = "hal")]
 fn config() -> hal::Config {
     let mut c = hal::Config::default();
-    c.enable_debug_during_sleep = false;
-    c.rcc.ls = LsConfig::off();
+    #[cfg(feature = "mb3")]
+    crystal::configure(&mut c);
+    #[cfg(any(feature = "meb1", not(stm32f4)))]
+    {
+        c.enable_debug_during_sleep = false;
+        c.rcc.ls = LsConfig::off();
+    }
     c.rcc.apb1_pre = APBPrescaler::DIV2;
 
     #[cfg(feature = "meb1")]
@@ -41,7 +43,7 @@ fn config() -> hal::Config {
         });
         c.rcc.sys = Sysclk::PLL1_P;
     }
-    #[cfg(not(feature = "meb1"))]
+    #[cfg(not(stm32f4))]
     {
         c.swj = hal::gpio::SwjCfg::SwdOnly;
     }

@@ -38,9 +38,17 @@ from its checkout. For 4 Pro, give `sign` the packed `vb4.bin`, `--product vb4`,
 on that file with `--public-key` set to the key trusted by the companion.
 Compute the transfer digest over the signed file.
 
-`--product` is `meb1`, `mb5`, `vb4` or `za1`. For the 3H leave it out. The build behind the
-version, as in `0.9.5+BUILD`, is the first eight hexadecimal digits of the commit as a decimal
-number. A release needs it, see below. The result has a [signed header](IMAGE_FORMAT.md#signed-files).
+`--product` is `meb1`, `mb5`, `vb4` or `za1`. For the 3H leave it out.
+Pass the version compiled into the application as `major.minor.patch+BUILD`.
+The signing tool expects BUILD in decimal. Convert the first eight hexadecimal
+digits of the commit used by [xtask](../mcu/xtask/src/cargo.rs) to that number.
+A local xtask build from clean tracked sources also has that identifier.
+Use zero for a development image built with tracked edits or without a revision.
+A release requires the commit identifier. See the [signed header](IMAGE_FORMAT.md#signed-files).
+
+A signing argument cannot set the running application's version. After a
+restart, compare `91:5` with the signed metadata and `91:4` with the expected
+[installed bytes](MIIO_EXTENSIONS.md). A mismatch leaves the update unconfirmed.
 
 A companion that you build yourself can trust a key of your own. One from a release
 trusts only the key of the releases.

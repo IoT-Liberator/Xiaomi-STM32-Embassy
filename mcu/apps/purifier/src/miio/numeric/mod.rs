@@ -13,6 +13,13 @@ use miot_session::{Fields, Identity, Properties, ReportPlan, Value, code};
 use purifier_profiles::segmented::PropertyLayout;
 
 impl Appliance<Numeric> {
+    fn particle_words(&self) -> miio_device::ParticleWords {
+        self.io
+            .sensors
+            .particles
+            .words(self.io.sensors.coarse.map(|v| u16::from(v.get())))
+    }
+
     pub(crate) fn indexed(&self) -> bool {
         self.io.board.protocol.properties == PropertyLayout::Indexed
     }
@@ -158,7 +165,7 @@ impl Properties for Appliance<Numeric> {
                 Value::Identity(Service91Identity::Image(len, crc))
             }
             (EXTENSION_SERVICE, miio_device::FIRMWARE_VERSION_PIID) => {
-                let version = link_service::FwVersion::running(None);
+                let version = link_service::FwVersion::running();
                 Value::Identity(Service91Identity::firmware_version(version.fields()))
             }
             (EXTENSION_SERVICE, 7) => {
@@ -174,15 +181,10 @@ impl Properties for Appliance<Numeric> {
                 self.io.sensors.particles.kind.ok_or(code::FAILED)?,
             )),
             (EXTENSION_SERVICE, 10..=12 | 15) => {
-                let value = match p {
-                    10 => self.io.sensors.particles.pm1,
-                    11 => self.io.sensors.particles.pm10,
-                    12 => self.io.sensors.particles.fan,
-                    _ => self.io.sensors.coarse.map(|v| u16::from(v.get())),
-                };
-                Int(value.ok_or(code::FAILED)?.into())
+                Int(self.particle_words().get(p).ok_or(code::FAILED)?.into())
             }
             (EXTENSION_SERVICE, _) if miio_device::service91_listed(p) => return Err(code::FAILED),
+            (EXTENSION_SERVICE, _) => return Err(code::NOT_FOUND),
             (2, 1) => Bool(settings.power),
             (2, 2) if indexed => Int(if self.io.motor.stalled { 2 } else { 0 }),
             (2, 2) => Value::Text("null"),

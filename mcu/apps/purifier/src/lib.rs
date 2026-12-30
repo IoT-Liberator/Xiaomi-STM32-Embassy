@@ -27,7 +27,7 @@ use filter::TagAccount;
 use link_service::{HostLink, Identity, Snapshot};
 #[cfg(feature = "board")]
 pub use model::MODEL;
-pub use model::{motor, voice};
+pub use model::{motor, sounds};
 use outputs::{Account, SensorPower, lights};
 pub use outputs::{Outputs, Stats};
 use product_inputs::{Model, Reading, Sample};

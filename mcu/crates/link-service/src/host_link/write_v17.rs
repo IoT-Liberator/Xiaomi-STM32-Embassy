@@ -1,5 +1,4 @@
-//! Writes of the 3H, with the checks and result codes of its original firmware, and the values it
-//! keeps in the EEPROM.
+//! MIIO v17 SET validation, result codes and EEPROM-backed values.
 
 use miio_device::{PropertyWrite, WrittenValue, code};
 use purifier_core::{Controller, Request};
@@ -7,12 +6,12 @@ use purifier_core::{Controller, Request};
 use super::HostLink;
 use super::write_models::mapped_code;
 use super::write_property::apply_code;
-use crate::eeprom_values::{self, EepromValues};
+use crate::eeprom_values;
 
-use miio_device::profile::ranges::AQI_HEARTBEAT_MAX;
+use miio_device::profile::ranges::{AQI_HEARTBEAT_MAX, aqi_good_range};
 
 impl HostLink {
-    pub(super) fn write_3h_property(
+    pub(super) fn write_v17_property(
         &mut self,
         ctl: &mut Controller,
         index: usize,
@@ -40,7 +39,7 @@ impl HostLink {
                     if now == 0 {
                         self.saved_brightness
                             .take()
-                            .unwrap_or(purifier_core::BRIGHTNESS_MAX)
+                            .unwrap_or(self.product.speeds.brightness_max)
                     } else {
                         now
                     }
@@ -92,7 +91,7 @@ impl HostLink {
                 if result == code::OK
                     && let (Some(values), Some(&rpm)) = (
                         self.eeprom_values.as_mut(),
-                        eeprom_values::FAVORITE_RPM.get(usize::from(level)),
+                        self.product.speeds.favorite_rpm.get(usize::from(level)),
                     )
                 {
                     // As in v17: the favorite speed becomes the listed speed.
@@ -161,14 +160,14 @@ impl HostLink {
                 if usize::from(piid) == eeprom_values::SPEED_FAVORITE + 1 {
                     // Both properties edit the same preference. A custom RPM
                     // supersedes any preset earlier in this very batch.
-                    if let Some(level) = eeprom_values::favorite_index(*slot) {
+                    if let Some(level) = self.product.speeds.favorite_index(*slot) {
                         let _ = ctl.apply(Request::SetFavoriteLevel(level));
                     } else {
-                        ctl.set_calibrated_favorite(values.favorite_demand());
+                        ctl.set_calibrated_favorite(values.favorite_demand(self.product));
                     }
                 }
             }
-            (13, 6) if EepromValues::aqi_good_ok(value) => values.aqi_good = value.unsigned_abs(),
+            (13, 6) if aqi_good_range().contains(&value) => values.aqi_good = value.unsigned_abs(),
             (15, 1) => values.app_extra = value,
             (15, 11) => values.country = value,
             // As in v17: 0 or 1, taken only while the country is 1.

@@ -48,8 +48,7 @@ On 3H, the [unit calibration](../mcu/apps/purifier/src/storage/settings/calibrat
 supplies the first and last nominal RPM levels. The board profile supplies
 the same reference targets when an EEPROM image is unavailable. The [TIM5
 driver](DRIVERS_DOOR_FAN.md#worked-example-with-the-3h-reference-calibration)
-and the [v17 encoder](MIIO_EXTENSIONS.md#5-curves-and-conditional-settings)
-each convert RPM to whole fan-clock Hz at their boundary. The stored air quality
+converts RPM to whole fan-clock Hz. [Service 91](MIIO_EXTENSIONS.md#5-curves-and-conditional-settings) preserves nominal RPM. The stored air quality
 threshold remains writable at `13:6` for factory MIIO reporting.
 Auto, default lamp bands and filter wear use the shared limits.
 

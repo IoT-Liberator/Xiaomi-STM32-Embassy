@@ -29,7 +29,7 @@ pub(crate) static TICK: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// interrupts. The returned spawner is reserved for the motor task.
 pub fn start_motor_executor() -> SendSpawner {
     use interrupt::typelevel as irq;
-    #[cfg(not(feature = "mb3"))]
+    #[cfg(loader_entry = "reset")]
     super::debug_halt::freeze_supervisor_timers_on_halt();
     critical::lower_all_interrupts();
     #[cfg(feature = "vb4")]
@@ -45,11 +45,11 @@ pub fn start_motor_executor() -> SendSpawner {
     }
     #[cfg(not(feature = "mb3"))]
     irq::USART2::set_priority(Priority::P7);
-    #[cfg(not(any(feature = "meb1", feature = "mb3")))]
+    #[cfg(not(stm32f4))]
     irq::UART4::set_priority(Priority::P7);
-    #[cfg(any(feature = "meb1", feature = "mb3"))]
+    #[cfg(stm32f4)]
     irq::SPI4::set_priority(Priority::P6);
-    #[cfg(not(any(feature = "meb1", feature = "mb3")))]
+    #[cfg(not(stm32f4))]
     irq::SPI3::set_priority(Priority::P6);
     NVIC::unpend(DEADLINE);
     NVIC::unpend(interrupt::SDIO);
@@ -58,9 +58,9 @@ pub fn start_motor_executor() -> SendSpawner {
         NVIC::unmask(DEADLINE);
         NVIC::unmask(interrupt::SDIO);
     }
-    #[cfg(any(feature = "meb1", feature = "mb3"))]
+    #[cfg(stm32f4)]
     let line = interrupt::SPI4;
-    #[cfg(not(any(feature = "meb1", feature = "mb3")))]
+    #[cfg(not(stm32f4))]
     let line = interrupt::SPI3;
     EXECUTOR.start(line)
 }
@@ -107,14 +107,14 @@ fn SDIO() {
     TICK.signal(());
 }
 
-#[cfg(any(feature = "meb1", feature = "mb3"))]
+#[cfg(stm32f4)]
 #[interrupt]
 fn SPI4() {
     // SAFETY: only this vector runs the executor on the STM32F412.
     unsafe { EXECUTOR.on_interrupt() }
 }
 
-#[cfg(not(any(feature = "meb1", feature = "mb3")))]
+#[cfg(not(stm32f4))]
 #[interrupt]
 fn SPI3() {
     // SAFETY: only this vector runs the executor on the GD32 boards.

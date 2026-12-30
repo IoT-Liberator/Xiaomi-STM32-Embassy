@@ -6,7 +6,7 @@ use embassy_stm32::pac::{
 };
 
 /// The STM32F412 slow clock is 32 kHz. The GD32 boards use 40 kHz.
-const SLOW_HZ: u32 = if cfg!(any(feature = "mb3", feature = "meb1")) {
+const SLOW_HZ: u32 = if cfg!(any(loader_entry = "call", update_receiver = "application")) {
     32_000
 } else {
     40_000
@@ -17,7 +17,7 @@ const RELOAD: u16 = (3 * SLOW_HZ / 32) as u16;
 pub fn start() {
     // The slot boot arms the watchdog after resetting the peripherals.
     // Other boards arm it before cleanup and freeze timers in the executor.
-    #[cfg(feature = "mb3")]
+    #[cfg(loader_entry = "call")]
     super::debug_halt::freeze_supervisor_timers_on_halt();
     IWDG.kr().write(|w| w.set_key(Key::ENABLE));
     IWDG.pr().write(|w| w.set_pr(Pr::DIVIDE_BY32));
@@ -28,7 +28,7 @@ pub fn start() {
 
 /// Give the Elite time for the flash erases during an update. The slow
 /// oscillator's tolerance puts the timeout between 20 and 60 seconds.
-#[cfg(feature = "meb1")]
+#[cfg(update_receiver = "application")]
 pub(crate) fn extend_for_update() {
     IWDG.kr().write(|w| w.set_key(Key::ENABLE));
     IWDG.pr().write(|w| w.set_pr(Pr::DIVIDE_BY256));

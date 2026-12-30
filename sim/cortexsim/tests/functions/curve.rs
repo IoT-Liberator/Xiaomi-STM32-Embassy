@@ -3,17 +3,17 @@
 use crate::harness::unit::{both, MiioLink, Setup, Unit};
 
 impl Unit {
-    /// The speed that drives the motor, in that unit.
+    /// The motor clock expressed in nominal RPM.
     fn demand(&mut self) -> i32 {
-        let scale = self.expected().speed_per_hz;
+        let scale = crate::harness::profile::RPM_PER_HZ;
         both!(self, b => {
             let hz = f64::from(b.fan.borrow().clock_hz());
-            if scale == 1 { hz as i32 } else { (hz * f64::from(scale)).round() as i32 }
+            (hz * f64::from(scale)).round() as i32
         })
     }
     /// Whether the motor gets this speed. The simulator tells whole Hz.
     fn runs_at(&mut self, speed: i32) -> bool {
-        let unit = self.expected().speed_per_hz;
+        let unit = crate::harness::profile::RPM_PER_HZ;
         self.demand().abs_diff(speed) <= unit
     }
     /// The fields of 91:30.

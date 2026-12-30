@@ -11,16 +11,16 @@
 //! after the DMA buffer. `mcu/apps/purifier/src/runtime/segments/boot.rs` reads
 //! and writes it. `mcu/apps/purifier/src/segment_keys.rs` handles local
 //! acknowledgement.
-#[cfg(not(feature = "backup-registers"))]
+#[cfg(not(backup_registers))]
 #[allow(unsafe_code)]
 mod ram;
-#[cfg(not(feature = "backup-registers"))]
+#[cfg(not(backup_registers))]
 pub use ram::*;
 
-#[cfg(feature = "backup-registers")]
+#[cfg(backup_registers)]
 #[allow(unsafe_code)]
 mod backup_registers;
-#[cfg(feature = "backup-registers")]
+#[cfg(backup_registers)]
 pub use backup_registers::*;
 
 /// Stop outputs without waiting for tasks or taking a critical section.
@@ -65,7 +65,7 @@ fn reset_or_halt() -> ! {
 }
 
 #[cfg(feature = "hal")]
-fn halt() -> ! {
+pub(super) fn halt() -> ! {
     cortex_m::interrupt::disable();
     loop {
         stop_fan();

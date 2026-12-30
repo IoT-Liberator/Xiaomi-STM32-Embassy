@@ -1,7 +1,4 @@
-use crate::{
-    art::{Art, THREE_H},
-    screens::ModeView,
-};
+use crate::{art::Art, screens::ModeView};
 
 /// UI projection of a product's capabilities. The controller remains the
 /// authority on speeds, which are never stored in the renderer.
@@ -14,7 +11,7 @@ pub struct Profile {
 
 impl Profile {
     /// Air Purifier 3H.
-    pub const THREE_H: Self = Self::new(true, &THREE_H);
+    pub const THREE_H: Self = Self::for_product(&purifier_profiles::wire::MB3);
 
     /// Build from the presence of a manual speed table and the pictures of the unit.
     #[must_use]

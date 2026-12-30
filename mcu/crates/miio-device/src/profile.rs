@@ -229,12 +229,12 @@ impl Profile {
             Preset if v17 && !self.controls.manual_accepts(v.preset) => None,
             Brightness if v17 && v.brightness > self.controls.brightness_max => None,
             Favorite if v17 => v
-                .values_3h
+                .v17
                 .favorite_index
                 .filter(|&index| index <= self.controls.favorite_level_max)
                 .or_else(|| (v.favorite <= self.controls.favorite_level_max).then_some(v.favorite))
                 .map(|index| WireValue::Num(index.into())),
-            Field::Stored((s, p)) => crate::properties_3h::value_3h(s, p, &v.values_3h),
+            Field::Stored((s, p)) => crate::properties_v17::value(s, p, &v.v17),
             Field::DisplayOn => (v.brightness <= self.controls.brightness_max).then_some(
                 WireValue::Bool(v.brightness != self.controls.brightness_max),
             ),
@@ -289,8 +289,8 @@ pub const MB3: Profile = Profile {
     startup: Startup::BleBeforeVersion(super::BLE_PRODUCT),
     dialect: Dialect::V17,
     fault_encoding: FaultEncoding::Priority,
-    properties: (crate::properties_3h::REPORT, &[]),
-    unreported: crate::properties_3h::QUIET,
+    properties: (crate::properties_v17::REPORT, &[]),
+    unreported: crate::properties_v17::QUIET,
     controls: ranges::Controls {
         manual_levels: Some((1, 3)),
         favorite_level_max: 14,

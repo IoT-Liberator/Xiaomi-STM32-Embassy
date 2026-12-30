@@ -8,4 +8,4 @@ mod gated_timer;
 pub use gated_timer::emergency_stop;
 pub(crate) use gated_timer::new;
 
-pub(crate) type FanOutput = FanDrive<gated_timer::Fan, purifier_core::fan::RpmTimer>;
+pub(crate) type FanOutput = FanDrive<gated_timer::Fan>;

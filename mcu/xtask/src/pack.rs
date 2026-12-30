@@ -122,7 +122,7 @@ pub fn pack(board: Target, out: Option<PathBuf>, opts: CargoOpts) -> Result<(Pat
         fs::create_dir_all(parent)?;
     }
     match board {
-        t if t.oled_hardware() != Some(purifier_models::Hardware::Mb3) => {
+        t if t.transfer() != purifier_models::boot::Transfer::Slot => {
             crate::product::pack(t, &elf, &out)?
         }
         _ => pack_slot(&elf, &out)?,

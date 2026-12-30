@@ -22,7 +22,7 @@ pub struct CurveRecord {
     pub auto: CurveSlot,
     /// Sleep parameters.
     pub sleep: CurveSlot,
-    /// PM2.5 in tenths, target and command in RPM until wire conversion.
+    /// PM2.5 in tenths, target and ramp command in nominal RPM.
     pub running: (Option<u16>, u16, u16),
 }
 
@@ -35,7 +35,7 @@ impl CurveRecord {
         self == previous
     }
 
-    /// Ordered values for the original OLED encoder and the polled UART.
+    /// Ordered values for the buffered and polled UART encoders.
     #[must_use]
     pub fn fields(self) -> [Option<i32>; CURVE_FIELDS] {
         let slot = |(rev, gamma, offset, cap): CurveSlot| {

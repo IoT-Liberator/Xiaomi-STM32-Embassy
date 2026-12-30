@@ -2,7 +2,7 @@
 use super::{COUNTER_HZ, TIMER, configure, output, pwm};
 use embassy_stm32::{Peri, pac, peripherals};
 
-pub(super) const PERIOD: u32 = COUNTER_HZ / crate::BUZZER_TONE_HZ;
+pub(super) const PERIOD: u32 = COUNTER_HZ / purifier_profiles::tone::KEY_CHIRP_HZ as u32;
 const _: () = assert!(PERIOD >= 2 && PERIOD <= 0x1_0000);
 
 /// Buzzer output owning the timer and pin.

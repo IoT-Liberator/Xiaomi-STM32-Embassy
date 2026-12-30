@@ -16,36 +16,17 @@ use purifier_core::{Controller, Mode, Settings};
 
 const CODE: &str = "MT:Y.K9042C00KA0648G00";
 
-/// The fixture supplies the MSIG bytes read from flash on 3H. The production
-/// startup passes the same decoded fields to `FwVersion::running`.
-/// `Rig::ask` waits for `get_down`, feeds the CR-terminated GET through
-/// `HostLink::on_bytes`, then pulls the reply through `HostLink::poll_tx`.
-/// That exercises `line::parse`, `Device`'s pending GET and the formatting of
-/// the 91:5 version chosen from the `Service91` property state.
+/// Drive the compiled version through the parser, pending GET and serializer.
+/// The 91:4 image identity belongs to the transfer format and is independent.
 #[test]
-fn get_version_uses_the_slot_before_the_workspace_and_build() {
-    const GET: &str = "down get_properties 91 5";
-    let mut header = [0; slot_image::SIGNED_HEADER_LEN];
-    let length = 8192_u32.to_le_bytes();
-    header[4..8].copy_from_slice(&length);
-    header[8..12].copy_from_slice(b"MSIG");
-    header[12..16].copy_from_slice(&[1, 0, 1, 1]); // Format, kind and algorithm.
-    header[16..22].copy_from_slice(&[2, 0, 3, 0, 4, 0]); // 2.3.4
-    header[24..28].copy_from_slice(&0xabcd_u32.to_le_bytes());
-    header[28..32].copy_from_slice(&length);
-    let ask = |bytes: &[u8]| {
-        let version = FwVersion::running(slot_image::signed_version(bytes));
-        Rig::with_version(true, version).ask(GET)
-    };
-    assert_eq!(ask(&header), "result 91 5 0 \"2.3.4+0000abcd\"\r");
-
-    // A block for a different length cannot name the installed application.
-    header[28] = 1;
+fn the_running_application_and_transfer_have_separate_identities() {
     let build = u32::from_str_radix(option_env!("FIRMWARE_BUILD").unwrap_or(""), 16).unwrap_or(0);
     let version = env!("CARGO_PKG_VERSION");
-    let expected = format!("result 91 5 0 \"{version}+{build:08x}\"\r");
-    assert_eq!(ask(&header), expected);
-    assert_eq!(ask(&[]), expected);
+    let mut rig = Rig::with_version(true, FwVersion::running());
+    assert_eq!(
+        rig.ask("down get_properties 91 4 91 5"),
+        format!("result 91 4 0 \"1000,deadbeef\" 91 5 0 \"{version}+{build:08x}\"\r")
+    );
 }
 
 fn controller(active: bool) -> Controller {
@@ -348,7 +329,7 @@ fn calibrated_curve_reports_boot_parameters_without_a_write() {
 }
 
 #[test]
-fn v17_converts_only_the_two_speed_fields_when_serializing_a_curve() {
+fn curve_fields_are_nominal_rpm_even_with_the_v17_radio() {
     // The test radio uses the v17 dialect with an unrelated motor calibration.
     let mut rig = Rig::new(true);
     rig.snap.curve = Some(curve_state(
@@ -361,7 +342,7 @@ fn v17_converts_only_the_two_speed_fields_when_serializing_a_curve() {
     ));
     for _ in 0..2 {
         let reply = rig.ask("down get_properties 91 30");
-        assert!(reply.ends_with(",150,212,100\"\r"), "{reply}");
+        assert!(reply.ends_with(",150,851,403\"\r"), "{reply}");
         assert_eq!(
             rig.snap.curve.unwrap().record.running,
             (Some(150), 851, 403)

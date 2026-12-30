@@ -130,7 +130,7 @@ fn main() -> Result<()> {
             let board = board()?;
             let elf = cargo::build(board, opts)?;
             match board {
-                t if t.oled_hardware() != Some(purifier_models::Hardware::Mb3) => {
+                t if t.transfer() != purifier_models::boot::Transfer::Slot => {
                     product::run(t, &elf, &args.command)?
                 }
                 _ => check_slot_elf(&elf, &args.command)?,
@@ -147,7 +147,7 @@ fn main() -> Result<()> {
             out,
         } => release::release(&files, &public_key, &out)?,
         Task::Verify { image } => match board()? {
-            t if t.oled_hardware() != Some(purifier_models::Hardware::Mb3) => {
+            t if t.transfer() != purifier_models::boot::Transfer::Slot => {
                 product::verify(t, &image)?
             }
             slot => {

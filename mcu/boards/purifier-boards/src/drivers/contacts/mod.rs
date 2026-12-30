@@ -51,7 +51,6 @@ pub(crate) static EVENTS: Events = Events::new();
 pub(crate) struct Events {
     pulses: AtomicU32,
     contacts: AtomicU8,
-    #[cfg(any(test, feature = "polled-io"))]
     key: AtomicU8,
 }
 
@@ -60,7 +59,6 @@ impl Events {
         Self {
             pulses: AtomicU32::new(0),
             contacts: AtomicU8::new(0),
-            #[cfg(any(test, feature = "polled-io"))]
             key: AtomicU8::new(0),
         }
     }
@@ -73,7 +71,6 @@ impl Events {
         if open != 0 {
             self.contacts.fetch_or(open, Relaxed);
         }
-        #[cfg(any(test, feature = "polled-io"))]
         if pending & lines.key != 0 {
             self.key.store(1, Relaxed);
         }
@@ -91,7 +88,6 @@ impl Events {
         self.contacts.swap(0, Relaxed) | u8::from(door) | (u8::from(lid) << 1)
     }
 
-    #[cfg(any(test, feature = "polled-io"))]
     pub(crate) fn keys(&self, down: [bool; 3]) -> u8 {
         self.key.swap(0, Relaxed)
             | u8::from(down[0])
@@ -101,10 +97,10 @@ impl Events {
 }
 
 /// Touch controller event line. Rearm it only when the task can read the controller.
-#[cfg(feature = "mb3")]
+#[cfg(feature = "hal")]
 pub struct TouchInput(pub(crate) Line);
 
-#[cfg(feature = "mb3")]
+#[cfg(feature = "hal")]
 impl TouchInput {
     /// Wait for a controller notification, including one received during a read.
     pub async fn wait_for_rising_edge(&mut self) {

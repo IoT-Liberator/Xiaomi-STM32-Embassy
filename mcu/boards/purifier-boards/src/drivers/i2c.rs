@@ -11,7 +11,7 @@ use embassy_stm32::{
 /// The blocking I2C master, retaining the HAL peripheral for its lifetime.
 pub type Bus = drv_i2c_v1::Master<Wires>;
 
-#[cfg(any(feature = "mb3", feature = "meb1"))]
+#[cfg(stm32f4)]
 fn by_hand(port: Gpio, pin: usize, on: bool) {
     use embassy_stm32::pac::gpio::vals::Moder;
     let mode = if on { Moder::OUTPUT } else { Moder::ALTERNATE };
@@ -19,7 +19,7 @@ fn by_hand(port: Gpio, pin: usize, on: bool) {
 }
 
 /// Open drain all the time, driven by the port or by the controller.
-#[cfg(not(any(feature = "mb3", feature = "meb1")))]
+#[cfg(not(stm32f4))]
 fn by_hand(port: Gpio, pin: usize, on: bool) {
     use embassy_stm32::pac::gpio::vals::CnfOut;
     let cnf = if on {
@@ -67,7 +67,7 @@ pub(crate) fn configured(
         NVIC::mask(interrupt::I2C2_EV);
         NVIC::mask(interrupt::I2C2_ER);
     }
-    #[cfg(any(feature = "mb3", feature = "meb1"))]
+    #[cfg(stm32f4)]
     if regs == pac::I2C3 {
         NVIC::mask(interrupt::I2C3_EV);
         NVIC::mask(interrupt::I2C3_ER);
@@ -87,11 +87,8 @@ pub(crate) fn config(hz: u32) -> embassy_stm32::i2c::Config {
     let mut c = embassy_stm32::i2c::Config::default();
     c.frequency = embassy_stm32::time::Hertz(hz);
     c.timeout = embassy_time::Duration::from_millis(u64::from(TIMEOUT_MS));
-    #[cfg(feature = "polled-io")]
-    {
-        c.gpio_speed = embassy_stm32::gpio::Speed::Low;
-    }
-    #[cfg(any(feature = "mb3", feature = "meb1"))]
+    c.gpio_speed = crate::board::wiring::I2C_SLEW;
+    #[cfg(stm32f4)]
     {
         c.scl_pullup = true;
         c.sda_pullup = true;

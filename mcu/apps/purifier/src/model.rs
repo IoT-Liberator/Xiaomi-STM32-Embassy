@@ -5,7 +5,7 @@
 use crate::filter::Lifetime;
 use product_inputs::Model;
 use purifier_profiles::Hardware;
-use purifier_profiles::{motor, tone::Voice};
+use purifier_profiles::{motor, tone::SoundSet};
 
 /// The selected firmware identity, even when two products share a board.
 #[cfg(feature = "board")]
@@ -59,8 +59,8 @@ pub(crate) enum Treatment {
 }
 
 pub(crate) struct OutputProfile {
-    motor: motor::MotorProfile,
-    voice: Voice,
+    sounds: SoundSet,
+    pub feedback: crate::power_and_tone::FeedbackPolicy,
     pub filter: Lifetime,
     /// Stop the second output rail after a grille interlock.
     pub switched_rail: bool,
@@ -83,8 +83,14 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
     use Treatment::*;
     match model.hardware() {
         Hardware::Mb3 => OutputProfile {
-            motor: motor::MB3,
-            voice: Voice::ThreeH,
+            sounds: SoundSet::Chirp,
+            feedback: crate::power_and_tone::FeedbackPolicy {
+                settings: false,
+                contacts: false,
+                startup: false,
+                muted_lock: false,
+                update: false,
+            },
             filter: Lifetime {
                 hours: 3500,
                 floor: true,
@@ -99,8 +105,14 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
             treatment: None,
         },
         Hardware::Meb1 => OutputProfile {
-            motor: motor::MEB1,
-            voice: Voice::Elite,
+            sounds: SoundSet::StruckChime,
+            feedback: crate::power_and_tone::FeedbackPolicy {
+                settings: true,
+                contacts: true,
+                startup: true,
+                muted_lock: false,
+                update: true,
+            },
             filter: Lifetime {
                 hours: 8200,
                 floor: false,
@@ -114,11 +126,17 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
             sensor: WithPower { lag_ms: 0 },
             treatment: PlasmaAndUv,
         },
-        Hardware::Mb5 => switched_rail(motor::MB5, Voice::Four),
-        Hardware::Vb4 => switched_rail(motor::VB4, Voice::Pro),
+        Hardware::Mb5 => switched_rail(SoundSet::HighPiezo),
+        Hardware::Vb4 => switched_rail(SoundSet::Melody),
         Hardware::Za1 => OutputProfile {
-            motor: motor::ZA1,
-            voice: Voice::Smartmi,
+            sounds: SoundSet::LowPiezo,
+            feedback: crate::power_and_tone::FeedbackPolicy {
+                settings: false,
+                contacts: true,
+                startup: true,
+                muted_lock: false,
+                update: false,
+            },
             filter: Lifetime {
                 hours: 3500,
                 floor: true,
@@ -135,10 +153,16 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
     }
 }
 
-const fn switched_rail(motor: motor::MotorProfile, voice: Voice) -> OutputProfile {
+const fn switched_rail(sounds: SoundSet) -> OutputProfile {
     OutputProfile {
-        motor,
-        voice,
+        sounds,
+        feedback: crate::power_and_tone::FeedbackPolicy {
+            settings: true,
+            contacts: true,
+            startup: true,
+            muted_lock: true,
+            update: true,
+        },
         filter: Lifetime {
             hours: purifier_profiles::FILTER_HOURS_MB5_VB4 as u32,
             floor: false,
@@ -157,11 +181,11 @@ const fn switched_rail(motor: motor::MotorProfile, voice: Voice) -> OutputProfil
 /// Electrical parameters remain separate from the speed tables.
 #[must_use]
 pub const fn motor(model: Model) -> motor::MotorProfile {
-    outputs(model).motor
+    purifier_profiles::wire::product(model).motor
 }
 
-/// The buzzer's tones of each model.
+/// PWM waveforms for the selected output.
 #[must_use]
-pub const fn voice(model: Model) -> Voice {
-    outputs(model).voice
+pub const fn sounds(model: Model) -> SoundSet {
+    outputs(model).sounds
 }

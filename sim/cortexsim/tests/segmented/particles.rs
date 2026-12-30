@@ -8,6 +8,9 @@ use super::{
     power_on, reply, run, sensor_peer, start, ProductBoard, STACK_BASE,
 };
 
+#[path = "../harness/particle_domains.rs"]
+mod particle_domains;
+
 fn session<'a>(board: &'a mut ProductBoard, id: &str) -> Session<'a, ProductBoard> {
     let peer = sensor_peer(board, id);
     run(board, 3000);
@@ -54,6 +57,7 @@ fn property_ranges(id: &str) {
             fine,
             &format!(r#"result 91 62 0 "1,3,4,0,0,{max},1,0""#),
         );
+        particle_domains::check(header, |command| reply(s.board, command));
     }
     ask(s.board, "range_get 91 62 3 4 1", "result 91 62 -4003");
     ask(s.board, "range_get 91 62 3 4 2", "result 91 62 -4005");

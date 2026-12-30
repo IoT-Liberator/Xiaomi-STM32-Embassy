@@ -17,10 +17,10 @@ mod actions;
 mod external_air_session;
 pub use external_air_session::{ControlSources, Session as AirSession};
 mod property_state;
-mod write_3h;
 mod write_models;
 mod write_property;
 mod write_service91;
+mod write_v17;
 
 use miio_device::{CommissioningAnswer, Device, DeviceState, LastStop};
 use purifier_core::{Controller, Settings};
@@ -52,6 +52,8 @@ pub struct Identity {
 
 /// The one owner of the MCU UART.
 pub struct HostLink {
+    /// Factory speed defaults, motor limits and the original radio conventions.
+    product: &'static purifier_profiles::wire::Product,
     /// Model-specific telemetry and requested settings of the Elite, 4, 4 Pro and Smartmi.
     pub model_state: miio_device::profile::ModelState,
     miio: Device,
@@ -102,14 +104,15 @@ impl HostLink {
     /// Use the wire profile of the same model selected for the board and loader.
     #[must_use]
     pub fn new(identity: Identity, now_ms: u64, model: purifier_profiles::Model) -> Self {
-        let profile = &purifier_profiles::wire::product(model).wire;
+        let product = purifier_profiles::wire::product(model);
         Self {
+            product,
             model_state: miio_device::profile::ModelState::default(),
             particles: None,
             air: None,
             air_session: external_air_session::Session::default(),
             received_ms: now_ms,
-            miio: Device::with_profile(now_ms, version_digits(identity.fw), profile),
+            miio: Device::with_profile(now_ms, version_digits(identity.fw), &product.wire),
             identity,
             qr: None,
             identify: None,

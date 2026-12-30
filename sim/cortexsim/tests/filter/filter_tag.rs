@@ -58,7 +58,7 @@ pub fn favorite_speed_does_not_depend_on_the_reader() {
             s.property(9, 4, &maximum_rpm.to_string());
         }
         assert!(
-            s.clock().abs_diff(maximum_rpm / motor.speed_per_hz) <= 1,
+            s.clock().abs_diff(maximum_rpm / crate::harness::profile::RPM_PER_HZ) <= 1,
             "{id} did not reach Favorite"
         );
     }
@@ -104,7 +104,7 @@ pub fn tag_authentication_changes_accounting_not_motor_speed() {
                 s.property(9, 4, &maximum_rpm.to_string());
             }
             assert!(
-                s.clock().abs_diff(maximum_rpm / motor.speed_per_hz) <= 1,
+                s.clock().abs_diff(maximum_rpm / crate::harness::profile::RPM_PER_HZ) <= 1,
                 "{id} mode {mode}: wrong motor clock"
             );
         }

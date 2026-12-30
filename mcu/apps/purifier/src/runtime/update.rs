@@ -18,20 +18,11 @@
 //! the board's `handoff.rs` and `mcu/apps/purifier/src/boot/slot_entry.rs`.
 use link_service::HostLink;
 
-/// Select the installed receiver after the control task has sent its replies.
-pub(super) async fn handover(link: &mut HostLink, uart: &mut impl embedded_io_async::Write) {
-    #[cfg(hardware = "mb3")]
-    slot_loader(link, uart).await;
-    #[cfg(not(hardware = "mb3"))]
-    {
-        let _ = uart;
-        start_receiver_if_ready(link, embassy_time::Instant::now().as_millis()).await;
-    }
-}
-
+/// Run exactly the receiver selected by Hardware::boot() in purifier-models.
+/// The slot loader must drain the UART before setting its request flag.
 /// Give the last 3H reply a bounded time to drain before changing the boot flag.
-#[cfg(hardware = "mb3")]
-pub(crate) async fn slot_loader(link: &mut HostLink, uart: &mut impl embedded_io_async::Write) {
+#[cfg(update_receiver = "slot_flag")]
+pub(super) async fn handover(link: &mut HostLink, uart: &mut impl embedded_io_async::Write) {
     use crate::motor::STANDSTILL;
     use core::sync::atomic::Ordering;
     use embassy_time::{Duration, Timer};
@@ -57,8 +48,8 @@ pub(crate) async fn slot_loader(link: &mut HostLink, uart: &mut impl embedded_io
 
 /// Elite must drop the motor supply before the receiver masks interrupts.
 /// Only a verified file earns the loader mark.
-#[cfg(hardware = "meb1")]
-pub(super) async fn start_receiver_if_ready(link: &HostLink, _: u64) {
+#[cfg(update_receiver = "application")]
+pub(super) async fn handover(link: &mut HostLink, _: &mut impl embedded_io_async::Write) {
     if link.update_hold() {
         crate::motor::stop_for_update().await;
         purifier_boards::receive::take_file();
@@ -66,8 +57,9 @@ pub(super) async fn start_receiver_if_ready(link: &HostLink, _: u64) {
 }
 
 /// The 4, 4 Pro and Smartmi let their loader receive the file after reset.
-#[cfg(not(any(hardware = "mb3", hardware = "meb1")))]
-pub(super) async fn start_receiver_if_ready(link: &HostLink, now: u64) {
+#[cfg(update_receiver = "page_mark")]
+pub(super) async fn handover(link: &mut HostLink, _: &mut impl embedded_io_async::Write) {
+    let now = embassy_time::Instant::now().as_millis();
     if link.handover_due(now) {
         purifier_boards::loader::enter();
     }

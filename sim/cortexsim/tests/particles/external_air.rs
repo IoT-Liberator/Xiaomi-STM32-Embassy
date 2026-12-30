@@ -151,15 +151,13 @@ impl Companion {
         self.demand(2, 6, 4);
     }
 
-    /// Check both the pre-ramp winner in RPM and the actual curve target
-    /// in the board's reporting units (whole clock Hz on the slot board).
+    /// At these steady anchors the winning demand and the curve target agree in RPM.
     #[track_caller]
     fn demand(&mut self, source: u16, channel: u8, anchor: usize) {
         let demand = self.read(56);
         let [lo, hi] = source.to_le_bytes();
         assert_eq!(demand[..4], [1, lo, hi, channel], "wrong Auto input");
-        let speed = self.board.anchors().1[anchor];
-        let rpm = self.board.nominal_auto_rpm()[anchor];
+        let rpm = self.board.anchors().1[anchor];
         assert_eq!(i32::from(u16::from_le_bytes([demand[4], demand[5]])), rpm);
         assert_eq!(
             self.board
@@ -170,7 +168,7 @@ impl Companion {
                 .unwrap()
                 .parse::<i32>()
                 .unwrap(),
-            speed
+            rpm
         );
     }
 }

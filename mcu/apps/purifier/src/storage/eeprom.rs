@@ -15,7 +15,7 @@ use purifier_storage::layout::mb3::Cell;
 pub(super) use purifier_storage::layout::mb3::FilterId;
 use purifier_storage::{
     Storage, Sync,
-    layout::{Coverage, Layout, V17Counter},
+    layout::{Layout, V17Counter},
 };
 
 mod filter_queue;
@@ -24,7 +24,6 @@ pub use filter_queue::{filter_id, filter_seed, save_filter, save_filter_use};
 const LOAD_ATTEMPTS: u8 = 3;
 const LOAD_RETRY_MS: u64 = 100;
 pub(crate) const LAYOUT: Layout = Layout::new(crate::MODEL);
-pub(super) const PREFIX: bool = matches!(LAYOUT.coverage(), Coverage::Prefix(_));
 const MIRROR: bool = LAYOUT.mirrors_filter();
 const LEN: usize = LAYOUT.read_len();
 const SLOTS: usize = LAYOUT.slot_count();
@@ -54,7 +53,7 @@ static BOOT: CriticalSectionMutex<core::cell::Cell<BootRead>> =
 /// Release the tag reader when the startup read has finished, including
 /// after a failed read. The reader does not own the settings bus lifecycle.
 pub(super) static BUS_READY: Signal<CriticalSectionRawMutex, ()> = Signal::new();
-/// Short prefixes include settings needed before the first input poll.
+/// The first input poll may require restored auxiliary controls.
 pub(super) static LOADED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static SAVE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
@@ -80,8 +79,7 @@ pub fn fault() -> bool {
     }
 }
 
-/// Read each page twice. On 3H the long image read can overlap operator
-/// commands. Prefix boards must have their stored gas and control state first.
+/// Read each page twice. Settings::start decides which inputs can run concurrently.
 async fn load(bus: &mut impl embedded_hal_async::i2c::I2c, image: &mut [u8; LEN]) -> Option<bool> {
     let mut result = None;
     for attempt in 1..=LOAD_ATTEMPTS {
@@ -157,6 +155,19 @@ pub(super) fn v17_value(cell: Cell) -> Option<u32> {
     SETTINGS.value(LAYOUT.v17_slot(cell)?)
 }
 
+/// Only a mapped six-word calibration can replace the active speed table.
+pub(super) fn level_speeds() -> Option<[u32; 6]> {
+    let mut levels = [0; 6];
+    for (i, dst) in levels.iter_mut().enumerate() {
+        *dst = SETTINGS.value(LAYOUT.level_slot(i)?)?;
+    }
+    Some(levels)
+}
+
+pub(super) fn filter_max_hours() -> Option<u32> {
+    SETTINGS.value(LAYOUT.filter_lifetime_slot()?)
+}
+
 pub(super) fn want_v17(cell: Cell, value: u32) -> bool {
     LAYOUT
         .v17_slot(cell)
@@ -182,13 +193,11 @@ pub(super) async fn writer(shared: &'static SharedBus) {
     let mut bus = Shared(shared);
     read(&mut bus, image).await;
 
-    // Prefix boards leave a 5 ms bus turn between programmed fields.
-    // The full-image device saves on request and rechecks every 5 s.
+    // A verified write yields a bus turn to the sensor and tag tasks.
+    // Wake immediately on a new request and retry unresolved writes even
+    // when the rest of the appliance is idle.
     const BUS_TURN: Duration = Duration::from_millis(5);
-    const RECHECK: Duration = match LAYOUT.coverage() {
-        Coverage::Image(_) => Duration::from_secs(5),
-        Coverage::Prefix(_) => BUS_TURN,
-    };
+    const RECHECK: Duration = Duration::from_secs(5);
     loop {
         let _ = with_timeout(RECHECK, SAVE.wait()).await;
         purifier_boards::retained_state::note_step(purifier_core::boot::step::STORAGE);
@@ -204,9 +213,7 @@ pub(super) async fn writer(shared: &'static SharedBus) {
                 Sync::Saved(_) => {}
                 Sync::Failed => defmt::warn!("nv: slot {} write failed", slot),
             }
-            if PREFIX {
-                Timer::after(BUS_TURN).await;
-            }
+            Timer::after(BUS_TURN).await;
         }
     }
 }

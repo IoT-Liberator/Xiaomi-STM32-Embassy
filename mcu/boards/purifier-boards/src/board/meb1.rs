@@ -20,6 +20,15 @@ pub(crate) const STORAGE_HZ: u32 = 400_000;
 
 pub(crate) use super::idle::{PA1 as CHIME_STRIKE, PB3 as UV, PC11 as PLASMA};
 
+pub use crate::resources::keys::Scanned as KeyInputs;
+pub(crate) const KEY_LINE: crate::KeyLine = crate::KeyLine::SharedInterrupt;
+pub(crate) const HOST_BUFFER: usize = 512;
+pub(crate) const FAN_START_HZ: u32 = 225;
+pub(crate) const FAN_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::Low;
+pub(crate) const SPI_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::Low;
+pub(crate) const I2C_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::Low;
+pub(crate) type Reserved = [embassy_stm32::gpio::Flex<'static>; 15];
+
 pinout! {
     profile: MEB1,
     fan: TIM3, PB5, 2, ITR3,

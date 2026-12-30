@@ -9,7 +9,7 @@ Fails: {board}::a_mode_key_uses_one_shared_acknowledgement_when_enabled: chirp d
 --- a/mcu/apps/purifier/src/power_and_tone.rs
 +++ b/mcu/apps/purifier/src/power_and_tone.rs
 @@ -47,3 +47,3 @@
-         let speaker = Speaker::new(voice(self.io.model()));
+         let policy = self.io.ports().feedback;
 -        let now = self.ctl.settings();
 +        let now = purifier_core::Settings { buzzer: true, ..self.ctl.settings() };
          let opened = contacts & !self.io.contacts != 0;

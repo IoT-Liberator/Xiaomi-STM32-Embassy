@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn only_execution_bytes_go_inside_the_envelope() {
-        for t in Target::all().filter(|t| t.oled_hardware() != Some(Hardware::Mb3)) {
+        for t in Target::all().filter(|t| t.transfer() != purifier_models::boot::Transfer::Slot) {
             let mut v = [0u8; 8];
             v[..4].copy_from_slice(&0x20001000u32.to_le_bytes());
             v[4..].copy_from_slice(&(t.base() + 17).to_le_bytes());

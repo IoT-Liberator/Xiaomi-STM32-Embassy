@@ -60,20 +60,24 @@ impl Peer {
             self.now = (self.now + 100).min(end);
             self.unit.sample_feedback(self.now, 0);
             self.local();
-            hz = self.unit.requested_hz(self.now, &mut self.inputs);
+            hz = self
+                .unit
+                .demand_rpm(self.now, &mut self.inputs)
+                .map_or(0, purifier_core::profile::Rpm::whole_hz);
         }
         hz
     }
     #[track_caller]
-    pub fn ask(&mut self, line: &str, answer: &str) {
+    pub fn request(&mut self, line: &str) -> String {
         self.advance(200);
         assert_eq!(self.link.poll(self.now).unwrap().as_bytes(), b"get_down\r");
         let frame = self.line(&format!("down {line}")).unwrap();
-        assert_eq!(
-            std::str::from_utf8(frame.as_bytes()).unwrap(),
-            format!("result {answer}\r"),
-            "{line}"
-        );
         self.line("ok");
+        std::str::from_utf8(frame.as_bytes()).unwrap().to_owned()
+    }
+
+    #[track_caller]
+    pub fn ask(&mut self, line: &str, answer: &str) {
+        assert_eq!(self.request(line), format!("result {answer}\r"), "{line}");
     }
 }

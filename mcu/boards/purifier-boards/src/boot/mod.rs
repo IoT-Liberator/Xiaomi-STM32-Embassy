@@ -1,8 +1,9 @@
 //! Boot records, reset diagnostics and firmware updates.
 //!
 //! retained_state/ stores latched faults, cancelled power and restart counts.
-//! The loader determines where a reset leaves the attempt record and how
-//! an update is requested. All OLED boards follow the policy in `purifier_core::boot`.
+//! Hardware::boot() in crates/purifier-models/src/boot.rs describes the
+//! entry ABI, installed bytes, update receiver and retention independently.
+//! All OLED boards follow the same policy in purifier_core::boot.
 //!
 //! - 3H uses reserved RAM and a flash slot. Host tools also read its layout.
 //! - Elite, 4, 4 Pro and Smartmi use backup registers. Elite receives the
@@ -19,24 +20,27 @@ mod flash;
 #[allow(unsafe_code)]
 mod identity;
 #[cfg(feature = "hal")]
-pub use identity::{installed_image, installed_version, prepare_runtime, unique_id};
+pub use identity::{installed_image, prepare_runtime, unique_id};
 
-#[cfg(not(feature = "backup-registers"))]
+// Host packing tools need the slot map and header codec without a HAL.
+#[cfg(any(not(feature = "hal"), slot_image))]
 pub mod flash_map;
-#[cfg(not(feature = "backup-registers"))]
+#[cfg(any(not(feature = "hal"), loader_entry = "call"))]
 #[allow(unsafe_code)]
 pub mod handoff;
-pub mod retained_state;
-#[cfg(not(feature = "backup-registers"))]
-#[allow(unsafe_code)]
-pub mod slot_identity;
-#[cfg(not(feature = "backup-registers"))]
-#[allow(unsafe_code)]
-pub mod update_entry;
-
-#[cfg(all(feature = "backup-registers", not(feature = "meb1")))]
+#[cfg(update_receiver = "page_mark")]
 #[allow(unsafe_code)]
 pub mod loader;
-#[cfg(feature = "meb1")]
+#[cfg(update_receiver = "application")]
 #[allow(unsafe_code)]
 pub mod receive;
+#[cfg(loader_entry = "reset")]
+#[allow(unsafe_code)]
+mod reset_entry;
+pub mod retained_state;
+#[cfg(any(not(feature = "hal"), slot_image))]
+#[allow(unsafe_code)]
+pub mod slot_identity;
+#[cfg(any(not(feature = "hal"), update_receiver = "slot_flag"))]
+#[allow(unsafe_code)]
+pub mod update_entry;

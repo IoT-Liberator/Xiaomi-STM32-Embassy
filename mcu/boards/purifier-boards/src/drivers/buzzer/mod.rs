@@ -6,29 +6,25 @@ use super::pwm;
 use crate::board::wiring::{BUZZER_CHANNEL as CHANNEL, BUZZER_TIMER as TIMER};
 use embassy_stm32::pac;
 
-#[cfg(feature = "mb3")]
+#[cfg(not(feature = "note-sequencer"))]
 mod fixed;
-#[cfg(feature = "mb3")]
+#[cfg(not(feature = "note-sequencer"))]
 pub use fixed::Buzzer;
-#[cfg(feature = "mb3")]
+#[cfg(not(feature = "note-sequencer"))]
 pub(crate) use fixed::silence;
 
-#[cfg(feature = "polled-io")]
+#[cfg(feature = "note-sequencer")]
 mod sequence;
-#[cfg(feature = "polled-io")]
+#[cfg(feature = "note-sequencer")]
 pub(crate) use sequence::{init, play, silence};
 
-#[cfg(feature = "meb1")]
+// All routed PWM timers run at the board timer kernel rate.
 const CLOCK: u32 = crate::clocks::CLOCKS.timer;
-#[cfg(all(feature = "polled-io", not(feature = "meb1")))]
-const CLOCK: u32 = crate::clocks::CLOCKS.sys;
-#[cfg(feature = "mb3")]
-const CLOCK: u32 = crate::clocks::APB2_TIMER_HZ;
 
 // Keeping the full timer clock on the fixed tone reproduces its exact period.
-#[cfg(feature = "mb3")]
+#[cfg(not(feature = "note-sequencer"))]
 const COUNTER_HZ: u32 = CLOCK;
-#[cfg(feature = "polled-io")]
+#[cfg(feature = "note-sequencer")]
 const COUNTER_HZ: u32 = 1_000_000;
 
 fn configure() {
@@ -37,20 +33,20 @@ fn configure() {
     #[cfg(not(feature = "meb1"))]
     pac::RCC.apb2enr().modify(|w| w.set_tim8en(true));
 
-    #[cfg(feature = "mb3")]
+    #[cfg(not(feature = "note-sequencer"))]
     {
         TIMER.cr1().write(|_| {});
         TIMER.dier().write(|_| {});
     }
     TIMER.psc().write_value((CLOCK / COUNTER_HZ - 1) as u16);
 
-    #[cfg(feature = "mb3")]
+    #[cfg(not(feature = "note-sequencer"))]
     {
         load(fixed::PERIOD, false);
         pwm::channel!(TIMER, CHANNEL, write);
         TIMER.bdtr().write(|w| w.set_moe(true));
     }
-    #[cfg(feature = "polled-io")]
+    #[cfg(feature = "note-sequencer")]
     {
         pwm::channel!(TIMER, CHANNEL, modify);
         #[cfg(not(feature = "meb1"))]

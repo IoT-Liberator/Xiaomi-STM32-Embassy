@@ -17,13 +17,11 @@ mod drivers;
 mod init;
 #[cfg(feature = "ports")]
 mod resources;
-#[cfg(not(feature = "polled-io"))]
-mod settings;
-#[cfg(all(test, not(feature = "polled-io")))]
+#[cfg(all(test, not(feature = "hal")))]
 mod tests;
 
 pub use board::{
-    BoardProfile, ClimateBus, I2cBus, KeyLayout, MB4, MB4A, PanelBus, Pin, RMB1,
+    BoardProfile, ClimateBus, I2cBus, KeyLayout, KeyLine, MB4, MB4A, PanelBus, Pin, RMB1,
     STOCK_APPLICATION_BASE, STOCK_SYSTEM_CLOCK_HZ, TimerOutput, UartPins,
 };
 pub use boot::*;
@@ -38,14 +36,10 @@ pub use drivers::{
     Oled, TransferError, critical, deadline::start_motor_executor, debug_halt,
     supervisor_timer::SUPERVISOR_PERIOD_MS, watchdog,
 };
-#[cfg(feature = "mb3")]
-pub use drivers::{buzzer, contacts::TouchInput, i2c as bus, lights as aqi_led};
 #[cfg(feature = "ports")]
 pub use init::init;
 #[cfg(feature = "ports")]
 pub use resources::*;
-#[cfg(not(feature = "polled-io"))]
-pub use settings::*;
 
 /// Continuous closed samples needed before allowing a start.
 pub const DOOR_CLOSE_STABLE_MS: core::num::NonZeroU32 = match core::num::NonZeroU32::new(50) {

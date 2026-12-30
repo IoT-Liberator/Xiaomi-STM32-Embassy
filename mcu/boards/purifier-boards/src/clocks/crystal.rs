@@ -34,15 +34,13 @@ const _: () =
     assert!(HSE_HZ / PLL_M * PLL_N >= 100_000_000 && HSE_HZ / PLL_M * PLL_N <= 432_000_000);
 
 /// HAL configuration for this clock tree.
-#[cfg(feature = "hal")]
-#[must_use]
-pub fn config() -> embassy_stm32::Config {
+#[cfg(feature = "mb3")]
+pub(super) fn configure(config: &mut embassy_stm32::Config) {
     use embassy_stm32::rcc::{
         AHBPrescaler, APBPrescaler, Hse, HseMode, Pll, PllMul, PllPDiv, PllPreDiv, PllQDiv,
         PllSource, Sysclk,
     };
     use embassy_stm32::time::Hertz;
-    let mut config = embassy_stm32::Config::default();
     config.rcc.hse = Some(Hse {
         freq: Hertz(HSE_HZ),
         mode: HseMode::Oscillator,
@@ -59,7 +57,6 @@ pub fn config() -> embassy_stm32::Config {
     config.rcc.ahb_pre = AHBPrescaler::DIV1;
     config.rcc.apb1_pre = APBPrescaler::DIV2;
     config.rcc.apb2_pre = APBPrescaler::DIV1;
-    config
 }
 
 #[cfg(test)]

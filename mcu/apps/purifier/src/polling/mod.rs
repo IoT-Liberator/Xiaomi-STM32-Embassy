@@ -57,16 +57,10 @@ impl Polling {
 }
 
 impl Appliance<Numeric> {
-    /// Requested timer rate before the independent safety decision in
-    /// [`Polling::drive_hz`]. The ramp must advance even when
-    /// neither radio telemetry nor tachometer readings are being refreshed.
+    /// Drive demand before the independent safety decision and timer conversion
+    /// in [`Polling::drive_hz`]. The ramp advances even when neither radio
+    /// telemetry nor tachometer readings are being refreshed.
     // Release the curve's working space before formatting a radio reply.
-    #[inline(never)]
-    pub fn requested_hz(&mut self, now_ms: u64, inputs: &mut Polling) -> u16 {
-        self.demand_rpm(now_ms, inputs).map_or(0, Rpm::whole_hz)
-    }
-
-    /// Drive demand before the independent safety decision and timer conversion.
     #[inline(never)]
     pub fn demand_rpm(&mut self, now_ms: u64, inputs: &mut Polling) -> Option<Rpm> {
         let mut input = Inputs {

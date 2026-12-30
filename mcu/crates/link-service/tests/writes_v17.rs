@@ -1,4 +1,4 @@
-//! What the host writes to a 3H and which actions it runs, through [`link_service::HostLink`]: the
+//! What the host writes through MIIO v17 and which actions it runs, through [`link_service::HostLink`]: the
 //! effect on the controller and on the values of the EEPROM, and the result codes.
 
 mod common;
@@ -101,6 +101,42 @@ fn eeprom_values() -> link_service::EepromValues {
         purify_volume: 0,
         aqi_sum: 0,
         aqi_samples: 0,
+    }
+}
+
+#[test]
+fn v17_get_uses_one_valid_table_without_repairing_the_eeprom() {
+    for (raw, good, band) in [
+        (u32::MAX, 75, 2),
+        (0, 75, 2),
+        (35, 75, 2),
+        (36, 36, 2),
+        (75, 75, 2),
+        (100, 100, 1),
+        (114, 114, 1),
+        (115, 75, 2),
+        (0x1_0072, 75, 2),
+    ] {
+        let mut ctl = ctl();
+        let mut link = new_link();
+        let mut saved = eeprom_values();
+        saved.aqi_good = raw;
+        link.set_eeprom_values(Some(saved));
+        ready_to_poll(&mut link, &mut ctl);
+        link.on_bytes(3, b"down get_properties 13 4 13 6 13 8\r", &mut ctl);
+        let snap = link_service::Snapshot {
+            pm25: Some(100),
+            ..Default::default()
+        };
+        let mut line = [0; link_service::LINE_OUT];
+        let reply = link.poll_tx(3, ctl.settings(), snap, &mut line).unwrap();
+        assert_eq!(
+            std::str::from_utf8(reply).unwrap(),
+            format!("result 13 4 0 \"35,{good},115,150,250\" 13 6 0 {good} 13 8 0 {band}\r"),
+            "stored threshold {raw}"
+        );
+        assert_eq!(link.eeprom_values(), Some(&saved));
+        assert!(!link.take_eeprom_values_changed());
     }
 }
 

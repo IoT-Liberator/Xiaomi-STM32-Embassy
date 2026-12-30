@@ -173,10 +173,10 @@ impl Device {
         for report in
             core::iter::once(&mut self.service91_reported).chain(self.service91_pending.as_mut())
         {
-            if sensor_changed || view.service91.pm1.is_none() {
+            if sensor_changed || view.service91.particles.pm1.is_none() {
                 report.pm1 = None;
             }
-            if sensor_changed || view.service91.pm10.is_none() {
+            if sensor_changed || view.service91.particles.pm10.is_none() {
                 report.pm10 = None;
             }
         }

@@ -220,7 +220,7 @@ impl Window {
                     return Some(byte);
                 }
             }
-            retained_state::feed_watchdog();
+            crate::drivers::watchdog::feed();
             quiet_us = quiet_us.saturating_sub(elapsed);
             if quiet_us == 0 {
                 return None;
@@ -264,7 +264,7 @@ fn erase(sector: u8) -> bool {
     FLASH.cr().modify(|w| w.set_strt(true));
     let erased = done();
     FLASH.cr().write(|_| {});
-    retained_state::feed_watchdog();
+    crate::drivers::watchdog::feed();
     erased
 }
 

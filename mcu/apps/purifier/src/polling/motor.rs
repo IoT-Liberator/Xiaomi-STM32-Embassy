@@ -11,6 +11,7 @@
 use super::{Appliance, Numeric, Polling, Rpm};
 use purifier_core::{
     Door, Drive, Instant, Output, StallState,
+    fan::TimerResolution,
     motor::{MotorLoop, MotorStep, RpmSupervisor},
 };
 
@@ -79,9 +80,7 @@ impl MotorStep<Rpm> for PolledMotor<'_> {
     }
 
     fn requested(&self) -> Option<Rpm> {
-        // A wire-level change within one timer step cannot consume the
-        // 500 ms interval reserved for an actual change of clock.
-        self.requested.and_then(|rpm| Rpm::new(rpm.whole_hz_rpm()))
+        self.requested
     }
 
     fn take_clear(&mut self) -> bool {
@@ -104,6 +103,6 @@ impl MotorStep<Rpm> for PolledMotor<'_> {
 /// range. Indexed boards use their calibrated endpoints for every mode.
 fn motor_supervisor(app: &Appliance<Numeric>) -> MotorLoop<RpmSupervisor> {
     let board = app.io.board;
-    let safety = RpmSupervisor::validated(Some(*board.motor_limits));
+    let safety = RpmSupervisor::for_timer(Some(*board.motor_limits), TimerResolution::WholeHz);
     MotorLoop::start(safety, board.pulses_per_rev, app.motor_latched())
 }

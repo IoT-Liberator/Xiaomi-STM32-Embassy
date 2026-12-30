@@ -1,5 +1,5 @@
 //! The limits and times the motor supervisor works with, checked once at the start
-//! (`docs/SUPERVISOR.md`). The board supplies the values, [`crate::Supervisor`] reads them.
+//! (`docs/SUPERVISOR.md`). The board supplies the values, [`crate::RpmSupervisor`] reads them.
 
 /// Limits in the same speed unit as the requests, thresholds and output.
 /// These are safety parameters, distinct from a list of stock operating points.

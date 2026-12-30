@@ -2,6 +2,9 @@
 //! The probe only reads metadata, even when it asks about SET.
 use crate::harness::unit::{both, MiioLink, Unit};
 
+#[path = "../harness/particle_domains.rs"]
+mod particle_domains;
+
 pub fn range_queries_follow_the_sensor_without_changing_settings() {
     let mut unit = Unit::silent(Default::default());
     let ids = unit.ids();
@@ -42,5 +45,6 @@ pub fn range_queries_follow_the_sensor_without_changing_settings() {
         assert!((min..=max).contains(&sample));
         assert_eq!(unit.ask(&set), "result 91 62 -4003");
         assert_eq!(unit.ask(&get), expected);
+        particle_domains::check(header, |command| unit.ask(&format!("down {command}")));
     }
 }

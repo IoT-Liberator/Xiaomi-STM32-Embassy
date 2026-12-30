@@ -1,6 +1,61 @@
 //! Contact, power and tone policy for the operator panel.
-use super::{Appliance, Request, Tone, voice};
-use purifier_profiles::tone::Speaker;
+use super::{Appliance, Request, Tone};
+use purifier_core::Settings;
+
+/// Audible panel events are independent of pitch, strike and decay.
+/// Identify is requested directly in runtime/control.rs and obeys update hold.
+#[derive(Clone, Copy)]
+pub(crate) struct FeedbackPolicy {
+    pub settings: bool,
+    pub contacts: bool,
+    pub startup: bool,
+    pub muted_lock: bool,
+    pub update: bool,
+}
+
+impl FeedbackPolicy {
+    fn transition(
+        self,
+        before: Settings,
+        now: Settings,
+        opened: bool,
+        closed: bool,
+        key: bool,
+    ) -> Option<Tone> {
+        if now.child_lock != before.child_lock && self.muted_lock {
+            return Some(Tone::Lock);
+        }
+        if !now.buzzer {
+            return None;
+        }
+        if self.contacts && opened {
+            return Some(Tone::Open);
+        }
+        if self.contacts && closed {
+            return Some(Tone::Closed);
+        }
+        if !self.settings {
+            return key.then_some(Tone::Key);
+        }
+        if now.power != before.power {
+            Some(if now.power { Tone::Up } else { Tone::Down })
+        } else if now.child_lock != before.child_lock {
+            Some(Tone::Lock)
+        } else if (now.mode, now.fan_level, now.favorite_level, now.brightness)
+            != (
+                before.mode,
+                before.fan_level,
+                before.favorite_level,
+                before.brightness,
+            )
+        {
+            Some(Tone::Key)
+        } else {
+            None
+        }
+    }
+}
+
 impl Appliance {
     /// Protocol-level refusal in addition to the independent hardware cutoff.
     #[must_use]
@@ -44,63 +99,70 @@ impl Appliance {
 
     /// The tone for what has changed since the last pass.
     pub(super) fn tone(&mut self, contacts: u8) -> Option<Tone> {
-        let speaker = Speaker::new(voice(self.io.model()));
+        let policy = self.io.ports().feedback;
         let now = self.ctl.settings();
         let opened = contacts & !self.io.contacts != 0;
         let closed = contacts == 0 && self.io.contacts != 0;
         let update = self.io.link.update_hold();
         let offered = update && !self.io.held_for_update;
         self.io.held_for_update = update;
-        // Smartmi uses the key marker. Elite, 4 and 4 Pro follow setting changes.
         let key = core::mem::take(&mut self.io.key_pressed);
         // An early local press acknowledges input without treating the
         // pending EEPROM read as a power transition.
         if !self.io.settled {
             return (key && now.buzzer && !update).then_some(Tone::Key);
         }
-        let Some(before) = self.io.before.replace(now) else {
-            return now
-                .buzzer
-                .then_some(if now.power { Tone::Up } else { Tone::Down });
+        let before = self.io.before.replace(now);
+        if update {
+            return (offered && now.buzzer && policy.update).then_some(Tone::Update);
+        }
+        match before {
+            Some(before) => policy.transition(before, now, opened, closed, key),
+            None => (policy.startup && now.buzzer).then_some(if now.power {
+                Tone::Up
+            } else {
+                Tone::Down
+            }),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::outputs;
+    use product_inputs::Model;
+    use purifier_profiles::tone::SoundSet;
+
+    #[test]
+    fn changing_the_transducer_cannot_override_mute() {
+        let start = Settings {
+            buzzer: false,
+            child_lock: false,
+            ..Settings::FACTORY
         };
-        if now.child_lock != before.child_lock && speaker.lock_is_loud() {
-            return Some(Tone::Lock);
-        }
-        if !now.buzzer {
-            return None;
-        }
-        let power = now.power != before.power;
-        if offered {
-            Some(Tone::Update)
-        } else if update {
-            None
-        } else if speaker.announces_opening() && opened {
-            Some(Tone::Open)
-        } else if power && speaker.follows_settings() {
-            match (now.power, speaker.announces_opening() && contacts != 0) {
-                (true, _) => Some(Tone::Up),
-                (false, true) => None,
-                (false, false) => Some(Tone::Down),
+        let locked = Settings {
+            child_lock: true,
+            ..start
+        };
+        for model in Model::ALL {
+            let policy = outputs(model).feedback;
+            for set in [
+                SoundSet::Chirp,
+                SoundSet::HighPiezo,
+                SoundSet::Melody,
+                SoundSet::StruckChime,
+                SoundSet::LowPiezo,
+            ] {
+                let played = policy
+                    .transition(start, locked, false, false, true)
+                    .map(|t| t.notes(set));
+                assert_eq!(
+                    played.is_some_and(|notes| !notes.is_empty()),
+                    matches!(model, Model::Mb5 | Model::Vb4)
+                );
+                assert_eq!(policy.transition(start, start, true, false, true), None);
             }
-        } else if opened && !now.power {
-            Some(Tone::Open)
-        } else if closed {
-            Some(Tone::Closed)
-        } else if !speaker.follows_settings() {
-            key.then_some(Tone::Key)
-        } else if now.child_lock != before.child_lock {
-            Some(Tone::Lock)
-        } else if (now.mode, now.fan_level, now.favorite_level, now.brightness)
-            != (
-                before.mode,
-                before.fan_level,
-                before.favorite_level,
-                before.brightness,
-            )
-        {
-            Some(Tone::Key)
-        } else {
-            None
         }
     }
 }

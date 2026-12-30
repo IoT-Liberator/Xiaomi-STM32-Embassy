@@ -8,6 +8,16 @@ an eligible local acknowledgement, decides drive and reports the result. Door
 and stall stops take precedence over a requested speed. A host or panel
 command cannot write the motor timer directly.
 
+The supervisor keeps nominal RPM at one-RPM resolution. An accepted edit
+that produces the same timer output updates the nominal value immediately.
+It leaves the timer running and preserves the 500 ms interval from the
+last physical change. Stops bypass that interval and restart it. The
+[timer comparison](../mcu/crates/purifier-core/src/fan.rs) uses the final
+registers on OLED drives. On 4 Pro and Smartmi, for example, requests of
+1484 and 1488 RPM map to 371 and 372 Hz, yet both yield a period of 336
+ticks. The [driver tests](../mcu/crates/profiles/tests/motor.rs) sweep
+every nominal RPM in each registered drive range.
+
 ## 3C and 4 Lite
 
 The [polling adapter](../mcu/apps/purifier/src/polling/motor.rs) samples
@@ -15,9 +25,13 @@ rising tachometer edges on every pass. The
 [board profile](../mcu/boards/purifier-boards/src/board/profile.rs) supplies
 the pulse count and [motor limits](../mcu/crates/profiles/src/motor.rs).
 Both 3C revisions allow 300–2,200 RPM (75–550 Hz) for direct Favorite requests.
-The 4 Lite uses 420–1,896 RPM (105–474 Hz). A change within one timer step
-keeps the previous clock and does not restart the 500 ms interval
-between running speed changes. Monitoring starts with drive. At 6,001 ms
+The 4 Lite uses 420–1,896 RPM (105–474 Hz). At 1 MHz each whole Hz
+in these ranges gives a distinct rounded period. The polled adapter
+can therefore compare whole-Hz commands and leave the register calculation
+to the [timer writer](../mcu/apps/purifier/src/runtime/segments/registers.rs).
+The [Favorite tests](../mcu/apps/purifier/tests/segmented/controls.rs)
+check 1200 → 1203 → 1204 RPM and the next 500 ms boundary.
+Monitoring starts with drive. At 6,001 ms
 without feedback the first stall latches with no automatic retry.
 
 The [deadline](../mcu/apps/purifier/src/runtime/segments/boot.rs) uses
@@ -35,9 +49,9 @@ decision through `MotorLoop::pass`. Only a completed pass feeds the deadline
 timer, which requests the next pass about 5 ms later. The
 [control task](../mcu/apps/purifier/src/runtime/control.rs) publishes speed
 and auxiliary outputs together through [one atomic request](../mcu/crates/purifier-runtime/src/motor.rs).
-All eight targets use `RpmSupervisor`, which passes
-[`SpeedLimits<Rpm>`](../mcu/crates/purifier-core/src/motor_params.rs)
-to `Supervisor<Rpm>`. Requests, stall thresholds and decisions use the
+All eight targets use `RpmSupervisor` with
+[`SpeedLimits<Rpm>`](../mcu/crates/purifier-core/src/motor_params.rs).
+Requests, stall thresholds and decisions use the
 same unit. Each minimum below is also the stall threshold.
 The [timer profiles](../mcu/crates/profiles/src/motor.rs)
 determine the waveform at the board boundary.
@@ -52,7 +66,7 @@ determine the waveform at the board boundary.
 
 On Elite, 4, 4 Pro and Smartmi the limits come
 from the [Sleep and highest Auto speeds](../mcu/crates/profiles/src/lib.rs).
-All five use a 500 ms minimum interval between running speed changes, 5 s
+All five use a 500 ms minimum interval between running timer changes, 5 s
 of spin-up grace, a 2 s stall window, 10 s of backoff and two retries.
 A healthy run resets the retry counter after 30 s.
 

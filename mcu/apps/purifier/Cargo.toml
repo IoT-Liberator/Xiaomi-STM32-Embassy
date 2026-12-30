@@ -67,6 +67,7 @@ board = ["firmware", "dep:purifier-storage", "dep:cortex-m", "dep:cortex-m-rt", 
 
 [dev-dependencies]
 purifier-storage.workspace = true
+purifier-ui.workspace = true
 
 [build-dependencies]
 purifier-models.workspace = true

@@ -10,7 +10,7 @@ fn a_checkpoint_keeps_the_greater_use_of_the_same_filter() {
     assert_eq!(f.life(), None);
     assert!(!f.read([1; 7], 3600));
     for s in 0..=300 {
-        f.step(s * 1000, true, 0, None, 0);
+        f.step(s * 1000, true, 0, None, 0, &purifier_profiles::VB4);
     }
     assert_eq!(f.use_s(), 3900);
     assert!(f.write_due());
@@ -21,11 +21,18 @@ fn a_checkpoint_keeps_the_greater_use_of_the_same_filter() {
     assert!(!f.write_due());
     // 1.5 and 2 in worse air, nothing while off.
     for s in 301..=310 {
-        f.step(s * 1000, true, if s <= 305 { 3 } else { 5 }, None, 0);
+        f.step(
+            s * 1000,
+            true,
+            if s <= 305 { 3 } else { 5 },
+            None,
+            0,
+            &purifier_profiles::VB4,
+        );
     }
     assert_eq!(f.use_s(), 4000 + 17);
-    f.step(400_000, false, 5, None, 0);
-    f.step(400_500, true, 5, None, 0);
+    f.step(400_000, false, 5, None, 0, &purifier_profiles::VB4);
+    f.step(400_500, true, 5, None, 0, &purifier_profiles::VB4);
     assert_eq!(f.use_s(), 4017);
     // A page gone wrong is not taken over.
     assert!(!f.read([1; 7], u32::MAX));
@@ -38,20 +45,20 @@ fn rereading_the_same_filter_preserves_half_seconds_after_invalidation() {
         let mut f = TagAccount::new(crate::model::outputs(model).filter);
         assert!(!f.read([1; 7], 3600));
         f.describe([7; 16]);
-        f.step(0, true, 3, None, 0);
-        f.step(1000, true, 3, None, 0);
+        f.step(0, true, 3, None, 0, &purifier_profiles::VB4);
+        f.step(1000, true, 3, None, 0, &purifier_profiles::VB4);
         assert_eq!(f.use_s(), 3601);
         assert!(!f.read([1; 7], 3601));
 
         f.forget();
         assert!(!f.known() && !f.missing() && !f.write_due());
         assert!(f.life().is_none() && f.days_left().is_none() && f.tag().is_none());
-        f.step(1100, false, 3, None, 0);
+        f.step(1100, false, 3, None, 0, &purifier_profiles::VB4);
         f.set_hours(0);
         assert!(!f.read([1; 7], 3600));
         assert_eq!(f.tag().unwrap().pages, None);
-        f.step(2000, true, 3, None, 0);
-        f.step(3000, true, 3, None, 0);
+        f.step(2000, true, 3, None, 0, &purifier_profiles::VB4);
+        f.step(3000, true, 3, None, 0, &purifier_profiles::VB4);
         assert_eq!(f.use_s(), 3603, "{model:?}");
 
         f.lost();
@@ -156,7 +163,7 @@ fn a_mirror_is_applied_before_tag_writes_and_never_transfers_a_reset() {
     for model in [Model::Mb3, Model::Meb1, Model::Mb5, Model::Vb4, Model::Za1] {
         let mut app = Appliance::new(model, Default::default(), 0);
         app.restore(None);
-        app.restore_filter_mirror(Some([1; 7]), 7200, 3500, false);
+        app.restore_filter_mirror(Some([1; 7]), 7200, false);
         app.tag_read([1; 7], 3600);
         assert_eq!(app.take_filter_record(), Some((Some([1; 7]), 7200)));
         app.reset_filter();
@@ -223,4 +230,50 @@ fn an_observed_tag_loss_or_swap_revokes_queued_hours_before_control() {
     app.control(2, 0, Feedback::default());
     assert_eq!(app.filter_use(), 5000);
     assert_eq!(app.pending_tag_write(), None);
+}
+
+fn one_window(model: Model, mirrored: bool, demand: u16) -> (u32, u8) {
+    use purifier_core::profile::{AirSample, Rpm};
+    let mut app = Appliance::new(model, Default::default(), 0);
+    app.restore(None);
+    if mirrored {
+        app.restore_filter_mirror(Some([1; 7]), 3600, false);
+    }
+    app.tag_read([1; 7], 3600);
+    let sample = AirSample {
+        pm25: Some(12),
+        coarse: None,
+    };
+    for s in 0..=300 {
+        app.account_filter(s * 1000, 0, Rpm::new(388), sample, Rpm::new(demand));
+        if s < 300 {
+            assert!(app.take_filter_statistics().is_none());
+        }
+    }
+    let stats = app.take_filter_statistics().expect("running window");
+    assert_eq!(
+        (stats.aqi, stats.running_s, app.filter_use()),
+        (12, 300, 3900)
+    );
+    (stats.volume, app.io.filter.life().unwrap().life_pct)
+}
+
+#[test]
+fn the_mirror_does_not_choose_delivery_or_life_rounding() {
+    for mirror in [true, false] {
+        assert_eq!(one_window(Model::Vb4, mirror, 1650), (41, 100));
+        assert_eq!(one_window(Model::Meb1, mirror, 1650), (0, 100));
+    }
+}
+
+#[test]
+fn the_timer_cannot_merge_adjacent_delivery_points() {
+    // At 769 and 770 RPM the command clock is the same. Interpolated
+    // delivery is 107 and 108 m³/h, respectively, before window rounding.
+    assert_eq!(one_window(Model::Mb3, true, 769), (8, 99));
+    assert_eq!(one_window(Model::Mb3, true, 770), (9, 99));
+    assert_eq!(one_window(Model::Mb3, false, 2150), (33, 99));
+    assert_eq!(one_window(Model::Mb3, true, 1000).0, 12);
+    assert_eq!(one_window(Model::Mb3, true, 1632).0, 24);
+    assert_eq!(one_window(Model::Mb3, true, 0).0, 0);
 }

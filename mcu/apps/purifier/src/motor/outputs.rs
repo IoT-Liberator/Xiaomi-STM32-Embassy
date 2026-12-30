@@ -1,7 +1,7 @@
 //! Publication of OLED motor requests and feedback. The interrupt supervisor in
 //! `mod.rs` consumes the request, checks interlocks and applies it to the board.
 //! The applied setpoint, measured RPM and qualified standstill are reported separately.
-use super::{PROFILE, REQUESTS};
+use super::REQUESTS;
 use crate::status;
 use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering::Relaxed};
 use purifier::{Decision, Feedback};
@@ -47,13 +47,13 @@ pub(crate) fn feedback() -> Feedback {
 
 /// The Elite flash receiver masks interrupts. Wait for the motor interrupt
 /// to drop the rail and air treatment before handing the board to the receiver.
-#[cfg(hardware = "meb1")]
+#[cfg(update_receiver = "application")]
 static SUPPLY_OFF: embassy_sync::signal::Signal<
     embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
     (),
 > = embassy_sync::signal::Signal::new();
 
-#[cfg(hardware = "meb1")]
+#[cfg(update_receiver = "application")]
 pub(crate) async fn stop_for_update() {
     REQUESTS.stop_for_update();
     SUPPLY_OFF.wait().await;
@@ -70,14 +70,14 @@ pub(super) fn apply(
         Drive::Stop => None,
     };
     let applied = hardware.apply(requested, door, command.outputs);
-    #[cfg(hardware = "meb1")]
+    #[cfg(update_receiver = "application")]
     if command.update {
         hardware.motor(false, false);
         SUPPLY_OFF.signal(());
     }
     let rpm = match applied {
         Drive::Stop => 0,
-        Drive::Run(rpm) => PROFILE.reported_target(rpm),
+        Drive::Run(rpm) => rpm.get(),
     };
     APPLIED.store(rpm, Relaxed);
     applied

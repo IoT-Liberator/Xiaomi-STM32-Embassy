@@ -1,26 +1,19 @@
-//! Installed firmware version (GET 91:5). Paths are relative to `mcu/`.
+//! Application version (MIIO GET 91:5). Paths are relative to mcu/.
 //!
-//! At startup, `identity` in `apps/purifier/src/runtime/mod.rs` calls
-//! `FwVersion::running`. On 3H it supplies the running slot metadata from
-//! `boards/purifier-boards/src/boot/slot_identity.rs`. `slot_image::signed_version`
-//! in `crates/slot-image/src/lib.rs` checks the MSIG fields and matching
-//! lengths, then supplies all four version fields together. The ESP32 owns signature verification.
+//! Both adapters in apps/purifier/src/miio/mod.rs use FwVersion::running().
+//! The buffered path gets it from runtime/mod.rs through host_link/property_state.rs.
+//! The numeric path reads it on demand. The factory handshake separately uses
+//! the four digits required by its protocol.
 //!
-//! With absent or invalid metadata and on boards whose loader discards the
-//! header, the fallback uses Cargo's `CARGO_PKG_VERSION_*` environment values.
-//! The link-service manifest inherits `workspace.package.version` from
-//! `Cargo.toml`. `xtask/src/cargo.rs` sets `FIRMWARE_BUILD` on the Cargo process
-//! to the first eight hex digits of HEAD when the index and tracked files are
-//! clean. An empty, absent or invalid build value produces build zero.
+//! Cargo supplies the version from workspace.package.version in Cargo.toml.
+//! xtask/src/cargo.rs sets FIRMWARE_BUILD to the first eight hex digits of HEAD
+//! for a clean tracked tree. Missing or invalid input yields build zero.
+//! The transfer header identifies the package to the updater. It cannot change
+//! the version of the compiled application.
 //!
-//! Both paths in `apps/purifier/src/miio/mod.rs` report the same fields.
-//! The buffered reply takes them from `host_link/property_state.rs`. The
-//! numeric adapter calls `running(None)` on demand. The factory handshake
-//! has a separate, four-digit version token.
-//!
-//! `apps/purifier/tests/miio.rs` checks the complete exchange on all eight
-//! profiles. `crates/link-service/tests/service91.rs` covers a matching,
-//! inconsistent and absent header.
+//! apps/purifier/tests/miio.rs checks requests on all eight profiles. The
+//! packed slot test in sim/cortexsim/tests/update/slot_flag.rs also changes
+//! the package metadata and checks 91:4, 91:5 and the handshake.
 
 /// Firmware version, as 91:5 spells it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -50,24 +43,14 @@ impl FwVersion {
         (self.major, self.minor, self.patch, self.build)
     }
 
-    /// 91:5 names the installed version. Only a loader retaining a signed
-    /// header can override the version built into the application.
+    /// Version and source revision compiled into this application.
     #[must_use]
-    pub const fn running(signed: Option<(u16, u16, u16, u32)>) -> Self {
-        const BUILT: FwVersion = FwVersion {
+    pub const fn running() -> Self {
+        Self {
             major: component(env!("CARGO_PKG_VERSION_MAJOR")),
             minor: component(env!("CARGO_PKG_VERSION_MINOR")),
             patch: component(env!("CARGO_PKG_VERSION_PATCH")),
             build: build(option_env!("FIRMWARE_BUILD")),
-        };
-        match signed {
-            Some((major, minor, patch, build)) => Self {
-                major,
-                minor,
-                patch,
-                build,
-            },
-            None => BUILT,
         }
     }
 }

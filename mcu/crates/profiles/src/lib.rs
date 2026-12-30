@@ -5,7 +5,7 @@
 //! for the shared Auto response and the separate factory Sleep curve.
 #![no_std]
 #![forbid(unsafe_code)]
-pub mod calibration;
+mod calibration;
 pub mod motor;
 pub mod segmented;
 pub mod tone;

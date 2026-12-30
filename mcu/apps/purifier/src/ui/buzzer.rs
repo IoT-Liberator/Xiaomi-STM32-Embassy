@@ -5,7 +5,9 @@ use purifier_ui::panel::{BeepRequest, BuzzerRequests};
 static BUZZER: BuzzerRequests = BuzzerRequests::new();
 
 pub fn tone(tone: Tone) {
-    BUZZER.request(BeepRequest::Play(tone.notes(purifier::voice(crate::MODEL))));
+    BUZZER.request(BeepRequest::Play(
+        tone.notes(purifier::sounds(crate::MODEL)),
+    ));
 }
 
 pub fn silence() {

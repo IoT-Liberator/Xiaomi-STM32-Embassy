@@ -10,19 +10,20 @@ pub const KEY_CHIRP_HZ: u16 = 2445;
 pub const KEY_CHIRP_MS: u16 = 100;
 const KEY_CHIRP: &[Note] = &[(KEY_CHIRP_HZ, KEY_CHIRP_MS)];
 
-/// The set of tones of a model.
+/// Waveforms sent to the PWM peripheral. The panel chooses the event and
+/// applies the sound preference before looking up any notes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Voice {
-    /// Xiaomi 3H, a fixed-pitch acknowledgement.
-    ThreeH,
-    /// Xiaomi Elite: a chime, struck once for each note, that dies away by itself.
-    Elite,
-    /// Xiaomi 4, fixed pitch for alerts.
-    Four,
-    /// Xiaomi 4 Pro.
-    Pro,
-    /// Smartmi, silent on host changes.
-    Smartmi,
+pub enum SoundSet {
+    /// A gated, fixed-frequency key acknowledgement.
+    Chirp,
+    /// Separate strike and pitch outputs. Leave time for the natural decay.
+    StruckChime,
+    /// Single pitch for alerts at 3171 Hz.
+    HighPiezo,
+    /// A PWM melody with timed rests.
+    Melody,
+    /// Single pitch for alerts at 2494 Hz.
+    LowPiezo,
 }
 
 /// Why the buzzer sounds.
@@ -47,20 +48,17 @@ pub enum Tone {
 impl Tone {
     /// The notes in order.
     #[must_use]
-    pub const fn notes(self, voice: Voice) -> &'static [Note] {
-        match voice {
-            Voice::ThreeH => match self {
-                Self::Key => KEY_CHIRP,
-                _ => &[],
-            },
-            Voice::Elite => self.elite(),
-            Voice::Four => self.four(),
-            Voice::Pro => self.pro(),
-            Voice::Smartmi => self.smartmi(),
+    pub const fn notes(self, sounds: SoundSet) -> &'static [Note] {
+        match sounds {
+            SoundSet::Chirp => KEY_CHIRP,
+            SoundSet::StruckChime => self.strike(),
+            SoundSet::HighPiezo => self.high_piezo(),
+            SoundSet::Melody => self.melody(),
+            SoundSet::LowPiezo => self.low_piezo(),
         }
     }
 
-    const fn pro(self) -> &'static [Note] {
+    const fn melody(self) -> &'static [Note] {
         match self {
             Self::Key => KEY_CHIRP,
             Self::Closed => &[(1318, 122), (1046, 122)],
@@ -78,7 +76,7 @@ impl Tone {
         }
     }
 
-    const fn four(self) -> &'static [Note] {
+    const fn high_piezo(self) -> &'static [Note] {
         const HZ: u16 = 3171;
         match self {
             Self::Key => KEY_CHIRP,
@@ -90,7 +88,7 @@ impl Tone {
     }
 
     /// The last note of each gets time to die away.
-    const fn elite(self) -> &'static [Note] {
+    const fn strike(self) -> &'static [Note] {
         match self {
             Self::Key => &[(KEY_CHIRP_HZ, 1000)],
             Self::Closed | Self::Lock | Self::Update => &[(2445, 1000)],
@@ -106,7 +104,7 @@ impl Tone {
         }
     }
 
-    const fn smartmi(self) -> &'static [Note] {
+    const fn low_piezo(self) -> &'static [Note] {
         const HZ: u16 = 2494;
         match self {
             Self::Key => KEY_CHIRP,
@@ -114,61 +112,31 @@ impl Tone {
             Self::Open => &[(HZ, 300)],
             Self::Closed => &[(HZ, 100), (0, 50), (HZ, 100)],
             Self::Down => &[(HZ, 200)],
-            Self::Lock | Self::Update => &[],
+            Self::Lock | Self::Update => KEY_CHIRP,
         }
-    }
-}
-
-/// Decides which tone a change of the unit gets.
-#[derive(Clone, Copy, Debug)]
-pub struct Speaker {
-    voice: Voice,
-}
-
-impl Speaker {
-    /// The tones of this model.
-    #[must_use]
-    pub const fn new(voice: Voice) -> Self {
-        Self { voice }
-    }
-    /// The model's set.
-    #[must_use]
-    pub const fn voice(self) -> Voice {
-        self.voice
-    }
-    /// The child lock's tone sounds with sounds switched off.
-    #[must_use]
-    pub const fn lock_is_loud(self) -> bool {
-        matches!(self.voice, Voice::Four | Voice::Pro)
-    }
-    /// Changes of settings sound whoever made them, not only for a key.
-    #[must_use]
-    pub const fn follows_settings(self) -> bool {
-        !matches!(self.voice, Voice::ThreeH | Voice::Smartmi)
-    }
-    /// An open contact has a tone of its own, and the unit that goes off behind it
-    /// none.
-    #[must_use]
-    pub const fn announces_opening(self) -> bool {
-        !matches!(self.voice, Voice::ThreeH | Voice::Pro)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Tone, Voice};
+    use super::{SoundSet, Tone};
 
     #[test]
-    fn oled_acknowledgements_share_the_pitch_and_keep_the_elite_decay() {
-        for voice in [Voice::ThreeH, Voice::Four, Voice::Pro, Voice::Smartmi] {
-            assert_eq!(Tone::Key.notes(voice), &[(2445, 100)]);
+    fn oled_acknowledgements_share_the_pitch_and_keep_the_struck_chime_decay() {
+        for sounds in [
+            SoundSet::Chirp,
+            SoundSet::HighPiezo,
+            SoundSet::Melody,
+            SoundSet::LowPiezo,
+        ] {
+            assert_eq!(Tone::Key.notes(sounds), &[(2445, 100)]);
         }
-        assert_eq!(Tone::Key.notes(Voice::Elite), &[(2445, 1000)]);
+        assert_eq!(Tone::Key.notes(SoundSet::StruckChime), &[(2445, 1000)]);
     }
 
     #[test]
-    fn the_four_and_smartmi_startup_notes_keep_their_own_pitch() {
-        assert_eq!(Tone::Up.notes(Voice::Four), &[(3171, 100)]);
-        assert_eq!(Tone::Up.notes(Voice::Smartmi), &[(2494, 100)]);
+    fn startup_alerts_use_the_selected_pitch() {
+        assert_eq!(Tone::Up.notes(SoundSet::HighPiezo), &[(3171, 100)]);
+        assert_eq!(Tone::Up.notes(SoundSet::LowPiezo), &[(2494, 100)]);
     }
 }

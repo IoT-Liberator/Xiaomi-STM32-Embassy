@@ -24,7 +24,55 @@ pub struct Stored {
     pub favorite_rpm: Option<u16>,
 }
 
-/// A single mode slot encodes the manual level on layouts that store Favorite in RPM.
+/// The owner of a stored Favorite. A raw word must survive even when its
+/// value lies outside the active motor's permitted range.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Favorite {
+    /// Preset index.
+    Level,
+    /// Controller setting in nominal RPM.
+    Rpm,
+    /// Unmodified user-editable calibration word shared with the host.
+    RawRpm,
+}
+
+/// Settings outside the controller's per-field startup merge.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Auxiliary {
+    /// All interactive preferences belong to the controller.
+    None,
+    /// Separate manual level, plasma, sleep override and UV.
+    PlasmaAndUv,
+    /// Ionizer enable.
+    Ionizer,
+    /// Gesture recognition.
+    Gestures,
+}
+
+impl Layout {
+    /// Storage representation, independent of Manual mode encoding.
+    #[must_use]
+    pub const fn favorite(self) -> Favorite {
+        match self.model.hardware() {
+            Hardware::Mb3 => Favorite::RawRpm,
+            Hardware::Mb5 | Hardware::Vb4 => Favorite::Rpm,
+            Hardware::Za1 | Hardware::Meb1 => Favorite::Level,
+        }
+    }
+
+    /// Auxiliary controls restored before accepting commands for them.
+    #[must_use]
+    pub const fn auxiliary(self) -> Auxiliary {
+        match self.model.hardware() {
+            Hardware::Mb3 => Auxiliary::None,
+            Hardware::Meb1 => Auxiliary::PlasmaAndUv,
+            Hardware::Mb5 | Hardware::Vb4 => Auxiliary::Ionizer,
+            Hardware::Za1 => Auxiliary::Gestures,
+        }
+    }
+}
+
+/// A single mode word also encodes the manual level.
 fn compound_mode(model: Model) -> bool {
     matches!(
         model.hardware(),
@@ -85,7 +133,7 @@ impl Stored {
         let speeds = product.speeds;
         let compound = compound_mode(model);
         let favorite = read(slots.favorite)?;
-        if compound {
+        if layout.favorite() != Favorite::Level {
             if let Some(index) = speeds.favorite_index(favorite) {
                 settings.favorite_level = index;
             }
@@ -125,9 +173,9 @@ impl Stored {
                 settings.fan_level = level;
             }
         }
-        match model.hardware() {
-            Hardware::Mb3 => {}
-            Hardware::Meb1 => {
+        match Layout::new(model).auxiliary() {
+            Auxiliary::None => {}
+            Auxiliary::PlasmaAndUv => {
                 if let Some(level @ 1..=3) = read(meb1::MANUAL_LEVEL) {
                     settings.fan_level = level as u8;
                 }
@@ -135,14 +183,14 @@ impl Stored {
                 out.plasma_in_sleep = !flag(meb1::NO_PLASMA_IN_SLEEP, !out.plasma_in_sleep);
                 out.uv = flag(meb1::UV, out.uv);
             }
-            Hardware::Mb5 | Hardware::Vb4 => out.ionizer = flag(mb5_vb4::IONIZER, out.ionizer),
-            Hardware::Za1 => out.gestures = flag(GESTURE_ENABLE, out.gestures),
+            Auxiliary::Ionizer => out.ionizer = flag(mb5_vb4::IONIZER, out.ionizer),
+            Auxiliary::Gestures => out.gestures = flag(GESTURE_ENABLE, out.gestures),
         }
         speeds.accepts(*settings).then_some(out)
     }
 
     fn favorite_value(&self, model: Model) -> Option<u32> {
-        if compound_mode(model) {
+        if Layout::new(model).favorite() != Favorite::Level {
             self.favorite_rpm.map(u32::from)
         } else {
             Some(u32::from(self.settings.favorite_level))
@@ -240,9 +288,9 @@ impl Stored {
                 set(slots.mode, u32::from(code));
             }
         }
-        match model.hardware() {
-            Hardware::Mb3 => {}
-            Hardware::Meb1 => {
+        match Layout::new(model).auxiliary() {
+            Auxiliary::None => {}
+            Auxiliary::PlasmaAndUv => {
                 if next.fan_level != old.fan_level {
                     set(meb1::MANUAL_LEVEL, u32::from(next.fan_level));
                 }
@@ -256,12 +304,12 @@ impl Stored {
                     set(meb1::UV, u32::from(self.uv));
                 }
             }
-            Hardware::Mb5 | Hardware::Vb4 => {
+            Auxiliary::Ionizer => {
                 if self.ionizer != before.ionizer {
                     set(mb5_vb4::IONIZER, u32::from(self.ionizer));
                 }
             }
-            Hardware::Za1 => {
+            Auxiliary::Gestures => {
                 if self.gestures != before.gestures {
                     set(GESTURE_ENABLE, u32::from(self.gestures));
                 }

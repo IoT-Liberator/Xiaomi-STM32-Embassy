@@ -20,6 +20,7 @@ mod slot_flag;
 
 crate::scenarios! { [mb3] {
     slot_flag::the_running_image_is_described_on_service_91,
+    slot_flag::slot_metadata_cannot_change_the_running_version,
     slot_flag::miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets,
     slot_flag::an_update_works_for_a_host_that_never_probed_service_91,
     slot_flag::the_stopped_fan_wakes_the_update_without_more_host_traffic,

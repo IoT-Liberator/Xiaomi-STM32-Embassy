@@ -146,7 +146,7 @@ pub fn auto_uses_fresh_samples_then_the_minute_mean() {
         unit.id,
     );
     assert_eq!(settled[15], Some(reported), "the ramp did not finish");
-    let scale = unit.expected().speed_per_hz;
+    let scale = crate::harness::profile::RPM_PER_HZ;
     assert!(
         (unit.clock() * scale).abs_diff(reported as u32) <= scale,
         "{}: the default curve did not drive the motor at {reported}",

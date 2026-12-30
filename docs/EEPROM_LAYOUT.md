@@ -163,6 +163,18 @@ the country value is 1.
 The [shared OLED writer](../mcu/apps/purifier/src/storage/eeprom.rs) saves changed settings, speed
 values, filter statistics and other mapped values as individual verified
 words. A panel factory reset uses the same path for changed settings.
+The writer wakes on a change and yields 5 ms between fields for other bus
+users. A five-second idle wake checks for unresolved writes. Ordered
+identity and wear updates retain their own readback sequence.
+
+Filter wear accrues only with applied drive. At a running checkpoint the
+active [CADR curve](../mcu/crates/purifier-core/src/profile.rs) interpolates
+the requested nominal RPM before storage rounds to whole cubic metres.
+The powered-time counters use the last applied RPM. Both windows use the
+same interpolation. A missing curve contributes no volume. The presence
+of a UID mirror changes persistence only. The panel profile supplies the
+lifetime and rounding rule, and a mapped lifetime preference can override
+the default hours.
 
 ## Elite, 4, 4 Pro and Smartmi layouts
 

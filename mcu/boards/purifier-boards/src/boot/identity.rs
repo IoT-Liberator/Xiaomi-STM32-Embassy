@@ -1,42 +1,33 @@
 //! Reset reason, chip identity and running-image metadata reported to the host.
-//! The 3H gets its version from its slot header in slot_identity.rs.
 
-/// Power-on reset. The slot loader also treats a brown-out as a fresh start.
-#[cfg(feature = "backup-registers")]
-const POWER: u32 = 1 << 27;
-#[cfg(not(feature = "backup-registers"))]
-pub(super) const POWER: u32 = 1 << 25 | 1 << 27;
+/// Only the reset sources specified by the board clear its startup history.
+pub(super) const POWER: u32 = crate::board::wiring::REFERENCE.hardware().boot().power_mask;
 /// A stalled application is reset by the independent watchdog.
-pub(super) const WATCHDOG_RESET: u32 = 1 << 29;
+pub(super) use purifier_models::boot::WATCHDOG_RESET;
 
 /// Why the controller started, in MIIO 15:6 numbers. Call once per start.
 #[must_use]
 pub fn take_reset_cause() -> u8 {
-    // Pre-init on the backup-register boards consumes the flags and keeps a copy.
-    #[cfg(feature = "backup-registers")]
+    // The reset entry consumes the flags and keeps a copy.
+    #[cfg(loader_entry = "reset")]
     let flags = super::retained_state::reset_flags();
-    #[cfg(not(feature = "backup-registers"))]
+    #[cfg(loader_entry = "call")]
     let flags = {
         let rcc = embassy_stm32::pac::RCC;
         let flags = rcc.csr().read().0;
         rcc.csr().modify(|w| w.set_rmvf(true));
         flags
     };
-    const SOFTWARE: u32 = 1 << 28;
-    const WINDOW_WATCHDOG: u32 = 1 << 30;
-    if flags & (WATCHDOG_RESET | WINDOW_WATCHDOG) != 0 {
-        3
-    } else if flags & POWER == 0 && flags & SOFTWARE != 0 {
-        1
-    } else {
-        0
-    }
+    crate::board::wiring::REFERENCE
+        .hardware()
+        .boot()
+        .reset_cause(flags)
 }
 
 /// The unique ID of the controller, in address order.
 #[must_use]
 pub fn unique_id() -> [u8; 12] {
-    const AT: usize = if cfg!(any(feature = "mb3", feature = "meb1")) {
+    const AT: usize = if cfg!(stm32f4) {
         0x1FFF_7A10
     } else {
         0x1FFF_F7E8
@@ -47,7 +38,7 @@ pub fn unique_id() -> [u8; 12] {
 
 /// Length and CRC-32 of the running application, as its transfer file has them:
 /// the program with its padding, without the file's own checksums.
-#[cfg(feature = "backup-registers")]
+#[cfg(not(slot_image))]
 #[must_use]
 pub fn program(target: purifier_models::Model) -> (u32, u32) {
     unsafe extern "C" {
@@ -74,7 +65,7 @@ pub fn program(target: purifier_models::Model) -> (u32, u32) {
 /// # Safety
 /// Call once after RAM initialization, before driver setup, with interrupts masked.
 pub unsafe fn prepare_runtime() -> u8 {
-    #[cfg(not(feature = "backup-registers"))]
+    #[cfg(loader_entry = "call")]
     {
         // SAFETY: the slot entry still masks interrupts. The runtime has initialized
         // RAM and has yet to initialize any driver.
@@ -84,21 +75,13 @@ pub unsafe fn prepare_runtime() -> u8 {
     take_reset_cause()
 }
 
-/// Version encoded in the signed header, if it is mapped with the running image.
-pub fn installed_version() -> Option<(u16, u16, u16, u32)> {
-    #[cfg(not(feature = "backup-registers"))]
-    return super::slot_identity::running_version();
-    #[cfg(feature = "backup-registers")]
-    None
-}
-
 /// Report the length and CRC through the board's loader contract.
 pub fn installed_image(model: purifier_models::Model) -> Option<(u32, u32)> {
-    #[cfg(not(feature = "backup-registers"))]
+    #[cfg(slot_image)]
     {
         let _ = model;
         super::slot_identity::running_slot()
     }
-    #[cfg(feature = "backup-registers")]
+    #[cfg(not(slot_image))]
     Some(program(model))
 }

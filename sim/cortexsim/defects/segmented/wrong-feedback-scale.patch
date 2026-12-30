@@ -4,8 +4,8 @@ Fails: motor::feedback_window::{board}: incorrect tachometer scale
 
 --- a/mcu/apps/purifier/src/polling/motor.rs
 +++ b/mcu/apps/purifier/src/polling/motor.rs
-@@ -235,3 +235,3 @@
-     let safety = RpmSupervisor::validated(Some(*board.motor_limits));
+@@ -106,3 +106,3 @@
+     let safety = RpmSupervisor::for_timer(Some(*board.motor_limits), TimerResolution::WholeHz);
 -    MotorLoop::start(safety, board.pulses_per_rev, app.motor_latched())
 +    MotorLoop::start(safety, 14, app.motor_latched())
  }

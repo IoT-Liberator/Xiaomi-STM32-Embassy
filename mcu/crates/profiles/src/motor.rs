@@ -3,7 +3,7 @@
 //! use the same request and feedback path in apps/purifier/src/motor/mod.rs.
 mod supply;
 use purifier_core::{
-    fan::RpmTimer,
+    fan::{RpmTimer, TimerResolution},
     motor::{RpmLimits, RpmSupervisor},
     profile::{Rpm, SpeedProfile},
 };
@@ -73,27 +73,27 @@ pub struct MotorProfile {
 }
 
 impl MotorProfile {
+    /// Drive envelope for the selected motor. When the hardware has no
+    /// separate limits, use its unmodified factory speed endpoints.
+    #[must_use]
+    pub fn limits_for(self, speeds: &SpeedProfile) -> Option<RpmLimits> {
+        let limits = self.limits.or_else(|| {
+            let minimum = Rpm::new(speeds.sleep_rpm)?;
+            let maximum = Rpm::new(*speeds.auto_rpm.last()?)?;
+            Some(RpmLimits::for_range(minimum, maximum))
+        })?;
+        limits.validate().ok()?;
+        Some(limits)
+    }
+
     /// Build the same safety authority for host replay and the motor executor.
     /// Missing or invalid limits inhibit drive.
     #[must_use]
     pub fn supervisor(self, speeds: &SpeedProfile) -> RpmSupervisor {
-        if let Some(limits) = self.limits {
-            return RpmSupervisor::validated(Some(limits));
-        }
-        let limits = Rpm::new(speeds.sleep_rpm)
-            .zip(speeds.auto_rpm.last().copied().and_then(Rpm::new))
-            .map(|(low, high)| RpmLimits::for_range(low, high));
-        RpmSupervisor::validated(limits)
-    }
-
-    /// The whole-Hz protocol reports the applied clock in RPM. The other
-    /// contracts retain nominal RPM, including on timers that truncate to Hz.
-    #[must_use]
-    pub fn reported_target(self, applied: Rpm) -> u16 {
-        match self.codec {
-            RpmTimer::WholeHz32 { .. } => applied.whole_hz_rpm(),
-            _ => applied.get(),
-        }
+        RpmSupervisor::for_timer(
+            self.limits_for(speeds),
+            TimerResolution::Registers(self.codec),
+        )
     }
 }
 

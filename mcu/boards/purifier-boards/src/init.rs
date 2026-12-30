@@ -27,7 +27,7 @@ use embassy_stm32::{
 #[inline(never)]
 pub fn init() -> Ports {
     let mut p = wiring::pins(clocks::take());
-    #[cfg(feature = "polled-io")]
+    #[cfg(any(feature = "mb5", feature = "vb4", feature = "meb1", feature = "za1"))]
     let sensor = Output::new(p.sensor, wiring::SENSOR_START, Speed::Low);
     #[cfg(any(feature = "mb5", feature = "vb4", feature = "meb1"))]
     let rail = Output::new(p.rail, wiring::RAIL_START, Speed::Low);
@@ -55,17 +55,10 @@ pub fn init() -> Ports {
     #[cfg(any(feature = "meb1", feature = "za1", feature = "mb3"))]
     let lid = None;
     let key = Line::new_blocking(p.key, p.key_irq, wiring::KEY_PULL, wiring::KEY_EDGE);
-    #[cfg(feature = "polled-io")]
-    let other_keys = [
-        #[cfg(not(feature = "meb1"))]
-        Some(embassy_stm32::gpio::Input::new(p.key2, wiring::KEY_PULL)),
-        #[cfg(feature = "meb1")]
-        None,
-        #[cfg(any(feature = "mb5", feature = "vb4"))]
-        Some(embassy_stm32::gpio::Input::new(p.key3, wiring::KEY_PULL)),
-        #[cfg(any(feature = "meb1", feature = "za1"))]
-        None,
-    ];
+    #[cfg(any(feature = "mb5", feature = "vb4", feature = "za1"))]
+    let key2 = embassy_stm32::gpio::Input::new(p.key2, wiring::KEY_PULL);
+    #[cfg(any(feature = "mb5", feature = "vb4"))]
+    let key3 = embassy_stm32::gpio::Input::new(p.key3, wiring::KEY_PULL);
 
     let storage = i2c::configure!(p.storage, p.storage_scl, p.storage_sda, wiring::STORAGE_HZ);
     #[cfg(any(feature = "meb1", feature = "za1"))]
@@ -84,7 +77,7 @@ pub fn init() -> Ports {
         (sensor, [aux, idle], reset)
     };
     let oled_rst = Output::new(p.oled_rst, Level::Low, Speed::Low);
-    #[cfg(feature = "polled-io")]
+    #[cfg(any(feature = "mb5", feature = "vb4", feature = "meb1", feature = "za1"))]
     let rfid_rst = Output::new(p.rfid_rst, wiring::RFID_RESET_START, Speed::Low);
     let oled = Oled {
         reset: oled_rst,
@@ -100,8 +93,7 @@ pub fn init() -> Ports {
         ),
     };
 
-    // 3H queues whole MIIO frames and the particle sensor identity request.
-    const HOST: usize = if cfg!(feature = "mb3") { 1024 } else { 512 };
+    const HOST: usize = wiring::HOST_BUFFER;
     const PM_TX: usize = 64;
     let (mi_tx, mi_rx) =
         cortex_m::singleton!(: ([u8;HOST],[u8;HOST]) = ([0;HOST],[0;HOST])).unwrap();
@@ -144,7 +136,7 @@ pub fn init() -> Ports {
 
     #[cfg(any(feature = "vb4", feature = "za1"))]
     io::retime();
-    #[cfg(feature = "polled-io")]
+    #[cfg(any(feature = "meb1", not(stm32f4)))]
     io::finish_pins();
     let storage = storage.activate();
     let motor = Some(Motor {
@@ -162,7 +154,7 @@ pub fn init() -> Ports {
         lid,
     });
 
-    #[cfg(feature = "polled-io")]
+    #[cfg(feature = "note-sequencer")]
     buzzer::init();
     let (pm_tx, pm_rx) = pm.split();
     Ports {
@@ -180,33 +172,40 @@ pub fn init() -> Ports {
         speaker: Some(Speaker {
             #[cfg(feature = "vb4")]
             enable: buzzer_enable,
-            #[cfg(feature = "mb3")]
+            #[cfg(not(feature = "note-sequencer"))]
             gate: buzzer::Buzzer::new(p.buzzer_timer, p.buzzer),
         }),
-        #[cfg(feature = "polled-io")]
-        light: lights::Light::new(),
-        #[cfg(feature = "polled-io")]
         _reserved: p.reserved,
-        keys: Some(crate::resources::KeyInputs {
-            #[cfg(feature = "mb3")]
+        #[cfg(feature = "mb3")]
+        keys: Some(KeyInputs {
             touch_i2c: touch.activate(),
-            #[cfg(feature = "mb3")]
             touch_irq: TouchInput(key),
-            #[cfg(feature = "mb3")]
             button: embassy_stm32::gpio::Input::new(p.rear_button, embassy_stm32::gpio::Pull::None),
-            #[cfg(feature = "polled-io")]
+        }),
+        #[cfg(feature = "meb1")]
+        keys: Some(KeyInputs {
             key,
-            #[cfg(feature = "polled-io")]
-            other_keys,
-            #[cfg(feature = "za1")]
+            other_keys: [None, None],
+        }),
+        #[cfg(any(feature = "mb5", feature = "vb4"))]
+        keys: Some(KeyInputs {
+            key,
+            other_keys: [Some(key2), Some(key3)],
+        }),
+        #[cfg(feature = "za1")]
+        keys: Some(KeyInputs {
+            key,
+            other_keys: [Some(key2), None],
             gestures,
         }),
         #[cfg(feature = "mb3")]
         _idle_high: idle_high,
-        #[cfg(feature = "mb3")]
-        aqi_leds: lights::AqiLeds::new(
-            (p.red_timer, p.green_timer, p.orange_timer),
-            (p.green, p.orange, p.red),
+        light: lights::Light::new(
+            #[cfg(feature = "mb3")]
+            lights::Channels {
+                _timers: (p.red_timer, p.green_timer, p.orange_timer),
+                _pins: (p.green, p.orange, p.red),
+            },
         ),
     }
 }

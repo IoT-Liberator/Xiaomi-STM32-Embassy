@@ -20,7 +20,7 @@ pub use curve::{CurveRecord, CurveSlot};
 mod line;
 pub mod profile;
 mod progress;
-mod properties_3h;
+mod properties_v17;
 pub mod range;
 mod request;
 mod result_code;
@@ -37,9 +37,10 @@ pub use request::{NetState, PendingRequest, PropertyWrite, WrittenValue};
 pub use result_code::code;
 pub use service91::{
     AIR_POLICY, CURVE_FIELDS, EXTENSION_SERVICE, EXTENSION_VERSION, FIRMWARE_VERSION_PIID,
-    LastStop, PARTICLE_REPORT_IDS, Service91, capabilities, service91_listed, service91_writable,
+    LastStop, PARTICLE_REPORT_IDS, ParticleWords, Service91, capabilities, service91_listed,
+    service91_writable,
 };
-pub use state::{DeviceState, Values3h};
+pub use state::{DeviceState, V17Values};
 pub use wire_value::{Service91Identity, quoted_hex};
 
 /// Bytes of text before the CR. Same limit as in the ESP32 firmware.

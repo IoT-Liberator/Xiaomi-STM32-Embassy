@@ -8,16 +8,20 @@ publish.workspace = true
 
 [features]
 default = []
-meb1 = ["ports", "polled-io", "backup-registers", "embassy-stm32/stm32f412re"]
-mb5 = ["ports", "polled-io", "backup-registers", "embassy-stm32/stm32f103rc"]
-vb4 = ["ports", "polled-io", "backup-registers", "embassy-stm32/stm32f103rc"]
-za1 = ["ports", "polled-io", "backup-registers", "embassy-stm32/stm32f103re"]
+# Each board picks a chip and a free timebase. The fan owns TIM5 on mb3.
+meb1 = ["ports", "note-sequencer", "embassy-stm32/stm32f412re", "embassy-stm32/time-driver-tim5"]
+mb5 = ["ports", "note-sequencer", "embassy-stm32/stm32f103rc", "embassy-stm32/time-driver-tim5"]
+vb4 = ["ports", "note-sequencer", "embassy-stm32/stm32f103rc", "embassy-stm32/time-driver-tim5"]
+za1 = ["ports", "note-sequencer", "embassy-stm32/stm32f103re", "embassy-stm32/time-driver-tim5", "dep:embedded-io"]
 mb3 = ["ports", "embassy-stm32/stm32f412re", "embassy-stm32/time-driver-tim2"]
+# Only the PWM note driver needs an interrupt and a pin routed before start.
+note-sequencer = []
 ports = ["hal", "oled", "dep:defmt"]
 oled = ["dep:display-core", "dep:drv-ssd1327", "dep:drv-ssd1320"]
-backup-registers = []
-polled-io = ["embassy-stm32/time-driver-tim5", "dep:embedded-io"]
 hal = ["dep:embassy-sync", "dep:embassy-executor", "dep:display-core", "dep:embassy-stm32", "dep:embassy-time", "dep:cortex-m", "dep:critical-section", "dep:drv-i2c-v1"]
+
+[build-dependencies]
+purifier-models.workspace = true
 
 [dependencies]
 defmt = { workspace = true, optional = true }

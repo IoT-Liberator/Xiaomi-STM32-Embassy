@@ -33,7 +33,7 @@ pub fn view() -> DeviceState {
         motor_set_rpm: Some(388),
         door_open: false,
         model_state: miio_device::profile::ModelState::default(),
-        values_3h: miio_device::Values3h::default(),
+        v17: miio_device::V17Values::default(),
         service91: miio_device::Service91::default(),
     }
 }

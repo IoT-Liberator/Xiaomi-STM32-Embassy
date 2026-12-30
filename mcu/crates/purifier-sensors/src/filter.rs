@@ -118,8 +118,8 @@ impl<const EVERY: u32> Accounting<EVERY> {
         &mut self,
         weight: Option<u32>,
         pm25: Option<u16>,
-        requested_rpm: u32,
-        volume: impl FnOnce(u32, u32) -> u32,
+        requested_rpm: u16,
+        volume: impl FnOnce(u32, u16) -> u32,
     ) -> Option<Statistics> {
         if !self.charge(weight?) {
             return None;

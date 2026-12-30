@@ -7,7 +7,7 @@ use purifier_core::{
     Door, Drive, Instant, StallState,
     motor::{RpmSupervisor, Safety},
 };
-use purifier_core::{Mode, Settings, fan::TimerCodec, profile::Rpm};
+use purifier_core::{Mode, Settings, profile::Rpm};
 use std::ops::{Deref, DerefMut};
 
 // Drive the same two production state machines synchronously for replay.

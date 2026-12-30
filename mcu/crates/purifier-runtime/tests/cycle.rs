@@ -7,9 +7,9 @@ fn setup() -> (BufferedInputs, Controller, HostLink) {
     let ctl = Controller::new(
         purifier_core::Settings {
             power: true,
-            ..purifier_boards::boot_settings()
+            ..purifier_core::Settings::FACTORY
         },
-        purifier_profiles::calibration::calibrated_speeds([390, 770, 1300, 1600, 1900, 2150]),
+        purifier_profiles::wire::MB3.calibrated_speeds([390, 770, 1300, 1600, 1900, 2150]),
     );
     (
         BufferedInputs::new(
@@ -135,7 +135,7 @@ fn each_model_sleeps_at_its_own_speed_and_the_coarse_index_expires_alone() {
     use purifier_core::{Mode, profile::Rpm};
     use purifier_profiles::wire::{MB5, MEB1, VB4, ZA1};
     for (product, sleep) in [(&MEB1, 470), (&MB5, 450), (&VB4, 490), (&ZA1, 420)] {
-        let mut initial = purifier_boards::boot_settings();
+        let mut initial = purifier_core::Settings::FACTORY;
         initial.mode = Mode::Sleep;
         initial.power = true;
         let mut link = HostLink::new(Identity::default(), 0, product.model);
@@ -168,11 +168,7 @@ fn each_model_sleeps_at_its_own_speed_and_the_coarse_index_expires_alone() {
 
 #[test]
 fn the_3h_calibration_and_profile_produce_the_same_timer_values() {
-    use purifier_core::{
-        Mode,
-        fan::{Divider, TimerCodec},
-        profile::Rpm,
-    };
+    use purifier_core::{Mode, fan::Divider, profile::Rpm};
     use purifier_runtime::CurveRun;
     let manual = [192, 400, 475]
         .into_iter()
@@ -267,7 +263,7 @@ fn auto_uses_fresh_pm_during_warmup_then_uses_the_mean_and_recovers_after_silenc
         Settings {
             power: true,
             mode: Mode::Auto,
-            ..purifier_boards::boot_settings()
+            ..purifier_core::Settings::FACTORY
         },
         MEB1.speeds,
     )
@@ -350,7 +346,7 @@ fn a_new_fine_only_frame_drops_the_coarse_floor_immediately() {
         Settings {
             power: true,
             mode: Mode::Auto,
-            ..purifier_boards::boot_settings()
+            ..purifier_core::Settings::FACTORY
         },
         VB4.speeds,
     )
@@ -391,7 +387,7 @@ fn the_same_fine_measurement_has_the_same_indicator_on_every_oled_product() {
 
     let settings = purifier_core::Settings {
         power: true,
-        ..purifier_boards::boot_settings()
+        ..purifier_core::Settings::FACTORY
     };
     for (pm, band, led) in [
         (0, 0, 0),

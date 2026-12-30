@@ -16,12 +16,12 @@ static FILTER: CriticalSectionMutex<core::cell::Cell<FilterRequest>> =
         used: None,
     }));
 
-/// Weighted seconds and maximum hours from the recognised boot image.
-pub fn filter_seed() -> Option<(u32, u32)> {
+/// Weighted seconds from the recognised boot image.
+pub fn filter_seed() -> Option<u32> {
     if !MIRROR {
         return None;
     }
-    Some((v17_value(Cell::FILTER_USE)?, v17_value(Cell::FILTER_MAX)?))
+    v17_value(Cell::FILTER_USE)
 }
 
 /// Identity of the running account, or the state recovered at boot.

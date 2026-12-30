@@ -13,17 +13,32 @@ use miio_device::profile::{
 use miio_device::profile::{Field::ModelSpecific, ModelProperty};
 use purifier_core::profile::SpeedProfile;
 
-/// Wire and controller data selected as one unit.
+/// Independent radio, drive and controller contracts selected at registration.
+/// See `calibration.rs` for the conversion of per-unit speeds to drive demand.
 pub struct Product {
     /// Key shared with the board and transfer format.
     pub model: crate::Model,
     /// Stock UART dialect.
     pub wire: Profile,
+    /// Electrical drive and safety envelope, independent of wire units.
+    pub motor: crate::motor::MotorProfile,
     /// Nominal controller speeds.
     pub speeds: &'static SpeedProfile,
 }
 
 impl Product {
+    /// MIIO 10:9 reports a whole-Hz command converted back to nominal RPM.
+    /// Mapped target fields preserve the accepted RPM even when a timer
+    /// truncates it. Neither encoding changes controller feedback.
+    #[must_use]
+    pub fn reported_target(&self, rpm: u16) -> u16 {
+        use purifier_core::profile::Rpm;
+        match self.wire.dialect {
+            Dialect::V17 => Rpm::new(rpm).map_or(0, Rpm::whole_hz_rpm),
+            Dialect::Mapped => rpm,
+        }
+    }
+
     /// Factory air-band properties. Only the original 13:8 encoding uses
     /// narrower middle bins. Neither field participates in motor control.
     #[must_use]
@@ -56,6 +71,7 @@ impl Product {
 /// Wire and factory settings of the 3H.
 pub static MB3: Product = Product {
     model: crate::Model::Mb3,
+    motor: crate::motor::MB3,
     wire: Profile {
         controls: controls(&crate::MB3, false),
         ..miio_device::profile::MB3
@@ -230,6 +246,7 @@ const fn mapped(
 /// Xiaomi Elite.
 pub static MEB1: Product = Product {
     model: crate::Model::Meb1,
+    motor: crate::motor::MEB1,
     wire: Profile {
         unreported: ELITE_QUIET,
         h44_min: 1,
@@ -258,6 +275,7 @@ pub static MEB1: Product = Product {
 /// Xiaomi 4.
 pub static MB5: Product = Product {
     model: crate::Model::Mb5,
+    motor: crate::motor::MB5,
     wire: Profile {
         unreported: FOUR_QUIET,
         filter_days_limit: Some(crate::FILTER_HOURS_MB5_VB4 / 24),
@@ -277,6 +295,7 @@ pub static MB5: Product = Product {
 /// Xiaomi 4 Pro. Both favorite indices address the same controller field.
 pub static VB4: Product = Product {
     model: crate::Model::Vb4,
+    motor: crate::motor::VB4,
     wire: Profile {
         unreported: PRO_QUIET,
         filter_days_limit: Some(crate::FILTER_HOURS_MB5_VB4 / 24),
@@ -296,6 +315,7 @@ pub static VB4: Product = Product {
 /// Smartmi. This product exposes neither Manual nor a preset level.
 pub static ZA1: Product = Product {
     model: crate::Model::Za1,
+    motor: crate::motor::ZA1,
     wire: Profile {
         model: "zhimi.airpurifier.za1",
         startup: VersionFirst {

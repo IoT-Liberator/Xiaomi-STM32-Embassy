@@ -1,11 +1,62 @@
 //! The same MIIO queries enter both application adapters in src/miio/mod.rs.
-//! Slot metadata selection is covered in mcu/crates/link-service/tests/service91.rs.
+//! A contradictory slot header is exercised in sim/cortexsim/tests/update/slot_flag.rs.
 #[path = "support/numeric_radio.rs"]
 mod numeric_radio;
 #[path = "support/radio.rs"]
 mod radio;
+#[path = "miio/service91.rs"]
+mod service91;
 
 use purifier_boards::{MB4, MB4A, RMB1};
+
+/// Private extensions keep one error vocabulary independent of the factory
+/// property map. An H43 provides PM2.5 but none of the optional words.
+#[test]
+fn service_91_distinguishes_unassigned_missing_and_non_numeric_properties() {
+    let queries = [
+        ("get_properties 91 22 91 62", "91 22 -4001 91 62 -4001"),
+        ("set_properties 91 22 0", "91 22 -4003"),
+        ("get_properties 91 1", "91 1 0 1"),
+        (
+            "get_properties 91 10 91 11 91 12 91 15",
+            "91 10 -4004 91 11 -4004 91 12 -4004 91 15 -4004",
+        ),
+        (
+            "get_properties 91 16 91 17 91 60",
+            "91 16 -4004 91 17 -4004 91 60 0 2",
+        ),
+        ("range_get 91 62 91 10 0", "91 62 -4004"),
+        ("range_get 91 62 91 11 0", "91 62 -4004"),
+        ("range_get 91 62 91 12 0", "91 62 -4004"),
+        ("range_get 91 62 91 15 0", "91 62 -4004"),
+        ("range_get 91 62 91 16 0", "91 62 -4003"),
+        ("range_get 91 62 91 17 0", "91 62 -4003"),
+        ("range_get 91 62 91 60 0", "91 62 -4003"),
+        ("range_get 91 62 91 11 1", "91 62 -4003"),
+        (
+            "range_get 91 62 91 21 1",
+            r#"91 62 0 "1,91,21,1,0,600,1,0""#,
+        ),
+    ];
+    for model in radio::OLED {
+        let mut host = radio::Radio::new(model);
+        host.snap.pm25 = Some(12);
+        host.snap.particles.kind = Some(0x43);
+        for (command, expected) in queries {
+            assert_eq!(
+                host.request(command),
+                format!("result {expected}\r"),
+                "{model:?}: {command}"
+            );
+        }
+    }
+    for board in [&MB4, &MB4A, &RMB1] {
+        let mut host = numeric_radio::Peer::new(board);
+        for (command, expected) in queries {
+            host.ask(command, expected);
+        }
+    }
+}
 
 #[test]
 fn installed_version_is_readable_before_and_after_the_service_91_probe() {
@@ -31,29 +82,42 @@ fn installed_version_is_readable_before_and_after_the_service_91_probe() {
     }
 }
 
-/// The wire advertises the 10:x settings, the layout owns their words,
-/// and the motor profile supplies the calibrated drive envelope.
+/// A v17 radio needs storage for its words. Per-unit level calibration is
+/// selected separately and must respect the registered motor's envelope.
 #[test]
 fn registered_settings_have_a_matching_layout_and_motor_adapter() {
     use miio_device::profile::Dialect;
-    use purifier_storage::layout::Layout;
+    use purifier_storage::layout::{Layout, mb3::Cell};
 
     for model in product_inputs::Model::ALL {
         let product = purifier::product(model);
-        let settings = Layout::new(model).has_v17_settings();
-        assert_eq!(product.wire.dialect == Dialect::V17, settings, "{model:?}");
-        assert_eq!(product.speeds.per_unit_calibration, settings, "{model:?}");
-        if settings {
+        if product.wire.dialect == Dialect::V17 {
+            let layout = Layout::new(model);
+            assert!(layout.v17_slot(Cell::FAVORITE_SPEED).is_some(), "{model:?}");
+            for i in 0..6 {
+                assert!(
+                    layout.v17_slot(Cell::level_speed(i)).is_some(),
+                    "{model:?} {i}"
+                );
+            }
+        }
+        if product.speeds.per_unit_calibration {
             let limits = purifier::motor(model)
-                .limits
+                .limits_for(product.speeds)
                 .expect("calibrated drive envelope");
-            let speeds = purifier_profiles::calibration::calibrated_speeds([
-                300, 771, 1300, 1600, 1900, 2200,
-            ])
-            .unwrap();
-            assert_eq!(speeds.sleep_rpm, limits.minimum.get());
-            assert_eq!(speeds.auto_rpm[5], limits.maximum.get());
-            assert_eq!(speeds.manual_rpm, Some([771, 1600, 1900]));
+            let speeds = product
+                .calibrated_speeds([300, 771, 1300, 1600, 1900, 2200])
+                .unwrap();
+            let clamp = |rpm: u16| rpm.clamp(limits.minimum.get(), limits.maximum.get());
+            assert_eq!(speeds.sleep_rpm, clamp(300));
+            assert_eq!(speeds.auto_rpm[5], clamp(2200));
+            assert_eq!(
+                speeds.manual_rpm,
+                product
+                    .speeds
+                    .manual_rpm
+                    .map(|_| [771, 1600, 1900].map(clamp))
+            );
         }
     }
 }

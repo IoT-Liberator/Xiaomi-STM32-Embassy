@@ -91,7 +91,7 @@ pub fn header_0x42_readings_are_corrected_over_the_whole_range() {
 pub fn auto_uses_the_corrected_pm25_on_startup() {
     let mut s = slot_with_host();
     // H42 sends 63 and the calibrated reading is 39. At 39 the common
-    // curve is one fifth of the way from 340 to 376 Hz.
+    // curve is one fifth of the way from 1363 to 1506 RPM.
     s.b.set_pm25(63);
     s.establish();
     wait_for_air(&mut s, 39, 2500, "missing corrected reading");

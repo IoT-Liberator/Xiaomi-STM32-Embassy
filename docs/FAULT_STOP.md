@@ -35,7 +35,7 @@ and the [boot and restart policy](../mcu/crates/purifier-core/src/boot.rs).
 
 ## Elite, 4, 4 Pro and Smartmi
 
-The four share the [start code](../mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs). The
+The four share the [start code](../mcu/boards/purifier-boards/src/boot/reset_entry.rs). The
 record is in backup data registers 9 and 10, the count of late stops in 11 and the
 notes in 7, 8, 12 and 13. Register 14 retains the motor fault latch. They survive a reset whatever the loader does with RAM. The
 original firmware of the 4 Pro uses registers 1 and 2. A power cycle starts a new
@@ -47,7 +47,7 @@ count.
   During normal operation the [health task](../mcu/apps/purifier/src/health.rs)
   feeds the watchdog when it sees supervisor progress. Startup, update and
   the stopped state have their own feeds.
-- The [reset entry](../mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs)
+- The [reset entry](../mcu/boards/purifier-boards/src/boot/reset_entry.rs)
   begins with `cpsid i` and branches directly to the Rust runtime. The
   [linker](../mcu/apps/purifier/build.rs) routes the vector and ELF entry
   through the same instruction. The runtime selects its own stack and vector

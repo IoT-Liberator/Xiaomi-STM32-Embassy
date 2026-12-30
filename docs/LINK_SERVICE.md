@@ -186,12 +186,12 @@ They exercise a slow transmitter. They do not establish that the 32-entry
 key queue can absorb an arbitrary burst.
 
 The curve, ramp and motor supervisor use nominal RPM on all profiles.
-The [v17 wire encoder](../mcu/crates/link-service/src/curve_state.rs)
-reports the 3H curve target and ramp in whole fan-clock Hz.
+The [curve record](../mcu/crates/link-service/src/curve_state.rs)
+keeps that precision in both target and ramp on the wire.
 
-`FwVersion::running` reports the version retained in a signed header on the 3H
-when available. Otherwise the application reports the workspace version and
-the build number provided by the packaging tool.
+`FwVersion::running` supplies the workspace version and build identifier compiled
+into the application on every profile. The [slot metadata test](../sim/cortexsim/tests/update/slot_flag.rs)
+checks that a different package version cannot override `91:5`.
 
 ## MCU update hold
 

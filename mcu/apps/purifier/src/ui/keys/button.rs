@@ -7,11 +7,11 @@ use purifier_ui::panel::KeyInput;
 
 #[embassy_executor::task]
 pub(super) async fn button_task(pin: Input<'static>) {
-    let mut button = KeyInput::new(purifier_ui::keys::Key::Back, purifier_boards::BUTTON);
+    let mut button = KeyInput::new(purifier_ui::keys::Key::Back, purifier_boards::keys::BUTTON);
     loop {
         purifier_boards::retained_state::note_step(purifier_core::boot::step::KEYS);
         let now_ms = embassy_time::Instant::now().as_millis();
-        let pressed = pin.is_low() == purifier_boards::BUTTON_ACTIVE_LOW;
+        let pressed = pin.is_low() == purifier_boards::keys::BUTTON_ACTIVE_LOW;
         let (edge, press) = button.sample(now_ms, pressed);
         if let Some(edge) = edge {
             super::edge(edge).await;
@@ -25,6 +25,6 @@ pub(super) async fn button_task(pin: Input<'static>) {
             Some(Press::Long) => defmt::info!("button: long"),
             None => {}
         }
-        Timer::after(Duration::from_millis(purifier_boards::BUTTON_POLL_MS)).await;
+        Timer::after(Duration::from_millis(purifier_boards::keys::BUTTON_POLL_MS)).await;
     }
 }

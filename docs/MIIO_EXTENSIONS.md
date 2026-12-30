@@ -1,96 +1,87 @@
 # MIIO extensions
 
-The MCU and a compatible host use ordinary MIIO lines for pairing, identify,
-diagnostics, additional sensor readings and conditional controls. **Service 91**
-is available on [all eight profiles](PURIFIER_PROFILES.md). The five OLED
-profiles use the table below. The three segment panel profiles offer a
-[smaller set of properties](#segment-panel-profiles).
-Which values are available depends on the application, the installed
-sensor and the current readings. Read the capabilities after [probing](#2-probe-and-reconnect).
+**Service 91** lets a compatible host inspect the MCU, read local sensors,
+operate the panel and supply external observations. [Probe the service](#2-probe-and-reconnect)
+on each connection, then read the [capability mask](#capability-bits).
+The installed sensors and current readings determine which values are available.
 
 See [the UART session](LINK_SERVICE.md) for line framing and timing,
-[standard properties](MIIO_PARITY.md) for each product's normal controls and
+[standard properties](MIIO_PARITY.md) for factory controls and
 [the OLED gallery](UI_GALLERY.md) for the corresponding screens.
 
 ## Applicability
 
-The table lists the [application](../mcu/apps/purifier/) features by OLED board. **R** means GET, **W** means SET and **N** means change notification
-to an extended host. A dash means the application supplies no value or action.
-Properties and events have separate namespaces.
+The [eight profiles](PURIFIER_PROFILES.md) share one extension vocabulary.
+The matrix lists the base mask with curves available, before adding live
+sensor flags. Slots count external sources in addition to the local sensor.
+The [synthetic radio tests](../mcu/apps/purifier/tests/miio/service91.rs)
+exercise both application adapters on every row.
 
-| Extension | Access | 3H (mb3) | Elite (meb1) | 4 (mb5) | 4 Pro (vb4) | Smartmi (za1) | Effect or condition |
-|---|---|---|---|---|---|---|---|
-| `91:1` version | R | 1 | 1 | 1 | 1 | 1 | Arms unsolicited service 91 traffic |
-| `91:2` capabilities | R | Dynamic | Dynamic | Dynamic | Dynamic | Dynamic | [Bit mask](#capability-bits) at the current snapshot |
-| `91:3` faults | R N | Bits 0–3, 5 | Bits 0–3, 5 | Bits 0–3, 5 | Bits 0–3, 5 | Bits 0–3, 5 | [Motor, sensors and storage](#faults-and-identity) |
-| `91:4` running image | R | Plausible slot header | Yes | Yes | Yes | Yes | Running length and CRC-32 |
-| `91:5` firmware | R | Image or package | Package | Package | Package | Package | Full MCU version and build |
-| `91:6` MCU ID | R | Yes | Yes | Yes | Yes | Yes | Hardware identifier, separate from the sensor serial |
-| `91:7` last stop | R | Yes | Yes | Yes | Yes | Yes | [How the previous run ended](#last-stop) |
-| `91:10` PM1.0 | R N | H42, H44 | H42, H44 | H42, H44 | H42, H44 | H42, H44 | [Word 0](#particle-readings), legacy interpretation on H44 |
-| `91:11` PM10 | R N | H42, H44 | H42, H44 | H42, H44 | H42, H44 | H42, H44 | [Word 2](#particle-readings), legacy interpretation on H44 |
-| `91:12` sensor fan | R | H42 | H42 | H42 | H42 | H42 | Raw speed word of the particle sensor's internal fan |
-| `91:13` sensor serial | R | H43 | H43 | H43 | H43 | H43 | Requires a successful sensor identity reply |
-| `91:14` sensor kind | R | Yes | Yes | Yes | Yes | Yes | `"H42"`, `"H43"` or `"H44"` |
-| `91:15` coarse index | R | H44 | H44 | H44 | H44 | H44 | Unitless, 1…100, fresh frames only |
-| `91:16` native TVOC | R | — | Optional | — | — | If supported | Local sensor output in ppb |
-| `91:17` estimated TVOC | R | — | Optional | — | — | Index fallback | [Local response equivalent](#local-gas-readings) in ppb |
-| `91:20` pairing code | W | Both pages | Both pages | Both pages | Both pages | QR page only | [QR and manual digits](#4-pairing-and-window-timer) on the OLED |
-| `91:20` window only | W | Yes | Yes | Yes | Yes | Yes | Main-screen countdown without disclosing a code |
-| `91:21` identify | W | Blink and chirp | Blink and tone | Blink and tone | Blink and tone | Blink and tone | [Visual identification](#4a-identify) for up to 600 s |
-| `91:30` curve state | R N | Yes | Yes | Yes | Yes | Yes | Includes the generation, also before the curve is in use |
-| `91:31` set curve | W | Yes | Yes | Yes | Yes | Yes | Replace one Auto or Sleep curve in RAM |
-| `91:32` conditional mode | W | Yes | Yes | Yes | Yes | Yes | Match generation, curve revision and starting state |
-| `91:33` conditional settings | W | Yes | Yes | Yes | Yes | No Manual | [Generation required](#5-curves-and-conditional-settings) |
-| `91:40–46` particle diagnostics | R or W | Yes | Yes | Yes | Yes | Yes | [Capture and status](PARTICLE_DIAGNOSTICS.md), active operations require a separate local grant |
-| `91:50–59` cooperative Auto | R or W | Yes | Yes | Yes | Yes | Yes | [Private companion queue](EXTERNAL_AIR.md), explicit session and opt-in |
-| `91:60` Auto policy revision | R | Yes | Yes | Yes | Yes | Yes | [Revision 2](EXTERNAL_AIR.md#ownership-and-negotiation), independent of the wire version |
-| `event_occured 91 1` | Event | Both keys or back | Two keys or rear | Two keys or rear | Two keys or rear | Two keys | Ask the extended host to open commissioning |
-| `91:62` via `range_get` | R | Yes | Yes | Yes | Yes | Yes | [Numeric domains](#numeric-domains) |
-| Wider PM2.5 after probe | R N | `3:6` to 1000 | — | — | — | — | Only 3H changes its existing wire limit |
-| `MIIO_net_change updating <percent>` | Host message | OLED and LED | OLED | OLED | OLED | OLED | Host update progress, independent of service 91 |
+| Product | Board | Base mask | Slots | Image CRC source | Local gas | Panel |
+|---|---|---:|---:|---|---|---|
+| 3H | mb3 | 995 | 8 | Valid slot header | — | OLED |
+| Elite | meb1 | 995 | 8 | Application | Optional | OLED |
+| 4 | mb5 | 995 | 8 | Application | — | OLED |
+| 4 Pro | vb4 | 995 | 8 | Application | — | OLED |
+| Smartmi | za1 | 995 | 8 | Application | Index or native if supplied | OLED |
+| 3C | mb4 | 834 | 3 | Padded application | — | Segments |
+| 3C | mb4a | 834 | 3 | Padded application | — | Segments |
+| 4 Lite | rmb1 | 834 | 3 | Padded application | — | Segments |
 
-A missing readable value returns `-4004`. The wire parser can recognize an
-extension even when the application supplies no matching data.
+**R** is GET, **W** is SET and **N** is a change notification after the probe.
+A missing reading returns `-4004`. Events and properties have separate
+namespaces. A valid zero is a reading.
+
+| Property | Access | Meaning and conditions |
+|---|---|---|
+| `91:1` | R | Version 1. Arms unsolicited extension traffic |
+| `91:2` | R | [Current capability bits](#capability-bits) |
+| `91:3` | R N | [Fault mask](#faults-and-identity) for motor, sensors and storage |
+| `91:4` | R | Length and CRC-32 of the running image when available |
+| `91:5` | R | Compiled application version and build on every profile |
+| `91:6` | R | MCU identifier where the hardware adapter supplies one |
+| `91:7` | R | [Reset cause and retained stop information](#last-stop) |
+| `91:10–11` | R N | [PM1.0 and PM10 words](#particle-readings) on H42 and H44. The H44 interpretation is provisional |
+| `91:12` | R | Fan word from the H42 particle sensor |
+| `91:13` | R | Cubic serial number after successful identification |
+| `91:14` | R | Detected frame header, H42, H43 or H44 |
+| `91:15` | R | Fresh H44 coarse index, 1…100, unitless |
+| `91:16–17` | R | [Native or estimated local TVOC](#local-gas-readings) in ppb, with distinct provenance |
+| `91:20` | W | [Pairing page or timer](#4-pairing-and-window-timer) on OLED |
+| `91:21` | W | [Identify](#4a-identify) for up to 600 s. Zero cancels |
+| `91:30` | R N | [Curve state](#5-curves-and-conditional-settings) including generation |
+| `91:31–33` | W | Curve replacement, conditional mode and conditional settings. Manual mode requires a manual speed table |
+| `91:40–42, 44, 46` | R | [Particle diagnostics](PARTICLE_DIAGNOSTICS.md) on OLED. Query each property alone |
+| `91:43, 45` | W | Diagnostic operation or capture control. Active UART operations require separate authorization |
+| `91:50` | R | Read alone after probing for [external capacity and protocol limits](EXTERNAL_AIR.md) |
+| `91:51–53, 57, 59` | W | Private `air_set` for registration, samples, session control, policy and OLED source pages |
+| `91:54–56, 58` | R | Private `air_get` for individual sources, effective readings, dominant demand and status |
+| `91:60` | R | [Auto policy revision 2](EXTERNAL_AIR.md#ownership-and-negotiation) |
+| `91:62` | Via `range_get` | [Numeric domain](#numeric-domains) of one GET or SET operation after probing |
+| `event_occured 91 1` | Event | [Request commissioning](#6-panel-requests) on OLED |
+
+`91:22` is unassigned. The [private air session](EXTERNAL_AIR.md) requires
+a negotiated companion. Ordinary SETs to `91:50–59` and ordinary reads of
+private pages return `-4004`. A successful probe never authorizes raw UART writes.
 
 ### Segment panel profiles
 
-The 3C mb4, 3C mb4a and 4 Lite rmb1 applications implement this subset.
-They use the [numeric link](../mcu/apps/purifier/src/miio/numeric/mod.rs). A probe
-enables change reports even when the 4 Lite suppresses factory traffic
-offline. The [report plan](../mcu/apps/purifier/src/miio/numeric/telemetry.rs)
-reannounces available PM1.0 and PM10 on a new session or after a measurement
-gap, even for equal values. Poll the mask and individual fields to detect loss.
+The [numeric link](../mcu/apps/purifier/src/miio/numeric/mod.rs) keeps the
+same sensor and domain rules. MCU ID (`91:6`) is unavailable because the
+pinned STM32F0 simulation models flash size without a validated UID.
+`91:4` becomes available after a background scan. `91:7` reports reset
+cause only. Among the three segment panels only 4 Lite has a climate sensor.
 
-| Property | Access | Value or effect |
-|---|---|---|
-| `91:1` | R | Version 1. GET enables extension reports |
-| `91:2` | R | Base mask 834 (2 + 64 + 256 + 512). [Sensor flags](#capability-bits) add 4, 8 or 16 |
-| `91:3` | R N | [Fault mask](#faults-and-identity). Only 4 Lite has a climate sensor |
-| `91:4` | R | Length and CRC-32 of the padded application after the background scan |
-| `91:5` | R | Firmware version and build identifier |
-| `91:7` | R | Reset cause only, e.g. `"3,-,-"` for watchdog |
-| `91:10`, `91:11` | R N | Local PM1.0 and PM10 compatibility fields |
-| `91:12` | R | Particle sensor fan word when available |
-| `91:13` | R | Cubic serial when identification succeeds |
-| `91:14` | R | Detected frame kind, `"H42"`, `"H43"` or `"H44"` |
-| `91:15` | R | H44 coarse index when available, unitless |
-| `91:21` | W | [Identify](#4a-identify) with three blinking dashes and one key tone |
-| `91:30` | R N | Auto and Sleep curves, generation and current demand |
-| `91:31–33` | W | [Curve and conditional writes](#5-curves-and-conditional-settings) without Manual mode |
-| `91:50` | R | Three external slots, `"010318303c3f01"` after probing. Request this field alone |
-| `91:51–58` | R or W | [Private air verbs](EXTERNAL_AIR.md) |
-| `91:60` | R | Auto policy revision 2 |
-| `91:62` via `range_get` | R | [Numeric domains](#numeric-domains) |
+These boards have no local gas sensor, pairing page, diagnostic capture
+buffer or source browser. A pairing or diagnostic write returns `-4003`.
+A private request to display sources returns `-4004`. The panel keeps its
+local readings. Identify blinks three dashes and requests one key tone.
 
-The MCU ID (`91:6`) is unavailable. The pinned STM32F0 simulation models
-flash size without a validated unique ID. These boards have no local gas fields
-(`91:16–17`), pairing page or window (`91:20`), particle diagnostic buffer
-(`91:40–46`) or source pages (`91:59`). The panel shows local readings.
-
-Each timely `down` reply renews the probe for 3 s. Expiry closes the air
-session. Read `91:1` again to resume reports and open a fresh session before
-registering sources. See the [segment exchange](LINK_SERVICE.md#segment-panel-exchange).
+The [report plan](../mcu/apps/purifier/src/miio/numeric/telemetry.rs)
+allows extension notifications even when 4 Lite suppresses factory traffic
+offline. Each timely `down` reply renews the probe for 3 s. Expiry closes
+the air session. Read `91:1` again to resume reports and open a fresh session
+before registering sources. See the [segment exchange](LINK_SERVICE.md#segment-panel-exchange).
 
 ## 1. Wire format
 
@@ -117,7 +108,7 @@ ok
 | Code | Meaning |
 |---:|---|
 | 0 | Accepted or value follows |
-| -4001 | Unknown GET on OLED. [Segment profiles](MIIO_PARITY.md#3c-and-4-lite) use different unknown-property codes |
+| -4001 | Unknown service 91 GET, including unassigned `91:22` and an ordinary GET of `91:62`. [Segment profiles](MIIO_PARITY.md#3c-and-4-lite) keep their factory codes for other services |
 | -4002 | Read-only property on SET |
 | -4003 | Unknown SET or unsupported operation |
 | -4004 | Missing reading, unavailable state or GET of a write-only property |
@@ -276,6 +267,14 @@ when they have the same limits. The [OLED resolver](../mcu/crates/miio-device/sr
 and [segment resolver](../mcu/apps/purifier/src/miio/numeric/range.rs) list the
 supported fields. PM2.5 is read-only on every profile.
 
+Both adapters use [the same service 91 domains](../mcu/crates/miio-device/src/profile/ranges.rs).
+GET domains are 0…65535 for the particle words at `91:10–12` and 1…100 for
+the unitless index at `91:15`. An H43 can report PM2.5 while all four
+domains return `-4004`. Expiry has the same effect. A valid zero retains
+its domain. The only SET domain on this service is `91:21` at 0…600 s.
+Every other service 91 domain query returns `-4003`, including `91:16–17`
+and `91:60`. Read gas values and the policy revision with ordinary GET.
+
 | Profile | PM2.5 | H42 | H43 | H44 |
 |---|---|---:|---:|---:|
 | 3H | `3:6` | 0–999 | 0–1000 | 0–600 |
@@ -304,15 +303,15 @@ of the [filter record](DRIVER_EEPROM.md#3c-and-4-lite).
 | Property | Quoted result | Source |
 |---|---|---|
 | `91:4` | `"<decimal length>,<8 hex digits>"` | 3H: from the running [slot](IMAGE_FORMAT.md). Others: the program in the [transfer file](IMAGE_FORMAT.md) with its padding, without the checksums of the file |
-| `91:5` | `"<major>.<minor>.<patch>+<8 hex digits>"` | Version of the running image on 3H if it is signed, otherwise the package version with the first eight digits of the commit. Zero when tracked files have changed or Git cannot supply the commit |
+| `91:5` | `"<major>.<minor>.<patch>+<8 hex digits>"` | Compiled workspace version with the first eight digits of the commit. The build identifier is zero when tracked files have changed or Git cannot supply the commit |
 | `91:6` | 24 lower-case hex digits | 96-bit MCU ID on OLED profiles only |
 
 The [board identity adapter](../mcu/boards/purifier-boards/src/boot/identity.rs)
 supplies the running image identity according to the loader contract.
 The [3H slot reader](../mcu/boards/purifier-boards/src/boot/slot_identity.rs) checks that
 the stored length fits the slot and the CRC is nonzero. It returns these
-header fields without recalculating the CRC. The [version decoder](../mcu/crates/slot-image/src/lib.rs)
-uses a recognized `MSIG` block with a matching length. A host can compare
+header fields without recalculating the CRC. Package metadata in the signed
+`MSIG` block never overrides the compiled application version. A host can compare
 `91:4` and `91:5` after an [update](UPDATE_ENTRY.md) of the controller.
 
 Both [UART input paths](../mcu/apps/purifier/src/miio/mod.rs) answer
@@ -416,9 +415,27 @@ The [curve](AUTO_CURVE.md) runs locally on all eight profiles once
 the speed table is ready. Field 5 of `91:30` then reads 1. The controller
 forgets custom parameters at restart. Check the Auto and Sleep revision
 fields independently. Zero means the local default, even with field 5 set.
-The controller calculates `curve_target` and `ramp_cmd` in nominal RPM.
-The [v17 encoder](../mcu/crates/link-service/src/curve_state.rs) reports
-`floor(RPM / 4)` in whole fan-clock Hz on 3H. Other profiles report RPM.
+The [curve record](../mcu/crates/link-service/src/curve_state.rs) carries
+nominal RPM on every profile. Fields 15 and 16 are the target after
+limits and dead band and the command after ramping. Both are zero outside
+curve control. Neither is tachometer feedback. The motor can still be
+stopped by an interlock. `91:12` belongs to the particle sensor.
+[External air](EXTERNAL_AIR.md) page 56 identifies the winning demand
+before ramping in a session. It cannot supply the post-ramp command,
+curve revisions or conditional-write generation. `91:30` is readable
+without a binding or an external air session.
+
+For MCU 0.9.5 read both speed fields as RPM even on 3H. The 3H MCU in
+0.9.4 reports them as whole clock Hz. Check `91:5` after reconnection
+and invalidate old readings before interpreting a different version.
+The field count, generation checks and zero test used by the ESP32
+remain unchanged. An Auto target of 851 RPM and a ramp command of
+403 RPM give this exchange, with a CR after each line.
+
+```text
+down get_properties 91 30
+result 91 30 0 "1,0,0,0,1,0,100,0,5,0,100,0,0,150,851,403"
+```
 
 All four records use quoted comma-separated decimal fields. `-` denotes an
 absent optional field. Booleans are 0 or 1. Mode codes are 0 Auto, 1 Sleep,

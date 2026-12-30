@@ -14,9 +14,13 @@ pub struct Radio {
 impl Radio {
     pub fn new(model: Model) -> Self {
         let identity = Identity {
-            fw: FwVersion::running(None),
+            fw: FwVersion::running(),
             ..Identity::default()
         };
+        Self::with_identity(model, identity)
+    }
+
+    pub fn with_identity(model: Model, identity: Identity) -> Self {
         let mut app = Appliance::new(model, identity, 0);
         app.restore(Some(Settings {
             power: true,

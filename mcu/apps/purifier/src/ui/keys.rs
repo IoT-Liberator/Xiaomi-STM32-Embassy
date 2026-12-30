@@ -8,30 +8,25 @@ use purifier_ui::panel::Input;
 
 // A dedicated touch interrupt and I2C bus allow an independent rear button
 // scan. A shared touch bus or directly wired keys use the board's mask.
-#[cfg(hardware = "mb3")]
 mod button;
-#[cfg(not(hardware = "mb3"))]
 mod scan;
-#[cfg(hardware = "mb3")]
 mod touch;
 
 pub(super) enum Sample {
     Key(Input),
-    #[cfg(hardware = "za1")]
     Byte(u8),
 }
 
 impl Sample {
     pub(super) fn decode(
         self,
-        _decoder: &mut product_inputs::Gestures,
-        _enabled: bool,
+        decoder: &mut product_inputs::Gestures,
+        enabled: bool,
     ) -> Option<Input> {
         match self {
             Self::Key(input) => Some(input),
-            #[cfg(hardware = "za1")]
-            Self::Byte(byte) => _decoder
-                .push(byte, _enabled)
+            Self::Byte(byte) => decoder
+                .push(byte, enabled)
                 .map(|id| Input::Gesture(Some(id))),
         }
     }
@@ -40,17 +35,32 @@ impl Sample {
 static INPUTS: Channel<CriticalSectionRawMutex, (u64, Sample), 32> = Channel::new();
 
 pub(super) fn start(spawner: Spawner, keys: KeyInputs, climate_bus: &'static SharedBus) {
-    #[cfg(hardware = "mb3")]
-    {
-        let _ = climate_bus;
-        spawner.spawn(button::button_task(keys.button).expect("rear button"));
-        spawner.spawn(touch::touch_task(keys.touch_i2c, keys.touch_irq).expect("touch controller"));
-    }
-    #[cfg(not(hardware = "mb3"))]
-    spawner.spawn(scan::sample(keys, climate_bus).expect("key sampler"));
+    keys.start(Readers {
+        spawner,
+        climate_bus,
+    });
 }
 
-#[cfg(hardware = "mb3")]
+struct Readers {
+    spawner: Spawner,
+    climate_bus: &'static SharedBus,
+}
+
+impl purifier_boards::keys::KeyTasks for Readers {
+    fn button(&self, pin: embassy_stm32::gpio::Input<'static>) {
+        self.spawner
+            .spawn(button::button_task(pin).expect("rear button"));
+    }
+    fn touch(&self, bus: purifier_boards::Bus, irq: purifier_boards::keys::TouchInput) {
+        self.spawner
+            .spawn(touch::touch_task(bus, irq).expect("touch controller"));
+    }
+    fn scan(&self, input: purifier_boards::keys::Scanned) {
+        self.spawner
+            .spawn(scan::sample(input, self.climate_bus).expect("key sampler"));
+    }
+}
+
 async fn edge(edge: purifier_ui::Edge<purifier_ui::keys::Key>) {
     INPUTS
         .send((edge.at_ms, Sample::Key(Input::Edge(edge.key, edge.down))))

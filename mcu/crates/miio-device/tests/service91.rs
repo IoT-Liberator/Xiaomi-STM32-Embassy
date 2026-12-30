@@ -31,12 +31,13 @@ fn view() -> DeviceState {
             uid: Some([
                 0x00, 0x1f, 0x00, 0x3a, 0x34, 0x32, 0x51, 0x0d, 0x32, 0x33, 0x38, 0x31,
             ]),
-            pm1: Some(7),
-            pm10: None,
-            sensor_fan: None,
+            particles: miio_device::ParticleWords {
+                pm1: Some(7),
+                coarse: Some(39),
+                ..Default::default()
+            },
             sensor_serial: Some([0x0102, 0x0304, 0xa0b0, 0x0000, 0xffff]),
             sensor_kind: Some(0x44),
-            coarse: Some(39),
             tvoc_ppb: None,
             estimated_tvoc_ppb: None,
             curve: Some([
@@ -163,7 +164,7 @@ fn reports_of_service_91_go_on_their_own_line_once_the_host_is_extended() {
     device.push(now, b"ok\r");
     // A running value alone does not report the curve; PM1.0 reports only itself.
     view.service91.curve.as_mut().unwrap()[14] = Some(700);
-    view.service91.pm1 = Some(9);
+    view.service91.particles.pm1 = Some(9);
     view.pm25 = Some(12);
     now += POLL_MS;
     assert_eq!(pull(&mut device, now, &view), "get_down\r");
@@ -421,7 +422,7 @@ fn pm10_is_reannounced_after_a_gap_or_sensor_swap_even_at_the_same_value() {
         (0x44, Some(0), 0),
     ] {
         view.service91.sensor_kind = Some(kind);
-        view.service91.pm10 = pm10;
+        view.service91.particles.pm10 = pm10;
         let mut announced = 0;
         for _ in 0..10 {
             now += POLL_MS;

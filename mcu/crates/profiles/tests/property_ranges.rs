@@ -1,7 +1,7 @@
 //! Selected wire domains without a device, radio cache or property mutation.
 use miio_device::profile::{Profile, Tag};
 use miio_device::range::{Domain, Query};
-use miio_device::{DeviceState, Service91, Values3h};
+use miio_device::{DeviceState, Service91, V17Values};
 use purifier_profiles::wire::{MB3, MB5, MEB1, VB4, ZA1};
 
 fn range(
@@ -126,15 +126,50 @@ fn control_domains_use_the_selected_controller_and_direction() {
 }
 
 #[test]
+fn v17_writable_settings_do_not_depend_on_the_filter_lifetime() {
+    let mut view = DeviceState::default();
+    view.v17.aqi_bands = Some([35, 75, 115, 150, 250]);
+    view.v17.country = Some(1);
+    view.v17.tag_writable = true;
+    for (loaded, lifetime) in [(false, Some(3600)), (true, None), (true, Some(u32::MAX))] {
+        view.v17.settings_loaded = loaded;
+        view.v17.filter_write_max_h = lifetime;
+        for (address, min, max) in [
+            ((9, 1), 2000, 6000),
+            ((10, 5), 300, 2200),
+            ((13, 6), 36, 114),
+            ((15, 11), i32::MIN, i32::MAX),
+            ((15, 12), 0, 1),
+        ] {
+            let expected = if loaded {
+                domain(min, max, 0)
+            } else {
+                Err(-4004)
+            };
+            assert_eq!(range(&MB3.wire, &view, address, 1), expected, "{address:?}");
+        }
+        assert_eq!(range(&MB3.wire, &view, (13, 6), 0), domain(36, 114, 0));
+        assert_eq!(range(&MB3.wire, &view, (13, 9), 1), domain(0, 65534, 0));
+        let error = if lifetime == Some(u32::MAX) {
+            -4003
+        } else {
+            -4004
+        };
+        assert_eq!(range(&MB3.wire, &view, (9, 2), 1), Err(error));
+    }
+}
+
+#[test]
 fn eeprom_and_tag_writes_require_current_state() {
     let mut view = DeviceState::default();
     assert_eq!(range(&MB3.wire, &view, (9, 1), 1), Err(-4004));
     assert_eq!(range(&MB3.wire, &view, (10, 1), 1), Err(-4003));
-    view.values_3h = Values3h {
+    view.v17 = V17Values {
+        settings_loaded: true,
         filter_write_max_h: Some(4271),
         country: Some(44),
         aqi_bands: Some([35, 75, 115, 150, 250]),
-        ..Values3h::default()
+        ..V17Values::default()
     };
     assert_eq!(range(&MB3.wire, &view, (9, 1), 1), domain(2000, 6000, 0));
     assert_eq!(range(&MB3.wire, &view, (10, 2), 1), domain(300, 2200, 0));
@@ -142,11 +177,11 @@ fn eeprom_and_tag_writes_require_current_state() {
     assert_eq!(range(&MB3.wire, &view, (13, 9), 1), domain(0, 65534, 0));
     assert_eq!(range(&MB3.wire, &view, (15, 12), 1), Err(-4004));
     assert_eq!(range(&MB3.wire, &view, (9, 2), 1), Err(-4004));
-    view.values_3h.country = Some(1);
-    view.values_3h.tag_writable = true;
+    view.v17.country = Some(1);
+    view.v17.tag_writable = true;
     assert_eq!(range(&MB3.wire, &view, (9, 2), 1), domain(0, 4271, 0));
     assert_eq!(range(&MB3.wire, &view, (15, 12), 1), domain(0, 1, 0));
-    view.values_3h.filter_write_max_h = Some(u32::MAX);
+    view.v17.filter_write_max_h = Some(u32::MAX);
     assert_eq!(range(&MB3.wire, &view, (9, 2), 1), Err(-4003));
     assert_eq!(range(&VB4.wire, &view, (10, 1), 1), Err(-4004));
     view.model_state.tag = Some(Tag {
@@ -168,10 +203,12 @@ fn extension_ranges_keep_particle_words_and_identify_separate() {
     assert_eq!(range(&VB4.wire, &view, (91, 10), 0), Err(-4004));
     assert_eq!(range(&VB4.wire, &view, (91, 15), 0), Err(-4004));
     view.service91 = Service91 {
-        pm1: Some(0),
-        pm10: Some(170),
-        sensor_fan: Some(350),
-        coarse: Some(18),
+        particles: miio_device::ParticleWords {
+            pm1: Some(0),
+            pm10: Some(170),
+            sensor_fan: Some(350),
+            coarse: Some(18),
+        },
         sensor_kind: Some(0x44),
         ..Service91::default()
     };

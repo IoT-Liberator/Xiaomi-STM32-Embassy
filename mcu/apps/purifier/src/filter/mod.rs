@@ -56,6 +56,7 @@ impl Appliance {
             local_air.band().unwrap_or_default(),
             local_air.pm25,
             requested.map_or(0, Rpm::get),
+            crate::product(self.io.model()).speeds,
         );
         if self.io.filter.retry_scan() {
             self.io.rescan = true;

@@ -5,7 +5,7 @@ use super::{control, shared_bus};
 use crate::{health, sensors::climate, storage};
 use embassy_executor::Spawner;
 
-#[cfg(not(hardware = "mb3"))]
+#[cfg(not(slot_image))]
 mod markers {
     // Kept by build.rs for xtask. The 4 and 4 Pro envelopes alone cannot tell
     // whether a binary was linked for the correct set of peripherals.
@@ -34,10 +34,10 @@ pub(crate) async fn start(spawner: Spawner) {
     let tx = ports.take_particle_tx();
     let reset = ports.take_reader_reset();
     let bus = shared_bus::share!(ports.take_storage());
-    #[cfg(any(hardware = "meb1", hardware = "za1"))]
-    let climate_bus = shared_bus::share!(ports.take_climate());
-    #[cfg(not(any(hardware = "meb1", hardware = "za1")))]
-    let climate_bus = bus;
+    let climate_bus = match ports.take_climate() {
+        Some(own) => shared_bus::share!(own),
+        None => bus,
+    };
 
     let mut app = purifier::Appliance::stopped(
         crate::MODEL,

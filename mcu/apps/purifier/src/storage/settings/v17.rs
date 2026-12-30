@@ -5,10 +5,7 @@ use purifier_storage::layout::{V17Counter, mb3::Cell};
 
 /// The stock values of a recognised EEPROM image.
 pub(super) fn load(image: &[u8]) -> Option<EepromValues> {
-    let mut level = [0u32; 6];
-    for (i, slot) in level.iter_mut().enumerate() {
-        *slot = v17_value(Cell::level_speed(i))?;
-    }
+    let level = super::eeprom::level_speeds()?;
     let mut cola = [0u8; 32];
     for (dst, range) in cola
         .as_chunks_mut::<16>()
@@ -21,7 +18,7 @@ pub(super) fn load(image: &[u8]) -> Option<EepromValues> {
     let signed = |cell| v17_value(cell).map(|v| i32::from_ne_bytes(v.to_ne_bytes()));
     Some(EepromValues {
         speeds: EepromValues::speeds_from(level, v17_value(Cell::FAVORITE_SPEED)?),
-        filter_max_h: v17_value(Cell::FILTER_MAX)?,
+        filter_max_h: super::eeprom::filter_max_hours()?,
         aqi_good: v17_value(Cell::AQI_GOOD)?,
         app_extra: signed(Cell::APP_EXTRA)?,
         country: signed(Cell::COUNTRY)?,
@@ -56,7 +53,10 @@ pub(super) fn observe(
         // An explicit RPM belongs to the v17 record. Only a selected
         // preset can replace it with a level from the local controller.
         if let Some(level) = favorite_level
-            && let Some(&rpm) = link_service::eeprom_values::FAVORITE_RPM.get(usize::from(level))
+            && let Some(&rpm) = purifier::product(crate::MODEL)
+                .speeds
+                .favorite_rpm
+                .get(usize::from(level))
         {
             changed |= values.speeds[link_service::eeprom_values::SPEED_FAVORITE] != rpm;
             values.speeds[link_service::eeprom_values::SPEED_FAVORITE] = rpm;

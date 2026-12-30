@@ -31,7 +31,7 @@ use purifier_profiles::motor::MotorProfile;
 use purifier_runtime::motor::{Acknowledgement, Command, Contacts, Requests};
 
 mod outputs;
-#[cfg(hardware = "meb1")]
+#[cfg(update_receiver = "application")]
 pub(crate) use outputs::stop_for_update;
 pub(crate) use outputs::{STANDSTILL, feedback, request};
 

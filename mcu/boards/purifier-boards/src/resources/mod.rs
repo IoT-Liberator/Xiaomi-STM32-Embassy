@@ -1,6 +1,8 @@
 //! One set of ports returned by init.rs on every board. The motor, panel
 //! and particle receiver each have one owner. Remaining ports can move to
 //! tasks or stay with the control loop (borrowed operations in control.rs).
+pub mod keys;
+pub use crate::board::wiring::KeyInputs;
 mod motor;
 pub use motor::Motor;
 mod control;
@@ -8,7 +10,7 @@ pub use control::Speaker;
 
 use crate::drivers::{Oled, i2c, io::Serial, lights};
 use embassy_stm32::{
-    gpio::{Input, Output},
+    gpio::Output,
     usart::{BufferedUartRx, BufferedUartTx},
 };
 
@@ -35,46 +37,13 @@ pub struct Ports {
     pub(crate) keys: Option<KeyInputs>,
     pub(crate) speaker: Option<Speaker>,
 
-    #[cfg(feature = "polled-io")]
     pub(crate) light: lights::Light,
-    #[cfg(feature = "polled-io")]
-    pub(crate) _reserved: crate::board::idle::Reserved,
+    pub(crate) _reserved: crate::board::wiring::Reserved,
 
-    #[cfg(feature = "mb3")]
-    /// Air quality indicators beside the display.
-    pub(crate) aqi_leds: lights::AqiLeds,
     /// PC10 (possible second sensor line) and PB9 (function unknown).
     /// Both stay high for the lifetime of the firmware.
     #[cfg(feature = "mb3")]
     pub(crate) _idle_high: [core::mem::ManuallyDrop<Output<'static>>; 2],
-}
-
-/// Meaning of the sampled lines on a scanned panel.
-#[cfg(feature = "polled-io")]
-pub enum KeySample {
-    /// Active buttons in product ID order.
-    Buttons(u8),
-    /// A register read on the shared climate bus supplies the touch mask.
-    TouchInterrupt(bool),
-}
-
-/// GPIO buttons or a touch interrupt, with the optional gesture receiver.
-pub struct KeyInputs {
-    #[cfg(feature = "mb3")]
-    /// Dedicated touch controller bus.
-    pub touch_i2c: i2c::Bus,
-    #[cfg(feature = "mb3")]
-    /// Rising edge from the touch controller.
-    pub touch_irq: crate::drivers::contacts::TouchInput,
-    #[cfg(feature = "mb3")]
-    /// Rear panel button sampled independently of touch events.
-    pub button: Input<'static>,
-    #[cfg(feature = "polled-io")]
-    pub(crate) key: crate::drivers::contacts::Line,
-    #[cfg(feature = "polled-io")]
-    pub(crate) other_keys: [Option<Input<'static>>; 2],
-    #[cfg(feature = "za1")]
-    pub(crate) gestures: Serial,
 }
 
 impl Ports {
@@ -109,11 +78,13 @@ impl Ports {
         self.storage.take().expect("storage bus already claimed")
     }
 
-    /// Transfer the bus of the climate sensor once. On Elite the touch keys are on it, on
-    /// Smartmi the gas sensor.
-    #[cfg(any(feature = "meb1", feature = "za1"))]
-    pub fn take_climate(&mut self) -> Bus {
-        self.climate.take().expect("climate bus already claimed")
+    /// Return the independent bus when present. Otherwise the climate
+    /// task shares storage. The touch or gas controller can share climate.
+    pub fn take_climate(&mut self) -> Option<Bus> {
+        #[cfg(any(feature = "meb1", feature = "za1"))]
+        return Some(self.climate.take().expect("climate bus already claimed"));
+        #[cfg(not(any(feature = "meb1", feature = "za1")))]
+        None
     }
 
     /// Hand the particle transmitter to the same task as the receiver.

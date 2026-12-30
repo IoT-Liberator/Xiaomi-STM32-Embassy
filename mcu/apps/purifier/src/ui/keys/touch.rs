@@ -7,7 +7,7 @@
 use embassy_futures::select::select;
 use embassy_time::{Duration, Timer};
 use embedded_hal::i2c::I2c;
-use purifier_boards::{TouchInput, bus::Bus};
+use purifier_boards::{Bus, keys::TouchInput};
 use purifier_core::button::Press;
 use purifier_ui::panel::KeyInput;
 
@@ -17,8 +17,8 @@ const ERROR_BACKOFF_MS: u64 = 1_000;
 fn read_touched(i2c: &mut Bus) -> Result<bool, ()> {
     let mut status = [0u8; 1];
     i2c.write_read(
-        purifier_boards::TOUCH_ADDR,
-        &[purifier_boards::TOUCH_STATUS_REG],
+        purifier_boards::keys::TOUCH_ADDR,
+        &[purifier_boards::keys::TOUCH_STATUS_REG],
         &mut status,
     )
     .map(|()| status[0] & 1 != 0)
@@ -27,7 +27,7 @@ fn read_touched(i2c: &mut Bus) -> Result<bool, ()> {
 
 #[embassy_executor::task]
 pub(super) async fn touch_task(mut i2c: Bus, mut irq: TouchInput) {
-    let mut key = KeyInput::new(purifier_ui::keys::Key::Touch, purifier_boards::TOUCH);
+    let mut key = KeyInput::new(purifier_ui::keys::Key::Touch, purifier_boards::keys::TOUCH);
     let mut errors = 0u32;
     // The first sample only sets the starting state, so a key held at start is not a press.
     let start = read_touched(&mut i2c).unwrap_or(false);
@@ -38,7 +38,7 @@ pub(super) async fn touch_task(mut i2c: Bus, mut irq: TouchInput) {
             // While held, poll; an edge only shortens the wait.
             let _ = select(
                 irq.wait_for_rising_edge(),
-                Timer::after(Duration::from_millis(purifier_boards::TOUCH_POLL_MS)),
+                Timer::after(Duration::from_millis(purifier_boards::keys::TOUCH_POLL_MS)),
             )
             .await;
         } else {
