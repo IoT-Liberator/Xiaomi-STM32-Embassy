@@ -111,7 +111,8 @@ pub struct Session<P> {
     startup_poll_at_ms: u64,
     last_poll_at_ms: Option<u64>,
     queries: Queries,
-    rx: [u8; miio_device::LINE_MAX],
+    line: [u8; miio_device::LINE_MAX + 1],
+    tx: core::ops::Range<usize>,
     len: usize,
     discard_line: bool,
 }
@@ -134,10 +135,33 @@ impl<P: Handshake> Session<P> {
                 None => u64::MAX,
             },
             last_poll_at_ms: None,
-            rx: [0; miio_device::LINE_MAX],
+            line: [0; miio_device::LINE_MAX + 1],
+            tx: 0..0,
             len: 0,
             discard_line: false,
         }
+    }
+
+    /// Half-duplex adapters may store the next reply in the consumed
+    /// receive buffer. Finish transmitting before another poll or receive.
+    pub fn queue_reply(&mut self, frame: &Frame) {
+        debug_assert!(self.tx.is_empty());
+        debug_assert_eq!(self.len, 0);
+        let bytes = frame.as_bytes();
+        self.line[..bytes.len()].copy_from_slice(bytes);
+        self.tx = 0..bytes.len();
+    }
+
+    /// Offer one byte to the UART. Backpressure retains that byte. True
+    /// means this visit belongs to TX, even for the final carriage return.
+    pub fn transmitting(&mut self, send: impl FnOnce(u8) -> bool) -> bool {
+        if self.tx.is_empty() {
+            return false;
+        }
+        if send(self.line[self.tx.start]) {
+            self.tx.start += 1;
+        }
+        true
     }
 
     /// Advance the transmit side, including timeouts for an unanswered exchange.
@@ -224,8 +248,7 @@ impl<P: Handshake> Session<P> {
             if self.discard_line || (self.len == 0 && byte == b'\n') {
                 return None;
             }
-            if let Some(slot) = self
-                .rx
+            if let Some(slot) = self.line[..miio_device::LINE_MAX]
                 .get_mut(self.len)
                 .filter(|_| matches!(byte, b' '..=b'~'))
             {
@@ -240,7 +263,7 @@ impl<P: Handshake> Session<P> {
         if core::mem::take(&mut self.discard_line) {
             return None;
         }
-        let line = core::str::from_utf8(&self.rx[..len]).ok()?;
+        let line = core::str::from_utf8(&self.line[..len]).ok()?;
         match self.phase {
             Phase::AwaitIdentity { sent, deadline } if now_ms < deadline && line == "ok" => {
                 if sent + 1 < self.profile.announcements().len() {

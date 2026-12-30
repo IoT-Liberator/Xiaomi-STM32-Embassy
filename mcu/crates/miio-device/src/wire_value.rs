@@ -27,8 +27,6 @@ pub(crate) enum WireValue {
     Cola([u8; 32]),
     /// 91:30.
     Csv([Option<i32>; CURVE_FIELDS]),
-    /// 91:7, `"<cause>,<step>,<stop>"`, `-` for what is not kept.
-    LastStop(LastStop),
     Identity(Service91Identity),
 }
 
@@ -42,6 +40,8 @@ pub enum Service91Identity {
     Version(u16, u16, u16, u32),
     /// 91:6, MCU unique identifier.
     Uid([u8; 12]),
+    /// 91:7, reason for the last restart and retained fault information.
+    LastStop(LastStop),
     /// 91:13, particle sensor serial in wire order.
     SensorSerial([u16; 5]),
     /// 91:14, the format header of the particle sensor.
@@ -73,6 +73,18 @@ impl Service91Identity {
                 writer.u16(patch)?;
                 writer.byte(b'+')?;
                 hex_fixed(writer, &build.to_be_bytes())?;
+            }
+            Self::LastStop(last) => {
+                writer.u16(last.cause.into())?;
+                match last.note {
+                    Some((step, reason)) => {
+                        writer.byte(b',')?;
+                        writer.u16(step.into())?;
+                        writer.byte(b',')?;
+                        writer.u16(reason.into())?;
+                    }
+                    None => writer.str(",-,-")?,
+                }
             }
             Self::SensorKind(header) => {
                 writer.byte(b'H')?;
@@ -139,20 +151,6 @@ pub(crate) fn write_value(writer: &mut Writer<'_>, spell: WireValue) -> Result<(
             writer.byte(b'"')
         }
         WireValue::Csv(fields) => write_csv(writer, &fields),
-        WireValue::LastStop(last) => {
-            writer.byte(b'"')?;
-            writer.u16(last.cause.into())?;
-            match last.note {
-                Some((step, reason)) => {
-                    writer.byte(b',')?;
-                    writer.u16(step.into())?;
-                    writer.byte(b',')?;
-                    writer.u16(reason.into())?;
-                }
-                None => writer.str(",-,-")?,
-            }
-            writer.byte(b'"')
-        }
         WireValue::Cola(cola) => {
             writer.byte(b'"')?;
             let (first, second) = cola.split_at(16);

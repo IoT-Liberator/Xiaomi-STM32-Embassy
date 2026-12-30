@@ -65,12 +65,15 @@ impl HostLink {
             }
             // 15:4 as in v17: the string fills the two 16-byte cola fields.
             (15, 4, WrittenValue::Text) => {
+                // Only the first text in a batch has bytes. A later text
+                // is unavailable, whereas an explicit empty string clears both fields.
+                if self.miio.pending_text_index() != index {
+                    return code::BAD_VALUE;
+                }
                 // As v17: at most the two fields, a longer value is cut.
                 let mut cola = [0u8; 32];
-                if self.miio.pending_text_index() == index {
-                    for (dst, src) in cola.iter_mut().zip(self.miio.pending_text()) {
-                        *dst = *src;
-                    }
+                for (dst, src) in cola.iter_mut().zip(self.miio.pending_text()) {
+                    *dst = *src;
                 }
                 let Some(values) = self.eeprom_values.as_mut() else {
                     return code::FAILED;

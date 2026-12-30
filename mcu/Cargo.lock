@@ -1189,7 +1189,6 @@ dependencies = [
 name = "purifier-core"
 version = "0.9.5"
 dependencies = [
- "libm",
  "proptest",
 ]
 

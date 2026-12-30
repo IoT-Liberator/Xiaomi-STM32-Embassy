@@ -10,6 +10,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod filter_usage;
 mod miot;
 mod model;
 mod outputs;
@@ -780,7 +781,15 @@ pub struct SegmentPanel {
     display_enabled: bool,
     wake_display: bool,
     temperature_unit: u8,
-    filter_reset: bool,
+    usage: filter_usage::Usage,
+    reset_cause: u8,
+    storage_fault: bool,
+    backoff: bool,
+    identify: link_service::Identify,
+    identify_chirp: bool,
+    host_seen_ms: u64,
+    curve_out: link_service::CurveOutput,
+    curve_epoch: u8,
 }
 
 impl Appliance<SegmentPanel> {
@@ -811,7 +820,17 @@ impl Appliance<SegmentPanel> {
             display_enabled: true,
             wake_display: false,
             temperature_unit: 1,
-            filter_reset: false,
+            usage: filter_usage::Usage::initial(
+                board.protocol.properties == purifier_profiles::segmented::PropertyLayout::Indexed,
+            ),
+            reset_cause: 0,
+            storage_fault: false,
+            backoff: false,
+            identify: link_service::Identify::OFF,
+            identify_chirp: false,
+            host_seen_ms: 0,
+            curve_out: link_service::CurveOutput::default(),
+            curve_epoch: 0,
         };
         Self::from_profile(io, settings, speeds)
     }
@@ -834,6 +853,21 @@ impl Appliance<SegmentPanel> {
             self.power(false);
         }
         self.io.open = open;
+    }
+
+    /// Storage faults are independent of whether the user changed a setting.
+    pub fn set_storage_fault(&mut self, failed: bool) {
+        self.io.storage_fault = failed;
+    }
+
+    /// Dequeue the identify tone once, independently of the key-tone preference.
+    pub fn take_identify_chirp(&mut self) -> bool {
+        core::mem::take(&mut self.io.identify_chirp)
+    }
+
+    /// Sets the reason captured while restoring the independent motor latch.
+    pub fn set_reset_cause(&mut self, cause: u8) {
+        self.io.reset_cause = cause;
     }
 
     /// Restore the motor inhibit before the first key sample or radio command.
@@ -861,10 +895,17 @@ impl Appliance<SegmentPanel> {
 
     fn power(&mut self, on: bool) {
         let power = on && !self.io.open && !self.io.stalled;
-        if power != self.settings().power {
+        let changed = power != self.settings().power;
+        // An accepted operator request invalidates earlier conditional writes,
+        // even when it repeats the current state.
+        let _ = self.ctl.apply(Request::SetPower(power));
+        self.power_effects(changed);
+    }
+
+    fn power_effects(&mut self, changed: bool) {
+        if changed {
             self.io.auto_clock = None;
-            self.schedule_power_report(power);
-            let _ = self.ctl.apply(Request::SetPower(power));
+            self.schedule_power_report(self.settings().power);
         }
         if !self.settings().power {
             self.io.wake_display = false;
@@ -925,10 +966,11 @@ impl Appliance<SegmentPanel> {
             pm25: self.io.pm.map(|(_, value)| value),
             coarse: inputs.coarse(now_ms),
         };
-        let (rpm, _) =
+        let (rpm, curve_out) =
             inputs
                 .curve
                 .step_with_sources(input, air, &mut self.ctl, false, Some(&mut inputs.air));
+        self.io.curve_out = curve_out;
         let hz = rpm.map_or(0, Rpm::whole_hz);
         self.io.auto_clock = (auto && hz > 0).then_some(hz);
         hz

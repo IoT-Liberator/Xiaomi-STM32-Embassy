@@ -7,6 +7,50 @@ use common::{ctl, deliver_down, identify, new_link, pull, ready_to_poll};
 use link_service::{LINE_OUT, Snapshot};
 
 #[test]
+fn a_uart_error_cannot_join_two_fragments_into_an_update() {
+    for model in purifier_profiles::Model::ALL {
+        let mut ctl = ctl();
+        let mut link = link_service::HostLink::new(Default::default(), 0, model);
+        let mut now = 0;
+        deliver_down(&mut link, &mut ctl, &mut now, b"down update_");
+        link.receive_error();
+        link.on_bytes(now + 10, b"fw\r", &mut ctl);
+        assert!(!link.update_hold(), "{model:?}");
+        assert!(!link.take_update_silence());
+        link.on_bytes(now + 11, b"down get_properties 91 1\r", &mut ctl);
+        assert_eq!(pull(&mut link, &ctl, now + 11), b"result 91 1 0 1\r");
+    }
+}
+
+#[test]
+fn a_uart_error_before_any_kept_byte_discards_through_the_next_terminator() {
+    let mut ctl = ctl();
+    let mut link = new_link();
+    ready_to_poll(&mut link, &mut ctl);
+    link.receive_error();
+    link.on_bytes(13, b"down set_properties 2 2 true\r\n", &mut ctl);
+    assert!(!ctl.settings().power);
+    link.on_bytes(14, b"down set_properties 2 2 true\r", &mut ctl);
+    assert!(ctl.settings().power);
+    assert_eq!(pull(&mut link, &ctl, 14), b"result 2 2 0\r");
+}
+
+#[test]
+fn a_new_poll_cannot_revalidate_the_tail_of_a_damaged_line() {
+    let mut ctl = ctl();
+    let mut link = new_link();
+    ready_to_poll(&mut link, &mut ctl);
+    link.on_bytes(3, b"down set_properties 2 2 ", &mut ctl);
+    link.receive_error();
+    let next = 2 + miio_device::REPLY_MS;
+    assert_eq!(pull(&mut link, &ctl, next), b"get_down\r");
+    link.on_bytes(next + 1, b"down set_properties 2 2 true\r", &mut ctl);
+    assert!(!ctl.settings().power);
+    link.on_bytes(next + 2, b"down set_properties 2 2 true\r", &mut ctl);
+    assert!(ctl.settings().power);
+}
+
+#[test]
 fn each_network_state_from_the_host_is_kept() {
     let mut ctl = ctl();
     let mut link = new_link();

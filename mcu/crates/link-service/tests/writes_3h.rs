@@ -181,6 +181,73 @@ fn a_text_for_the_app_is_stored() {
 }
 
 #[test]
+fn a_second_text_item_cannot_erase_the_app_fields() {
+    let mut ctl = ctl();
+    let mut link = new_link();
+    link.set_eeprom_values(Some(eeprom_values()));
+    ready_to_poll(&mut link, &mut ctl);
+    link.on_bytes(
+        3,
+        b"down set_properties 15 4 \"hello\" 15 4 \"second\" 2 2 true\r",
+        &mut ctl,
+    );
+    assert_eq!(&link.eeprom_values().unwrap().cola[..5], b"hello");
+    assert!(link.take_eeprom_values_changed());
+    assert!(ctl.settings().power);
+    assert_eq!(
+        pull(&mut link, &ctl, 3),
+        b"result 15 4 0 15 4 -4005 2 2 0\r"
+    );
+}
+
+#[test]
+fn only_the_first_text_can_change_the_two_app_fields() {
+    let mut ctl = ctl();
+    let mut link = new_link();
+    let mut saved = eeprom_values();
+    saved.cola.fill(b'X');
+    link.set_eeprom_values(Some(saved));
+    ready_to_poll(&mut link, &mut ctl);
+    link.on_bytes(
+        3,
+        b"down set_properties 3 6 \"unused\" 15 4 \"ignored\"\r",
+        &mut ctl,
+    );
+    assert_eq!(link.eeprom_values().unwrap().cola, saved.cola);
+    assert!(!link.take_eeprom_values_changed());
+    assert_eq!(pull(&mut link, &ctl, 3), b"result 3 6 -4002 15 4 -4005\r");
+}
+
+#[test]
+fn an_explicit_empty_app_text_can_still_clear_both_fields() {
+    let mut ctl = ctl();
+    let mut link = new_link();
+    let mut saved = eeprom_values();
+    saved.cola.fill(b'X');
+    link.set_eeprom_values(Some(saved));
+    ready_to_poll(&mut link, &mut ctl);
+    link.on_bytes(3, b"down set_properties 15 4 \"\"\r", &mut ctl);
+    assert_eq!(link.eeprom_values().unwrap().cola, [0; 32]);
+    assert!(link.take_eeprom_values_changed());
+    assert_eq!(pull(&mut link, &ctl, 3), b"result 15 4 0\r");
+}
+
+#[test]
+fn the_first_app_text_keeps_its_original_two_field_limit() {
+    let mut ctl = ctl();
+    let mut link = new_link();
+    link.set_eeprom_values(Some(eeprom_values()));
+    ready_to_poll(&mut link, &mut ctl);
+    let line = format!(
+        "down set_properties 2 2 false 15 4 \"{}\"\r",
+        "a".repeat(100)
+    );
+    link.on_bytes(3, line.as_bytes(), &mut ctl);
+    assert_eq!(link.eeprom_values().unwrap().cola, [b'a'; 32]);
+    assert_eq!(pull(&mut link, &ctl, 3), b"result 2 2 0 15 4 0\r");
+}
+
+#[test]
 fn a_touch_while_locked_raises_an_event() {
     let mut ctl = ctl();
     let mut link = new_link();

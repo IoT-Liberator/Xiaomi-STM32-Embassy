@@ -140,12 +140,12 @@ pub fn command(xs: [i16; ANCHORS], ys: [u16; ANCHORS], params: CurveParams, pm25
             let rise = u32::from(y_hi.saturating_sub(*y_lo));
             linear_speed(*y_lo, rise, position, width)
         } else {
-            let pm = f32::from(pm25_x10) / 10.0;
-            let (x_lo, x_hi) = (f32::from(*x_lo), f32::from(*x_hi));
-            let frac = (pm - x_lo) / (x_hi - x_lo);
-            let rise = f32::from(*y_hi) - f32::from(*y_lo);
-            let gamma = f32::from(params.gamma_x100) / 100.0;
-            round_half_up(f32::from(*y_lo) + rise * libm::powf(frac, gamma))
+            let fraction = gamma::fraction(
+                pm.abs_diff(low_x10),
+                high_x10.abs_diff(low_x10),
+                params.gamma_x100,
+            );
+            gamma::interpolate(*y_lo, *y_hi, fraction)
         };
         return speed.min(cap);
     }
@@ -162,23 +162,4 @@ fn linear_speed(low: u16, rise: u32, position: u32, width: u32) -> u16 {
     low.saturating_add(u16::try_from(rounded).unwrap_or(u16::MAX))
 }
 
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the value is clamped to the u16 range first"
-)]
-fn round_half_up(v: f32) -> u16 {
-    libm::floorf(v.clamp(0.0, f32::from(u16::MAX)) + 0.5) as u16
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn halves_are_rounded_up() {
-        assert_eq!(round_half_up(201.787), 202);
-        assert_eq!(round_half_up(201.5), 202);
-        assert_eq!(round_half_up(201.49), 201);
-    }
-}
+mod gamma;

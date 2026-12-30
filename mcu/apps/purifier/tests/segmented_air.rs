@@ -73,8 +73,8 @@ impl Peer {
     }
     fn negotiate(&mut self) {
         self.ask("get_properties 91 1", "91 1 0 1");
-        self.ask("get_properties 91 2 91 60", "91 2 0 256 91 60 0 2");
-        self.ask("get_properties 91 50", r#"91 50 0 "010118303c3f01""#);
+        self.ask("get_properties 91 2 91 60", "91 2 0 322 91 60 0 2");
+        self.ask("get_properties 91 50", r#"91 50 0 "010318303c3f01""#);
     }
 }
 
@@ -99,18 +99,20 @@ fn private_transactions_never_use_public_setters_or_control_the_segment_display(
         peer.ask(REGISTER, "91 51 0");
         peer.ask(
             r#"air_set 91 51 "0100000003000000010031414c505354554741""#,
-            "91 51 -4004",
+            "91 51 0",
         );
-        peer.ask(r#"air_set 91 53 "0100000003000000030200""#, "91 53 -4005");
+        peer.ask(r#"air_set 91 51 "010000000400000003000141""#, "91 51 0");
+        peer.ask(r#"air_set 91 51 "010000000500000004000142""#, "91 51 -4004");
+        peer.ask(r#"air_set 91 53 "0100000006000000030400""#, "91 53 -4005");
         peer.ask(r#"air_set 91 52 "xyz""#, "91 52 -4005");
         peer.ask(
             &format!("air_set 91 52 \"{}\"", "00".repeat(49)),
             "91 52 -4005",
         );
         peer.ask(r#"air_set 91 52 "00" 2 1 true"#, "91 52 -4005");
-        peer.ask(SAMPLE, "91 52 0");
-        peer.ask(ENABLE, "91 57 0");
-        peer.ask(r#"air_set 91 59 "010000000500000001""#, "91 59 -4004");
+        peer.ask(&SAMPLE.replacen("0100000003", "0100000007", 1), "91 52 0");
+        peer.ask(&ENABLE.replacen("0100000004", "0100000008", 1), "91 57 0");
+        peer.ask(r#"air_set 91 59 "010000000900000001""#, "91 59 -4004");
         peer.ask("get_properties 91 55", "91 55 -4004");
         assert!(!peer.unit.settings().power);
         assert_eq!(peer.unit.display().ram, [0; 14]);

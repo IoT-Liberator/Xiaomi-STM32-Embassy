@@ -22,8 +22,6 @@ mod write_models;
 mod write_property;
 mod write_service91;
 
-pub use write_service91::IDENTIFY_MAX_S;
-
 use miio_device::{CommissioningAnswer, Device, DeviceState, LastStop};
 use purifier_core::{Controller, Settings};
 
@@ -278,6 +276,12 @@ impl HostLink {
         if lost || !self.extended() || self.update_hold() {
             self.close_air_session();
         }
+    }
+
+    /// Drop the damaged radio line through its terminator. Keep the pending
+    /// exchange and its original deadline, as for a non-ASCII byte.
+    pub fn receive_error(&mut self) {
+        self.miio.receive_error();
     }
 
     /// Consume UART bytes. Applies a `set_properties` or an action before returning, so the

@@ -31,37 +31,32 @@ pub struct CurveState {
 /// The 91:30 record for the controller and the latest curve pass.
 #[must_use]
 pub fn curve_state(ctl: &Controller, out: CurveOutput) -> CurveState {
-    let settings = ctl.settings();
+    CurveState {
+        fields: curve_record(ctl, out).fields(),
+        ready: ctl.curve_ready(),
+    }
+}
+
+/// Keep a compact form when returning this value through the numeric link.
+#[must_use]
+pub fn curve_record(ctl: &Controller, out: CurveOutput) -> miio_device::CurveRecord {
     let set = |set| {
         let slot = ctl.curve(set);
-        [
-            i32::from(slot.rev),
-            i32::from(slot.params.gamma_x100),
-            i32::from(slot.params.offset),
-            i32::from(slot.params.cap),
-        ]
+        (
+            slot.rev,
+            slot.params.gamma_x100,
+            slot.params.offset,
+            slot.params.cap,
+        )
     };
-    let [a0, a1, a2, a3] = set(purifier_core::CurveSet::Auto);
-    let [s0, s1, s2, s3] = set(purifier_core::CurveSet::Sleep);
-    CurveState {
-        fields: [
-            Some(i32::from(settings.power)),
-            Some(i32::from(mode_code(settings.mode))),
-            Some(i32::from(ctl.mode_gen())),
-            Some(i32::from(ctl.last_mode_cause())),
-            Some(i32::from(ctl.curve_active())),
-            Some(a0),
-            Some(a1),
-            Some(a2),
-            Some(a3),
-            Some(s0),
-            Some(s1),
-            Some(s2),
-            Some(s3),
-            out.pm25_avg_x10.map(i32::from),
-            Some(i32::from(out.curve_target)),
-            Some(i32::from(out.ramp_cmd)),
-        ],
-        ready: ctl.curve_ready(),
+    miio_device::CurveRecord {
+        power: ctl.settings().power,
+        mode: mode_code(ctl.settings().mode),
+        generation: ctl.mode_gen(),
+        cause: ctl.last_mode_cause(),
+        active: ctl.curve_active(),
+        auto: set(purifier_core::CurveSet::Auto),
+        sleep: set(purifier_core::CurveSet::Sleep),
+        running: (out.pm25_avg_x10, out.curve_target, out.ramp_cmd),
     }
 }

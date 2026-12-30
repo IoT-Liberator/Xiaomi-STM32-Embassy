@@ -29,3 +29,8 @@ mod controls;
 mod properties;
 #[path = "segmented/reports.rs"]
 mod reports;
+
+#[path = "segmented/curves.rs"]
+mod curves;
+#[path = "segmented/filter_usage.rs"]
+mod filter_usage;

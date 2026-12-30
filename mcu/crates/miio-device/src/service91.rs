@@ -84,7 +84,9 @@ pub(crate) fn service91_value(siid: u16, piid: u16, ext: &Service91) -> Option<W
         6 => ext
             .uid
             .map(|uid| WireValue::Identity(Service91Identity::Uid(uid))),
-        7 => Some(WireValue::LastStop(ext.last_stop)),
+        7 => Some(WireValue::Identity(Service91Identity::LastStop(
+            ext.last_stop,
+        ))),
         10 => ext.pm1.map(WireValue::Num),
         11 => ext.pm10.map(WireValue::Num),
         12 => ext.sensor_fan.map(WireValue::Num),

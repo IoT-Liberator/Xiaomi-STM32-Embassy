@@ -34,11 +34,13 @@ impl Memory {
             }
             self.next_sample = now + 1;
         }
-        self.records.step(&mut Owner {
+        let restored = self.records.step(&mut Owner {
             now,
             unit,
             bus: &mut self.bus,
-        })
+        });
+        unit.set_storage_fault(self.records.faulted());
+        restored
     }
 }
 
@@ -57,12 +59,20 @@ impl Port for Owner<'_> {
         self.bus.transfer(self.now, address, bytes, &mut [])
     }
 
+    fn restore_filter(&mut self, seconds: u32) {
+        self.unit.restore_filter(seconds);
+    }
+
+    fn filter_checkpoint(&self, saved: u32) -> Option<u32> {
+        self.unit.filter_checkpoint(saved)
+    }
+
     fn can_restore(&self) -> bool {
         self.unit.can_restore_settings()
     }
 
     fn restore(&mut self, (s, p): (u16, u16), value: u16) -> bool {
-        let value = if (s, p) == (6, 1) {
+        let value = if matches!((s, p), (6 | 8, 1)) {
             Value::Bool(value != 0)
         } else {
             Value::Int(i32::from(value))

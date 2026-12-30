@@ -8,6 +8,7 @@ use std::vec::Vec;
 
 struct Machine {
     image: [u8; 320],
+    usage: Option<u32>,
     live: BTreeMap<(u16, u16), u16>,
     reads: usize,
     writes: Vec<(u16, Vec<u8>)>,
@@ -27,13 +28,14 @@ impl Machine {
                 image[256..260].copy_from_slice(&[105, 6, 116, 209]); // 1641 RPM
             }
             Indexed => {
-                for (offset, value) in [(11, 1), (12, 0), (17, 1), (18, 7), (24, 2)] {
+                for (offset, value) in [(11, 1), (12, 0), (17, 1), (18, 7), (21, 1), (24, 2)] {
                     image[offset] = value;
                 }
             }
         }
         Self {
             image,
+            usage: None,
             live: BTreeMap::new(),
             reads: 0,
             writes: Vec::new(),
@@ -67,6 +69,12 @@ impl Port for Machine {
         self.image[usize::from(address)..][..bytes.len()].copy_from_slice(bytes);
         Poll::Ready(!self.fail_program)
     }
+    fn restore_filter(&mut self, seconds: u32) {
+        self.usage.get_or_insert(seconds);
+    }
+    fn filter_checkpoint(&self, _: u32) -> Option<u32> {
+        self.usage
+    }
     fn can_restore(&self) -> bool {
         self.live.is_empty()
     }
@@ -93,13 +101,13 @@ fn only_complete_valid_requests_are_restored_and_only_changes_are_written() {
                 ((9, 3), 1557, 256, &[21, 6, 64, 156])
             }
             Indexed => {
-                live.extend([((13, 2), 1), ((9, 11), 7), ((14, 1), 2)]);
+                live.extend([((13, 2), 1), ((9, 11), 7), ((8, 1), 1), ((14, 1), 2)]);
                 ((9, 11), 0, 18, &[0])
             }
         };
         assert_eq!(machine.live, live);
         assert!(machine.writes.is_empty());
-        assert_eq!(machine.reads, 2 * live.len());
+        assert_eq!(machine.reads, 2 + 2 * live.len());
         machine
             .live
             .extend([(property, value), ((2, 1), 1), ((8, 1), 1)]);
@@ -107,7 +115,7 @@ fn only_complete_valid_requests_are_restored_and_only_changes_are_written() {
         expected[usize::from(address)..][..bytes.len()].copy_from_slice(bytes);
         assert_eq!(machine.image, expected);
         assert_eq!(machine.writes, [(address, bytes.to_vec())]);
-        assert_eq!(machine.reads, 2 * live.len() + 1);
+        assert_eq!(machine.reads, 2 + 2 * live.len() + 1);
     }
 }
 
@@ -122,6 +130,7 @@ fn invalid_checksums_erased_fields_and_out_of_range_values_are_never_repaired() 
         (Indexed, 12, &[2]),
         (Indexed, 17, &[3]),
         (Indexed, 18, &[15]),
+        (Indexed, 21, &[2]),
         (Indexed, 24, &[0]),
         (Indexed, 24, &[255]),
     ] {
@@ -137,12 +146,12 @@ fn invalid_checksums_erased_fields_and_out_of_range_values_are_never_repaired() 
 fn two_good_but_different_passes_never_enable_restore_or_sync() {
     let mut machine = Machine::new(Indexed);
     let mut records = Records::new(Indexed);
-    for _ in 0..5 {
+    for _ in 0..8 {
         records.step(&mut machine);
     }
     machine.image[24] = 1;
     machine.run(&mut records);
-    assert_eq!(machine.reads, 10);
+    assert_eq!(machine.reads, 14);
     assert!(machine.live.is_empty());
     assert!(machine.writes.is_empty());
 }
@@ -169,7 +178,7 @@ fn an_unverified_program_never_causes_another_write() {
         machine.live.insert((6, 1), 1);
         machine.run(&mut records);
         assert_eq!(machine.writes.len(), 1);
-        assert_eq!(machine.reads, if failure == "write" { 10 } else { 11 });
+        assert_eq!(machine.reads, if failure == "write" { 14 } else { 15 });
         assert!(!records.tracking());
     }
 }
@@ -187,7 +196,7 @@ fn pending_transfer_keeps_its_value_and_a_later_request_is_not_lost() {
     machine.pending = false;
     machine.run(&mut records);
     assert_eq!(machine.writes, [(18, [12].to_vec()), (18, [7].to_vec())]);
-    assert_eq!(machine.reads, 12);
+    assert_eq!(machine.reads, 16);
 }
 
 #[test]
@@ -213,9 +222,9 @@ fn report_baseline_is_set_only_on_the_last_restore() {
     for layout in [DirectRpm, Indexed] {
         let mut machine = Machine::new(layout);
         let mut records = Records::new(layout);
-        let fields = if layout == DirectRpm { 4 } else { 5 };
-        for step in 1..=2 * fields + 1 {
-            assert_eq!(records.step(&mut machine), step == 2 * fields + 1);
+        let fields = if layout == DirectRpm { 4 } else { 6 };
+        for step in 1..=2 * fields + 3 {
+            assert_eq!(records.step(&mut machine), step == 2 * fields + 3);
         }
         assert_eq!(machine.live.len(), fields);
         machine.live.insert((6, 1), 1);
@@ -231,7 +240,7 @@ fn command_on_the_last_startup_read_owns_the_settings() {
     for layout in [DirectRpm, Indexed] {
         let mut machine = Machine::new(layout);
         let mut records = Records::new(layout);
-        let count = if layout == DirectRpm { 8 } else { 10 };
+        let count = if layout == DirectRpm { 10 } else { 14 };
         for _ in 0..count {
             assert!(!records.step(&mut machine));
         }
@@ -239,5 +248,66 @@ fn command_on_the_last_startup_read_owns_the_settings() {
         machine.run(&mut records);
         assert_eq!(machine.live, BTreeMap::from([((2, 4), 0)]));
         assert!(machine.writes.is_empty());
+    }
+}
+
+#[test]
+fn filter_counter_converts_units_and_checks_readback_before_another_write() {
+    for (layout, address, width) in [(DirectRpm, 224, 6), (Indexed, 13, 4)] {
+        let mut machine = Machine::new(layout);
+        machine.image[address..address + width].fill(0);
+        let mut records = Records::new(layout);
+        machine.run(&mut records);
+        assert_eq!(machine.usage, Some(0));
+        machine.usage = Some(3600);
+        for _ in 0..10 {
+            records.step(&mut machine);
+            if !machine.writes.is_empty() {
+                break;
+            }
+        }
+        let bytes = &machine.writes[0].1;
+        assert_eq!(bytes.len(), width);
+        let raw: u32 = if layout == Indexed { 3600 } else { 60 };
+        assert_eq!(&bytes[..4], &raw.to_le_bytes());
+        if layout == DirectRpm {
+            assert_eq!(crc(&bytes[..4]).to_le_bytes(), bytes[4..]);
+        }
+        machine.image[address] ^= 1;
+        machine.usage = Some(7200);
+        machine.run(&mut records);
+        assert_eq!(machine.writes.len(), 1);
+        assert!(!records.tracking());
+    }
+}
+
+#[test]
+fn unrecognized_crc_does_not_replace_preferences_or_authorize_repairs() {
+    let mut machine = Machine::new(DirectRpm);
+    let mut records = Records::new(DirectRpm);
+    machine.run(&mut records);
+    assert_eq!(machine.live.len(), 4);
+    assert_eq!(machine.usage, None);
+    machine.usage = Some(3600);
+    machine.run(&mut records);
+    assert!(machine.writes.is_empty());
+}
+
+#[test]
+fn blank_indexed_record_is_replaced_only_on_reset_even_during_boot() {
+    for early in [true, false] {
+        let mut machine = Machine::new(Indexed);
+        machine.image[13..17].fill(255);
+        let mut records = Records::new(Indexed);
+        records.step(&mut machine);
+        if !early {
+            machine.run(&mut records);
+            assert_eq!(machine.usage, Some(u32::MAX));
+            assert!(machine.writes.is_empty());
+        }
+        machine.usage = Some(0);
+        machine.run(&mut records);
+        assert_eq!(machine.writes, [(13, [0; 4].to_vec())]);
+        assert_eq!(machine.usage, Some(0));
     }
 }

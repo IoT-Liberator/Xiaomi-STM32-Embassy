@@ -6,6 +6,7 @@ use miot_session::{Frame, Link, Reports, session::Endpoint, wire::Line};
 
 impl PolledInputs {
     /// Feed a radio byte to the session that owns these sources.
+    #[inline(never)]
     pub fn receive_radio(
         &mut self,
         link: &mut Link,
@@ -44,7 +45,8 @@ impl PolledInputs {
             return None;
         };
         let piid = 50 + u16::from(digit - b'0');
-        write!(out, "result 91 {piid} ").ok()?;
+        out.write_str("result 91").ok()?;
+        out.field(piid.into()).ok()?;
         let status = if !unit.extension_active() {
             code::FAILED
         } else if set {
@@ -80,7 +82,7 @@ impl PolledInputs {
                 }
             }
             if let Some(data) = self.air_session.read(&self.air, now, piid, &mut [0; 60]) {
-                out.write_str("0 ").ok()?;
+                out.write_str(" 0 ").ok()?;
                 out.quoted_hex(data).ok()?;
                 return Some(out.finish());
             }
@@ -88,7 +90,7 @@ impl PolledInputs {
         } else {
             code::BAD_VALUE
         };
-        write!(out, "{status}").ok()?;
+        out.field(status).ok()?;
         Some(out.finish())
     }
 }

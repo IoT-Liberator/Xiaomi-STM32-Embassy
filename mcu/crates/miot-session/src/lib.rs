@@ -39,6 +39,8 @@ pub enum Value {
     Text(&'static str),
     /// Read-only metadata shared with the OLED service 91 encoder.
     Identity(miio_device::Service91Identity),
+    /// Curve state and the local write epoch used for acknowledgement.
+    Curve(miio_device::CurveRecord, u8),
     /// Value present but outside the supported scalar types.
     Unsupported,
 }
@@ -49,6 +51,11 @@ pub enum Value {
 pub trait Properties: Clone {
     /// Exact model whose settings this instance owns.
     fn model(&self) -> &'static str;
+
+    /// Handle a complete quoted SET value when this dialect accepts one.
+    fn write_text(&mut self, s: u16, p: u16, _text: &[u8]) -> Result<(), i32> {
+        self.write_numeric(s, p, Value::Unsupported)
+    }
 
     /// Apply a numeric action if this model has an action handler.
     fn action(&mut self, _siid: u16, _aiid: u16) -> Result<(), i32> {

@@ -14,7 +14,9 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod curve;
 mod device;
+pub use curve::{CurveRecord, CurveSlot};
 mod line;
 pub mod profile;
 mod progress;
@@ -24,10 +26,11 @@ mod result_code;
 mod service91;
 mod state;
 mod text;
+pub use text::Number;
 mod wire_value;
 
 pub use device::{CommissioningAnswer, Device, decode_service91_hex};
-pub use line::{PropertyRequest, parse_network_reply, parse_property_request};
+pub use line::{PropertyRequest, parse_network_reply, with_property_request};
 pub use progress::UpdateProgress;
 pub use request::{NetState, PendingRequest, PropertyWrite, WrittenValue};
 pub use result_code::code;

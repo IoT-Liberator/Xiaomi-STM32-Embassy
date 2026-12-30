@@ -137,6 +137,7 @@ pub(super) async fn run(
                 app.receive(now_ms, &input[..n]);
             }
             Either4::First(Err(_)) => {
+                app.link_mut().receive_error();
                 read_errors = read_errors.saturating_add(1);
                 if read_errors.is_power_of_two() {
                     defmt::warn!("host UART read errors: {}", read_errors);

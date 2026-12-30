@@ -30,7 +30,7 @@ static PURIFIER_MODEL: [u8; env!("PRODUCT").len()] =
 fn run() -> ! {
     registers::clocks();
     boot::route_vectors();
-    let mut latched = boot::restore_motor_latch();
+    let (mut latched, reset_cause) = boot::restore_motor_latch();
     registers::timer();
     waveform(BOARD.fan_clock, 0);
     waveform(BOARD.buzzer, 0);
@@ -47,9 +47,9 @@ fn run() -> ! {
         registers::output(pin, false);
     }
     let mut radio_uart = radio::buffered(Uart::start(BOARD.radio_uart));
-    let mut reply = radio::Reply::default();
     let particle_uart = Uart::start(BOARD.pms_uart);
     let mut state = Appliance::with_segments(&BOARD);
+    state.set_reset_cause(reset_cause);
     if latched {
         state.restore_motor_latch();
     }
@@ -93,7 +93,7 @@ fn run() -> ! {
             hz = demand;
             waveform(BOARD.fan_clock, hz);
         }
-        if chirp {
+        if state.take_identify_chirp() || chirp {
             waveform(BOARD.buzzer, KEY_CHIRP_HZ);
             chirp_end = Some(now + u64::from(KEY_CHIRP_MS));
         } else if chirp_end.is_some_and(|end| now >= end) {
@@ -112,7 +112,7 @@ fn run() -> ! {
             refresh = now + 50;
         }
         panel.step(BOARD.panel);
-        reply.service(
+        radio::service(
             &mut radio_uart,
             &mut link,
             &mut reports,

@@ -17,6 +17,8 @@ impl Appliance<SegmentPanel> {
         let now = self.io.telemetry.now_ms;
         link_service::fault_mask(&link_service::Snapshot {
             latched: self.io.stalled,
+            stall_backoff: self.io.backoff,
+            nvm_fault: self.io.storage_fault,
             pm_fault: now.saturating_sub(self.io.pm.map_or(0, |(at, _)| at))
                 >= u64::from(PM_STALE_MS.get()),
             th_fault: self.io.board.climate.is_some()
@@ -76,6 +78,7 @@ impl Properties for Appliance<SegmentPanel> {
             .map_or(0, |(_, value)| *value);
     }
     fn downlink(&mut self, now_ms: u64) {
+        self.io.host_seen_ms = now_ms;
         if self.io.extension_until > now_ms {
             self.io.extension_until = now_ms.saturating_add(PEER_LOST_MS);
         }
@@ -114,8 +117,15 @@ impl Properties for Appliance<SegmentPanel> {
         Ok(match (s, p) {
             (EXTENSION_SERVICE, 1) => Int(EXTENSION_VERSION.into()),
             (EXTENSION_SERVICE, 2) => Int(i32::from(
-                miio_device::capabilities::EXTERNAL_AIR | self.io.particles.capabilities(),
+                miio_device::capabilities::EXTERNAL_AIR
+                    | miio_device::capabilities::CURVES
+                    | miio_device::capabilities::IDENTIFY
+                    | self.io.particles.capabilities(),
             )),
+            (EXTENSION_SERVICE, 30) => Value::Curve(
+                link_service::curve_record(&self.ctl, self.io.curve_out),
+                self.io.curve_epoch,
+            ),
             (EXTENSION_SERVICE, 60) => Int(miio_device::AIR_POLICY.into()),
             (EXTENSION_SERVICE, 3) => Int(self.faults().into()),
             (EXTENSION_SERVICE, 4) => {
@@ -127,6 +137,12 @@ impl Properties for Appliance<SegmentPanel> {
                 Value::Identity(Service91Identity::Version(
                     fw.major, fw.minor, fw.patch, fw.build,
                 ))
+            }
+            (EXTENSION_SERVICE, 7) => {
+                Value::Identity(Service91Identity::LastStop(miio_device::LastStop {
+                    cause: self.io.reset_cause,
+                    note: None,
+                }))
             }
             (EXTENSION_SERVICE, 13) => Value::Identity(Service91Identity::SensorSerial(
                 self.io.particles.serial.ok_or(code::FAILED)?,
@@ -155,18 +171,9 @@ impl Properties for Appliance<SegmentPanel> {
             (3, 4) => Int(self.io.pm.ok_or(code::FAILED)?.1.into()),
             (3, 1) if indexed => Int(self.io.climate.ok_or(code::FAILED)?.1.into()),
             (3, 7) if indexed => Int(self.io.climate.ok_or(code::FAILED)?.0.into()),
-            // Volatile defaults from a blank simulated EEPROM.
-            (4, 1) => Int(if indexed && !self.io.filter_reset {
-                0
-            } else {
-                100
-            }),
-            (4, 3) => Int(if indexed && !self.io.filter_reset {
-                1000
-            } else {
-                0
-            }),
-            (4, 4) if indexed => Int(if self.io.filter_reset { 291 } else { 0 }),
+            (4, 1) => Int(self.io.usage.remaining(indexed)),
+            (4, 3) => Int(self.io.usage.elapsed(indexed)),
+            (4, 4) if indexed => Int((291 - self.io.usage.elapsed(true)).max(0)),
             (6, 1) => Bool(settings.buzzer),
             (7, 1) if !indexed => Bool(self.io.display_enabled),
             (7, 2) if !indexed => Int(settings.brightness.into()),
@@ -188,9 +195,46 @@ impl Properties for Appliance<SegmentPanel> {
             }
         })
     }
+    fn write_text(&mut self, s: u16, p: u16, text: &[u8]) -> Result<(), i32> {
+        if s != EXTENSION_SERVICE || !(31..=33).contains(&p) {
+            return self.write_numeric(s, p, Value::Unsupported);
+        }
+        let was_on = self.settings().power;
+        let ready = self.ctl.curve_ready();
+        let status = link_service::apply_curve_write(
+            &mut self.ctl,
+            p,
+            text,
+            ready,
+            !self.io.open && !self.io.stalled,
+        );
+        if status != code::OK {
+            return Err(status);
+        }
+        if p == 31 {
+            self.io.curve_epoch = self.io.curve_epoch.wrapping_add(1);
+        } else {
+            self.io.input_started = true;
+            let on = self.settings().power;
+            self.power_effects(was_on != on);
+        }
+        self.io.auto_clock = None;
+        Ok(())
+    }
+
     fn write_numeric(&mut self, s: u16, p: u16, value: Value) -> Result<(), i32> {
         let indexed = self.indexed();
         match (s, p, value) {
+            (EXTENSION_SERVICE, 21, Int(seconds))
+                if (0..=i32::from(link_service::IDENTIFY_MAX_S)).contains(&seconds) =>
+            {
+                let now = self.io.telemetry.now_ms;
+                self.io.identify.start(now, seconds as u32);
+                self.io.host_seen_ms = now;
+                self.io.identify_chirp = seconds != 0;
+                return Ok(());
+            }
+            (EXTENSION_SERVICE, 21 | 31..=33, _) => return Err(code::BAD_VALUE),
             (EXTENSION_SERVICE, 50..=59, _) => return Err(code::FAILED),
             (EXTENSION_SERVICE, _, _)
                 if miio_device::service91_listed(p) && !miio_device::service91_writable(p) =>
@@ -237,7 +281,7 @@ impl Properties for Appliance<SegmentPanel> {
         }
         match (s, a) {
             (2, 1) => self.power(!self.settings().power),
-            (4, 1) => self.io.filter_reset = true,
+            (4, 1) => self.io.usage.reset(),
             (9, 1) => self.cycle_mode(),
             _ => return Err(code::UNKNOWN),
         }

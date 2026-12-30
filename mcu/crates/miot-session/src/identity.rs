@@ -33,9 +33,20 @@ impl Announcement {
     pub fn frame(self, id: Identity) -> Option<Frame> {
         let mut line = Line::new();
         match self {
-            Self::Model => write!(line, "model {}", id.model),
-            Self::Version => write!(line, "mcu_version {}", id.version),
-            Self::Ble => write!(line, "ble_config set {} {:04}", id.ble.0, id.ble.1),
+            Self::Model => {
+                line.write_str("model ").ok()?;
+                line.write_str(id.model)
+            }
+            Self::Version => {
+                line.write_str("mcu_version ").ok()?;
+                line.write_str(id.version)
+            }
+            Self::Ble => {
+                line.write_str("ble_config set").ok()?;
+                line.field(id.ble.0.into()).ok()?;
+                line.write_str(" ").ok()?;
+                line.number(miio_device::Number::Revision(id.ble.1))
+            }
         }
         .ok()?;
         Some(line.finish())
@@ -83,7 +94,8 @@ impl<A: Properties> Endpoint<A> for Identity {
 
     fn event(self, (service, event): Self::Event) -> Option<Frame> {
         let mut line = Line::new();
-        write!(line, "event_occured {service} {event}").ok()?;
+        line.write_str("event_occured").ok()?;
+        line.address(service, event).ok()?;
         Some(line.finish())
     }
 

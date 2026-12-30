@@ -13,19 +13,21 @@
 )]
 
 mod curve_state;
+mod curve_write;
+pub use curve_write::apply_curve_write;
 pub mod eeprom_values;
 mod host_link;
+mod identify;
+pub use identify::{IDENTIFY_BLINK_MS, IDENTIFY_MAX_S, Identify};
 mod modes_and_faults;
 mod qr;
 mod snapshot;
 mod supervisor_word;
 mod version;
 
-pub use curve_state::{CurveOutput, CurveState, curve_state};
+pub use curve_state::{CurveOutput, CurveState, curve_record, curve_state};
 pub use eeprom_values::EepromValues;
-pub use host_link::{
-    AirSession, HostLink, IDENTIFY_MAX_S, Identity, LINE_OUT, MIIO_UPDATE_STOP_MAX_MS,
-};
+pub use host_link::{AirSession, HostLink, Identity, LINE_OUT, MIIO_UPDATE_STOP_MAX_MS};
 pub use miio_device::{CommissioningAnswer, EXTENSION_VERSION, LastStop, NetState};
 pub use modes_and_faults::{fault, fault_mask, mode_code, mode_from_code};
 pub use qr::{QrRequest, QrShow};

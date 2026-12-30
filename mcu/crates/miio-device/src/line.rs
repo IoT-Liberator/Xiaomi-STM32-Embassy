@@ -62,7 +62,8 @@ pub(crate) fn parse(line: &[u8]) -> Parsed {
 // so the 8 KiB controllers never reserve a second batch on the stack.
 #[inline(never)]
 fn parse_line<const COMPANION: bool>(line: &[u8]) -> Parsed {
-    let Ok((spans, count)) = tokens(line) else {
+    let mut spans = [Span { start: 0, end: 0 }; TOKENS];
+    let Ok(count) = tokens(line, &mut spans) else {
         return Parsed::Other;
     };
     let Some(verb) = piece(line, &spans, count, 0) else {
@@ -305,8 +306,7 @@ fn piece<'a>(line: &'a [u8], spans: &[Span], count: usize, index: usize) -> Opti
     line.get(usize::from(span.start)..usize::from(span.end))
 }
 
-fn tokens(line: &[u8]) -> Result<([Span; TOKENS], usize), ()> {
-    let mut spans = [Span { start: 0, end: 0 }; TOKENS];
+fn tokens(line: &[u8], spans: &mut [Span]) -> Result<usize, ()> {
     let mut count = 0usize;
     let mut index = 0usize;
     while index < line.len() {
@@ -341,12 +341,11 @@ fn tokens(line: &[u8]) -> Result<([Span; TOKENS], usize), ()> {
         *spans.get_mut(count).ok_or(())? = Span { start, end };
         count = count.saturating_add(1);
     }
-    Ok((spans, count))
+    Ok(count)
 }
 
 /// The numeric property subset shared by appliances on the same UART transport.
-#[allow(clippy::large_enum_variant)]
-pub enum PropertyRequest {
+pub enum PropertyRequest<'a> {
     /// An action without arguments.
     Action {
         /// Service ID.
@@ -354,36 +353,46 @@ pub enum PropertyRequest {
         /// Action ID.
         aiid: u16,
     },
-    /// A batch of property addresses to read.
-    Get {
-        /// Property addresses in request order; only the first `len` are valid.
-        ids: [(u16, u16); BATCH_MAX],
-        /// Number of addresses in the batch.
-        len: u8,
-    },
-    /// A batch of properties to write.
+    /// A complete batch of addresses in request order.
+    Get(&'a [(u16, u16)]),
+    /// A complete batch of properties in request order.
     Set {
-        /// Properties and scalars in request order; only the first `len` are valid.
-        props: [PropertyWrite; BATCH_MAX],
-        /// Number of properties in the batch.
-        len: u8,
+        /// Properties and scalars borrowed directly from the parser.
+        props: &'a [PropertyWrite],
+        /// Complete first text token and its index. Overlong tokens are unusable.
+        text: Option<(u8, &'a [u8])>,
     },
 }
 
-/// Decode a complete numeric GET, SET or action line, excluding its terminator.
-/// Other commands, including firmware update requests, are outside this interface.
-#[must_use]
-pub fn parse_property_request(line: &[u8]) -> Option<PropertyRequest> {
+/// Dispatch the numeric subset without copying a second 32-item batch onto
+/// the stack. The handler borrows both the decoded scalars and the input line.
+/// Other commands, including update requests, stay outside this interface.
+pub fn with_property_request<T>(
+    line: &[u8],
+    handler: impl FnOnce(PropertyRequest<'_>) -> T,
+) -> Option<T> {
     if line.len() > crate::LINE_MAX {
         return None;
     }
-    match parse_line::<false>(line) {
-        Parsed::DownAction { siid, aiid } => Some(PropertyRequest::Action { siid, aiid }),
-        Parsed::DownGet { n, id } => Some(PropertyRequest::Get { ids: id, len: n }),
-        Parsed::DownSet { n, prop, .. } => Some(PropertyRequest::Set {
-            props: prop,
-            len: n,
-        }),
+    match &parse_line::<false>(line) {
+        Parsed::DownAction { siid, aiid } => Some(handler(PropertyRequest::Action {
+            siid: *siid,
+            aiid: *aiid,
+        })),
+        Parsed::DownGet { n, id } => {
+            Some(handler(PropertyRequest::Get(id.get(..usize::from(*n))?)))
+        }
+        Parsed::DownSet {
+            n,
+            prop,
+            text: (start, end, at),
+        } => Some(handler(PropertyRequest::Set {
+            text: line
+                .get(usize::from(*start)..usize::from(*end))
+                .filter(|s| at < n && s.len() <= crate::TEXT_MAX)
+                .map(|s| (*at, s)),
+            props: prop.get(..usize::from(*n))?,
+        })),
         _ => None,
     }
 }

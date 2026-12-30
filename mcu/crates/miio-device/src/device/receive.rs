@@ -12,6 +12,14 @@ use crate::{
 };
 
 impl Device {
+    /// A UART error can remove a byte anywhere in the current line. Even
+    /// with an empty prefix, a valid-looking suffix must be discarded through CR.
+    pub fn receive_error(&mut self) {
+        self.rx_len = 0;
+        self.discard = true;
+        self.after_cr = false;
+    }
+
     pub(super) fn ingest(&mut self, now_ms: u64, byte: u8) {
         // One LF immediately after CR is the terminator. A later LF is a foreign byte.
         if self.after_cr {
@@ -32,8 +40,7 @@ impl Device {
         // Printable ASCII only. Backspace, DEL, and any other control byte poison the
         // line through the next CR. They do not edit the buffer.
         if self.discard || !(32..=126).contains(&byte) || self.rx_len == LINE_MAX {
-            self.discard = true;
-            self.rx_len = 0;
+            self.receive_error();
             return;
         }
         if let Some(slot) = self.rx.get_mut(self.rx_len) {

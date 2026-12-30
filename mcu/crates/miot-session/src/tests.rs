@@ -154,3 +154,27 @@ fn an_unacknowledged_return_to_the_baseline_still_needs_delivery() {
         assert_eq!(reply.as_bytes(), expected.as_bytes());
     }
 }
+
+#[test]
+fn half_duplex_reuses_the_line_without_consuming_a_stalled_byte() {
+    let mut link = Link::new(PROFILE);
+    let frame = super::wire::Line::from_line(&"a".repeat(miio_device::LINE_MAX)).unwrap();
+    link.queue_reply(&frame);
+    for &expected in frame.as_bytes() {
+        assert!(link.transmitting(|sent| {
+            assert_eq!(sent, expected);
+            false
+        }));
+        assert!(link.transmitting(|sent| {
+            assert_eq!(sent, expected);
+            true
+        }));
+    }
+    assert!(!link.transmitting(|_| true));
+    assert!(link.poll(0).unwrap().as_bytes().starts_with(b"model "));
+    let mut unit = Unit::default();
+    for &byte in b"ok" {
+        assert!(link.receive(byte, 1, &mut unit).is_none());
+    }
+    assert!(link.receive(b'\r', 1, &mut unit).is_some());
+}

@@ -14,9 +14,9 @@ pub struct PolledInputs {
     /// The minute history belongs to the sampling loop. Cloning the ring
     /// in MIoT write and report snapshots would exhaust the 8 KiB SRAM.
     pub(super) curve: purifier_runtime::CurveRun,
-    /// One external slot fits beside the parser and the remapped vectors.
+    /// External slots share the RAM budget with the parser and remapped vectors.
     /// Keep it out of the three clones used by radio transactions.
-    pub(super) air: external_air::SourceSet<1>,
+    pub(super) air: external_air::SourceSet<3>,
     pub(super) air_session: link_service::AirSession,
     driver: Driver,
     /// None is idle. An empty pending slice awaits the final stop bit.
@@ -25,6 +25,7 @@ pub struct PolledInputs {
     particles: Fresh<product_inputs::Sample>,
     motor: Option<Supervisor>,
     feedback_high: bool,
+    next_wear_ms: u64,
 }
 
 impl PolledInputs {
@@ -43,6 +44,7 @@ impl PolledInputs {
             particles: Fresh::new(PM_STALE_MS),
             motor: None,
             feedback_high,
+            next_wear_ms: 0,
         }
     }
 
@@ -156,12 +158,30 @@ impl PolledInputs {
             Door::Closed
         };
         let decision = motor.step(Instant::from_millis(now_ms), Inputs { door, tach_pulses });
+        app.io.backoff = matches!(decision.stall, StallState::Backoff { .. });
         if decision.stall == StallState::Latched && !app.io.stalled {
             app.stall();
         }
         match decision.drive {
-            Drive::Run(hz) => hz.get(),
-            Drive::Stop => 0,
+            Drive::Run(hz) => {
+                if self.next_wear_ms == 0 {
+                    self.next_wear_ms = now_ms + 1000;
+                } else if now_ms >= self.next_wear_ms {
+                    self.next_wear_ms += 1000;
+                    let local = purifier_core::profile::AirSample {
+                        pm25: app.io.pm.map(|(_, value)| value),
+                        coarse: self.coarse(now_ms),
+                    };
+                    if let Some(wear) = purifier_core::filter::Wear::from_band(true, local.band()) {
+                        app.io.usage.second(wear);
+                    }
+                }
+                hz.get()
+            }
+            Drive::Stop => {
+                self.next_wear_ms = 0;
+                0
+            }
         }
     }
 }

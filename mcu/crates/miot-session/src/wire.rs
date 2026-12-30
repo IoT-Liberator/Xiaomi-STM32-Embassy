@@ -88,16 +88,34 @@ impl Line {
         Ok(())
     }
 
+    /// One complete decimal field, using the same encoder as MIIO.
+    pub fn number(&mut self, value: miio_device::Number) -> fmt::Result {
+        let out = self
+            .data
+            .get_mut(self.len..miio_device::LINE_MAX)
+            .ok_or(fmt::Error)?;
+        self.len += value.encode(out).ok_or(fmt::Error)?;
+        Ok(())
+    }
+
+    /// Append one space and a decimal field.
+    pub fn field(&mut self, value: i32) -> fmt::Result {
+        self.write_str(" ")?;
+        self.number(miio_device::Number::Integer(value))
+    }
+
+    /// Append the service and property or event indices.
+    pub(crate) fn address(&mut self, s: u16, p: u16) -> fmt::Result {
+        self.field(s.into())?;
+        self.field(p.into())
+    }
+
     /// Append a scalar in the UART representation shared by both dialects.
     pub fn value(&mut self, value: Value) -> fmt::Result {
         match value {
-            Value::Bool(value) => write!(self, "{value}"),
-            Value::Int(value) => write!(self, "{value}"),
-            Value::DecimalTenths(tenths) => {
-                let sign = if tenths < 0 { "-" } else { "" };
-                let magnitude = tenths.unsigned_abs();
-                write!(self, "{sign}{}.{}", magnitude / 10, magnitude % 10)
-            }
+            Value::Bool(value) => self.write_str(if value { "true" } else { "false" }),
+            Value::Int(value) => self.number(miio_device::Number::Integer(value)),
+            Value::DecimalTenths(tenths) => self.number(miio_device::Number::Tenths(tenths)),
             Value::Text(value) => {
                 if value
                     .bytes()
@@ -105,7 +123,17 @@ impl Line {
                 {
                     return Err(fmt::Error);
                 }
-                write!(self, "\"{value}\"")
+                self.write_str("\"")?;
+                self.write_str(value)?;
+                self.write_str("\"")
+            }
+            Value::Curve(record, _) => {
+                let room = self
+                    .data
+                    .get_mut(self.len..miio_device::LINE_MAX)
+                    .ok_or(fmt::Error)?;
+                self.len += record.encode(room).ok_or(fmt::Error)?;
+                Ok(())
             }
             Value::Identity(id) => {
                 let room = self

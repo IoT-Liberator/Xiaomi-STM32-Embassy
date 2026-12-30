@@ -32,6 +32,25 @@ impl Appliance<SegmentPanel> {
             on: three_wire,
             level: 0,
         };
+        // The panel has no Matter sign. Three dashes cannot be confused
+        // with a measurement and leave the unknown indicators untouched.
+        if !self.io.open
+            && !self.io.stalled
+            && let Some(lit) = self.io.identify.phase(self.io.telemetry.now_ms)
+        {
+            if lit {
+                frame.on = true;
+                frame.level = if three_wire { 3 } else { 7 };
+                if three_wire {
+                    for digit in [8, 10, 12] {
+                        frame.ram[digit] = 0x40;
+                    }
+                } else {
+                    frame.ram[12] = 7;
+                }
+            }
+            return frame;
+        }
         if !s.power || !self.io.display_enabled || (s.brightness == 0 && !self.io.wake_display) {
             return frame;
         }

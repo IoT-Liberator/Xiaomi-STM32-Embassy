@@ -100,6 +100,10 @@ impl Appliance<SegmentPanel> {
     /// Count actual rising edges, including freewheeling after a stop. The
     /// command frequency is not feedback and cannot establish rotor motion.
     pub fn sample_feedback(&mut self, now_ms: u64, rising_edges: u32) {
+        if now_ms.saturating_sub(self.io.host_seen_ms) >= miio_device::PEER_LOST_MS {
+            self.io.identify = link_service::Identify::OFF;
+            self.io.identify_chirp = false;
+        }
         let radio = &mut self.io.telemetry;
         if let Some(rpm) = radio.meter.add(now_ms, rising_edges) {
             radio.rpm = rpm;
@@ -187,7 +191,7 @@ impl Appliance<SegmentPanel> {
         } else {
             DIRECT_RPM_FIELDS
         };
-        let split = fields.len() - PARTICLE_FIELDS;
+        let split = fields.len() - EXTENSION_FIELDS;
         match (self.reports_enabled(), self.extension_active()) {
             (false, false) => &[],
             (false, true) => &fields[split..],
@@ -205,7 +209,7 @@ impl Appliance<SegmentPanel> {
         }
         if !self.reports_enabled() {
             // Only the Lite protocol suppresses its factory prefix offline.
-            plan.field_offset = (INDEXED_FIELDS.len() - PARTICLE_FIELDS) as u8;
+            plan.field_offset = (INDEXED_FIELDS.len() - EXTENSION_FIELDS) as u8;
             return self.extension_active().then_some(plan);
         }
         let indexed = self.indexed();
@@ -221,9 +225,9 @@ impl Appliance<SegmentPanel> {
             // The snapshot is the shared prefix. Status and countdown
             // are sent on changes only.
             plan.include = if indexed {
-                &INDEXED_FIELDS[..INDEXED_FIELDS.len() - PARTICLE_FIELDS - 3]
+                &INDEXED_FIELDS[..INDEXED_FIELDS.len() - EXTENSION_FIELDS - 3]
             } else {
-                &DIRECT_RPM_FIELDS[..DIRECT_RPM_FIELDS.len() - PARTICLE_FIELDS - 1]
+                &DIRECT_RPM_FIELDS[..DIRECT_RPM_FIELDS.len() - EXTENSION_FIELDS - 1]
             };
         } else if self.settings().power && !confirmed.settings().power {
             if indexed {
@@ -254,8 +258,9 @@ const FILTER: Fields = &[(4, 1), (4, 3), (4, 4)];
 // Keep the factory order as a prefix and append the same opt-in fields.
 use miio_device::PARTICLE_REPORT_IDS;
 const PARTICLE_FIELDS: usize = PARTICLE_REPORT_IDS.len();
+const EXTENSION_FIELDS: usize = PARTICLE_FIELDS + 2;
 macro_rules! reports {
-    ($($field:expr,)*) => {&[$($field,)* PARTICLE_REPORT_IDS[0], PARTICLE_REPORT_IDS[1]]};
+    ($($field:expr,)*) => {&[$($field,)* (miio_device::EXTENSION_SERVICE,3), (miio_device::EXTENSION_SERVICE,30),PARTICLE_REPORT_IDS[0], PARTICLE_REPORT_IDS[1]]};
 }
 const DIRECT_RPM_FIELDS: Fields = reports![
     (2, 1),

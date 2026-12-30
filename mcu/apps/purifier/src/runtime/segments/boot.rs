@@ -61,7 +61,7 @@ pub fn save_motor_latch(latched: bool) {
 /// The independent watchdog can fire before a stall is recorded. Inhibit
 /// on that reset even if a stale power-on flag is present. A cold start
 /// ignores SRAM. A warm start needs an intact record to allow remote ON.
-pub fn restore_motor_latch() -> bool {
+pub fn restore_motor_latch() -> (bool, u8) {
     const CSR: u32 = RCC + 0x24;
     const CLEAR_RESET_FLAGS: u32 = 1 << 24;
     const POWER_ON: u32 = 1 << 27;
@@ -73,7 +73,15 @@ pub fn restore_motor_latch() -> bool {
     // Record the decision before consuming the reset cause.
     save_motor_latch(latched);
     write(CSR, flags | CLEAR_RESET_FLAGS);
-    latched
+    const SOFTWARE_RESET: u32 = 1 << 28;
+    let cause = if flags & INDEPENDENT_WATCHDOG != 0 {
+        3
+    } else if flags & SOFTWARE_RESET != 0 {
+        1
+    } else {
+        0
+    };
+    (latched, cause)
 }
 
 /// SysTick expires 20 ms after the last complete pass. Its vector uses

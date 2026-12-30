@@ -98,7 +98,7 @@ fn the_particle_extension_tracks_the_installed_sensor_and_expires_with_the_link(
             .copied()
             .filter(|&(s, _)| s == 91)
             .collect::<Vec<_>>();
-        assert_eq!(notified, [(91, 10), (91, 11)]);
+        assert_eq!(notified, [(91, 3), (91, 30), (91, 10), (91, 11)]);
         for (i, (kind, word, index)) in [
             (Kind::H42, 0, None),
             (Kind::H43, 80, None),
@@ -142,7 +142,7 @@ fn the_particle_extension_tracks_the_installed_sensor_and_expires_with_the_link(
         assert!(unit.report_fields().iter().all(|&(s, _)| s != 91));
         inputs.sample_particles(&mut unit, 5015, None);
         assert_eq!(unit.read_numeric(91, 11), Err(code::FAILED));
-        assert_eq!(unit.read_numeric(91, 2), Ok(Int(256)));
+        assert_eq!(unit.read_numeric(91, 2), Ok(Int(322)));
     }
 }
 
@@ -159,7 +159,7 @@ fn candidate_identity_and_diagnostics_are_read_only_before_negotiation() {
         .unwrap();
         assert_eq!(
             reply.as_bytes(),
-            b"result 91 2 0 256 91 3 0 0 91 4 -4004 91 13 -4004 91 40 -4004 91 50 -4004\r"
+            b"result 91 2 0 322 91 3 0 0 91 4 -4004 91 13 -4004 91 40 -4004 91 50 -4004\r"
         );
         let reply = miot_session::numeric::reply(
             "down set_properties 91 4 1 91 5 1 91 13 1 91 43 \"11011ed0\"",
@@ -241,5 +241,35 @@ fn candidate_metadata_survives_a_radio_poll_without_changing_the_factory_handsha
         let response = miot_session::numeric::reply(&query, &mut unit, &id).unwrap();
         assert_eq!(response.as_bytes(), b"error \"command error\" -5001\r");
         assert!(unit.report_fields().iter().all(|&(s, _)| s != 91));
+    }
+}
+
+#[test]
+fn identify_has_one_chirp_and_blinks_without_changing_user_settings() {
+    for profile in [&MB4, &MB4A, &RMB1] {
+        let mut unit = Appliance::with_segments(profile);
+        unit.write_numeric(6, 1, Bool(false)).unwrap();
+        let settings = unit.settings();
+        let dark = unit.display();
+        unit.sample_feedback(137, 0);
+        unit.write_numeric(91, 21, Int(2)).unwrap();
+        assert!(unit.take_identify_chirp());
+        assert!(!unit.take_identify_chirp());
+        let bright = unit.display();
+        assert!(bright.on && bright.ram != dark.ram);
+        for (now, frame) in [(636, bright), (637, dark), (1137, bright), (2137, dark)] {
+            unit.sample_feedback(now, 0);
+            assert_eq!(unit.display(), frame);
+        }
+        assert_eq!(unit.settings(), settings);
+        assert!(unit.write_numeric(91, 21, Int(601)).is_err());
+        assert!(unit.write_numeric(91, 21, Int(-1)).is_err());
+        unit.write_numeric(91, 21, Int(600)).unwrap();
+        assert_eq!(unit.display(), bright);
+        unit.write_numeric(91, 21, Int(0)).unwrap();
+        assert_eq!(unit.display(), dark);
+        unit.write_numeric(91, 21, Int(6)).unwrap();
+        unit.sample_feedback(6137, 0);
+        assert_eq!(unit.display(), dark);
     }
 }

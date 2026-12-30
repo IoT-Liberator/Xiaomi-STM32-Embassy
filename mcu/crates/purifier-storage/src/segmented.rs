@@ -2,11 +2,13 @@
 //! never an EEPROM signature, selects the format. Only the mapped fields
 //! are read. The image is neither initialized nor repaired here.
 //!
-//! Power and lock are deliberately absent. Start off and unlocked, without
+//! Power is deliberately absent. Start off without
 //! altering the original bytes. When reverting to stock, mb4 can start
 //! powered from its own saved request. Reverting does not guarantee Off.
 
+mod filter;
 use core::task::Poll;
+use filter::Format;
 use purifier_core::xmodem::crc;
 use purifier_profiles::segmented::{DIRECT_FAVORITE_RPM, PropertyLayout};
 
@@ -17,6 +19,10 @@ pub trait Port {
     fn read(&mut self, address: u16, bytes: &mut [u8]) -> Poll<bool>;
     /// One page write. Completion only indicates transfer to the EEPROM.
     fn program(&mut self, address: u16, bytes: &[u8]) -> Poll<bool>;
+    /// Restore the independently verified counter, unless already reset.
+    fn restore_filter(&mut self, seconds: u32);
+    /// Return a checkpoint in weighted seconds, or None for unknown usage.
+    fn filter_checkpoint(&self, saved: u32) -> Option<u32>;
     /// False if a live request took ownership during the boot reads.
     fn can_restore(&self) -> bool;
     /// Restore one validated setting through the controller's numeric API.
@@ -96,11 +102,16 @@ const INDEXED: &[Field] = &[
     Field::new(0x0c, (6, 1), 1, 0, 1),   // buzzer
     Field::new(0x11, (13, 2), 1, 0, 2),  // brightness
     Field::new(0x12, (9, 11), 1, 0, 14), // Favorite level
+    Field::new(0x15, (8, 1), 1, 0, 1),   // child lock
     Field::new(0x18, (14, 1), 1, 1, 2),  // temperature unit
 ];
 
 #[derive(Clone, Copy)]
 enum Phase {
+    ReadFilter,
+    VerifyFilter,
+    WriteFilter,
+    ConfirmFilter,
     Load,
     Verify,
     Restore,
@@ -116,7 +127,11 @@ enum Phase {
 pub struct Records {
     fields: &'static [Field],
     confirmed: [u16; INDEXED.len()],
-    bytes: [u8; 4],
+    bytes: [u8; 6],
+    filter: Format,
+    filter_seconds: Option<u32>,
+    preferences: bool,
+    invalid: bool,
     cursor: usize,
     phase: Phase,
 }
@@ -130,9 +145,13 @@ impl Records {
                 PropertyLayout::Indexed => INDEXED,
             },
             confirmed: [0; INDEXED.len()],
-            bytes: [0; 4],
+            bytes: [0; 6],
+            filter: layout.into(),
+            filter_seconds: None,
+            preferences: true,
+            invalid: false,
             cursor: 0,
-            phase: Phase::Load,
+            phase: Phase::ReadFilter,
         }
     }
 
@@ -144,9 +163,57 @@ impl Records {
         }
     }
 
+    /// True on an invalid settings record, a bus fault or a failed readback.
+    /// A valid but superseded boot snapshot is not a storage fault.
+    pub fn faulted(&self) -> bool {
+        self.invalid || matches!(self.phase, Phase::Held)
+    }
+
     /// The caller can pace scans of live settings independently of I²C.
     pub fn tracking(&self) -> bool {
         matches!(self.phase, Phase::Track)
+    }
+
+    // A transfer failure stops all writes. An invalid preference, or a
+    // request during boot, leaves independent filter accounting available.
+    fn skip_preferences(&mut self, invalid: bool) {
+        self.invalid = invalid;
+        self.preferences = false;
+        self.cursor = 0;
+        self.phase = Phase::Track;
+    }
+
+    fn filter_step(&mut self, port: &mut impl Port) {
+        let (address, bytes) = self.filter.record(&mut self.bytes);
+        if matches!(self.phase, Phase::WriteFilter) {
+            self.phase = match port.program(address, bytes) {
+                Poll::Pending => return,
+                Poll::Ready(true) => Phase::ConfirmFilter,
+                Poll::Ready(false) => Phase::Held,
+            };
+            return;
+        }
+        let Poll::Ready(ok) = port.read(address, bytes) else {
+            return;
+        };
+        let seconds = self.filter.decode(bytes);
+        if !ok {
+            self.phase = Phase::Held;
+        } else if matches!(self.phase, Phase::ReadFilter) {
+            self.filter_seconds = seconds;
+            self.phase = Phase::VerifyFilter;
+        } else if matches!(self.phase, Phase::VerifyFilter) {
+            if seconds != self.filter_seconds {
+                self.filter_seconds = None;
+            } else if let Some(value) = seconds {
+                port.restore_filter(value);
+            }
+            self.phase = Phase::Load;
+        } else if seconds == self.filter_seconds {
+            self.phase = Phase::Track;
+        } else {
+            self.phase = Phase::Held;
+        }
     }
 
     /// Advance one transfer or one controller pass. Both startup reads
@@ -155,16 +222,38 @@ impl Records {
     /// Returns true only on restoration, so the caller can establish
     /// the initial report baseline without announcing restored values.
     pub fn step(&mut self, port: &mut impl Port) -> bool {
+        if matches!(self.phase, Phase::Track) && self.cursor == 0 {
+            if let Some(saved) = self.filter_seconds
+                && let Some(next) = port.filter_checkpoint(saved)
+                && next != saved
+            {
+                let (_, bytes) = self.filter.record(&mut self.bytes);
+                self.filter.encode(next, bytes);
+                self.filter_seconds = self.filter.decode(bytes);
+                self.phase = Phase::WriteFilter;
+                return false;
+            }
+            if !self.preferences {
+                return false;
+            }
+        }
         let field = self.fields[self.cursor];
         let saved = &mut self.confirmed[self.cursor];
         let bytes = &mut self.bytes[..field.width];
         match self.phase {
+            Phase::ReadFilter | Phase::VerifyFilter | Phase::WriteFilter | Phase::ConfirmFilter => {
+                self.filter_step(port)
+            }
             Phase::Load | Phase::Verify | Phase::Confirm(_) => {
                 let Poll::Ready(ok) = port.read(field.address, bytes) else {
                     return false;
                 };
                 let Some(value) = field.decode(bytes).filter(|_| ok) else {
-                    self.phase = Phase::Held;
+                    if ok && !matches!(self.phase, Phase::Confirm(_)) {
+                        self.skip_preferences(true);
+                    } else {
+                        self.phase = Phase::Held;
+                    }
                     return false;
                 };
                 match self.phase {
@@ -178,12 +267,13 @@ impl Records {
                         self.phase = Phase::Track;
                         self.advance(Phase::Track);
                     }
+                    Phase::Verify => self.skip_preferences(true),
                     _ => self.phase = Phase::Held,
                 }
             }
             Phase::Restore => {
                 if !port.can_restore() {
-                    self.phase = Phase::Held;
+                    self.skip_preferences(false);
                     return false;
                 }
                 // No I²C here. Finish this small group before returning to
