@@ -327,10 +327,10 @@ fn a_uart_gap_cannot_expose_an_apparently_valid_power_command() {
             for &byte in &line[..gap] {
                 assert!(
                     peer.inputs
-                        .receive_radio(
+                        .service_radio(
                             &mut peer.link,
                             &mut peer.reports,
-                            byte,
+                            Some(byte),
                             peer.now,
                             &mut peer.unit
                         )

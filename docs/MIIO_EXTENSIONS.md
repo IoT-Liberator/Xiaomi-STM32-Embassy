@@ -207,8 +207,9 @@ Three consecutive frames with a new header or version confirm a replacement for 
 A different header immediately hides the H43 serial. The measurement
 fields `91:10`, `91:11`, `91:12` and `91:15` expire five seconds after
 the last valid frame, including during scheduled sleep and warm-up. On
-the polled UART a GET or `range_get` that ends exactly at expiry sees
-the fields as unavailable, even before the next sensor poll. A valid
+the polled UART the same cutoff applies to GET, `range_get` and pending
+notifications. At expiry a report omits the stale fields even if it leaves
+during an idle slot or immediately after `down none`. A valid
 frame without a measurement also makes that field unavailable. Some factory
 PM2.5 properties keep their last reading through the
 [scheduled hold](DRIVER_PMS.md#frame-and-freshness).

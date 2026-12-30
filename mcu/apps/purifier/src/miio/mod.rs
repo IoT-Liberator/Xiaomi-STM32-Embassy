@@ -27,20 +27,27 @@ impl Appliance {
 }
 
 impl Polling {
-    /// Dispatch numeric and companion requests through the same radio session.
+    /// Service a byte or an idle reporting slot on the numeric UART.
     #[inline(never)]
-    pub fn receive_radio(
+    pub fn service_radio(
         &mut self,
         link: &mut Link,
         reports: &mut Reports<Appliance<Numeric>>,
-        byte: u8,
+        byte: Option<u8>,
         now: u64,
         unit: &mut Appliance<Numeric>,
     ) -> Option<Frame> {
-        reports.receive_with(link, byte, now, unit, |id, unit, line, command| {
-            // Host input precedes sensor I/O in a pass. Age the existing
-            // sample at CR without reading a byte or renewing its timestamp.
+        // Host I/O runs before sensor acquisition. A report can leave on
+        // down none, a network change, or an idle slot without a command.
+        // Age the previous sample once per clock tick, before any dispatch.
+        if unit.io.telemetry.now_ms != now {
+            unit.observe_time(now);
             self.sample_particles(unit, now, None);
+        }
+        let Some(byte) = byte else {
+            return reports.poll(link, now, unit);
+        };
+        reports.receive_with(link, byte, now, unit, |id, unit, line, command| {
             // Downlink expiry precedes dispatch. A successful 91:1 GET can
             // rearm reports before the next control pass sees the timeout.
             if unit.io.extension_until == 0 && self.air_session.close(&mut self.air) {

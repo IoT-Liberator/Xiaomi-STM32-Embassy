@@ -1,5 +1,5 @@
 //! Numeric MIoT properties on the polled UART path. The byte entry point
-//! is `Polling::receive_radio` in `../mod.rs`. For the buffered GET and SET
+//! is `Polling::service_radio` in `../mod.rs`. For the buffered GET and SET
 //! handlers see `mcu/crates/miio-device/src/device/downlink.rs`.
 //! `Identity::respond` in `mcu/crates/miot-session/src/identity.rs` delegates
 //! numeric property access to `read_numeric` and `write_numeric` below.
@@ -108,7 +108,6 @@ impl Properties for Appliance<Numeric> {
             .map_or(0, |(_, value)| *value);
     }
     fn downlink(&mut self, now_ms: u64) {
-        self.observe_time(now_ms);
         self.io.host_seen_ms = now_ms;
         // A complete downlink can renew a live peer only. Disarm before
         // dispatch so a private read cannot use the previous control tick.

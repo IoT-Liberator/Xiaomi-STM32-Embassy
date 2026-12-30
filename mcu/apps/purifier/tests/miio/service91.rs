@@ -350,3 +350,58 @@ fn particle_fault_uses_the_current_downlink_clock() {
         }
     }
 }
+
+#[test]
+fn particle_reports_expire_before_an_empty_downlink_can_send_them() {
+    for profile in [&MB4, &MB4A, &RMB1] {
+        for offset in [-1, 0, 1] {
+            let mut peer = Peer::new(profile);
+            peer.particle = Some(Reading::new(Kind::H42, 0));
+            peer.local();
+            peer.particle = None;
+            peer.advance(2300);
+            peer.ask("get_properties 91 1", "91 1 0 1");
+            let report = peer
+                .finish_poll_at(5_000, "none", offset)
+                .unwrap_or_default();
+            assert_eq!(
+                report.contains(" 91 10 0"),
+                offset < 0,
+                "T{offset:+} {report}"
+            );
+            assert_eq!(
+                report.contains(" 91 11 0"),
+                offset < 0,
+                "T{offset:+} {report}"
+            );
+        }
+    }
+}
+
+#[test]
+fn idle_report_scheduling_respects_particle_expiry_without_rx() {
+    for profile in [&MB4, &MB4A] {
+        for offset in [-1, 0, 1] {
+            let mut peer = Peer::new(profile);
+            peer.particle = Some(Reading::new(Kind::H42, 0));
+            peer.local();
+            peer.particle = None;
+            peer.advance(4_700);
+            peer.ask("get_properties 91 1", "91 1 0 1");
+            peer.advance(99);
+            let now = 5_000u64.checked_add_signed(offset).unwrap();
+            let report = peer.inputs.service_radio(
+                &mut peer.link,
+                &mut peer.reports,
+                None,
+                now,
+                &mut peer.unit,
+            );
+            let line = report
+                .as_ref()
+                .map_or("", |frame| std::str::from_utf8(frame.as_bytes()).unwrap());
+            assert_eq!(line.contains(" 91 10 0"), offset < 0, "T{offset:+} {line}");
+            assert_eq!(line.contains(" 91 11 0"), offset < 0, "T{offset:+} {line}");
+        }
+    }
+}

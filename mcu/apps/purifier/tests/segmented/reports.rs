@@ -47,7 +47,13 @@ impl Radio {
             }
             self.unit.sample_feedback(self.now, 0);
             self.unit.demand_rpm(self.now, &mut self.inputs);
-            let mut frame = self.reports.poll(&mut self.link, self.now, &mut self.unit);
+            let mut frame = self.inputs.service_radio(
+                &mut self.link,
+                &mut self.reports,
+                None,
+                self.now,
+                &mut self.unit,
+            );
             while let Some(out) = frame {
                 let line = std::str::from_utf8(out.as_bytes()).unwrap().trim_end();
                 self.lines.push((self.now, line.to_owned()));
@@ -81,8 +87,13 @@ impl Radio {
                     }
                 };
                 frame = reply.bytes().chain(*b"\r").find_map(|byte| {
-                    self.reports
-                        .receive(&mut self.link, byte, self.now, &mut self.unit)
+                    self.inputs.service_radio(
+                        &mut self.link,
+                        &mut self.reports,
+                        Some(byte),
+                        self.now,
+                        &mut self.unit,
+                    )
                 });
             }
             self.now += 10;

@@ -111,7 +111,7 @@ impl Appliance<Numeric> {
 
     /// Both the UART and the control pass can reach the silence deadline
     /// first. Cancel the previous Identify before accepting a new downlink.
-    pub(super) fn observe_time(&mut self, now_ms: u64) {
+    pub(in crate::miio) fn observe_time(&mut self, now_ms: u64) {
         self.io.telemetry.now_ms = now_ms;
         if now_ms.saturating_sub(self.io.host_seen_ms) >= miio_device::PEER_LOST_MS {
             self.io.panel.identify = link_service::Identify::OFF;

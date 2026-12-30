@@ -29,8 +29,7 @@ pub fn service(
         return;
     }
     let next = match radio.receive() {
-        Ok(Some(byte)) => inputs.receive_radio(link, reports, byte, now, state),
-        Ok(None) => reports.poll(link, now, state),
+        Ok(byte) => inputs.service_radio(link, reports, byte, now, state),
         Err(_) => {
             link.receive_error();
             None

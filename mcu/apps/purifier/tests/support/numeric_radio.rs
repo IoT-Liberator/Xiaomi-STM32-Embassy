@@ -34,10 +34,10 @@ impl Peer {
     }
     pub fn line(&mut self, text: &str) -> Option<Frame> {
         text.bytes().chain(*b"\r").find_map(|byte| {
-            self.inputs.receive_radio(
+            self.inputs.service_radio(
                 &mut self.link,
                 &mut self.reports,
-                byte,
+                Some(byte),
                 self.now,
                 &mut self.unit,
             )
@@ -57,10 +57,10 @@ impl Peer {
         for byte in format!("down {command}").bytes() {
             assert!(
                 self.inputs
-                    .receive_radio(
+                    .service_radio(
                         &mut self.link,
                         &mut self.reports,
-                        byte,
+                        Some(byte),
                         self.now,
                         &mut self.unit
                     )
