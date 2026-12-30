@@ -1,4 +1,5 @@
 //! Slot handoff and exception handling before and after the executor starts.
+//! For a host-requested return to the loader, follow runtime/update.rs.
 #[cfg(hardware = "mb3")]
 pub(crate) mod fault;
 #[cfg(hardware = "mb3")]

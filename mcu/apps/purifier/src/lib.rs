@@ -4,12 +4,13 @@
 //! Buffered ports start at runtime/ports.rs. Numeric MIoT starts at
 //! runtime/segments/mod.rs with the compact transactional state in numeric.rs.
 //! The motor supervisor has exclusive authority over the applied drive.
+//! See filter/mod.rs for filter wear, tag identity and radio reporting.
 //! For board capabilities, see boards/purifier-boards/src/board/.
 #![no_std]
 #![forbid(unsafe_code)]
 
 mod air_control;
-mod filter_usage;
+mod filter;
 mod miot;
 mod model;
 mod numeric;
@@ -20,11 +21,12 @@ mod segment_display;
 pub use numeric::Numeric;
 pub use polling::Polling;
 mod segment_keys;
+use filter::TagAccount;
 use link_service::{HostLink, Identity, Snapshot};
 #[cfg(feature = "board")]
 pub use model::MODEL;
 pub use model::{motor, voice};
-use outputs::{Account, Filter, SensorPower, lights};
+use outputs::{Account, SensorPower, lights};
 pub use outputs::{Outputs, Stats};
 use product_inputs::{Model, Reading, Sample};
 use purifier_boards::BoardProfile;
@@ -169,7 +171,7 @@ pub struct Oled {
     settled: bool,
     sensor: SensorPower,
     storage_fault: bool,
-    filter: Filter,
+    filter: TagAccount,
     account: Account,
     rescan: bool,
     /// The open contact was reported: switch off in this pass.
@@ -297,7 +299,7 @@ impl Appliance {
                 sensor: SensorPower::new(model, now),
                 unread_frame: false,
                 storage_fault: false,
-                filter: Filter::new(model::outputs(model).filter),
+                filter: TagAccount::new(model::outputs(model).filter),
                 account: Account::default(),
                 rescan: false,
                 shut: false,
@@ -363,49 +365,6 @@ impl Appliance {
         self.io.storage_fault = true;
     }
 
-    /// The use on a tag that took the password. True: write [`Self::filter_use`]
-    /// to it.
-    pub fn tag_read(&mut self, uid: [u8; 7], use_s: u32) -> bool {
-        if self.io.contacts != 0 {
-            return false;
-        }
-        let write_due = self.io.filter.read(uid, use_s);
-        if self
-            .io
-            .link
-            .model_state
-            .tag
-            .is_some_and(|tag| Some(tag.uid) != self.io.filter.current_uid())
-        {
-            self.clear_tag_request();
-        }
-        write_due
-    }
-
-    /// Pages 4 to 7 of the tag that was read last.
-    pub fn tag_pages(&mut self, pages: [u8; 16]) {
-        self.io.filter.describe(pages);
-    }
-
-    /// No tag, or none that can be read.
-    pub fn tag_missing(&mut self) {
-        self.io.filter.lost();
-        self.clear_tag_request();
-    }
-
-    /// An open cover ends the current tag's authorization and queued writes.
-    /// The cached use can still be reconciled after a new closed-cover read.
-    pub fn invalidate_filter_tag(&mut self) {
-        self.io.filter.forget();
-        self.io.rescan = false;
-        self.clear_tag_request();
-    }
-
-    fn clear_tag_request(&mut self) {
-        self.io.link.model_state.tag = None;
-        self.io.link.model_state.filter_set = None;
-    }
-
     /// The counters of the 4 and 4 Pro as they were stored.
     pub fn restore_stats(&mut self, stats: Stats) {
         self.io.account.stats = Some(stats);
@@ -415,51 +374,6 @@ impl Appliance {
     #[must_use]
     pub fn stats(&self) -> Option<Stats> {
         self.io.account.stats
-    }
-
-    /// Weighted use of the filter in seconds.
-    #[must_use]
-    pub fn filter_use(&self) -> u32 {
-        self.io.filter.use_s()
-    }
-
-    /// A scan of a known tag has ended, well or not. The next is due after the
-    /// usual time.
-    pub fn tag_written(&mut self) {
-        self.io.filter.written();
-    }
-
-    /// One explicitly requested change may lower usage. Subsequent
-    /// checkpoints only advance the same filter's counter.
-    #[must_use]
-    pub fn tag_write_intent(&self) -> purifier_sensors::rfid::WriteIntent {
-        use purifier_sensors::rfid::WriteIntent;
-        if self.io.filter.explicit_write() {
-            WriteIntent::Explicit
-        } else {
-            WriteIntent::Checkpoint
-        }
-    }
-
-    /// Pair an outstanding use update with the tag that earned it.
-    #[must_use]
-    pub fn pending_tag_write(&self) -> Option<([u8; 7], u32)> {
-        if self.io.filter.write_due() {
-            Some((self.io.filter.tag()?.uid, self.io.filter.use_s()))
-        } else {
-            None
-        }
-    }
-
-    /// The tag has to be read now: a door was closed, or its use is behind.
-    pub fn take_scan(&mut self) -> bool {
-        core::mem::take(&mut self.io.rescan) || self.io.filter.write_due()
-    }
-
-    /// Whether a tag was read since a door was last open.
-    #[must_use]
-    pub fn tag_known(&self) -> bool {
-        self.io.filter.known()
     }
 
     /// Remember local key feedback for panels that stay silent on host changes.

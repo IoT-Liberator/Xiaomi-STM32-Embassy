@@ -88,7 +88,7 @@ checks two reads before applying preferences. An accepted operator input
 during startup takes precedence for that field. Other verified preferences
 are restored in the same pass. The [filter record](../mcu/crates/purifier-storage/src/segmented/filter.rs)
 is checked separately. Both families count wear from applied drive and
-local air quality. [Reporting](../mcu/apps/purifier/src/filter_usage.rs)
+local air quality. [Reporting](../mcu/apps/purifier/src/filter/projection.rs)
 uses whole hours on 3C and whole days on 4 Lite. See the [storage scenarios](../sim/cortexsim/tests/segmented/storage.rs)
 for invalid records, reset and readback.
 

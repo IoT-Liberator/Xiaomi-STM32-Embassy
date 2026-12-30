@@ -2,7 +2,8 @@
 //! successful batch replaces the live state. The sampling loop retains the
 //! sensor UART, air history, source slots and motor supervisor across copies.
 use crate::{
-    Appliance, BoardProfile, DEFAULTS, Request, Settings, filter_usage, miot::telemetry::Telemetry,
+    Appliance, BoardProfile, DEFAULTS, Request, Settings, filter::NumericUsage,
+    miot::telemetry::Telemetry,
 };
 use purifier_core::panel::Press;
 
@@ -45,7 +46,7 @@ pub struct Numeric {
     pub(super) demand: purifier_runtime::Demand,
     pub(super) telemetry: Telemetry,
     pub(super) event: Option<(u16, u16)>,
-    pub(super) usage: filter_usage::Usage,
+    pub(super) usage: NumericUsage,
     pub(super) reset_cause: u8,
     pub(super) storage_fault: bool,
     pub(super) host_seen_ms: u64,
@@ -89,7 +90,7 @@ impl Appliance<Numeric> {
             demand: purifier_runtime::Demand::default(),
             telemetry: Telemetry::new(board),
             event: None,
-            usage: filter_usage::Usage::initial(
+            usage: NumericUsage::initial(
                 board.protocol.properties == purifier_profiles::segmented::PropertyLayout::Indexed,
             ),
             reset_cause: 0,

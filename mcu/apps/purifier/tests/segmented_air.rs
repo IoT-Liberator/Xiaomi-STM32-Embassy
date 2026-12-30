@@ -61,7 +61,7 @@ impl Peer {
             self.now = (self.now + 100).min(end);
             self.unit.sample_feedback(self.now, 0);
             self.local();
-            hz = self.unit.clock_hz(self.now, &mut self.inputs);
+            hz = self.unit.requested_hz(self.now, &mut self.inputs);
         }
         hz
     }

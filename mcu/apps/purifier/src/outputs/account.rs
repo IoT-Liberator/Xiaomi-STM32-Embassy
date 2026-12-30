@@ -1,4 +1,4 @@
-use super::filter::WRITE_EVERY_S;
+use crate::filter::CHECKPOINT_SECONDS;
 use purifier_core::profile::SpeedProfile;
 /// What the 4, 4 Pro and Smartmi count in their EEPROM every five minutes switched
 /// on. The words of a new memory read as -1, and the originals count on from there.
@@ -42,13 +42,13 @@ impl Account {
     /// A second switched on.
     pub(crate) fn second(&mut self, profile: &SpeedProfile, rpm: u16, pm25: Option<u16>) {
         self.seconds = self.seconds.saturating_add(1);
-        if u32::from(self.seconds) < WRITE_EVERY_S {
+        if u32::from(self.seconds) < CHECKPOINT_SECONDS {
             return;
         }
         self.seconds = 0;
         if let Some(stats) = &mut self.stats {
-            stats.running_s = stats.running_s.wrapping_add(WRITE_EVERY_S);
-            let volume = profile.volume_at(WRITE_EVERY_S, rpm);
+            stats.running_s = stats.running_s.wrapping_add(CHECKPOINT_SECONDS);
+            let volume = profile.volume_at(CHECKPOINT_SECONDS, rpm);
             stats.volume = stats.volume.wrapping_add(volume);
             stats.pm25_sum = stats.pm25_sum.wrapping_add(pm25.unwrap_or(0).into());
             stats.samples = stats.samples.wrapping_add(1);

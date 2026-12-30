@@ -1,34 +1,36 @@
 //! Filter wear for segment panels without an RFID-backed account.
 //! Use the common pollution weights. Convert to each radio's units only
 //! when reporting, and to EEPROM units only in the storage codec.
-use super::{Appliance, Numeric};
+use crate::{Appliance, Numeric};
 use purifier_core::filter::Wear;
 
 const UNKNOWN: u32 = u32::MAX;
 const DAY: u32 = 86_400;
 const HOUR: u32 = 3600;
 
+/// Weighted half-seconds in the transactional MIoT snapshot. The polling
+/// loop owns the clock, so cloning a batch cannot advance it twice.
 #[derive(Clone, Copy)]
-pub(super) struct Usage(u32);
+pub(crate) struct NumericUsage(u32);
 
-impl Usage {
-    pub(super) const EMPTY: Self = Self(UNKNOWN);
+impl NumericUsage {
+    const EMPTY: Self = Self(UNKNOWN);
 
-    pub(super) fn initial(indexed: bool) -> Self {
+    pub(crate) fn initial(indexed: bool) -> Self {
         if indexed { Self::EMPTY } else { Self(0) }
     }
 
-    pub(super) fn second(&mut self, wear: Wear) {
+    pub(crate) fn second(&mut self, wear: Wear) {
         if self.0 != UNKNOWN {
             self.0 = self.0.saturating_add(wear.half_seconds()).min(UNKNOWN - 1);
         }
     }
 
-    pub(super) fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.0 = 0;
     }
 
-    pub(super) fn remaining(self, indexed: bool) -> i32 {
+    pub(crate) fn remaining(self, indexed: bool) -> i32 {
         if indexed {
             // The radio reports whole days, but computes life from whole hours.
             let hours = self.0 / (2 * HOUR);
@@ -41,7 +43,7 @@ impl Usage {
         }
     }
 
-    pub(super) fn elapsed(self, indexed: bool) -> i32 {
+    pub(crate) fn elapsed(self, indexed: bool) -> i32 {
         if indexed {
             (self.0 / (2 * DAY)).min(1000) as i32
         } else if self.0 == UNKNOWN {
@@ -58,9 +60,9 @@ impl Appliance<Numeric> {
     pub fn restore_filter(&mut self, seconds: u32) {
         if !self.indexed() || self.io.usage.0 == UNKNOWN {
             self.io.usage = if seconds >= 1000 * DAY && self.indexed() {
-                Usage::EMPTY
+                NumericUsage::EMPTY
             } else {
-                Usage(seconds.saturating_mul(2).min(UNKNOWN - 1))
+                NumericUsage(seconds.saturating_mul(2).min(UNKNOWN - 1))
             };
         }
     }

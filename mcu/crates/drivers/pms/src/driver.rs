@@ -1,6 +1,6 @@
 //! One particle session per UART. The owner timestamps each RX batch before
 //! queueing. Bytes in a batch share the same timestamp. Only the checksum
-//! byte of an accepted measurement updates `last_ms`. Answer reception and
+//! byte of a measurement accepted by parser.rs updates `last_ms`. Answer reception and
 //! line control have independent deadlines.
 //!
 //! For H43, `accept` publishes before identification. cubic.rs validates
@@ -130,7 +130,7 @@ impl Driver {
         if self.state() == State::Suspended {
             return None;
         }
-        let in_measurement = self.parser.len >= 2;
+        let in_measurement = self.parser.in_measurement();
         if let Some(raw) = self.parser.push_measurement(byte) {
             self.answers.reset();
             return Some(self.accept(at_ms, raw));
@@ -148,7 +148,7 @@ impl Driver {
     }
 
     fn accept(&mut self, at_ms: u64, raw: Reading) -> Sample {
-        self.frame = self.parser.buf;
+        self.frame = self.parser.accepted_frame();
         self.last_ms = Some(at_ms);
         let (first, changed) = self.sensor.observe(&raw);
         self.control.measurement(at_ms, changed);
@@ -243,7 +243,7 @@ impl Driver {
     /// Cumulative receiver counters.
     #[must_use]
     pub fn stats(&self) -> Stats {
-        self.parser.stats
+        self.parser.stats()
     }
 
     /// Discard incomplete packets without refreshing data or retrying TX.
@@ -254,7 +254,7 @@ impl Driver {
 
     /// A discontinuity reported by the UART owner invalidates both prefixes.
     pub fn uart_error(&mut self) {
-        self.parser.stats.uart_errors = self.parser.stats.uart_errors.saturating_add(1);
+        self.parser.note_uart_error();
         self.reset();
     }
 

@@ -60,7 +60,7 @@ impl Appliance<Numeric> {
     /// neither radio telemetry nor tachometer readings are being refreshed.
     // Release the curve's working space before formatting a radio reply.
     #[inline(never)]
-    pub fn clock_hz(&mut self, now_ms: u64, inputs: &mut Polling) -> u16 {
+    pub fn requested_hz(&mut self, now_ms: u64, inputs: &mut Polling) -> u16 {
         self.demand_rpm(now_ms, inputs).map_or(0, Rpm::whole_hz)
     }
 

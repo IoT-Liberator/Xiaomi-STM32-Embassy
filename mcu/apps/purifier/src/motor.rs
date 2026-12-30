@@ -5,12 +5,15 @@
 //! samples the interlocks before MotorPort::requested supplies the RPM.
 //! MotorPort::apply records a latch change before the board can drive.
 //! boards/purifier-boards/src/resources/motor.rs checks contacts again,
-//! then the fan driver converts RPM to the timer divider.
+//! then purifier-core/src/fan.rs converts RPM to the timer divider.
+//! The gate and pulse registers live in the board's drivers/fan/gated_timer.rs.
+//! Trace the upstream sample through sensors/particles.rs and air_control.rs.
 //!
 //! Opening a contact gates the clock immediately. MotorProfile.open decides
 //! whether a brief opening also cancels the run. The higher-priority
 //! drivers/deadline.rs timer guards a stalled supervisor. The hardware
-//! gate can expire even if interrupts are masked.
+//! gate can expire even if interrupts are masked. See the timer setup in
+//! boards/purifier-boards/src/drivers/supervisor_timer.rs.
 //!
 //! Boot restores the latch from retained_state before the first pass.
 //! ui/effects.rs forwards a confirmed restart or an eligible local power

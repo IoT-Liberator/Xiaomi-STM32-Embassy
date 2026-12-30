@@ -1,7 +1,7 @@
 //! One reader task for the filter tag. The filter account requests a scan
 //! after closing the door and when a write is due. Only the matching tag
 //! in the same closed-door interval may receive the pending write.
-//! The optional EEPROM mirror consumes reconciled records in filter.rs.
+//! The optional EEPROM mirror consumes reconciled records in filter_mirror.rs.
 use core::cell::Cell;
 use embassy_stm32::gpio::Output;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};

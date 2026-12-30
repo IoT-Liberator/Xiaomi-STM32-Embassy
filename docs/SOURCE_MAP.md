@@ -22,7 +22,7 @@ Use the [build targets](BUILD_TARGETS.md) to find the image and linker layout.
 
 ## Particle readings and Auto
 
-[Follow a 3H sample to the TIM5 registers](../mcu/apps/purifier/src/motor.rs).
+[Follow a 3H sample to the TIM5 registers](DRIVERS_DOOR_FAN.md#worked-example-with-the-3h-reference-calibration).
 The worked example shows how an RPM request becomes a period and pulse width.
 
 The common UART decoder identifies a frame format from its header. Sensor
@@ -32,7 +32,7 @@ sensor sleep cannot extend the Auto index or its display lifetime.
 
 | Start with | What it connects |
 | --- | --- |
-| [Particle reception](../mcu/apps/purifier/src/sensors/particles.rs) | [Buffered UART](../mcu/apps/purifier/src/sensors/particles.rs) and [polling](../mcu/apps/purifier/src/polling/particles.rs) feed the [same driver](../mcu/crates/drivers/pms/src/driver.rs). It owns [validation and resynchronization](../mcu/crates/drivers/pms/src/lib.rs), [Cubic requests and recovery](../mcu/crates/drivers/pms/src/control.rs) and the original frame timestamp. [Channel projection](../mcu/crates/product-inputs/src/particles.rs) shares calibrated readings across boards. The [radio view](../mcu/crates/link-service/src/host_link/property_state.rs) applies model-specific PM2.5 encodings. |
+| [Particle reception](../mcu/apps/purifier/src/sensors/particles.rs) | [Buffered UART](../mcu/apps/purifier/src/sensors/particles.rs) and [polling](../mcu/apps/purifier/src/polling/particles.rs) feed the [same driver](../mcu/crates/drivers/pms/src/driver.rs). It owns [validation and resynchronization](../mcu/crates/drivers/pms/src/parser.rs), [Cubic requests and recovery](../mcu/crates/drivers/pms/src/control.rs) and the original frame timestamp. [Channel projection](../mcu/crates/product-inputs/src/particles.rs) shares calibrated readings across boards. The [radio view](../mcu/crates/link-service/src/host_link/property_state.rs) applies model-specific PM2.5 encodings. |
 | [Local gas measurements](../mcu/apps/purifier/src/sensors/gas.rs) | [IAQ validation and adaptive VOC index](../mcu/crates/product-inputs/src/gas.rs) feed the [gas response and fallback estimate](../mcu/crates/external-air/src/gas.rs). [Auto](../mcu/crates/external-air/src/control.rs) compares local gas and particle demand even without a radio. Service 91 exposes fresh native ppb at 91:16 or a clearly separate estimate at 91:17. |
 | [Cooperative Auto](EXTERNAL_AIR.md) | The [OLED session](../mcu/crates/link-service/src/host_link/external_air_session.rs) and [segment session](../mcu/apps/purifier/src/miot/air.rs) share [source lifetimes](../mcu/crates/external-air/src/lib.rs) and [demand](../mcu/crates/external-air/src/control.rs). The [OLED](../mcu/crates/ui/src/panel/sources.rs) can show the contributors. Physical sensor properties remain local. |
 | [Particle diagnostics](PARTICLE_DIAGNOSTICS.md) | The [Rust LAN client](../tools/sensor/src/main.rs) reads the [monitor](../mcu/crates/particle-diagnostics/src/lib.rs) over service 91. [Capture](../mcu/crates/particle-diagnostics/src/capture.rs) precedes parsing. [Radio write admission](../mcu/crates/link-service/src/host_link/write_service91.rs) supplies the origin for the monitor's [active-operation grant check](../mcu/crates/particle-diagnostics/src/wire.rs). |
@@ -50,16 +50,23 @@ sensor sleep cannot extend the Auto index or its display lifetime.
 | [3C and 4 Lite contacts and tachometer](../mcu/apps/purifier/src/runtime/segments/mod.rs) | The loop samples the filter contact and [tachometer edges](../mcu/apps/purifier/src/polling/motor.rs). [`Appliance<Numeric>`](../mcu/apps/purifier/src/numeric.rs) cancels power on opening and computes zero demand in the same pass, bypassing the Auto tick. [`waveform`](../mcu/apps/purifier/src/runtime/segments/registers.rs) stops the timer. A [SysTick deadline and watchdog](../mcu/apps/purifier/src/runtime/segments/boot.rs) protect against a blocked loop. The [settings adapter](../mcu/apps/purifier/src/runtime/segments/settings.rs) reads back each write. |
 | [Supervisor deadline](../mcu/boards/purifier-boards/src/drivers/deadline.rs) | [One-pulse timer](../mcu/boards/purifier-boards/src/drivers/supervisor_timer.rs), [rearming policy](../mcu/crates/purifier-core/src/deadline.rs) and hardware shutdown |
 | [Motor fault recovery](../mcu/apps/purifier/src/motor.rs) | [3H retained RAM](../mcu/boards/purifier-boards/src/boot/retained_state/ram.rs) and [backup registers](../mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs) preserve the latch. On each OLED a [release](../mcu/crates/ui/src/keys/panel/release.rs) arms the next [press](../mcu/crates/ui/src/keys/panel.rs). The [effect handler](../mcu/apps/purifier/src/ui/effects.rs) requests a restart. The motor supervisor checks the local restart policy and interlocks. |
-| [OLED settings and filter](../mcu/apps/purifier/src/storage/mod.rs) | [Settings](../mcu/apps/purifier/src/storage/settings.rs) merges the boot record with input through [Controller::restore_untouched](../mcu/crates/purifier-core/src/controller.rs). The [EEPROM worker](../mcu/apps/purifier/src/storage/eeprom.rs) uses [verified writes](../mcu/crates/purifier-storage/src/sync.rs). The [filter account](../mcu/apps/purifier/src/outputs/filter.rs) supplies the optional [UID and wear mirror](../mcu/apps/purifier/src/storage/filter.rs). |
-| [3C and 4 Lite settings](../mcu/crates/purifier-storage/src/segmented.rs) | The [filter record](../mcu/crates/purifier-storage/src/segmented/filter.rs) has its own readback. [Reporting](../mcu/apps/purifier/src/filter_usage.rs) converts [accumulated wear](../mcu/crates/purifier-core/src/filter.rs) to the units used by each radio. |
+| [OLED settings and filter](../mcu/apps/purifier/src/storage/mod.rs) | [Settings](../mcu/apps/purifier/src/storage/settings.rs) merges the boot record with input through [Controller::restore_untouched](../mcu/crates/purifier-core/src/controller.rs). The [EEPROM worker](../mcu/apps/purifier/src/storage/eeprom.rs) uses [verified writes](../mcu/crates/purifier-storage/src/sync.rs). The [filter account](../mcu/apps/purifier/src/filter/account.rs) supplies the optional [UID and wear mirror](../mcu/apps/purifier/src/storage/filter_mirror.rs). |
+| [3C and 4 Lite settings](../mcu/crates/purifier-storage/src/segmented.rs) | The [filter record](../mcu/crates/purifier-storage/src/segmented/filter.rs) has its own readback. [Reporting](../mcu/apps/purifier/src/filter/projection.rs) converts [accumulated wear](../mcu/crates/purifier-core/src/filter.rs) to the units used by each radio. |
 
 ### Filter usage
 
-All five OLED profiles pass [scheduled and explicit requests](../mcu/apps/purifier/src/storage/tag_task.rs)
-to the [same tag writer](../mcu/crates/purifier-sensors/src/rfid.rs).
-[One account](../mcu/apps/purifier/src/outputs/filter.rs) reconciles every readable tag.
-The [EEPROM mirror](../mcu/apps/purifier/src/storage/filter.rs) supplies an additional counter on 3H. The [checkpoint scenarios](../sim/cortexsim/tests/filter/checkpoint.rs)
-exercise both paths. The segment panels use [EEPROM records](FILTER_LIFE.md#3c-and-4-lite).
+Start at [filter/mod.rs](../mcu/apps/purifier/src/filter/mod.rs). Both drive paths
+use [WearClock](../mcu/crates/purifier-core/src/filter.rs). The segment panels
+[report the counter](../mcu/apps/purifier/src/filter/projection.rs) in hours or days
+and save it in [EEPROM records](FILTER_LIFE.md#3c-and-4-lite).
+
+On all five OLED profiles, [reader events](../mcu/apps/purifier/src/filter/tag.rs)
+update [one account](../mcu/apps/purifier/src/filter/account.rs). The
+[reader task](../mcu/apps/purifier/src/storage/tag_task.rs) submits checkpoints and
+explicit requests to the [tag writer](../mcu/crates/purifier-sensors/src/rfid.rs).
+On 3H the [mirror adapter](../mcu/apps/purifier/src/storage/filter_mirror.rs)
+also hands the UID and use to the [EEPROM queue](../mcu/apps/purifier/src/storage/eeprom/filter_queue.rs).
+The [checkpoint scenarios](../sim/cortexsim/tests/filter/checkpoint.rs) exercise both paths.
 
 ## Installed firmware and updates
 
@@ -78,7 +85,7 @@ independently. The [contract](MIIO_EXTENSIONS.md#numeric-domains) shows the wire
 
 For an OLED revision such as `mb5r` with the electronics of `mb5`, start
 with the [product registry](../mcu/crates/purifier-models/src/lib.rs).
-It lists the edit points and distinguishes two lookups. The [scenario
+It distinguishes two lookups. The [scenario
 harness](../sim/cortexsim/tests/harness/image.rs) uses the expected board
 `mb5`. The [transfer comparison](../sim/comparison/purifiers/main.rs)
 requires the exact selector `mb5r` in the pinned simulator.
@@ -91,3 +98,22 @@ requires the exact selector `mb5r` in the pinned simulator.
 | UART comparison | [Test registration](../sim/comparison/purifiers/main.rs), [reference pins](../sim/comparison/purifiers.txt) and [independent expectations](../sim/comparison/purifiers/profiles.rs) |
 | [New hardware design](../mcu/boards/purifier-boards/src/board/) | Confirm the memory map, loader, wiring, peripheral configuration and safe outputs before selecting a board |
 | [Output profiles](../mcu/apps/purifier/src/model.rs) | Motor, buzzer, filter, indicators, particle sensor and air treatment |
+
+For the shared design, bind the new selector to the existing board feature.
+The [image tests](../mcu/crates/purifier-models/src/lib.rs) exercise every
+transfer as both writer and reader. Give the new selector its own column in
+the [function matrix](../sim/cortexsim/tests/functions/model_expectations.md).
+Review the affected [scenarios](../mcu/xtask/src/sim.rs) and [fault injections](../sim/cortexsim/defects/).
+A physical board match alone cannot establish packet grouping, update
+support or release eligibility.
+
+For a new design, verify the [clock and pins](../mcu/boards/purifier-boards/src/board/),
+[initial output levels](../mcu/boards/purifier-boards/src/init.rs),
+[peripheral drivers](../mcu/boards/purifier-boards/src/drivers/),
+[boot path](../mcu/boards/purifier-boards/src/boot/) and [register expectations](../sim/cortexsim/examples/check_elf.rs).
+Review the [motor profile](../mcu/crates/profiles/src/motor.rs),
+[settings codec](../mcu/crates/purifier-storage/src/layout.rs) and
+[panel](../mcu/crates/ui/src/panel/product.rs) against board evidence.
+Confirm the exact transfer selector in CortexSim before adding an
+[OEM comparison](../sim/comparison/README.md). Record [physical results](UNITS.md)
+separately before reviewing [release eligibility](INSTALL_AND_RELEASE.md).

@@ -1,10 +1,12 @@
 //! Single full-duplex particle UART owner on the five OLED boards.
 //!
 //! Stamp the batch containing a frame's final byte before queueing it.
-//! runtime/control.rs drains events in order. Appliance::particle_batch in lib.rs
+//! runtime/control.rs drains events in order. Appliance::particle_batch in air_control.rs
 //! feeds particle-diagnostics::Monitor before drv_pms::Driver validates the
 //! frame and runs Cubic identification (crates/drivers/pms/src/driver.rs).
-//! The polled adapter in polling/mod.rs uses that same driver directly.
+//! The polled adapter in polling/particles.rs uses that same driver directly.
+//! Both feed purifier-runtime/src/cycle.rs and its curve_run.rs. Follow
+//! motor::request in motor/outputs.rs for the path to the physical timer.
 //! PM_STALE_MS in crates/purifier-core/src/freshness.rs applies from the
 //! original acquisition (5 s), even while the radio retains a value during sleep.
 //! In Appliance::control, outputs/particles.rs gates the silence fault during

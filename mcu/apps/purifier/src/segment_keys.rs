@@ -51,8 +51,8 @@ impl Appliance<Numeric> {
         accepted && self.settings().buzzer
     }
 
-    /// Apply a debounced key release in board order. The first 3C combines
-    /// power and mode. Only the later 3C toggled lock with a five-second hold.
+    /// Combined uses the same key for power and mode. ModeWithLock
+    /// assigns the five-second lock toggle to the separate mode key.
     pub fn release(&mut self, key: usize, held_ms: u64) -> bool {
         if self.io.board.key_layout == KeyLayout::ModeWithLock && key == 1 && held_ms >= 5000 {
             let _ = Effect::ChildLock(!self.settings().child_lock).apply(&mut self.ctl);

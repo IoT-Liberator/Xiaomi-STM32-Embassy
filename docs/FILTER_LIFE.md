@@ -1,10 +1,11 @@
 # Filter life
 
-All seven purifiers [classify wear](../mcu/crates/purifier-core/src/filter.rs)
-from fresh local measurements. `WearClock` counts whole seconds of applied
+[Filter accounting](../mcu/apps/purifier/src/filter/mod.rs) uses
+[fresh local measurements](../mcu/crates/purifier-core/src/filter.rs)
+to classify wear on all seven purifiers. `WearClock` counts whole seconds of applied
 drive. A stop cancels the unfinished second. All five OLED boards use
-[one account](../mcu/apps/purifier/src/outputs/filter.rs) for the tag.
-On 3H the [EEPROM adapter](../mcu/apps/purifier/src/storage/filter.rs)
+[one account](../mcu/apps/purifier/src/filter/account.rs) for the tag.
+On 3H the [EEPROM adapter](../mcu/apps/purifier/src/storage/filter_mirror.rs)
 also restores and persists a UID and its counter.
 The [segment panels](#3c-and-4-lite) use independent EEPROM records.
 
@@ -96,7 +97,7 @@ That setting does not change Auto, the lamp bands or filter wear.
 ## 3C and 4 Lite
 
 The [shared wear counter](../mcu/crates/purifier-core/src/filter.rs) accumulates
-weighted half-seconds during motor drive. The [radio projection](../mcu/apps/purifier/src/filter_usage.rs)
+weighted half-seconds during motor drive. The [radio projection](../mcu/apps/purifier/src/filter/projection.rs)
 reports whole hours or days. The [storage codec](EEPROM_LAYOUT.md#3c-and-4-lite)
 converts the counter to whole minutes on 3C and whole seconds on 4 Lite.
 With a verified starting record the controller saves use after an hour
@@ -225,7 +226,8 @@ OLED boards. The [3H reader](DRIVER_RFID.md#3h-tag-contents-and-schedule)
 can report the UID after a partial read. MIIO `9:2` also requires a
 successful read of the use page.
 
-[Accounting tests](../mcu/crates/purifier-sensors/tests/filter.rs) cover
-tag and counter policy. The [3H filter simulation](../sim/cortexsim/tests/filter/wear.rs)
+[Application tests](../mcu/apps/purifier/src/filter/tests.rs) check
+replacement, write authorization and rounding. [Accounting tests](../mcu/crates/purifier-sensors/tests/filter.rs)
+cover the underlying tag and counter policy. The [3H filter simulation](../sim/cortexsim/tests/filter/wear.rs)
 covers restored values, the three wear rates, stopped operation, invalid
 lifetime and missing storage. The [OLED reference](UI_OLED.md) describes the display.

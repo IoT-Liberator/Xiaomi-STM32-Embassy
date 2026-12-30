@@ -2,7 +2,7 @@
 //! For new models see `mcu/crates/purifier-models/src/lib.rs`. Bind the new
 //! selector below. Reuse an existing Hardware arm for identical electronics.
 //! Wire bindings and speeds live in crates/profiles/src/{wire,lib}.rs.
-use crate::outputs::Lifetime;
+use crate::filter::Lifetime;
 use product_inputs::Model;
 use purifier_profiles::Hardware;
 use purifier_profiles::{motor, tone::Voice};

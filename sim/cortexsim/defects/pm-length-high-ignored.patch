@@ -6,14 +6,14 @@ Board: mb4 mb4a rmb1
 Suite: segmented
 Fails: h42_range_and_length_follow_the_wire_contract::{board}: accepted invalid length
 
---- a/mcu/crates/drivers/pms/src/lib.rs
-+++ b/mcu/crates/drivers/pms/src/lib.rs
-@@ -182,3 +182,3 @@
+--- a/mcu/crates/drivers/pms/src/parser.rs
++++ b/mcu/crates/drivers/pms/src/parser.rs
+@@ -11,3 +11,3 @@
      let kind = Kind::from_header(*frame.first()?)?;
 -    if *frame.get(1)? != 0x4d || frame.get(2..4)? != LENGTH {
 +    if *frame.get(1)? != 0x4d || *frame.get(3)? != LENGTH[1] {
          return None;
-@@ -274,3 +274,3 @@
+@@ -122,3 +122,3 @@
              [_, marker, ..] if *marker != 0x4d => Candidate::BadHeader,
 -            [_, _, high, low, ..] if [*high, *low] != LENGTH => Candidate::BadLength,
 +            [_, _, _, low, ..] if *low != LENGTH[1] => Candidate::BadLength,

@@ -1,10 +1,11 @@
 //! The control task owns Settings (settings.rs). It merges any input that
 //! arrived during the startup read, then submits changes relative to the
 //! decoded image. Only the worker in eeprom.rs programs and verifies pages.
-//! filter.rs persists the account from outputs/filter.rs. tag_task.rs owns the reader, tag
-//! authentication and writeback. An optional EEPROM mirror uses eeprom/filter.rs.
+//! tag_task.rs owns the reader, authentication and tag writes. The filter
+//! account in filter/account.rs submits optional EEPROM checkpoints through
+//! filter_mirror.rs. The worker drains them in eeprom/filter_queue.rs.
 pub(crate) mod eeprom;
-pub(crate) mod filter;
+pub(crate) mod filter_mirror;
 mod settings;
 pub(crate) mod tag_task;
 pub(crate) use settings::Settings;

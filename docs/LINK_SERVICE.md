@@ -177,6 +177,14 @@ combines the [buffered control inputs](../mcu/crates/purifier-runtime/src/buffer
 [panel](PANEL_INPUT.md) requests and supervisor observations.
 It holds demand at zero until [settings](DRIVER_EEPROM.md) are settled.
 The [polling adapter](../mcu/apps/purifier/src/polling/mod.rs) delivers readings as they arrive.
+Each [transmission](../mcu/crates/miio-device/src/device/send.rs) starts a
+peer wait. The buffered adapter services one outgoing line per pass and
+returns to input after the write or its 60 ms deadline. A failed write
+also backs off for 10 ms. [Slow-host scenarios](../sim/cortexsim/tests/key_sampling.rs)
+cover rear-button bursts, a particle frame and contact cutoff on 3H.
+They exercise a slow transmitter. They do not establish that the 32-entry
+key queue can absorb an arbitrary burst.
+
 The motor supervisor receives RPM.
 The 3H retains its whole-Hz curve resolution on the wire and in the ramp.
 

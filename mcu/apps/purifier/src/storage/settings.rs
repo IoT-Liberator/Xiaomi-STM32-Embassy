@@ -2,6 +2,8 @@
 //! an immutable boot image. We restore untouched preferences once, keep
 //! the decoded values as a baseline and submit only subsequent differences.
 //! The baseline is the last request. Only the worker confirms a write.
+//! The polling adapter uses the same field ownership in runtime/segments/settings.rs
+//! and reads back sparse records through purifier-storage/src/segmented.rs.
 mod calibration;
 
 use super::eeprom::{self, CALIBRATED, LAYOUT, NvState, want_slot};

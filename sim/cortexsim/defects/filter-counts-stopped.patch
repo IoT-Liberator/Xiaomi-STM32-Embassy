@@ -2,8 +2,8 @@ Board: mb3
 Suite: filter
 Fails: mb3::a_stopped_fan_does_not_wear_the_filter: the filter wore while the unit was off
 
---- a/mcu/apps/purifier/src/outputs/filter.rs
-+++ b/mcu/apps/purifier/src/outputs/filter.rs
+--- a/mcu/apps/purifier/src/filter/account.rs
++++ b/mcu/apps/purifier/src/filter/account.rs
 @@ -196,3 +196,3 @@
      ) {
 -        let Some(wear) = self.clock.charge(now, on, || Some(band)) else {

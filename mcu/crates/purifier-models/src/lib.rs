@@ -3,21 +3,11 @@
 //! the Embassy runtime, EEPROM codecs and OLED scenario matrix.
 //! Other controllers use a transfer envelope around the program.
 //!
-//! Adding an OLED revision? Follow these lists in order.
-//! 1. Always register the selector and its wire identity. See [Model] for
-//!    the firmware files, independent scenarios and both CI workflows.
-//! 2. Register the exact reference image and packet expectations for that
-//!    identity. The comparison build script already packs every selector.
-//! 3. Only a different electrical design needs the [Hardware] checklist.
-//!    Review the loader, peripherals, calibration and protection paths.
-//!
-//! For a new identity on an existing board, the board feature reuses the
-//! entire wiring map. For example, an Elite variant uses `purifier-boards/meb1`
-//! and the existing `boards/purifier-boards/src/board/meb1.rs`.
-//! apps/purifier/Cargo.toml declares the product features. The radio identity
-//! belongs to crates/profiles/src/wire.rs. Paths start at mcu/.
-//! The low-level slot header codec lives in slot-image. The registry and
-//! transfer rules stay together so a selector always has one memory map.
+//! For another selector see [Model] for product identity, independent
+//! reference expectations and scenario registration. [Hardware] owns the
+//! electrical design and loader. The physical board can be reused without
+//! sharing a model name. See docs/SOURCE_MAP.md for the integration checklist.
+//! The low-level slot header codec lives in slot-image.
 #![no_std]
 #![forbid(unsafe_code)]
 use slot_image::{Error, crc, word};
@@ -43,64 +33,20 @@ use slot_image::{Error, crc, word};
 /// An unknown transfer selector cannot fall back to the shared board.
 /// The 3H slot harness loads by hardware and still checks the exact identity.
 ///
-/// # Adding a model on existing hardware
+/// # Registration on shared hardware
 ///
-/// For a product with the 4's electronics, EEPROM, panel, controls and loader,
-/// the complete firmware edit set is four files (relative to mcu/).
+/// For a product with the 4's electronics and loader, bind the new selector
+/// here (variant, ALL, id, parser and hardware arm) to `Hardware::Mb5`.
+/// The other firmware locations relative to mcu/ are apps/purifier/Cargo.toml
+/// (reuse purifier-boards/mb5), apps/purifier/src/model.rs (MODEL) and
+/// crates/profiles/src/wire.rs (name, lookup, bindings and speeds).
 ///
-/// 1. Here add the variant, ALL entry, id, parser message and hardware arm.
-///    Use `Hardware::Mb5`. Layout and transfer rules below follow that choice.
-/// 2. `apps/purifier/Cargo.toml` — add a selector using the same feature list
-///    as mb5, including `purifier-boards/mb5`.
-/// 3. `apps/purifier/src/model.rs` — bind the selector to MODEL. The existing
-///    output policy is selected by hardware. `apps/purifier/build.rs` selects
-///    the peripherals and linker layout. See `apps/purifier/src/runtime/ports.rs`
-///    for the shared `PURIFIER_MODEL` marker on this hardware.
-/// 4. `crates/profiles/src/wire.rs` — add the product and lookup arm. Set
-///    the full MIIO name, bindings and speeds. Reuse proven data where equal.
-///
-/// The envelope tests below exercise every selector in Target::all() as both writer
-/// and reader. The following files register build and test coverage
-/// (relative to the repository root).
-///
-/// * `sim/cortexsim/tests/harness/profile.rs` — add the expected board,
-///   column label and MIIO name to product(). Hardware expectations stay shared.
-/// * `sim/cortexsim/tests/functions/model_expectations.md` — add the column in ALL order. The executable
-///   contract is compiled into `sim/cortexsim/tests/functions/main.rs` with `include_str!`.
-/// * `.github/workflows/cortexsim.yml` — add the selector to the batch matrix.
-///   The shared suites and register checks live in `mcu/xtask/src/sim.rs`
-///   and `sim/cortexsim/examples/check_elf.rs`. Review the affected board
-///   lists in `sim/cortexsim/defects/*.patch` before running mutations.
-///
-/// * `.github/workflows/rust.yml` — add the build loop entry and ELF upload path.
-///
-/// The same batch runs the public UART comparison. It uses the product ID,
-/// even on shared hardware. The following files register a new product that reuses
-/// existing packet plans. Verify each expectation against its own reference.
-///
-/// * `sim/comparison/purifiers/main.rs` registers the exact test in stock_images!
-///   and selects the receiver from the independent hardware expectation.
-///   Confirm the simulator lookup above before adding a transfer image.
-/// * `sim/comparison/purifiers.txt` pins the identity, region, version and digest.
-///   The public check reads the version without downloading a reference image.
-/// * `sim/comparison/purifiers/profiles.rs` — add an entry in for_selector
-///   with measured clock and stop values, metadata, property queries, update
-///   policy, poll intervals and packet plans. Only new packet sequences need
-///   new constants in `sim/comparison/purifiers/uart/timing.rs`.
-///
-/// Without a verified reference the comparison remains unqualified. Only the
-/// private run reads the authorized original. Review exceptions independently.
-/// For Cortex-M0 products see [Target] and the segment panel entry in
-/// `apps/purifier/src/runtime/segments/mod.rs`. Packaging does not grant installation.
-///
-/// Keep README.md and `docs/{BUILD_TARGETS,PURIFIER_PROFILES}.md` in sync.
-/// Distribution is separate. Only after physical qualification record
-/// `docs/UNITS.md` and review `mcu/xtask/src/release.rs`.
-///
-/// # When the hardware differs
-///
-/// Follow [Hardware] below for additional changes. A panel-free purifier
-/// belongs in apps/purifier. Other appliance families own their control loops.
+/// Independent expectations live under sim/cortexsim/tests in harness/profile.rs
+/// and functions/model_expectations.md. Check applicable defect patches.
+/// Register the exact selector in sim/comparison/purifiers/{main,profiles}.rs
+/// and its pinned reference in sim/comparison/purifiers.txt. The board matrices
+/// live in .github/workflows/{rust,cortexsim}.yml. See [Hardware] when the
+/// electronics differ and [Target] for the Cortex-M0 application profiles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Model {
     /// Xiaomi 3H.
@@ -118,47 +64,14 @@ pub enum Model {
 /// Electrical design and loader shared by compatible product selectors.
 /// A product's MIIO name and selector are independent of this choice.
 ///
-/// For a new design add a variant, reference product and layout here.
-/// The paths below start in mcu/.
-///
-/// * In boards/purifier-boards register the HAL and time driver in Cargo.toml.
-///   Under src/ register SELECTED and wiring in `board/mod.rs` and add a map
-///   like `board/mb5.rs` with the clock, wiring and reset levels for that design.
-///   `board/pinout.rs` binds CLOCKS, MOTOR and REFERENCE. Follow `clocks/mod.rs`
-///   for clock setup, `board/idle.rs` and `init.rs` for safe levels and power
-///   sequencing, and `resources/mod.rs` and `resources/motor.rs` for ownership
-///   and the final drive interlock.
-/// * In drivers/ check feature conditions (including negations) in `mod.rs`,
-///   `io.rs`, `i2c.rs`, `contacts/{mod,interrupts}.rs`, `fan/gated_timer.rs`,
-///   `deadline.rs`, `supervisor_timer.rs`, `critical.rs`, `debug_halt.rs`, `watchdog.rs`,
-///   `lights/mod.rs`, `buzzer/{mod,fixed,sequence}.rs`, `pwm.rs`, `oled.rs` and
-///   `air_treatment.rs`. Add drivers only for new peripherals.
-/// * Boot support lives in `boot/mod.rs`, `retained_state/backup_registers.rs`, `identity.rs`, `flash.rs`,
-///   `loader.rs` (page mark), `receive.rs` (staged transfer) and the 3H slot
-///   modules `flash_map.rs`, `retained_state/ram.rs`, `handoff.rs`, `slot_identity.rs`, `update_entry.rs`.
-///   New architectures may need memory.x, both build.rs files, xtask/src/
-///   {main,board,cargo,product,pack}.rs and different vector counts.
-/// * In crates/ choose profiles/src/{lib,motor,tone}.rs and sensor calibration
-///   in product-inputs/src/{lib,particles}.rs. Select an EEPROM map in
-///   `purifier-storage/src/layout.rs`. Its `layout/` directory holds each map
-///   and the common settings codec. Choose keys and display in
-///   ui/src/{keys/layout,panel/product}.rs. Generate new art
-///   with ui/assets/src/main.rs and the sources under ui/assets/. New MIIO fields involve miio-device/src/
-///   profile.rs and `link-service/src/host_link/write_models.rs`.
-/// * In apps/purifier/src check `model.rs`, `lib.rs`, `storage/mod.rs`,
-///   `motor/outputs.rs` and `health.rs` (Elite can qualify without a host reply).
-///   `main.rs` enters `runtime/ports.rs` on every OLED board. Inspect the shared
-///   event loop in `runtime/control.rs`,
-///   plus `sensors/`, `ui/` and `boot/` according to the hardware.
-///   Select the update receiver in `runtime/update.rs`.
-///   For the first panel-free board omit the UI dependency, pins and tasks
-///   together while keeping control and motor supervision.
-/// * Extend host fixtures near each affected crate, apps/purifier/tests/replay.rs,
-///   the board's `drivers/contacts/tests.rs` and `sim/cortexsim/examples/check_elf/profile.rs`. The external
-///   simulator must support the hardware. In sim/cortexsim/tests review
-///   `harness/{profile,unit,sim,image,run_ends}.rs`,
-///   loader, restart, `sensor_bus`, `main_loop_timing`, the relevant peripheral suites and
-///   functions/ scenarios. Select suites in `mcu/xtask/src/sim.rs`.
+/// Each design needs a reference product and memory layout. Under
+/// boards/purifier-boards, Cargo.toml selects the HAL. src/board/mod.rs
+/// registers wiring, src/init.rs establishes safe levels and src/resources
+/// assigns ownership. Review the loader in src/boot and peripheral drivers
+/// in src/drivers. Clock, contact, timer and display routes need independent
+/// simulator support and register expectations in sim/cortexsim/examples/check_elf.
+/// Reuse the common control pass. Hardware-specific settings and motor data
+/// belong in purifier-storage/src/layout.rs and profiles/src/motor.rs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hardware {
     /// 3H.

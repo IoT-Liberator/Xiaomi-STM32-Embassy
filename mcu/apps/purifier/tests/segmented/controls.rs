@@ -8,7 +8,7 @@ fn hold_particles(inputs: &mut Polling, unit: &mut Appliance<Numeric>, now: &mut
         *now += 100;
         unit.particles(Some((*now, pm)));
         // No radio or feedback sampling is needed to advance the local curve.
-        unit.clock_hz(*now, inputs);
+        unit.requested_hz(*now, inputs);
     }
 }
 
@@ -49,18 +49,18 @@ fn pm_sweeps_in_both_directions() {
         let mut inputs = Polling::new(false);
         let mut now = 0;
         hold_particles(&mut inputs, &mut unit, &mut now, 74);
-        assert_eq!(unit.clock_hz(now, &mut inputs), expected_74_hz);
+        assert_eq!(unit.requested_hz(now, &mut inputs), expected_74_hz);
         // A 1 µg/m³ rise here changes the ideal target by 5 RPM on 3C
         // and 4 RPM on 4 Lite. Both changes are inside the dead band.
         hold_particles(&mut inputs, &mut unit, &mut now, 75);
-        assert_eq!(unit.clock_hz(now, &mut inputs), expected_74_hz);
+        assert_eq!(unit.requested_hz(now, &mut inputs), expected_74_hz);
 
         let tolerance = dead_band_rpm - 1;
         for (pm, three_c_rpm, lite_rpm) in points.into_iter().chain(points.into_iter().rev()) {
             let target = if lite { lite_rpm } else { three_c_rpm };
             let expected = (target - tolerance) / 4..=(target + tolerance) / 4;
             hold_particles(&mut inputs, &mut unit, &mut now, pm);
-            let measured = unit.clock_hz(now, &mut inputs);
+            let measured = unit.requested_hz(now, &mut inputs);
             assert!(
                 expected.contains(&measured),
                 "{} at {pm} µg/m³: {measured} Hz, expected {expected:?}",
@@ -78,11 +78,11 @@ fn favorite_range_and_rejected_writes() {
         unit.write_numeric(2, 4, Int(2)).unwrap();
         for (rpm, hz) in [(300, 75), (1300, 325), (2000, 500), (2200, 550)] {
             unit.write_numeric(9, 3, Int(rpm)).unwrap();
-            assert_eq!(unit.clock_hz(0, &mut inputs), hz);
+            assert_eq!(unit.requested_hz(0, &mut inputs), hz);
         }
         for rpm in [299, 2201] {
             assert_eq!(unit.write_numeric(9, 3, Int(rpm)), Err(-4003));
-            assert_eq!(unit.clock_hz(0, &mut inputs), 550);
+            assert_eq!(unit.requested_hz(0, &mut inputs), 550);
         }
         assert_eq!(unit.read_numeric(2, 2), Ok(Text("null")));
         assert_eq!(unit.read_numeric(3, 1), Err(-4005));
@@ -97,10 +97,10 @@ fn favorite_range_and_rejected_writes() {
     .enumerate()
     {
         unit.write_numeric(9, 11, Int(i as i32)).unwrap();
-        assert_eq!(unit.clock_hz(0, &mut inputs), hz);
+        assert_eq!(unit.requested_hz(0, &mut inputs), hz);
     }
     assert_eq!(unit.write_numeric(9, 11, Int(15)), Err(-4005));
-    assert_eq!(unit.clock_hz(0, &mut inputs), 474);
+    assert_eq!(unit.requested_hz(0, &mut inputs), 474);
 }
 
 #[test]
@@ -118,13 +118,13 @@ fn interlocks_take_priority_over_lock_and_remote_commands() {
         assert_eq!(unit.take_event(), Some((9, 3)));
         unit.write_numeric(2, 1, Bool(true)).unwrap();
         unit.contact(false);
-        assert_eq!(unit.clock_hz(0, &mut inputs), 0);
+        assert_eq!(unit.requested_hz(0, &mut inputs), 0);
         unit.write_numeric(2, 1, Bool(true)).unwrap();
-        assert!(unit.clock_hz(0, &mut inputs) > 0);
+        assert!(unit.requested_hz(0, &mut inputs) > 0);
         unit.stall();
         assert_eq!(unit.take_event(), Some((9, 1)));
         unit.write_numeric(2, 1, Bool(true)).unwrap();
-        assert_eq!(unit.clock_hz(0, &mut inputs), 0);
+        assert_eq!(unit.requested_hz(0, &mut inputs), 0);
     }
 }
 
@@ -137,13 +137,13 @@ fn only_a_new_feedback_edge_renews_the_running_deadline() {
         inputs.drive_hz(&mut unit, 101, false);
         inputs.drive_hz(&mut unit, 6000, true);
         inputs.drive_hz(&mut unit, 12000, true);
-        assert!(unit.clock_hz(12_000, &mut inputs) > 0);
+        assert!(unit.requested_hz(12_000, &mut inputs) > 0);
         inputs.drive_hz(&mut unit, 12001, true);
         assert!(!unit.settings().power);
         unit.write_numeric(2, 1, Bool(true)).unwrap();
-        assert_eq!(unit.clock_hz(12_001, &mut inputs), 0);
+        assert_eq!(unit.requested_hz(12_001, &mut inputs), 0);
         unit.release(0, 100);
-        assert!(unit.clock_hz(12_001, &mut inputs) > 0);
+        assert!(unit.requested_hz(12_001, &mut inputs) > 0);
     }
 }
 
@@ -208,10 +208,10 @@ fn a_key_pressed_behind_an_open_contact_is_not_a_restart() {
         unit.contact(false);
         unit.sample_keys(200, [true, false]);
         unit.sample_keys(300, [false, false]);
-        assert_eq!(unit.clock_hz(300, &mut inputs), 0);
+        assert_eq!(unit.requested_hz(300, &mut inputs), 0);
         unit.sample_keys(400, [true, false]);
         unit.sample_keys(600, [false, false]);
-        assert!(unit.clock_hz(600, &mut inputs) > 0);
+        assert!(unit.requested_hz(600, &mut inputs) > 0);
     }
 }
 
@@ -248,7 +248,7 @@ fn feedback_follows_the_rotor_across_power_transitions() {
         unit.sample_feedback(2000, 212);
         assert_eq!(unit.read_numeric(9, 1), Ok(Int(848)));
         unit.contact(true);
-        assert_eq!(unit.clock_hz(2000, &mut inputs), 0);
+        assert_eq!(unit.requested_hz(2000, &mut inputs), 0);
         unit.sample_feedback(3000, 44);
         assert_eq!(unit.read_numeric(9, 1), Ok(Int(176)));
         unit.sample_feedback(4000, 0);
@@ -264,14 +264,14 @@ fn reported_particle_warmup_never_enters_control_or_hides_expiry() {
         for now in (100..ms).step_by(100) {
             unit.particles(Some((now, 74)));
             unit.sample_feedback(now, 0);
-            unit.clock_hz(now, &mut inputs);
+            unit.requested_hz(now, &mut inputs);
         }
         unit.sample_feedback(ms - 1, 0);
         assert_eq!(unit.report_value(3, 4), Ok(Int(20)));
         assert_eq!(unit.read_numeric(3, 4), Ok(Int(74)));
         // 20 µg/m³ would hold a 3C at 238 Hz. Both revisions are already
         // above that speed, even when the radio is still reporting 20.
-        assert!(unit.clock_hz(ms - 1, &mut inputs) > 238);
+        assert!(unit.requested_hz(ms - 1, &mut inputs) > 238);
 
         unit.particles(None);
         assert_eq!(unit.read_numeric(3, 4), Err(-4004));
@@ -310,10 +310,10 @@ fn switching_particle_sensors_replaces_both_auto_inputs() {
                 for byte in bytes {
                     unit.particles(inputs.particles(now, Some(byte)));
                 }
-                unit.clock_hz(now, &mut inputs);
+                unit.requested_hz(now, &mut inputs);
             }
             assert_eq!(unit.read_numeric(3, 4), Ok(Int(20)), "{kind:?}");
-            assert_eq!(unit.clock_hz(now, &mut inputs), expected, "{kind:?}");
+            assert_eq!(unit.requested_hz(now, &mut inputs), expected, "{kind:?}");
         }
     }
 }

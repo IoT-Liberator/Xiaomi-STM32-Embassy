@@ -94,7 +94,7 @@ establish that a filter is present.
 
 The application accepts a tag after authentication and a successful page 8 read. Tag availability affects
 filter diagnostics and wear accounting only. Motor speed is independent of it. The
-[tag rules](../mcu/apps/purifier/src/outputs/filter.rs) are the same on the four boards:
+[tag rules](../mcu/apps/purifier/src/filter/tag.rs) are the same on the four boards:
 
 - It is read at the start and after a door or the lid closes. Ten failed
   scans, 100 ms apart, make the filter count as missing: no filter life, and

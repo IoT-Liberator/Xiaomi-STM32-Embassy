@@ -1,4 +1,4 @@
-//! Optional filter mirror. A tag change replaces the entire (UID, use)
+//! One pending EEPROM write. A tag change replaces the entire (UID, use)
 //! request. A pending reset for the previous tag cannot follow the new UID.
 //! The ordered page transaction lives in purifier-storage/src/sync/filter_binding.rs.
 use super::{Cell, FilterId, MIRROR, SAVE, SETTINGS, value};

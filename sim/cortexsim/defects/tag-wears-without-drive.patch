@@ -6,9 +6,9 @@ Board: za1
 Suite: filter
 Fails: {board}::does_not_wear_while_powered_off: {board} 4:5
 
---- a/mcu/apps/purifier/src/outputs/filter.rs
-+++ b/mcu/apps/purifier/src/outputs/filter.rs
-@@ -335,3 +335,3 @@
+--- a/mcu/apps/purifier/src/filter/mod.rs
++++ b/mcu/apps/purifier/src/filter/mod.rs
+@@ -47,3 +47,3 @@
              now_ms,
 -            speed.is_some(),
 +            true,

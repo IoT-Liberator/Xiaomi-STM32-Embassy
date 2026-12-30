@@ -79,7 +79,7 @@ pub(super) async fn run(
             powered_before_input: false,
         });
         let settings = app.settings();
-        send_replies(&mut uart, app.link_mut(), settings, snap, &mut output).await;
+        send_reply(&mut uart, app.link_mut(), settings, snap, &mut output).await;
         super::update::handover(app.link_mut(), &mut uart).await;
         note_step(step::IDLE);
     }
@@ -106,7 +106,7 @@ impl purifier_runtime::pass::Adapter for BufferedPass<'_> {
 
     fn restore(&mut self) {
         if !*self.restored && self.store.restore_ready(self.app) {
-            storage::filter::restore(self.app);
+            storage::filter_mirror::restore(self.app);
             *self.restored = true;
         }
     }
@@ -205,7 +205,7 @@ impl purifier_runtime::pass::Adapter for BufferedPass<'_> {
         particles::send(app, now_ms, decision.outputs.ask);
         if *self.restored {
             storage::tag_task::submit(app, contacts != 0);
-            storage::filter::observe(app);
+            storage::filter_mirror::observe(app);
         }
         let settings = app.settings();
         let snap = link_service::Snapshot {
@@ -225,15 +225,16 @@ impl purifier_runtime::pass::Adapter for BufferedPass<'_> {
     }
 }
 
-/// Give each frame its own deadline so a stalled host cannot prevent handover.
-async fn send_replies(
+/// Sending a line arms the peer wait in miio-device/src/device/send.rs.
+/// Return to input and handover after one write, even on a congested link.
+async fn send_reply(
     uart: &mut impl Write,
     link: &mut link_service::HostLink,
     settings: purifier_core::Settings,
     snap: link_service::Snapshot,
     output: &mut [u8; link_service::LINE_OUT],
 ) {
-    while let Some(frame) = link.poll_tx(
+    if let Some(frame) = link.poll_tx(
         embassy_time::Instant::now().as_millis(),
         settings,
         snap,
@@ -245,7 +246,6 @@ async fn send_replies(
             Ok(Ok(()))
         ) {
             Timer::after(Duration::from_millis(10)).await;
-            break;
         }
     }
 }

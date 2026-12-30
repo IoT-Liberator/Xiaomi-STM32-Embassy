@@ -1,11 +1,10 @@
 //! Sample GPIO keys or the Elite's touch register. The gesture UART
 //! is drained in order, even during a slow control pass.
 use super::{INPUTS, Sample};
-use crate::{MODEL, runtime::shared_bus::SharedBus};
+use crate::runtime::shared_bus::SharedBus;
 use embassy_time::{Instant, Timer};
 use embedded_hal_async::i2c::I2c;
-use product_inputs::Hardware;
-use purifier_boards::KeyInputs;
+use purifier_boards::{KeyInputs, KeySample};
 use purifier_sensors::bus::Shared;
 use purifier_ui::panel::Input;
 
@@ -45,12 +44,11 @@ impl Touch {
 
 /// The keys that are down, or None when that is not known.
 async fn sample_keys(ports: &mut KeyInputs, touch: &mut Touch) -> Option<u8> {
-    let mask = ports.buttons();
-    if MODEL.hardware() != Hardware::Meb1 {
-        return Some(mask);
-    }
-    // The only input of this board is the controller's signal.
-    if !touch.keys.due(mask & 1 != 0) {
+    let asserted = match ports.sample() {
+        KeySample::Buttons(mask) => return Some(mask),
+        KeySample::TouchInterrupt(active) => active,
+    };
+    if !touch.keys.due(asserted) {
         return Some(0);
     }
     let mut raw = [0];

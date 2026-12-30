@@ -1,7 +1,7 @@
 //! Single bus owner for all OLED settings. At boot, publish one immutable
 //! snapshot after two matching reads. The control task in settings.rs can
 //! stage individual changes without keeping a second copy of this image.
-//! The ordered filter record is in eeprom/filter.rs. Ordinary fields and
+//! The filter queue is in eeprom/filter_queue.rs. Ordinary fields and
 //! grouped records use the same verified writer in purifier-storage/src/sync.rs.
 use crate::runtime::shared_bus::SharedBus;
 use embassy_sync::{
@@ -16,8 +16,8 @@ use purifier_storage::{
     layout::{Coverage, Layout},
 };
 
-mod filter;
-pub use filter::{filter_id, filter_seed, save_filter, save_filter_use};
+mod filter_queue;
+pub use filter_queue::{filter_id, filter_seed, save_filter, save_filter_use};
 
 const LOAD_ATTEMPTS: u8 = 3;
 const LOAD_RETRY_MS: u64 = 100;
@@ -185,7 +185,7 @@ pub(super) async fn writer(shared: &'static SharedBus) {
         let _ = with_timeout(RECHECK, SAVE.wait()).await;
         purifier_boards::retained_state::note_step(purifier_core::boot::step::STORAGE);
         if MIRROR {
-            filter::flush(&mut bus).await;
+            filter_queue::flush(&mut bus).await;
         }
         let mut slots = 0..SLOTS;
         while let Some((slot, result)) = SETTINGS.flush_next(&mut slots, &mut bus, &mut Delay).await

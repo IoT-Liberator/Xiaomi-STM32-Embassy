@@ -66,11 +66,21 @@ flowchart TB
    renew the reading for Auto. The [local sensor and effective air](EXTERNAL_AIR.md)
    remain separate, so two cooperating purifiers cannot sustain a maximum
    by reporting it back to each other.
-5. **Apply.** [`MotorLoop::drive`](../mcu/crates/purifier-core/src/motor.rs)
-   checks the request against feedback and interlocks. Only applied drive
-   contributes to [`WearClock::charge`](../mcu/crates/purifier-core/src/filter.rs).
+5. **Publish the request.** [`MotorLoop::drive`](../mcu/crates/purifier-core/src/motor.rs)
+   checks feedback and interlocks. On buffered boards the motor interrupt
+   consumes the request independently. Control charges the drive reported
+   by that interrupt. On polled boards the supervisor runs inside the pass.
+   It supplies the permitted drive to [`WearClock::charge`](../mcu/crates/purifier-core/src/filter.rs)
+   and the foreground loop writes the timer immediately after the pass.
    The [filter account](FILTER_LIFE.md) uses local pollution to weight each
    completed second. Each transport publishes its own units and report groups.
+
+The two storage codecs supply different restore inputs. The
+[image adapter](../mcu/apps/purifier/src/storage/settings.rs) merges typed
+settings with `Controller::restore_untouched`. The [record adapter](../mcu/apps/purifier/src/runtime/segments/settings.rs)
+checks the same field ownership before applying validated numeric values
+and synchronizing the confirmed report state. The [restore tests](../mcu/apps/purifier/tests/segmented/restore.rs)
+check that a valid group cannot fail halfway through a numeric write.
 
 The [ordering tests](../mcu/crates/purifier-runtime/tests/pass.rs) exercise
 a contact transition between samples. The [motor deadline](SUPERVISOR.md)
@@ -84,7 +94,7 @@ also works when the application cannot finish the pass.
 | Particle stream | [Sensor driver](../mcu/crates/drivers/pms/src/driver.rs) | One UART owner supplies bytes. The installed sensor determines which measurements are available. |
 | Auto history | [`Cycle`](../mcu/crates/purifier-runtime/src/cycle.rs) | The radio can stage a settings transaction without cloning the curve history or external sources. |
 | Drive and latch | [Motor supervisor](../mcu/crates/purifier-core/src/motor.rs) | The [board driver](DRIVERS_DOOR_FAN.md) converts the permitted RPM to timer ticks. Contact and deadline protection can revoke drive. |
-| Filter identity and wear | [Filter accounting](../mcu/apps/purifier/src/outputs/filter.rs) and [shared counter](../mcu/crates/purifier-core/src/filter.rs) | A matching tag keeps the higher count unless an explicit adjustment targets the current tag. The [record codec](../mcu/crates/purifier-storage/src/segmented/filter.rs) stores wear independently on boards without a reader. |
+| Filter identity and wear | [Filter accounting](../mcu/apps/purifier/src/filter/mod.rs) and [shared counter](../mcu/crates/purifier-core/src/filter.rs) | A matching tag keeps the higher count unless an explicit adjustment targets the current tag. The [record codec](../mcu/crates/purifier-storage/src/segmented/filter.rs) stores wear independently on boards without a reader. |
 | Presentation | [Panel coordinator](../mcu/apps/purifier/src/ui/panel.rs) or [segment state](../mcu/apps/purifier/src/numeric.rs) | Transfers consume the latest picture. Slow displays cannot own gesture timing. |
 
 ## Two ways to visit the hardware
@@ -151,6 +161,33 @@ work. Each time measures one simulated opening to drive cutoff. Rotor coast,
 worst-case interrupt nesting and physical timing require separate evidence.
 Stack paint shows the deepest observed write. Recheck it on each linked image.
 
+### Reproduce the comparison
+
+Use two source copies of `7ce142d5623b91180a87847b6a9f2deae21e31d9`
+outside a Git checkout. Apply the single invalidation above in the second
+copy. In each, run from `mcu/` with the locked dependencies. The release
+profile uses size optimization, fat LTO, one codegen unit and overflow
+checks on `thumbv6m-none-eabi`.
+
+```sh
+export XTASK_LOCKED=1
+for board in mb4 mb4a rmb1; do
+    cargo xtask pack --board "$board"
+    cargo xtask size --board "$board"
+done
+export PEMU_MB4_PACK="$PWD/target/pack/mb4.bin"
+export PEMU_MB4A_PACK="$PWD/target/pack/mb4a.bin"
+export PEMU_RMB1_PACK="$PWD/target/pack/rmb1.bin"
+cargo test --locked --release --manifest-path ../sim/cortexsim/Cargo.toml \
+    --test segmented -- --nocapture air::mb4 air::rmb1 motor::contact_during_uart_flood
+```
+
+The [GET assertion](../sim/cortexsim/tests/segmented/motor.rs) now checks
+the full reply in the flood test. Use that test with both sets of transfers
+to observe the missing reply. A failed capacity run exits before the normal
+stack report. The partial observations above required reading the same
+painted words at the failed request.
+
 ## Adding a board
 
 Start with the [hardware registry](../mcu/crates/purifier-models/src/lib.rs),
@@ -158,4 +195,5 @@ Start with the [hardware registry](../mcu/crates/purifier-models/src/lib.rs),
 Specify the actual pins, motor calibration, contact policy, storage layout,
 display controller and wire contract. Reuse an existing adapter when the I/O
 fits. A new peripheral needs a driver and independent [simulation evidence](SIMULATION.md).
-Follow the [source map](SOURCE_MAP.md) to trace an individual path.
+Follow the [integration checklist](SOURCE_MAP.md#adding-a-purifier) for build,
+regression and comparison coverage.

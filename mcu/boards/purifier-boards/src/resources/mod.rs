@@ -49,6 +49,15 @@ pub struct Ports {
     pub(crate) _idle_high: [core::mem::ManuallyDrop<Output<'static>>; 2],
 }
 
+/// Meaning of the sampled lines on a scanned panel.
+#[cfg(feature = "polled-io")]
+pub enum KeySample {
+    /// Active buttons in product ID order.
+    Buttons(u8),
+    /// A register read on the shared climate bus supplies the touch mask.
+    TouchInterrupt(bool),
+}
+
 /// GPIO buttons or a touch interrupt, with the optional gesture receiver.
 pub struct KeyInputs {
     #[cfg(feature = "mb3")]

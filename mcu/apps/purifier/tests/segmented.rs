@@ -9,7 +9,7 @@ use purifier_core::Mode;
 
 fn running(board: &'static BoardProfile) -> Appliance<Numeric> {
     let mut unit = Appliance::with_segments(board);
-    assert_eq!(unit.clock_hz(0, &mut Polling::new(false)), 0);
+    assert_eq!(unit.requested_hz(0, &mut Polling::new(false)), 0);
     unit.write_numeric(2, 1, Bool(true)).unwrap();
     unit
 }

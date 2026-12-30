@@ -1,6 +1,6 @@
-//! Optional EEPROM persistence for the filter account in outputs/filter.rs.
+//! Optional EEPROM persistence for the tag account in filter/account.rs.
 //! The control task resolves reader and operator input before submitting
-//! one reconciled UID and duration to the ordered writer.
+//! one reconciled UID and duration to eeprom/filter_queue.rs.
 use super::eeprom::{self, Cell, FilterId};
 use purifier::Appliance;
 

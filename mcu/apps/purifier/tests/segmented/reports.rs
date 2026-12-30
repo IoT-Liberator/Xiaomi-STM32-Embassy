@@ -46,7 +46,7 @@ impl Radio {
                 self.unit.particles(Some((self.now, pm)));
             }
             self.unit.sample_feedback(self.now, 0);
-            self.unit.clock_hz(self.now, &mut self.inputs);
+            self.unit.requested_hz(self.now, &mut self.inputs);
             let mut frame = self.reports.poll(&mut self.link, self.now, &mut self.unit);
             while let Some(out) = frame {
                 let line = std::str::from_utf8(out.as_bytes()).unwrap().trim_end();
@@ -174,7 +174,7 @@ fn lite_power_and_filter_reports_use_separate_idle_slots() {
     radio.unit.sample_feedback(radio.now, 0);
     radio.unit.write_numeric(2, 1, Bool(true)).unwrap();
     radio.unit.action(4, 1).unwrap();
-    assert!(radio.unit.clock_hz(radio.now, &mut radio.inputs) > 0);
+    assert!(radio.unit.requested_hz(radio.now, &mut radio.inputs) > 0);
     radio.advance(500);
     assert!(radio.notices().is_empty());
     radio.advance(40);
@@ -299,7 +299,7 @@ fn online_and_offline_contact_notifications_keep_their_wire_order() {
                 assert_eq!(radio.notices(), ["properties_changed 2 1 true 2 4 0"]);
             }
             radio.unit.contact(true);
-            assert_eq!(radio.unit.clock_hz(radio.now, &mut radio.inputs), 0);
+            assert_eq!(radio.unit.requested_hz(radio.now, &mut radio.inputs), 0);
             radio.advance(1000);
             let off = "properties_changed 2 1 false";
             let event = "event_occured 9 3";
@@ -328,7 +328,7 @@ fn missing_off_acks_do_not_delay_contact_or_stall_events() {
             radio.unit.write_numeric(2, 1, Bool(true)).unwrap();
             radio.advance(1000);
             assert_eq!(radio.notices(), ["properties_changed 2 1 true 2 4 0"]);
-            assert!(radio.unit.clock_hz(radio.now, &mut radio.inputs) > 0);
+            assert!(radio.unit.requested_hz(radio.now, &mut radio.inputs) > 0);
 
             radio.drop_off_acks = 2;
             let event = if stalled {
@@ -338,7 +338,7 @@ fn missing_off_acks_do_not_delay_contact_or_stall_events() {
                 radio.unit.contact(true);
                 "event_occured 9 3"
             };
-            assert_eq!(radio.unit.clock_hz(radio.now, &mut radio.inputs), 0);
+            assert_eq!(radio.unit.requested_hz(radio.now, &mut radio.inputs), 0);
             radio.advance(3000);
             let notices = radio.notices();
             if notices != [off, event, off, off] {

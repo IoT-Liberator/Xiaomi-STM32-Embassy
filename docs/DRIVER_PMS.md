@@ -49,7 +49,7 @@ On the segment controllers the
 each byte at the UART read and offers one byte per TX register opportunity.
 Both paths use the same frame and command state.
 
-All boards use [`Parser::push_measurement`](../mcu/crates/drivers/pms/src/lib.rs).
+All boards use [`Parser::push_measurement`](../mcu/crates/drivers/pms/src/parser.rs).
 H42 and H43 require status zero before a frame can change the sensor type,
 start identification or refresh either channel. This preserves the segment
 receiver's conservative policy. The meaning of nonzero H43 status remains

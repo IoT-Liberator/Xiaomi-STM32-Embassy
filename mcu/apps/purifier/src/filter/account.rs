@@ -1,12 +1,20 @@
-//! Filter wear and tag accounting. See `model.rs` for lifetime and rounding.
+//! Reconcile tag wear with an optional EEPROM mirror. A valid use page
+//! binds writes to that UID until a door opening, tag loss or replacement.
+//! model.rs supplies the lifetime and percentage rounding.
+use super::CHECKPOINT_SECONDS;
+use crate::Appliance;
 use miio_device::profile::Tag;
+use purifier_core::{FilterLife, filter::WearClock};
+use purifier_sensors::{
+    filter::{Accounting, Statistics, accept_replacement_or_newer},
+    rfid::TagRead,
+};
 
-use purifier_core::FilterLife;
-/// Hours a filter lasts at the lowest wear, and how the rest is rounded.
+/// Lifetime at the lowest wear rate and the rounding rule for reported life.
 #[derive(Clone, Copy)]
 pub(crate) struct Lifetime {
     pub(crate) hours: u32,
-    /// The rest is rounded down, as on Smartmi. Elsewhere the worn part is.
+    /// Round down remaining life when true, used life otherwise.
     pub(crate) floor: bool,
 }
 
@@ -21,13 +29,6 @@ impl Lifetime {
     }
 }
 
-use purifier_sensors::{
-    filter::{Accounting, Statistics, accept_replacement_or_newer},
-    rfid::TagRead,
-};
-
-/// Seconds of applied drive per save.
-pub(crate) const WRITE_EVERY_S: u32 = 300;
 type Uid = [u8; 7];
 
 #[derive(Default)]
@@ -40,15 +41,15 @@ enum Presence {
 
 /// A filter with an optional EEPROM record. Only a fresh read authorizes
 /// tag writes. A door edge revokes authorization without erasing wear.
-pub(crate) struct Filter {
+pub(crate) struct TagAccount {
     life: Lifetime,
-    account: Accounting<WRITE_EVERY_S>,
+    account: Accounting<CHECKPOINT_SECONDS>,
     mirror: Option<Mirror>,
     pages: Option<[u8; 16]>,
     presence: Presence,
     explicit: bool,
     checkpoint: bool,
-    clock: purifier_core::filter::WearClock,
+    clock: WearClock,
 }
 
 #[derive(Default)]
@@ -60,7 +61,7 @@ struct Mirror {
     statistics: Option<Statistics>,
 }
 
-impl Filter {
+impl TagAccount {
     pub(crate) const fn new(life: Lifetime) -> Self {
         Self {
             life,
@@ -70,11 +71,11 @@ impl Filter {
             presence: Presence::Unconfirmed,
             explicit: false,
             checkpoint: false,
-            clock: purifier_core::filter::WearClock::new(),
+            clock: WearClock::new(),
         }
     }
 
-    pub(crate) fn set_hours(&mut self, hours: u16) {
+    pub(super) fn set_hours(&mut self, hours: u16) {
         self.set_use(u32::from(hours) * 3600);
     }
 
@@ -92,7 +93,7 @@ impl Filter {
         self.known() || self.mirror.as_ref().is_some_and(|record| record.valid)
     }
 
-    pub(crate) const fn known(&self) -> bool {
+    pub(super) const fn known(&self) -> bool {
         matches!(self.presence, Presence::Readable)
     }
 
@@ -100,11 +101,11 @@ impl Filter {
         matches!(self.presence, Presence::Missing)
     }
 
-    pub(crate) fn forget(&mut self) {
+    pub(super) fn forget(&mut self) {
         self.invalidate(Presence::Unconfirmed);
     }
 
-    pub(crate) fn lost(&mut self) {
+    pub(super) fn lost(&mut self) {
         self.invalidate(Presence::Missing);
     }
 
@@ -117,7 +118,7 @@ impl Filter {
 
     /// The same UID always keeps the larger count unless a command
     /// addressed this readable tag during the current closed interval.
-    pub(crate) fn read(&mut self, uid: Uid, use_s: u32) -> bool {
+    pub(super) fn read(&mut self, uid: Uid, use_s: u32) -> bool {
         if use_s == u32::MAX {
             return false;
         }
@@ -150,43 +151,42 @@ impl Filter {
         self.write_due() && self.use_s() != use_s
     }
     /// Pages 4 to 7 of the known tag.
-    pub(crate) fn describe(&mut self, pages: [u8; 16]) {
+    pub(super) fn describe(&mut self, pages: [u8; 16]) {
         if self.known() {
             self.pages = Some(pages);
         }
     }
-    pub(crate) fn current_uid(&self) -> Option<Uid> {
+    pub(super) fn current_uid(&self) -> Option<Uid> {
         self.known()
             .then(|| self.account.write_back().map(|(id, _)| id))
             .flatten()
     }
-    pub(crate) fn tag(&self) -> Option<Tag> {
+    pub(super) fn tag(&self) -> Option<Tag> {
         Some(Tag {
             uid: self.current_uid()?,
             pages: self.pages,
         })
     }
     /// The pending write was requested explicitly and may lower this tag's use.
-    pub(crate) const fn explicit_write(&self) -> bool {
+    pub(super) const fn explicit_write(&self) -> bool {
         self.explicit
     }
-    /// The value on the tag was confirmed, or writing it failed: the next try
-    /// is due after the usual time.
-    pub(crate) fn written(&mut self) {
+    /// Retire the write intent even if confirmation was lost.
+    pub(super) fn written(&mut self) {
         self.checkpoint = false;
         self.explicit = false;
     }
-    pub(crate) fn retry_scan(&mut self) -> bool {
+    pub(super) fn retry_scan(&mut self) -> bool {
         !self.known() && core::mem::take(&mut self.checkpoint)
     }
-    pub(crate) const fn write_due(&self) -> bool {
+    pub(super) const fn write_due(&self) -> bool {
         self.known() && (self.explicit || self.checkpoint)
     }
-    pub(crate) fn use_s(&self) -> u32 {
+    pub(super) fn use_s(&self) -> u32 {
         self.account.stored_use()
     }
     /// Count only applied drive time. Bad air wears the filter faster.
-    pub(crate) fn step(
+    pub(super) fn step(
         &mut self,
         now: u64,
         on: bool,
@@ -229,7 +229,7 @@ impl Filter {
             used_hours: u16::try_from(self.hours()).unwrap_or(u16::MAX),
         })
     }
-    pub(crate) fn days_left(&self) -> Option<u16> {
+    pub(super) fn days_left(&self) -> Option<u16> {
         if !self.available() {
             return None;
         }
@@ -237,7 +237,7 @@ impl Filter {
     }
 }
 
-impl crate::Appliance {
+impl Appliance {
     /// Seed the optional EEPROM mirror once, before accepting reader events.
     pub fn restore_filter_mirror(
         &mut self,
@@ -309,39 +309,4 @@ fn volume(seconds: u32, requested_rpm: u32) -> u32 {
         .find(|rpm| rpm / u32::from(purifier_core::profile::Rpm::RPM_PER_HZ) == hz)
         .unwrap_or_else(|| hz.saturating_mul(u32::from(purifier_core::profile::Rpm::RPM_PER_HZ)));
     EepromValues::volume_for(seconds, rpm)
-}
-
-impl crate::Appliance {
-    /// Apply a targeted adjustment, charge actual drive and publish the
-    /// resulting account before presenting or reporting the filter.
-    pub(crate) fn account_filter(
-        &mut self,
-        now_ms: u64,
-        contacts: u8,
-        speed: Option<purifier_core::profile::Rpm>,
-        local_air: purifier_core::profile::AirSample,
-        requested: Option<purifier_core::profile::Rpm>,
-    ) {
-        // The reader can report a replacement between a UART command
-        // and this control pass. Only the addressed tag may be reset.
-        if let Some(hours) = self.io.link.model_state.filter_set.take()
-            && contacts == 0
-            && let Some(addressed) = self.io.link.model_state.tag
-            && self.io.filter.current_uid() == Some(addressed.uid)
-        {
-            self.io.filter.set_hours(hours);
-        }
-        self.io.filter.step(
-            now_ms,
-            speed.is_some(),
-            local_air.band().unwrap_or_default(),
-            local_air.pm25,
-            requested.map_or(0, purifier_core::profile::Rpm::get),
-        );
-        if self.io.filter.retry_scan() {
-            self.io.rescan = true;
-        }
-        self.io.link.model_state.filter_days = self.io.filter.days_left();
-        self.io.link.model_state.tag = self.io.filter.tag();
-    }
 }

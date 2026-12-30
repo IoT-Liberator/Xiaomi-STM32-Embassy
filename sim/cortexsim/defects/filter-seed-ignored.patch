@@ -4,8 +4,8 @@ Fails: mb3::stored_filter_values_are_reported: stored values missing
 Fails: mb3::an_out_of_range_filter_life_falls_back_to_the_default: default life missing
 Fails: mb3::an_exhausted_filter_reports_zero: exhausted life missing
 
---- a/mcu/apps/purifier/src/storage/filter.rs
-+++ b/mcu/apps/purifier/src/storage/filter.rs
+--- a/mcu/apps/purifier/src/storage/filter_mirror.rs
++++ b/mcu/apps/purifier/src/storage/filter_mirror.rs
 @@ -11,2 +11,3 @@
      };
 +    let used = used.min(0);

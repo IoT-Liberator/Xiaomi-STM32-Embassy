@@ -48,6 +48,6 @@ cargo xtask sim --board mb3
 - [Applications](mcu/apps/) contain the [purifier firmware](mcu/apps/purifier/) and simulation libraries for the [fan](mcu/apps/fan/) and [humidifier](mcu/apps/humidifier/).
 - [Board definitions](mcu/boards/) map pins and peripherals. The [purifier registry](mcu/crates/purifier-models/src/lib.rs) selects each build.
 - [Architecture](docs/ARCHITECTURE.md) shows who owns each decision. The [source map](docs/SOURCE_MAP.md) traces [sensor input](mcu/crates/drivers/pms/src/driver.rs), [motor control](mcu/apps/purifier/src/motor.rs), [MIIO](mcu/crates/miio-device/src/) and storage.
-- [Simulation](sim/cortexsim/) runs the firmware on CortexSim. [Reference comparisons](sim/comparison/) check behavior against original firmware.
+- [Simulation](sim/cortexsim/) runs the firmware on CortexSim. [Tools](tools/) include the sensor diagnostic client. [Reference comparisons](sim/comparison/) check behavior against original firmware.
 
 [Apache 2.0](LICENSE) · [Inter font license](mcu/crates/ui/assets/LICENSE-OFL-copyright.txt) · [Display assets](docs/UI_OLED.md)

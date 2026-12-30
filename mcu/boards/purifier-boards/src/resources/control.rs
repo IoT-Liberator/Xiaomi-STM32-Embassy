@@ -66,13 +66,17 @@ impl super::KeyInputs {
         crate::drivers::io::byte(&mut self.gestures)
     }
 
-    /// Active buttons in product ID order. On Elite bit 0 means the
-    /// active-low touch interrupt, read the contacts via the climate bus.
-    pub fn buttons(&self) -> u8 {
-        EVENTS.keys([
+    /// On Elite bit zero is the active-low interrupt of the touch controller.
+    pub fn sample(&self) -> super::KeySample {
+        let mask = EVENTS.keys([
             self.key.is_high() == cfg!(feature = "za1"),
             self.other_keys[0].as_ref().is_some_and(Input::is_low),
             self.other_keys[1].as_ref().is_some_and(Input::is_low),
-        ])
+        ]);
+        if cfg!(feature = "meb1") {
+            super::KeySample::TouchInterrupt(mask & 1 != 0)
+        } else {
+            super::KeySample::Buttons(mask)
+        }
     }
 }
