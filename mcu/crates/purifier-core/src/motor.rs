@@ -9,7 +9,7 @@ use crate::{
     Door, Drive, Inputs, Instant, Output, ParamsError, RpmMeter, Standstill, Supervisor,
     motor_params::timing, profile::Rpm,
 };
-use core::{future::Future, num::NonZeroU16};
+use core::future::Future;
 
 /// The single owner of normal motor supervision and pulse accounting.
 pub struct MotorLoop<A> {
@@ -32,7 +32,7 @@ impl MotorLoop<RpmSupervisor> {
     /// The polling adapter uses it to detect a local acknowledgement.
     #[must_use]
     pub fn latched(&self) -> bool {
-        self.safety.0.latched()
+        self.safety.latched()
     }
 }
 
@@ -140,23 +140,19 @@ impl RpmLimits {
 }
 
 /// The supervisor and its output share a single unit, including during clamping.
-pub struct RpmSupervisor(Supervisor<Rpm>);
-impl RpmSupervisor {
+pub type RpmSupervisor = Supervisor<Rpm>;
+
+impl Supervisor<Rpm> {
     /// Invalid or absent RPM limits prohibit drive, as with a missing calibration.
     #[must_use]
     pub fn validated(limits: Option<RpmLimits>) -> Self {
-        Self::new(limits).unwrap_or_else(|_| Self(Supervisor::with_limits(None)))
-    }
-
-    /// Restore a latch remembered across reset. Only local acknowledgement clears it.
-    pub fn latch(&mut self) {
-        self.0.latch();
+        Self::new(limits).unwrap_or_else(|_| Self::with_limits(None))
     }
 
     /// Construct an RPM-domain supervisor. Absent limits inhibit operation.
     ///
     /// # Errors
-    /// The limits break a rule of [`crate::MotorParams::new`].
+    /// The limits are unordered or a timing value is invalid.
     pub fn new(limits: Option<RpmLimits>) -> Result<Self, ParamsError> {
         if let Some(v) = limits {
             if v.minimum > v.stall_threshold || v.stall_threshold > v.maximum {
@@ -164,7 +160,7 @@ impl RpmSupervisor {
             }
             v.validate_timing()?;
         }
-        Ok(Self(Supervisor::with_limits(limits)))
+        Ok(Self::with_limits(limits))
     }
 }
 
@@ -182,33 +178,18 @@ pub trait Safety {
     /// Step the safety state machine.
     fn decide(&mut self, now: Instant, inputs: Inputs) -> Output<Self::Speed>;
 }
-impl Safety for Supervisor {
-    type Speed = NonZeroU16;
+impl Safety for RpmSupervisor {
+    type Speed = Rpm;
     fn drive_withheld(&mut self) {
         Supervisor::drive_withheld(self);
     }
-    fn request_speed(&mut self, speed: Option<Self::Speed>) {
-        self.request(speed.map_or(0, NonZeroU16::get));
+    fn request_speed(&mut self, speed: Option<Rpm>) {
+        self.request_speed_in_unit(speed);
     }
     fn clear_latch(&mut self) -> bool {
         self.clear_fault()
     }
-    fn decide(&mut self, now: Instant, inputs: Inputs) -> Output {
-        self.step(now, inputs)
-    }
-}
-impl Safety for RpmSupervisor {
-    type Speed = Rpm;
-    fn drive_withheld(&mut self) {
-        self.0.drive_withheld();
-    }
-    fn request_speed(&mut self, speed: Option<Rpm>) {
-        self.0.request_speed_in_unit(speed);
-    }
-    fn clear_latch(&mut self) -> bool {
-        self.0.clear_fault()
-    }
     fn decide(&mut self, now: Instant, inputs: Inputs) -> Output<Rpm> {
-        self.0.step(now, inputs)
+        self.step(now, inputs)
     }
 }

@@ -1,6 +1,6 @@
 //! Motor safety supervisor for all eight board profiles. See `docs/SUPERVISOR.md` for the
 //! rules and tests. The shared motor loop uses [`crate::motor::RpmSupervisor`].
-use crate::{MotorParams, motor_params::SpeedLimits};
+use crate::motor_params::SpeedLimits;
 use core::num::NonZeroU16;
 
 /// Monotonic milliseconds since boot.
@@ -107,7 +107,7 @@ pub struct Inputs {
 }
 /// Supervisor decision.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Output<S = NonZeroU16> {
+pub struct Output<S> {
     /// Board command.
     pub drive: Drive<S>,
     /// Active inhibits.
@@ -119,7 +119,7 @@ pub struct Output<S = NonZeroU16> {
 ///
 /// All requests pass through this supervisor; unknown parameters inhibit drive.
 /// The caller must apply each output and call `step` on door edges and periodically.
-pub struct Supervisor<S = NonZeroU16> {
+pub struct Supervisor<S> {
     params: Option<SpeedLimits<S>>,
     request: Option<S>,
     out: Output<S>,
@@ -132,22 +132,6 @@ pub struct Supervisor<S = NonZeroU16> {
     pulseless_run_ms: u64,
     previous_step: Option<Instant>,
 }
-impl Supervisor {
-    /// Construct with validated parameters, or fail closed when absent.
-    #[must_use]
-    pub const fn new(params: Option<MotorParams>) -> Self {
-        Self::with_limits(match params {
-            Some(clock) => Some(clock.limits()),
-            None => None,
-        })
-    }
-
-    /// Store a requested frequency in Hz. Zero requests a stop.
-    pub fn request(&mut self, hz: u16) {
-        self.request_speed_in_unit(NonZeroU16::new(hz));
-    }
-}
-
 impl<S: Copy + Ord> Supervisor<S> {
     pub(crate) const fn with_limits(params: Option<SpeedLimits<S>>) -> Self {
         let inhibit = if params.is_some() {

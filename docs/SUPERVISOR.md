@@ -38,8 +38,7 @@ and auxiliary outputs together through [one atomic request](../mcu/crates/purifi
 All eight targets use `RpmSupervisor`, which passes
 [`SpeedLimits<Rpm>`](../mcu/crates/purifier-core/src/motor_params.rs)
 to `Supervisor<Rpm>`. Requests, stall thresholds and decisions use the
-same unit. The 3H adapter converts the validated clock limits from Hz to
-RPM at startup. Each minimum below is also the stall threshold.
+same unit. Each minimum below is also the stall threshold.
 The [timer profiles](../mcu/crates/profiles/src/motor.rs)
 determine the waveform at the board boundary.
 
