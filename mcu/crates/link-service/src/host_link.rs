@@ -199,13 +199,13 @@ impl HostLink {
         self.filter_use_set.take()
     }
 
-    /// Take the latest pairing-code request for the display. Disarming hides the code.
+    /// Take the pending pairing request. Host loss queues a hide request.
     pub fn take_qr(&mut self) -> Option<QrRequest> {
         self.qr.take()
     }
 
-    /// Take the latest identify request (91:21): seconds to identify, 0 to stop. Call after
-    /// [`Self::take_qr`], which stops identify when the host is gone.
+    /// Take the pending Identify duration in seconds. Zero stops the pattern.
+    /// Host loss queues zero independently of [`Self::take_qr`].
     pub fn take_identify(&mut self) -> Option<u16> {
         self.identify.take()
     }
@@ -234,8 +234,8 @@ impl HostLink {
         let _ = self.miio.push_event(s, e);
     }
 
-    /// Whether the host speaks our extension (it read 91:1 and still answers): the pairing
-    /// code and the Matter steps of the panel exist only then.
+    /// Whether the host read 91:1 and still answers polls. This enables
+    /// extension reports and panel requests for commissioning.
     #[must_use]
     pub const fn extended(&self) -> bool {
         self.miio.extended()
@@ -300,8 +300,8 @@ impl HostLink {
         self.model_state.tag_writable = !door_open && current;
     }
 
-    // A reply to a pending get_down can probe 91:1 at the peer deadline.
-    // Drop the old session before the serialized reply can arm the new one.
+    // At the peer deadline a pending get_down can receive a new direct SET
+    // or a probe. Retire the old feedback before applying that command.
     fn check_host_session(&mut self) {
         let lost = self.miio.take_extension_lost();
         if lost {

@@ -240,3 +240,113 @@ fn curve_sync_needs_neither_a_probe_nor_a_source_session() {
         verify(|command| host.request(command));
     }
 }
+
+#[test]
+fn identify_cannot_cross_the_peer_deadline_on_a_new_downlink() {
+    for profile in [&MB4, &MB4A, &RMB1] {
+        for offset in [-1, 0, 1] {
+            let mut peer = Peer::new(profile);
+            let normal = peer.unit.display();
+            peer.ask("set_properties 91 21 30", "91 21 0");
+            let lit = peer.unit.display();
+            assert_ne!(normal, lit);
+            assert!(peer.unit.take_identify_chirp());
+            let deadline = peer.now + 3_000;
+            assert_eq!(peer.finish_poll_at(deadline, "none", offset), None);
+            peer.advance(2);
+            assert_eq!(
+                peer.unit.display(),
+                if offset < 0 { lit } else { normal },
+                "T{offset:+}"
+            );
+            assert!(!peer.unit.take_identify_chirp());
+        }
+    }
+}
+
+#[test]
+fn a_new_identify_uses_the_receiving_clock_for_its_first_blink() {
+    for profile in [&MB4, &MB4A, &RMB1] {
+        let mut peer = Peer::new(profile);
+        peer.ask("set_properties 91 21 30", "91 21 0");
+        assert!(peer.unit.take_identify_chirp());
+        let lit = peer.unit.display();
+        let reply = peer.finish_poll_at(peer.now + 3000, "set_properties 91 21 2", 0);
+        assert_eq!(reply.as_deref(), Some("result 91 21 0\r"));
+        assert!(peer.unit.take_identify_chirp());
+        peer.advance(499);
+        assert_eq!(peer.unit.display(), lit);
+        peer.advance(1);
+        assert_ne!(peer.unit.display(), lit);
+    }
+}
+
+#[test]
+fn particle_properties_and_domains_expire_on_the_closing_cr() {
+    let mut words = [0; 13];
+    words[..4].copy_from_slice(&[0, 20, 80, 8]);
+    for profile in [&MB4, &MB4A, &RMB1] {
+        for offset in [-1, 0, 1] {
+            for (reading, command, fresh, stale) in [
+                (
+                    Reading::new(Kind::H42, 0),
+                    "get_properties 91 2 91 10 91 11 91 12 91 14",
+                    "91 2 0 846 91 10 0 0 91 11 0 0 91 12 0 0 91 14 0 \"H42\"",
+                    "91 2 0 834 91 10 -4004 91 11 -4004 91 12 -4004 91 14 0 \"H42\"",
+                ),
+                (
+                    Reading::new(Kind::H43, 21),
+                    "get_properties 3 4",
+                    "3 4 0 21",
+                    "3 4 -4004",
+                ),
+                (
+                    Reading::from_words(Kind::H44, words),
+                    "get_properties 91 15",
+                    "91 15 0 8",
+                    "91 15 -4004",
+                ),
+                (
+                    Reading::new(Kind::H42, 0),
+                    "range_get 91 62 91 11 0",
+                    "91 62 0 \"1,91,11,0,0,65535,1,0\"",
+                    "91 62 -4004",
+                ),
+            ] {
+                let mut peer = Peer::new(profile);
+                peer.particle = Some(reading);
+                peer.local();
+                peer.particle = None;
+                peer.advance(2300);
+                peer.ask("get_properties 91 1", "91 1 0 1");
+                let expected = if offset < 0 { fresh } else { stale };
+                assert_eq!(
+                    peer.finish_poll_at(5_000, command, offset).unwrap(),
+                    format!("result {expected}\r"),
+                    "{command} T{offset:+}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn particle_fault_uses_the_current_downlink_clock() {
+    for profile in [&MB4, &MB4A, &RMB1] {
+        for offset in [-1, 0, 1] {
+            let mut peer = Peer::new(profile);
+            peer.local();
+            peer.particle = None;
+            let response = peer
+                .finish_poll_at(5_000, "get_properties 91 3", offset)
+                .unwrap();
+            let mask = response
+                .trim_end()
+                .strip_prefix("result 91 3 0 ")
+                .unwrap()
+                .parse::<u16>()
+                .unwrap();
+            assert_eq!(mask & 4 != 0, offset >= 0);
+        }
+    }
+}

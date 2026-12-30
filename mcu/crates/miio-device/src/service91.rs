@@ -208,9 +208,9 @@ pub struct Service91 {
 pub struct LastStop {
     /// Why it started: 0 power or reset pin, 1 software, 3 watchdog.
     pub cause: u8,
-    /// Last part of the main loop, and 0 none, 1 panic, 2 fault, 3 motor
-    /// deadline or 4 no host. Absent
-    /// where nothing keeps them over a reset.
+    /// Retained loop step and stop reason. See purifier-core/src/boot.rs
+    /// for the wire values. Reason 4 is reserved for earlier host timeouts
+    /// and 5 marks an update handoff. Absent without reset retention.
     pub note: Option<(u8, u8)>,
 }
 

@@ -130,7 +130,7 @@ impl<P: crate::PanelProfile> ProductPanel<P> {
     }
 
     /// Apply the link's pending requests and map live state to a display snapshot.
-    /// Taking the pairing request first lets host loss cancel identify as well.
+    /// HostLink queues separate cancellations for pairing and Identify on host loss.
     pub fn status_from_link(
         &mut self,
         now_ms: u64,

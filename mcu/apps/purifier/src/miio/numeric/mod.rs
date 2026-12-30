@@ -108,6 +108,7 @@ impl Properties for Appliance<Numeric> {
             .map_or(0, |(_, value)| *value);
     }
     fn downlink(&mut self, now_ms: u64) {
+        self.observe_time(now_ms);
         self.io.host_seen_ms = now_ms;
         // A complete downlink can renew a live peer only. Disarm before
         // dispatch so a private read cannot use the previous control tick.
@@ -123,7 +124,7 @@ impl Properties for Appliance<Numeric> {
             if !self.extension_active() {
                 self.invalidate_particle_reports();
             }
-            let now = self.io.host_seen_ms.max(self.io.telemetry.now_ms);
+            let now = self.io.telemetry.now_ms;
             self.io.extension_until = now.saturating_add(PEER_LOST_MS);
         }
     }

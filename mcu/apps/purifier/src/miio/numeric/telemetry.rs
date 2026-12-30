@@ -109,14 +109,20 @@ impl Appliance<Numeric> {
         self.advance_telemetry(now_ms);
     }
 
-    /// Update the radio schedule independently of a completed RPM window.
-    pub(crate) fn advance_telemetry(&mut self, now_ms: u64) {
+    /// Both the UART and the control pass can reach the silence deadline
+    /// first. Cancel the previous Identify before accepting a new downlink.
+    pub(super) fn observe_time(&mut self, now_ms: u64) {
+        self.io.telemetry.now_ms = now_ms;
         if now_ms.saturating_sub(self.io.host_seen_ms) >= miio_device::PEER_LOST_MS {
             self.io.panel.identify = link_service::Identify::OFF;
             self.io.panel.identify_chirp = false;
         }
+    }
+
+    /// Update the radio schedule independently of a completed RPM window.
+    pub(crate) fn advance_telemetry(&mut self, now_ms: u64) {
+        self.observe_time(now_ms);
         let radio = &mut self.io.telemetry;
-        radio.now_ms = now_ms;
         radio.warming = now_ms < self.io.board.protocol.report_warmup_ms;
         if radio.countdown > 0 && now_ms >= radio.next_tick_ms {
             // Count down in whole steps on the controller clock.

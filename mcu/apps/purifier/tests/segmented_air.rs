@@ -126,34 +126,9 @@ impl Peer {
         self.ask("air_get 91 55", REMOTE);
     }
 
-    // The polled firmware services UART before drive_hz advances the
-    // telemetry clock. The command starts on a live poll. Only its final
-    // CR straddles the peer deadline, well within the reply timeout.
     fn finish_at_deadline(&mut self, command: &str, offset_ms: i32) -> String {
-        let deadline = self.now + miio_device::PEER_LOST_MS;
-        self.advance(miio_device::PEER_LOST_MS - 2);
-        assert_eq!(self.link.poll(self.now).unwrap().as_bytes(), b"get_down\r");
-        for byte in format!("down {command}").bytes() {
-            assert!(
-                self.inputs
-                    .receive_radio(
-                        &mut self.link,
-                        &mut self.reports,
-                        byte,
-                        self.now,
-                        &mut self.unit
-                    )
-                    .is_none()
-            );
-        }
-        if offset_ms >= 0 {
-            self.advance(1); // Last control pass at T−1.
-        }
-        self.now = deadline.checked_add_signed(i64::from(offset_ms)).unwrap();
-        let reply = self.line("").unwrap();
-        self.inputs.drive_hz(&mut self.unit, self.now, false);
-        self.line("ok");
-        std::str::from_utf8(reply.as_bytes()).unwrap().to_owned()
+        self.finish_poll_at(self.now + miio_device::PEER_LOST_MS, command, offset_ms)
+            .unwrap()
     }
 }
 

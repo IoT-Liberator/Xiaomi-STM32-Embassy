@@ -157,10 +157,10 @@ The [segment profiles](MIIO_EXTENSIONS.md#segment-panel-profiles) append
 available extension fields to their numeric report plan. The probe leaves
 their ordinary polling delays unchanged. On OLED the MCU sends extension
 changes in their own `properties_changed` lines,
-spaced by at least 200 ms. After 3 s without a poll reply it disarms,
-restarts identification and dismisses pairing and identify feedback.
-The application consumes `HostLink::take_qr` before `HostLink::take_identify`
-so disarming can cancel both. Direct reads and writes are handled even
+spaced by at least 200 ms. After 3 s without a poll reply an armed OLED
+link disarms and restarts identification. `HostLink::check_host_session`
+dismisses pairing and Identify feedback even if the host never probed.
+Either display request may be consumed first. Direct reads and writes are handled even
 when unsolicited extension traffic is disabled. [Cooperative Auto](EXTERNAL_AIR.md)
 requires a probe and a separate private session on both links.
 

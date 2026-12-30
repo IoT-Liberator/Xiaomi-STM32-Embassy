@@ -43,6 +43,41 @@ impl Peer {
             )
         })
     }
+    // The polled firmware services UART before drive_hz advances the
+    // telemetry clock. The command starts on a live poll. Only its final
+    // CR straddles the peer deadline, well within the reply timeout.
+    pub fn finish_poll_at(
+        &mut self,
+        deadline: u64,
+        command: &str,
+        offset_ms: i32,
+    ) -> Option<String> {
+        self.advance(deadline - self.now - 2);
+        assert_eq!(self.link.poll(self.now).unwrap().as_bytes(), b"get_down\r");
+        for byte in format!("down {command}").bytes() {
+            assert!(
+                self.inputs
+                    .receive_radio(
+                        &mut self.link,
+                        &mut self.reports,
+                        byte,
+                        self.now,
+                        &mut self.unit
+                    )
+                    .is_none()
+            );
+        }
+        if offset_ms >= 0 {
+            self.advance(1); // Last control pass at T−1.
+        }
+        self.now = deadline.checked_add_signed(i64::from(offset_ms)).unwrap();
+        let reply = self.line("");
+        self.inputs.drive_hz(&mut self.unit, self.now, false);
+        reply.map(|line| {
+            self.line("ok");
+            std::str::from_utf8(line.as_bytes()).unwrap().to_owned()
+        })
+    }
     pub fn local(&mut self) {
         if let Some(reading) = self.particle {
             for byte in encode(reading) {

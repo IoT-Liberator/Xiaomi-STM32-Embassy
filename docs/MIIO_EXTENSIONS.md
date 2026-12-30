@@ -145,10 +145,15 @@ probe. The [private air session](EXTERNAL_AIR.md) requires a successful probe.
 Unsolicited extension reports and commissioning requests go only to an
 extended host.
 
-On OLED profiles, after 3 s without a reply to `get_down`, the MCU no longer counts the host as extended, restarts the
-profile's identity sequence and cancels pending pairing display and identify
-state. After an MCU reset no host counts as extended. A host can resend the remaining duration
-of an open window, network state and progress after reconnect.
+The terminating CR of a `down` reply sets the time of receipt. After 3 s
+without a reply to `get_down`, the MCU disarms extension reports and cancels
+Identify and any pairing display, even for direct requests before the probe.
+A reply completed exactly at the deadline starts a new interval. A fresh
+Identify request starts its own timer, while a late `down none` cannot
+extend the previous pattern. OLED profiles restart their identity sequence
+only if the previous host had armed extension reports.
+After an MCU reset no host counts as extended. On reconnect the host can
+resend the remaining window duration, network state and progress.
 
 OLED notifications use separate `properties_changed` lines at least 200 ms apart.
 Only available values are included. An acknowledged value normally stays quiet
@@ -200,7 +205,9 @@ then survives silence and changes on the first valid frame of another kind.
 Three consecutive frames with a new header or version confirm a replacement for H43 identification.
 A different header immediately hides the H43 serial. The measurement
 fields `91:10`, `91:11`, `91:12` and `91:15` expire five seconds after
-the last valid frame, including during scheduled sleep and warm-up. A valid
+the last valid frame, including during scheduled sleep and warm-up. On
+the polled UART a GET or `range_get` that ends exactly at expiry sees
+the fields as unavailable, even before the next sensor poll. A valid
 frame without a measurement also makes that field unavailable. Some factory
 PM2.5 properties keep their last reading through the
 [scheduled hold](DRIVER_PMS.md#frame-and-freshness).

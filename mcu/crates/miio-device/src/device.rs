@@ -140,7 +140,7 @@ pub struct Device {
     /// Since when this host answers without a gap, and its last answer to a poll.
     ready_at: Option<u64>,
     heard_ms: u64,
-    /// The host stopped answering with the extension since [`Device::take_extension_lost`].
+    /// The peer expired since the last call to [`Self::take_extension_lost`].
     extension_lost: bool,
     /// Service 91 values the host acknowledged, and the ones on their way.
     service91_reported: Service91Report,
@@ -302,7 +302,9 @@ impl Device {
         self.extended
     }
 
-    /// Whether a host with the extension went silent since the previous call.
+    /// Consume peer loss once after three seconds without a poll reply.
+    /// Direct service 91 commands can request panel feedback before the
+    /// host arms unsolicited reports.
     pub fn take_extension_lost(&mut self) -> bool {
         core::mem::take(&mut self.extension_lost)
     }
@@ -324,11 +326,11 @@ impl Device {
             self.query = Query::Net;
             self.time_at = 0;
         }
+        self.extension_lost = true;
         if !self.extended {
             return;
         }
         self.extended = false;
-        self.extension_lost = true;
         self.service91_reported = Service91Report::default();
         self.service91_report_kind = None;
         self.service91_pending = None;
