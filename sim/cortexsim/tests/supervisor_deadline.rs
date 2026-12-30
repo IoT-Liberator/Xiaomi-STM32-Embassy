@@ -38,17 +38,30 @@ mod transfer {
         let counter = deadline + 0x24;
         sys.watch_writes(Some((counter, counter + 4)));
         u.run(50);
-        // A software reset arms the timer again. Save the last feed
-        // before losing the tick, while the current image is still running.
         let writes = sys.take_watched_writes();
         let last = writes.last().expect("motor feed").0;
-        let feed_us = sys.p.f4.clocks.borrow().ns(last) / 1000;
+        let injected_us = u.transfer().mcu.ns() / 1000;
         let enabled = u32::from(keep_deadline);
         sys.p.probe_write(&sys, dier, 4, enabled);
         assert_eq!(read(dier) & 3, enabled);
-        u.run(30);
+
+        // Masking CC1 prevents future ticks. An already dispatched pass can
+        // still feed CNT once. Observe it before the next 5 ms tick and
+        // before a deadline reset can introduce a new boot's writes.
+        u.run(1);
+        let last = match sys.take_watched_writes().as_slice() {
+            [] => last,
+            [(cycle, _, 0)] => *cycle,
+            writes => panic!("unexpected supervisor feeds after tick loss: {writes:?}"),
+        };
+        let feed_us = sys.p.f4.clocks.borrow().ns(last) / 1000;
+        u.run(29);
         assert_eq!(u.clock(), 0, "fan still running after tick loss");
         let stop_us = u.transfer().fan.borrow().last_stop_us;
+        assert!(
+            stop_us <= injected_us + 20_100,
+            "stop at {stop_us} us, tick masked at {injected_us} us"
+        );
         assert!(
             (19_900..=20_100).contains(&stop_us.saturating_sub(feed_us)),
             "stop at {stop_us} us, last feed at {feed_us} us"
