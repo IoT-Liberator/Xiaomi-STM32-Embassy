@@ -22,7 +22,7 @@ pub struct CurveRecord {
     pub auto: CurveSlot,
     /// Sleep parameters.
     pub sleep: CurveSlot,
-    /// PM2.5 in tenths, target and command in wire units.
+    /// PM2.5 in tenths, target and command in RPM until wire conversion.
     pub running: (Option<u16>, u16, u16),
 }
 

@@ -11,10 +11,11 @@ use embassy_sync::{
 };
 use embassy_time::{Delay, Duration, Timer, with_timeout};
 use purifier_sensors::bus::Shared;
-pub use purifier_storage::layout::mb3::{Cell, FilterId};
+use purifier_storage::layout::mb3::Cell;
+pub(super) use purifier_storage::layout::mb3::FilterId;
 use purifier_storage::{
     Storage, Sync,
-    layout::{Coverage, Layout},
+    layout::{Coverage, Layout, V17Counter},
 };
 
 mod filter_queue;
@@ -50,8 +51,8 @@ type BootRead = (NvState, Option<&'static [u8; LEN]>);
 static BOOT: CriticalSectionMutex<core::cell::Cell<BootRead>> =
     CriticalSectionMutex::new(core::cell::Cell::new((NvState::Pending, None)));
 
-/// Release the tag reader even on a failed load. It must not delay the
-/// initial calibrated motor command if the reader itself is missing.
+/// Release the tag reader when the startup read has finished, including
+/// after a failed read. The reader does not own the settings bus lifecycle.
 pub(super) static BUS_READY: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// Short prefixes include settings needed before the first input poll.
 pub(super) static LOADED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
@@ -140,33 +141,39 @@ async fn read(bus: &mut impl embedded_hal_async::i2c::I2c, image: &'static mut [
 /// Submit one mapped field. The desired value remains pending until
 /// the writer reads back the bytes it actually programmed.
 pub(super) fn want_slot(slot: usize, value: u32) {
+    stage_slot(slot, value);
+}
+
+fn stage_slot(slot: usize, value: u32) -> bool {
     if state() == NvState::Recognised && SETTINGS.want(slot, value) {
         SAVE.signal(());
+        true
+    } else {
+        false
     }
 }
 
-/// Whole-clock calibration and its counters use the v17 word map.
-/// Numeric slot indices alone cannot identify that map on another layout.
-pub(super) const CALIBRATED: bool = purifier::product(crate::MODEL).speeds.calibrated_clock;
-
-pub(super) fn value(cell: Cell) -> Option<u32> {
-    CALIBRATED.then(|| SETTINGS.value(cell.index())).flatten()
+pub(super) fn v17_value(cell: Cell) -> Option<u32> {
+    SETTINGS.value(LAYOUT.v17_slot(cell)?)
 }
 
-pub(super) fn want(cell: Cell, value: u32) {
-    if CALIBRATED {
-        want_slot(cell.index(), value);
-    }
+pub(super) fn want_v17(cell: Cell, value: u32) -> bool {
+    LAYOUT
+        .v17_slot(cell)
+        .is_some_and(|slot| stage_slot(slot, value))
 }
 
-pub fn add(cell: Cell, amount: u32) {
-    if CALIBRATED && state() == NvState::Recognised && SETTINGS.add(cell.index(), amount) {
+pub(super) fn v17_counter(counter: V17Counter) -> Option<u32> {
+    SETTINGS.value(LAYOUT.v17_counter(counter)?)
+}
+
+pub(super) fn add_v17_counter(counter: V17Counter, amount: u32) {
+    if let Some(slot) = LAYOUT.v17_counter(counter)
+        && state() == NvState::Recognised
+        && SETTINGS.add(slot, amount)
+    {
         SAVE.signal(());
     }
-}
-
-pub fn add_use_time(seconds: u32) {
-    add(Cell::USE_TIME, seconds);
 }
 
 #[embassy_executor::task]

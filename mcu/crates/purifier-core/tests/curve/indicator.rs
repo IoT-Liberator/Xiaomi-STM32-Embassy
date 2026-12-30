@@ -1,6 +1,8 @@
 //! The bands of the air-quality light while the curve runs.
 use super::filled;
-use purifier_core::indicator::{Bands, LED_THRESHOLDS, indicator_input};
+use purifier_core::indicator::{
+    Bands, LED_THRESHOLDS, MB3_PM25_LIMITS, indicator_input, mb3_pm25_limits,
+};
 use purifier_core::mean::Pm25Mean;
 
 #[test]
@@ -33,4 +35,16 @@ fn the_light_follows_the_reading_until_there_is_a_mean_and_goes_out_in_silence()
     assert_eq!(indicator_input(&m, 5_000), None, "silent");
     let (m, now) = filled(40, 30);
     assert_eq!(indicator_input(&m, now - 1_000), Some(400), "the mean");
+}
+
+#[test]
+fn stored_indicator_threshold_preserves_order_at_both_limits() {
+    for invalid in [0, 35, 115, u32::MAX] {
+        assert_eq!(mb3_pm25_limits(Some(invalid)), MB3_PM25_LIMITS);
+    }
+    for good in 36..=114 {
+        let limits = mb3_pm25_limits(Some(good));
+        assert_eq!(u32::from(limits[1]), good);
+        assert!(limits.windows(2).all(|pair| pair[0] < pair[1]));
+    }
 }

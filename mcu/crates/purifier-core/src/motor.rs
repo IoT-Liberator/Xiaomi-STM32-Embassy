@@ -6,8 +6,8 @@
 //! apps/purifier/src/polling/motor.rs for the polled adapter.
 pub use crate::motor_params::SpeedLimits;
 use crate::{
-    Door, Drive, Inputs, Instant, MotorParams, Output, ParamsError, RpmMeter, Standstill,
-    Supervisor, motor_params::timing, profile::Rpm,
+    Door, Drive, Inputs, Instant, Output, ParamsError, RpmMeter, Standstill, Supervisor,
+    motor_params::timing, profile::Rpm,
 };
 use core::{future::Future, num::NonZeroU16};
 
@@ -153,20 +153,10 @@ impl RpmSupervisor {
         self.0.latch();
     }
 
-    /// Convert a validated clock calibration to RPM. Overflow disables the motor.
-    #[must_use]
-    pub fn from_clock(motor: Option<MotorParams>) -> Self {
-        let limits = motor.and_then(|m| {
-            m.limits()
-                .try_map(|hz| Rpm::new(hz.get().checked_mul(Rpm::RPM_PER_HZ)?))
-        });
-        Self(Supervisor::with_limits(limits))
-    }
-
     /// Construct an RPM-domain supervisor. Absent limits inhibit operation.
     ///
     /// # Errors
-    /// The limits break a rule of [`MotorParams::new`].
+    /// The limits break a rule of [`crate::MotorParams::new`].
     pub fn new(limits: Option<RpmLimits>) -> Result<Self, ParamsError> {
         if let Some(v) = limits {
             if v.minimum > v.stall_threshold || v.stall_threshold > v.maximum {

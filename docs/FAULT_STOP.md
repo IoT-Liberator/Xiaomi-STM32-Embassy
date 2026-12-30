@@ -6,7 +6,8 @@ interrupt failures.
 
 ## After a stop on the five OLED profiles
 
-The five models share the [boot and restart policy](../mcu/crates/purifier-core/src/boot.rs).
+The five models share the [output stop and reset path](../mcu/boards/purifier-boards/src/boot/retained_state/mod.rs)
+and the [boot and restart policy](../mcu/crates/purifier-core/src/boot.rs).
 
 - The fan stops first, and with it the ionizer, plasma and UV. Then the controller
   requests a reset if its retained record allows one.
@@ -59,17 +60,17 @@ count.
   supply a synthetic initial state. The actual loader state and the Wi-Fi
   supply pins on the other boards remain unconfirmed.
 
-## 3H runtime
+## Runtime exceptions on OLED boards
 
-A panic, HardFault, NMI, or unhandled interrupt stops TIM5 channel 2 as the
+A panic, HardFault, NMI, or unhandled interrupt stops the fan timer as the
 first action of its handler, before diagnostics. The fault stop also silences the buzzer after the fan stop. A second fault before both
-TIM5 writes complete can lock the core. The independent deadline still gates the fan clock. The handlers mask
+timer writes complete can lock the core. The independent deadline still gates the fan clock. The handlers mask
 interrupts and write the stop once before diagnostics. Repeated stop writes
 start after diagnostics return. A blocking logger can prevent them, although
 the clock is already stopped and interrupts are masked. The watchdog ends that. The
 handler requests a system reset. Without a valid [record](BOOT_ATTEMPT.md) it halts
 until a power cycle.
-PC2 stays untouched.
+On 3H, TIM5 channel 2 supplies the clock. PC2 stays untouched.
 The PA1 level with CC2E cleared remains a bench question.
 
 HardFault enters an assembly stub that restores MSP from `_stack_start` before
@@ -135,8 +136,8 @@ A probe halts the core briefly when it attaches, reads or writes memory, or deta
 deadline on TIM4 would keep counting through such a halt, and the next run of the core would take the
 missed-deadline stop. The [3H watchdog startup](../mcu/boards/purifier-boards/src/drivers/watchdog.rs)
 sets `DBGMCU_APB1_FZ` for TIM2, TIM4 and the watchdog before arming
-the watchdog. [Runtime startup](../mcu/apps/purifier/src/runtime/ports.rs)
-repeats this step. Those three timers stop during a debug halt while
+the watchdog. [Runtime preparation](../mcu/boards/purifier-boards/src/boot/identity.rs)
+repeats this step when it selects the slot's runtime vectors. Those three timers stop during a debug halt while
 the fan clock (TIM5) and buzzer (TIM8) continue. The other four boards
 set their [freeze bits](../mcu/boards/purifier-boards/src/drivers/debug_halt.rs)
 when [starting the motor executor](../mcu/boards/purifier-boards/src/drivers/deadline.rs).

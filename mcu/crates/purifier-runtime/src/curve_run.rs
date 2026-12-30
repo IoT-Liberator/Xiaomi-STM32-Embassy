@@ -77,7 +77,6 @@ impl CurveRun {
             Some(CurveSet::Sleep) if ctl.curve(CurveSet::Sleep).rev != 0 => pm25_avg_x10,
             _ => None,
         };
-        let resolution = ctl.rpm_per_curve_unit();
         let off = ctl.take_power_dip();
         let mut demand = demand_ramp::Inputs {
             now_ms,
@@ -93,10 +92,8 @@ impl CurveRun {
                     y,
                 }),
             pm25_x10,
-            fixed: ctl
-                .fixed_demand()
-                .map_or(0, |rpm| rpm.get().checked_div(resolution).unwrap_or(0)),
-            floor: ctl.coarse_floor(air).checked_div(resolution).unwrap_or(0),
+            fixed: ctl.fixed_demand().map_or(0, Rpm::get),
+            floor: ctl.coarse_floor(air),
         };
         let retired = sources.is_some_and(|sources| sources.apply(&mut demand, ctl));
         let out = self.layer.step_with_source_change(&demand, retired);
@@ -105,7 +102,7 @@ impl CurveRun {
             curve_target: out.curve_target,
             ramp_cmd: out.ramp_cmd,
         };
-        (Rpm::new(out.demand.saturating_mul(resolution)), telemetry)
+        (Rpm::new(out.demand), telemetry)
     }
 
     fn update_mean(&mut self, now_ms: u64, mut reading: Option<(u64, u16)>) {

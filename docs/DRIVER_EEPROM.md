@@ -61,7 +61,10 @@ requests zero speed until this finishes. A host or panel command accepted
 during the read takes precedence over the corresponding stored field.
 The first persistence pass compares the resulting settings with the boot
 image. A recognised image supplies the
-[stored settings and RPM values](../mcu/apps/purifier/src/storage/settings/calibration.rs).
+[v17 settings and counters](../mcu/apps/purifier/src/storage/settings/v17.rs).
+The [layout](../mcu/crates/purifier-storage/src/layout.rs) defines which
+record supports those fields. The [calibration adapter](../mcu/apps/purifier/src/storage/settings/calibration.rs)
+applies accepted speeds to the motor controller in nominal RPM.
 An unreadable image or a verified image with a missing marker leaves the
 boot defaults in effect (off, Auto), disables EEPROM writes and sets
 bit 5 of the [service 91 fault mask](MIIO_EXTENSIONS.md) at `91:3`.

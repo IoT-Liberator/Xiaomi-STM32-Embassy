@@ -68,3 +68,37 @@ pub fn program(target: purifier_models::Model) -> (u32, u32) {
     crc.update(bytes);
     (len as u32, crc.finish())
 }
+
+/// Select the live vectors after the slot's RAM-independent entry has finished.
+///
+/// # Safety
+/// Call once after RAM initialization, before driver setup, with interrupts masked.
+pub unsafe fn prepare_runtime() -> u8 {
+    #[cfg(not(feature = "backup-registers"))]
+    {
+        // SAFETY: the slot entry still masks interrupts. The runtime has initialized
+        // RAM and has yet to initialize any driver.
+        unsafe { super::handoff::select_runtime_vectors() };
+        crate::drivers::debug_halt::freeze_supervisor_timers_on_halt();
+    }
+    take_reset_cause()
+}
+
+/// Version encoded in the signed header, if it is mapped with the running image.
+pub fn installed_version() -> Option<(u16, u16, u16, u32)> {
+    #[cfg(not(feature = "backup-registers"))]
+    return super::slot_identity::running_version();
+    #[cfg(feature = "backup-registers")]
+    None
+}
+
+/// Report the length and CRC through the board's loader contract.
+pub fn installed_image(model: purifier_models::Model) -> Option<(u32, u32)> {
+    #[cfg(not(feature = "backup-registers"))]
+    {
+        let _ = model;
+        super::slot_identity::running_slot()
+    }
+    #[cfg(feature = "backup-registers")]
+    Some(program(model))
+}

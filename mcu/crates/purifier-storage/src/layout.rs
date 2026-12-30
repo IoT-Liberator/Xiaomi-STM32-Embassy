@@ -53,6 +53,21 @@ pub enum Property {
     TemperatureUnit,
 }
 
+/// Lifetime counters in the original v17 record. AQI is an index, not a PM2.5 mass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum V17Counter {
+    /// Climate I²C outages.
+    ClimateBusOutages,
+    /// Running seconds accumulated across all filters.
+    RunningSeconds,
+    /// Accumulated volume of purified air.
+    CleanedAir,
+    /// Sum of sampled AQI values.
+    AqiSum,
+    /// Number of AQI samples.
+    AqiSamples,
+}
+
 /// The full backup carries calibration and the original opaque bytes.
 /// A prefix covers only the records used by the selected board.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,6 +142,35 @@ impl Layout {
             Hardware::Mb5 | Hardware::Vb4 => FOUR_ADDRESSES.len(),
             Hardware::Za1 => za1::POWER + 1,
         }
+    }
+
+    /// This layout stores the legacy v17 settings record.
+    #[must_use]
+    pub const fn has_v17_settings(self) -> bool {
+        matches!(self.model.hardware(), Hardware::Mb3)
+    }
+
+    /// Resolve a typed cell only against the v17 map. Its numeric index
+    /// can refer to an unrelated field in another layout.
+    #[must_use]
+    pub const fn v17_slot(self, cell: mb3::Cell) -> Option<usize> {
+        if self.has_v17_settings() {
+            Some(cell.index())
+        } else {
+            None
+        }
+    }
+
+    /// Resolve an original v17 counter without exposing its physical mapping.
+    #[must_use]
+    pub const fn v17_counter(self, counter: V17Counter) -> Option<usize> {
+        self.v17_slot(match counter {
+            V17Counter::ClimateBusOutages => mb3::Cell::I2C_ERRORS,
+            V17Counter::RunningSeconds => mb3::Cell::USE_TIME,
+            V17Counter::CleanedAir => mb3::Cell::PURIFY_VOLUME,
+            V17Counter::AqiSum => mb3::Cell::AQI_SUM,
+            V17Counter::AqiSamples => mb3::Cell::AQI_SAMPLES,
+        })
     }
 
     /// Only this layout binds a filter ID to a wear counter across two pages.

@@ -536,7 +536,7 @@ fn only_the_oem_fine_reading_and_identity_stay_while_asleep() {
 
 #[test]
 fn a_written_curve_drives_every_board() {
-    for model in [Meb1, Mb5, Vb4, Za1] {
+    for model in Model::ALL {
         let mut a = unit(model, Mode::Auto, 0, 1);
         let params = purifier_core::curve::CurveParams {
             gamma_x100: 150,
@@ -555,7 +555,7 @@ fn a_written_curve_drives_every_board() {
                 frame(&mut a, ms, 60, 1, 0);
             }
             let d = a.step(ms, 0, (ms / 8) as u32);
-            let f = d.snapshot.curve.unwrap().fields;
+            let f = d.snapshot.curve.unwrap().record.fields();
             last = (f[14].unwrap(), f[15].unwrap());
             if ms % 5000 == 0 {
                 println!("{model:?} {ms} {:?} {last:?} {:?}", f[13], d.speed);

@@ -9,12 +9,12 @@ Fails: the_motor_executor_is_preempted_if_it_stalls: deadline did not preempt th
 --- a/mcu/boards/purifier-boards/src/drivers/deadline.rs
 +++ b/mcu/boards/purifier-boards/src/drivers/deadline.rs
 @@ -74,5 +74,8 @@
- pub fn on_deadline_interrupt(stop: fn() -> !) {
+ fn on_deadline_interrupt() {
      match supervisor_timer::take_event() {
 -        supervisor_timer::TickEvent::Tick => NVIC::pend(interrupt::SDIO),
 +        supervisor_timer::TickEvent::Tick => {
 +            supervisor_timer::recover_debug_halt();
 +            NVIC::pend(interrupt::SDIO);
 +        }
-         supervisor_timer::TickEvent::DeadlineMissed => missed(stop),
+         supervisor_timer::TickEvent::DeadlineMissed => missed(),
          supervisor_timer::TickEvent::None => {}

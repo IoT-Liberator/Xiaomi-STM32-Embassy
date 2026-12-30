@@ -181,3 +181,39 @@ fn measurement_is_restarted_after_the_sensor_loses_its_mode() {
     wait_for_climate_or(&mut s, 215, 400, 10_000, "readings did not resume");
     assert_eq!(s.b.sht.borrow().start_commands, 3, "unexpected start count");
 }
+
+#[test]
+fn the_v17_counter_records_each_climate_bus_outage_once() {
+    const COUNTER: usize = 0x0058;
+    let mut s = slot_with_host();
+    for (offset, byte) in 7u32.to_le_bytes().into_iter().enumerate() {
+        s.b.ee.borrow_mut().poke(COUNTER + offset, byte);
+    }
+    s.establish();
+    s.run(4000);
+    assert_eq!(s.get(15, 9), "7");
+
+    s.b.sht.borrow_mut().corrupt_crc = true;
+    wait_for_climate_fault(&mut s, true, 8000);
+    assert_eq!(s.get(15, 9), "7");
+    s.b.sht.borrow_mut().corrupt_crc = false;
+    wait_for_climate_fault(&mut s, false, 6000);
+
+    for count in [8u32, 9] {
+        s.b.sht.borrow_mut().silent = true;
+        wait_for_climate_fault(&mut s, true, 8000);
+        s.run(3000);
+        assert_eq!(s.get(15, 9), count.to_string());
+        s.b.sht.borrow_mut().silent = false;
+        wait_for_climate_fault(&mut s, false, 6000);
+    }
+
+    let eeprom = s.b.ee.borrow();
+    let writes: Vec<_> = eeprom
+        .write_log
+        .iter()
+        .filter(|(addr, _)| *addr == COUNTER)
+        .map(|(_, bytes)| bytes.as_slice())
+        .collect();
+    assert_eq!(writes, [&8u32.to_le_bytes()[..], &9u32.to_le_bytes()[..]]);
+}

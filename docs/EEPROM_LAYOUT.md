@@ -65,14 +65,15 @@ application's interpretation.
 | `0x02C0` | 16 | `0x55` | `COLA1` | M | "Cola1", opaque |
 | `0x1FE0` | 4 | `0x1D` | `BEEP_STATE` | H | Read at boot, shared with all parked slots |
 
-The [3H adapter](../mcu/apps/purifier/src/storage/settings/calibration.rs) divides level RPM
-by four to obtain whole fan-clock Hz. Level 0 supplies Sleep, levels 1, 3
-and 4 supply the three Manual settings. All six levels supply the custom
-Sleep curve. Auto scales the common response between levels 0 and 5 in
-nominal RPM before converting the resulting speeds to whole Hz.
-The 3H wire order `10:1…10:6` reverses the EEPROM level order. Favorite
-uses `10:7`. A stored 390 RPM therefore gives a 97 Hz command. See
-[AutoCurve](AUTO_CURVE.md).
+The [v17 settings adapter](../mcu/apps/purifier/src/storage/settings/v17.rs)
+keeps the original nominal RPM in storage and MIIO. The [calibration
+adapter](../mcu/apps/purifier/src/storage/settings/calibration.rs) applies
+validated values in RPM within the motor envelope. Level 0 supplies Sleep.
+Levels 1, 3 and 4 supply the three Manual settings. All six levels supply
+the custom Sleep curve. [AutoCurve](AUTO_CURVE.md) scales the common
+response between levels 0 and 5 in RPM. The wire order `10:1…10:6`
+reverses the EEPROM level order. Favorite uses `10:7`. TIM5 converts a
+390 RPM command to 97 Hz.
 
 ## 3. 3H aliases
 

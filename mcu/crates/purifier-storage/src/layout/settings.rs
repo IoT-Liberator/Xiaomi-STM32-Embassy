@@ -149,8 +149,8 @@ impl Stored {
         }
     }
 
-    /// A valid explicit choice for a previously erased Favorite. A calibrated
-    /// motor can instead supply its exact RPM from the wire calibration table.
+    /// A valid explicit choice for a previously erased Favorite. The v17
+    /// settings adapter owns its persisted nominal RPM separately.
     #[must_use]
     pub fn favorite_slot(&self, model: Model) -> Option<(usize, u32)> {
         if !product(model).speeds.accepts(self.settings) {

@@ -1,16 +1,15 @@
 //! Replay ordering at the link task boundary.
 use link_service::{HostLink, Identity, LINE_OUT, Snapshot};
-use purifier_core::{Controller, Instant, MotorParams, Request, SpeedTable};
+use purifier_core::{Controller, Instant, Request};
 use purifier_runtime::{BufferedInputs, Inputs};
 
 fn setup() -> (BufferedInputs, Controller, HostLink) {
-    let motor = MotorParams::new(purifier_boards::motor_params()).unwrap();
     let ctl = Controller::new(
         purifier_core::Settings {
             power: true,
             ..purifier_boards::boot_settings()
         },
-        SpeedTable::new(purifier_boards::speed_table(), motor),
+        purifier_profiles::calibration::calibrated_speeds([390, 770, 1300, 1600, 1900, 2150]),
     );
     (
         BufferedInputs::new(
@@ -185,9 +184,9 @@ fn the_3h_calibration_and_profile_produce_the_same_timer_values() {
     .into_iter()
     .enumerate()
     .map(|(level, hz)| (Mode::Favorite, level as u8, 0, hz));
-    let auto = [0, 20, 35, 55, 100, 150]
+    let auto = [0, 15, 20, 35, 55, 100, 150]
         .into_iter()
-        .zip([97, 251, 340, 376, 430, 537])
+        .zip([97, 212, 251, 340, 376, 430, 537])
         .map(|(pm, hz)| (Mode::Auto, 0, pm, hz));
     for (mode, level, pm, expected) in
         manual
@@ -215,7 +214,7 @@ fn the_3h_calibration_and_profile_produce_the_same_timer_values() {
             };
             let out = cycle.step(input, None, &mut calibrated, &mut link);
             let reference = curve.step(input, out.air, &mut profile, false).0;
-            assert_eq!(out.rpm.map(Rpm::whole_hz), reference.map(Rpm::whole_hz));
+            assert_eq!(out.rpm, reference, "{mode:?} PM2.5={pm} t={now}");
             rpm = out.rpm;
         }
         assert_eq!(
@@ -240,12 +239,9 @@ fn the_3h_calibration_and_profile_produce_the_same_timer_values() {
 #[test]
 fn restored_fault_blocks_the_3h_motor_until_local_acknowledgement() {
     use purifier_core::{
-        Door, Drive, Inputs as MotorInputs, StallState,
-        motor::{RpmSupervisor, Safety},
-        profile::Rpm,
+        Door, Drive, Inputs as MotorInputs, StallState, motor::Safety, profile::Rpm,
     };
-    let mut supervisor =
-        RpmSupervisor::from_clock(MotorParams::new(purifier_boards::motor_params()).ok());
+    let mut supervisor = purifier_profiles::motor::MB3.supervisor(&purifier_profiles::MB3);
     supervisor.latch();
     let closed = MotorInputs {
         door: Door::Closed,
@@ -326,7 +322,7 @@ fn held_display_readings_do_not_keep_auto_above_its_silence_target() {
             .step(live, None, &mut ctl, &mut link)
             .curve_out
             .curve_target,
-        537
+        2150
     );
     let held = Inputs {
         pm: Some((5000, 170)),
@@ -335,7 +331,7 @@ fn held_display_readings_do_not_keep_auto_above_its_silence_target() {
     };
     let out = cycle.step(held, None, &mut ctl, &mut link);
     assert_eq!(out.air.pm25, Some(170));
-    assert_eq!(out.curve_out.curve_target, 97);
+    assert_eq!(out.curve_out.curve_target, 390);
     // Even a caller supplying the current time on a held report cannot
     // restart the tracker's five-second deadline.
     assert!(out.pm_fault);

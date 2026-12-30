@@ -26,10 +26,10 @@ edges at high rates.
 ### Worked example with the 3H reference calibration
 
 For a steady 75 µg/m³ reading, a linear curve and no additional demand,
-the two bracketing anchors are 376 Hz at 55 and 430 Hz at 100. Whole-Hz
-interpolation yields `376 + 54 × 20 / 45 = 400 Hz`. After the ramp settles,
-the [motor request](../mcu/apps/purifier/src/motor/outputs.rs) is 1,600 RPM.
-The [divider](../mcu/crates/purifier-core/src/fan.rs) uses 140,000 ticks
+the two bracketing anchors are 1,506 RPM at 55 and 1,721 RPM at 100.
+Interpolation yields `1506 + round(215 × 20 / 45) = 1602 RPM`. After the
+ramp settles, the [motor request](../mcu/apps/purifier/src/motor/outputs.rs)
+is 1,602 RPM. TIM5 uses `floor(1602 / 4) = 400 Hz`. The [divider](../mcu/crates/purifier-core/src/fan.rs) uses 140,000 ticks
 of the 56 MHz timer per period. The [3H route](../mcu/boards/purifier-boards/src/board/mb3.rs)
 uses TIM5 CH2. The [gated timer](../mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs)
 writes PSC 0, ARR 139,999 and CCR 70,000. Feedback has its own edge and
@@ -58,7 +58,7 @@ These are simulated signals. A pulse between polls may escape detection.
 ## 3H
 
 The [clock tree](../mcu/boards/purifier-boards/src/clocks/crystal.rs) provides
-a 56 MHz timer clock. The application preserves the v17 integer frequency table.
+a 56 MHz timer clock. TIM5 receives the whole-Hz part of the nominal RPM divided by four.
 The 390 RPM Sleep setting gives 97 Hz, with about 97 feedback pulses/s
 observed on the reference unit. A request for 391 RPM keeps the counter
 running at 97 Hz. A request for 392 RPM selects 98 Hz.
@@ -121,8 +121,10 @@ cover a hung thread, reset before the next motor tick and an unavailable
 EEPROM. This protection depends on retention of the backup domain. Loss of
 that domain before OFF reaches the EEPROM is outside the guarantee.
 
-The [controller](../mcu/apps/purifier/src/lib.rs) requests
-nominal RPM directly. Elite preserves fractional frequency. The GD32 profiles truncate to whole Hz before computing their dividers.
+The [controller](../mcu/apps/purifier/src/lib.rs) requests nominal RPM.
+The [timer profiles](../mcu/crates/profiles/src/motor.rs) select the conversion
+at the driver boundary. Elite preserves fractional frequency. 3H and the
+GD32 profiles use whole Hz.
 The [register probe](../mcu/boards/purifier-boards/PORTS.md) tests channel
 polarity, the complete command tables, contact stops, the Pro deadline and
 the feedback counters. Real motor loads and electrical stop behavior are

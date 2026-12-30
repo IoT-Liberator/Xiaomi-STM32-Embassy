@@ -1,5 +1,9 @@
 //! The addresses of the cells, written down from `docs/EEPROM_LAYOUT.md` a second time.
-use purifier_storage::layout::mb3::{COLA, Cell};
+use purifier_profiles::Model;
+use purifier_storage::layout::{
+    Layout, V17Counter,
+    mb3::{COLA, Cell},
+};
 
 fn address(cell: Cell) -> u16 {
     Cell::mapping(cell.index()).unwrap().1
@@ -39,4 +43,23 @@ fn each_cell_is_the_word_of_the_layout_document() {
         assert_eq!(usize::from(address(Cell::cola(i))), at);
     }
     assert_eq!(Cell::mapping(Cell::COUNT), None);
+}
+
+#[test]
+fn legacy_counters_and_settings_resolve_only_in_their_own_map() {
+    let v17 = Layout::new(Model::Mb3);
+    for (counter, cell) in [
+        (V17Counter::ClimateBusOutages, Cell::I2C_ERRORS),
+        (V17Counter::RunningSeconds, Cell::USE_TIME),
+        (V17Counter::CleanedAir, Cell::PURIFY_VOLUME),
+        (V17Counter::AqiSum, Cell::AQI_SUM),
+        (V17Counter::AqiSamples, Cell::AQI_SAMPLES),
+    ] {
+        assert_eq!(v17.v17_counter(counter), Some(cell.index()));
+        for model in [Model::Meb1, Model::Mb5, Model::Vb4, Model::Za1] {
+            let other = Layout::new(model);
+            assert_eq!(other.v17_counter(counter), None);
+            assert_eq!(other.v17_slot(Cell::FAVORITE_SPEED), None);
+        }
+    }
 }

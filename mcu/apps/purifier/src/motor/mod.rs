@@ -84,7 +84,7 @@ impl MotorIo<Rpm> for MotorPort {
     }
 
     fn feed(&mut self) {
-        if self.hardware.feed(crate::boot::supervisor_deadline_missed) {
+        if self.hardware.feed() {
             crate::health::note_supervisor_pass();
         }
     }

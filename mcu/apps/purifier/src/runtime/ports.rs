@@ -1,6 +1,6 @@
 //! Allocate each physical port once. The control task handles the radio and
 //! consumes snapshots from independent workers. Only the motor interrupt can
-//! drive the fan. 3H must select its vectors before unmasking interrupts.
+//! drive the fan. Board boot code selects the runtime vectors before driver setup.
 use super::{control, shared_bus};
 use crate::{health, sensors::climate, storage};
 use embassy_executor::Spawner;
@@ -21,20 +21,13 @@ mod markers {
 }
 
 pub(crate) async fn start(spawner: Spawner) {
-    #[cfg(hardware = "mb3")]
-    let cause = {
-        // SAFETY: slot_entry masks interrupts before RAM and peripheral setup.
-        unsafe { purifier_boards::handoff::select_runtime_vectors() };
-        purifier_boards::debug_halt::freeze_supervisor_timers_on_halt();
-        purifier_boards::take_reset_cause()
-    };
+    // SAFETY: pre-init left interrupts masked. RAM is ready and no driver exists.
+    let cause = unsafe { purifier_boards::prepare_runtime() };
     let mut ports = purifier_boards::init();
     crate::motor::start(ports.take_motor());
-    #[cfg(not(hardware = "mb3"))]
-    let cause = {
-        purifier_boards::retained_state::unmask();
-        purifier_boards::take_reset_cause()
-    };
+    // SAFETY: the board has selected its runtime vectors and installed the
+    // drivers, IRQ priorities and motor deadline handler. Storage can now await I/O.
+    unsafe { purifier_boards::critical::unmask() };
     health::step();
     let uart = ports.take_host();
     let rx = ports.take_particle_rx();
@@ -77,11 +70,6 @@ pub(crate) async fn start(spawner: Spawner) {
         )
         .expect("climate"),
     );
-    #[cfg(hardware = "mb3")]
-    {
-        // SAFETY: all task handles, interrupt priorities and the motor gate are ready.
-        unsafe { purifier_boards::critical::unmask() };
-    }
     // Continue in the Embassy main task. Borrow the restored application
     // and panel in place so spawning cannot copy either through the stack.
     control::run(uart, &mut app, ports, &mut store, &mut panel).await;

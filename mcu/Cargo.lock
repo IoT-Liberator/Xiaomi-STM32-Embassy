@@ -1170,6 +1170,7 @@ version = "0.9.5"
 dependencies = [
  "cortex-m",
  "critical-section",
+ "defmt 1.2.0",
  "display-core",
  "drv-i2c-v1",
  "drv-ssd1320",

@@ -119,8 +119,7 @@ fn profiles_without_manual_mode_skip_it_for_keys_and_reject_it_for_commands() {
     }
 }
 
-// Independent nominal targets, rounded once in RPM. The 3H controller
-// exposes the timer's whole Hz on service 91.
+// Independent nominal targets, rounded once in RPM.
 const AUTO_TARGETS: [(&SpeedProfile, [u16; 6]); 7] = [
     (&MB3, [390, 1005, 1363, 1506, 1721, 2150]),
     (&MEB1, [470, 900, 1150, 1250, 1400, 1700]),
@@ -136,22 +135,18 @@ fn the_common_auto_shape_uses_the_full_motor_range_without_changing_sleep() {
     use purifier_core::{CurveParams, CurveSet};
     for (profile, speeds) in AUTO_TARGETS {
         let mut ctl = Controller::for_profile(initial(Mode::Auto), profile).unwrap();
-        let scale = ctl.rpm_per_curve_unit();
         assert!(ctl.curve_active());
         assert_eq!(ctl.anchor_x(), [0, 20, 35, 55, 100, 150]);
-        assert_eq!(ctl.anchor_y(), Some(speeds.map(|rpm| rpm / scale)));
+        assert_eq!(ctl.anchor_y(), Some(speeds));
         assert_eq!(ctl.curve_anchors(CurveSet::Auto), ctl.anchor_y());
         assert_eq!(ctl.fixed_demand(), None);
         assert_eq!(
             ctl.curve_anchors(CurveSet::Sleep).unwrap()[0],
-            profile.sleep_rpm / scale
+            profile.sleep_rpm
         );
         ctl.set_curve(CurveSet::Sleep, 1, CurveParams::AUTO_DEFAULT)
             .unwrap();
-        assert_eq!(
-            ctl.curve_anchors(CurveSet::Sleep),
-            Some(profile.auto_rpm.map(|rpm| rpm / scale))
-        );
+        assert_eq!(ctl.curve_anchors(CurveSet::Sleep), Some(profile.auto_rpm));
     }
 }
 

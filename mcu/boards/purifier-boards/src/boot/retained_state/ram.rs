@@ -141,9 +141,9 @@ pub fn mark_healthy() {
     // SAFETY: reserved physical RAM, excluded from all linker sections.
     unsafe { (RECORD_ADDR as *mut u32).write_volatile(encode(0)) }
 }
-/// Read the record for telemetry.
-#[cfg(target_os = "none")]
-pub fn read() -> u32 {
+/// Read the retained attempt count after an exception.
+#[cfg(feature = "hal")]
+pub(in crate::boot) fn read_record() -> u32 {
     // SAFETY: reserved physical RAM, excluded from all linker sections.
     unsafe { (RECORD_ADDR as *const u32).read_volatile() }
 }

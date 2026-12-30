@@ -307,6 +307,8 @@ of the [filter record](DRIVER_EEPROM.md#3c-and-4-lite).
 | `91:5` | `"<major>.<minor>.<patch>+<8 hex digits>"` | Version of the running image on 3H if it is signed, otherwise the package version with the first eight digits of the commit. Zero when tracked files have changed or Git cannot supply the commit |
 | `91:6` | 24 lower-case hex digits | 96-bit MCU ID on OLED profiles only |
 
+The [board identity adapter](../mcu/boards/purifier-boards/src/boot/identity.rs)
+supplies the running image identity according to the loader contract.
 The [3H slot reader](../mcu/boards/purifier-boards/src/boot/slot_identity.rs) checks that
 the stored length fits the slot and the CRC is nonzero. It returns these
 header fields without recalculating the CRC. The [version decoder](../mcu/crates/slot-image/src/lib.rs)
@@ -414,8 +416,9 @@ The [curve](AUTO_CURVE.md) runs locally on all eight profiles once
 the speed table is ready. Field 5 of `91:30` then reads 1. The controller
 forgets custom parameters at restart. Check the Auto and Sleep revision
 fields independently. Zero means the local default, even with field 5 set.
-`curve_target` and `ramp_cmd` use whole fan-clock Hz on 3H and nominal RPM
-on the other profiles.
+The controller calculates `curve_target` and `ramp_cmd` in nominal RPM.
+The [v17 encoder](../mcu/crates/link-service/src/curve_state.rs) reports
+`floor(RPM / 4)` in whole fan-clock Hz on 3H. Other profiles report RPM.
 
 All four records use quoted comma-separated decimal fields. `-` denotes an
 absent optional field. Booleans are 0 or 1. Mode codes are 0 Auto, 1 Sleep,

@@ -12,8 +12,7 @@ impl From<NonZeroU16> for Rpm {
     }
 }
 impl Rpm {
-    /// Nominal RPM per Hz of the fan command clock. The 3H also uses
-    /// whole clock Hz for its stored speeds and service 91 curve.
+    /// Nominal RPM per Hz of the fan command clock.
     pub const RPM_PER_HZ: u16 = 4;
 
     /// A zero request has no running speed.
@@ -92,8 +91,8 @@ pub struct SpeedProfile {
     /// Factory level speeds for storage, MIIO and host-configured Sleep.
     /// Auto uses the two endpoints to scale the common response.
     pub auto_rpm: [u16; AUTO_STEPS],
-    /// Use the 3H settings memory and whole clock Hz for the curve and service 91.
-    pub calibrated_clock: bool,
+    /// Accept validated speed levels from the unit's settings memory.
+    pub per_unit_calibration: bool,
 }
 
 impl SpeedProfile {
@@ -200,18 +199,29 @@ pub struct UnitSpeeds {
 }
 
 impl UnitSpeeds {
-    /// Convert a validated 3H timer table once, on load or calibration.
-    pub(crate) fn from_clock(table: crate::SpeedTable) -> Self {
-        let raw = table.raw;
-        let rpm = |hz: u16| hz.saturating_mul(Rpm::RPM_PER_HZ);
-        Self {
-            favorite_rpm: raw.favorite_hz.map(rpm),
-            active: crate::FAVORITE_LEVEL_MAX + 1,
-            manual_rpm: Some(raw.manual_hz.map(rpm)),
-            sleep_rpm: rpm(raw.sleep_hz),
-            sleep_curve_rpm: raw.auto_hz.map(rpm),
-            auto_rpm: table.auto_rpm,
+    /// Replace the six factory levels with calibrated nominal RPM. Keep the
+    /// profile's Favorite levels and use the calibrated extremes for Auto.
+    /// The storage reader validates the input encoding before calibration.
+    #[must_use]
+    pub fn with_calibrated_levels(
+        mut self,
+        levels: [u16; AUTO_STEPS],
+        minimum: Rpm,
+        maximum: Rpm,
+    ) -> Option<Self> {
+        if minimum > maximum || levels.contains(&0) {
+            return None;
         }
+        let levels = levels.map(|rpm| rpm.clamp(minimum.get(), maximum.get()));
+        if !levels.is_sorted() {
+            return None;
+        }
+        let [sleep, one, _, two, three, high] = levels;
+        self.sleep_rpm = sleep;
+        self.manual_rpm = Some([one, two, three]);
+        self.sleep_curve_rpm = levels;
+        self.auto_rpm = crate::curve::auto_targets(sleep, high);
+        Some(self)
     }
 
     /// The active part of the unit table.

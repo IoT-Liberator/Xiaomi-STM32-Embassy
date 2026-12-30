@@ -107,7 +107,9 @@ also works when the application cannot finish the pass.
 ## Two ways to visit the hardware
 
 **Buffered I/O.** [Startup](../mcu/apps/purifier/src/runtime/ports.rs)
-distributes the five OLED boards' peripherals once.
+calls [board preparation](../mcu/boards/purifier-boards/src/boot/identity.rs)
+with interrupts masked, distributes the peripherals and installs the motor
+deadline handler. It then unmasks interrupts before awaiting storage I/O.
 [`BufferedPass`](../mcu/apps/purifier/src/runtime/control.rs) consumes
 timestamped input from Embassy workers. The [keys](../mcu/apps/purifier/src/ui/keys.rs)
 feed [gesture recognition](../mcu/crates/ui/src/keys/panel.rs) and

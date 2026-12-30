@@ -1,7 +1,7 @@
 //! Timer registers, speed reporting and the common motor supervisor.
 use core::future::{Future, ready};
 use purifier_core::{
-    Door, Drive, Inhibit, Inputs, Instant, MotorParamsRaw, Output, RpmMeter,
+    Door, Drive, Inhibit, Inputs, Instant, Output, RpmMeter,
     fan::{Divider, FanDrive, FanHw, TimerCodec},
     motor::{MotorIo, MotorLoop, MotorStep, RpmLimits, RpmSupervisor, Safety},
     profile::{Rpm, SpeedProfile},
@@ -114,8 +114,8 @@ fn reported_speed_follows_the_protocol_even_on_timers_with_whole_hz_resolution()
 
 #[test]
 fn an_unusable_limit_never_falls_back_to_another_calibration() {
-    let broken = |max| MotorProfile {
-        clock_limits: Some(MotorParamsRaw::for_clock(97, max)),
+    let broken = |limits| MotorProfile {
+        limits: Some(limits),
         ..motor::MB3
     };
     let reversed = SpeedProfile {
@@ -123,8 +123,16 @@ fn an_unusable_limit_never_falls_back_to_another_calibration() {
         ..MEB1
     };
     for mut supervisor in [
-        broken(96).supervisor(&MB3),
-        broken(u16::MAX).supervisor(&MB3),
+        broken(RpmLimits {
+            maximum: Rpm::new(384).unwrap(),
+            ..motor::MB3_LIMITS
+        })
+        .supervisor(&MB3),
+        broken(RpmLimits {
+            stall_window_ms: 0,
+            ..motor::MB3_LIMITS
+        })
+        .supervisor(&MB3),
         motor::MEB1.supervisor(&reversed),
     ] {
         supervisor.request_speed(Rpm::new(1000));

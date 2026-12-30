@@ -18,10 +18,8 @@ mod flash;
 #[cfg(feature = "hal")]
 #[allow(unsafe_code)]
 mod identity;
-#[cfg(feature = "backup-registers")]
-pub use identity::program;
 #[cfg(feature = "hal")]
-pub use identity::{take_reset_cause, unique_id};
+pub use identity::{installed_image, installed_version, prepare_runtime, unique_id};
 
 #[cfg(not(feature = "backup-registers"))]
 pub mod flash_map;

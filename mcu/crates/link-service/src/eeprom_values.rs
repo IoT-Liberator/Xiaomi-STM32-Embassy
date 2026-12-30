@@ -5,7 +5,7 @@
 //! the changes back and applies the speeds.
 
 pub use miio_device::profile::ranges::{FILTER_MAX_H, SPEED_RPM};
-use purifier_profiles::whole_hz::STOCK_PM25_BANDS;
+use purifier_core::indicator::MB3_PM25_LIMITS;
 pub use purifier_profiles::{MB3_CADR as CADR, MB3_FAVORITE_RPM as FAVORITE_RPM};
 /// Position of [`EepromValues::speeds`] entries: 10:1 … 10:7.
 pub const SPEED_FAVORITE: usize = 6;
@@ -29,9 +29,9 @@ pub struct EepromValues {
     pub temp_unit: i32,
     /// MIIO 15:4: the two 16-byte cola fields.
     pub cola: [u8; 32],
-    /// MIIO 15:8 (EEPROM slot `0x57`).
+    /// MIIO 15:8, hardware version.
     pub hw_version: i32,
-    /// MIIO 15:9 (EEPROM slot `0x74`).
+    /// MIIO 15:9, climate I²C outages.
     pub i2c_errors: u32,
     /// MIIO 12:1, seconds.
     pub use_time_s: u32,
@@ -41,6 +41,11 @@ pub struct EepromValues {
     pub aqi_sum: u32,
     /// MIIO 13:3.
     pub aqi_samples: u32,
+}
+
+fn accepted_speed_rpm(raw: u32) -> Option<u16> {
+    let rpm = u16::try_from(raw).ok()?;
+    SPEED_RPM.contains(&i32::from(rpm)).then_some(rpm)
 }
 
 impl EepromValues {
@@ -86,6 +91,22 @@ impl EepromValues {
         self.speeds[SPEED_FAVORITE]
     }
 
+    /// Nominal Favorite RPM accepted by the v17 wire contract.
+    #[must_use]
+    pub fn calibration_favorite_rpm(&self) -> Option<u16> {
+        accepted_speed_rpm(self.favorite_rpm())
+    }
+
+    /// The complete nominal RPM table, only when every entry is accepted.
+    #[must_use]
+    pub fn calibration_level_rpm(&self) -> Option<[u16; 6]> {
+        let mut rpm = [0; 6];
+        for (dst, raw) in rpm.iter_mut().zip(self.level_speeds()) {
+            *dst = accepted_speed_rpm(raw)?;
+        }
+        Some(rpm)
+    }
+
     /// MIIO 10:10: the favorite speed's place in [`FAVORITE_RPM`], 15 when it is not there.
     #[must_use]
     pub fn favorite_index(&self) -> u8 {
@@ -95,7 +116,7 @@ impl EepromValues {
     /// AQI band limits with this unit's "good" threshold.
     #[must_use]
     pub fn bands(&self) -> [u16; 5] {
-        let [a, _, c, d, e] = STOCK_PM25_BANDS;
+        let [a, _, c, d, e] = MB3_PM25_LIMITS;
         [a, u16::try_from(self.aqi_good).unwrap_or(u16::MAX), c, d, e]
     }
 
@@ -103,7 +124,7 @@ impl EepromValues {
     /// third band limit.
     #[must_use]
     pub fn aqi_good_ok(value: i32) -> bool {
-        miio_device::profile::ranges::aqi_good_range(STOCK_PM25_BANDS).contains(&value)
+        miio_device::profile::ranges::aqi_good_range(MB3_PM25_LIMITS).contains(&value)
     }
 
     /// Estimate whole cubic metres, including speeds between favorite levels.
@@ -139,7 +160,7 @@ mod tests {
         let level = [390, 770, 1300, 1600, 1900, 2150];
         let speeds = EepromValues::speeds_from(level, 2150);
         assert_eq!(speeds, [2150, 1900, 1600, 1300, 770, 390, 2150]);
-        let values = EepromValues {
+        let mut values = EepromValues {
             speeds,
             filter_max_h: 3500,
             aqi_good: 75,
@@ -157,6 +178,18 @@ mod tests {
         assert_eq!(values.level_speeds(), level);
         assert_eq!(values.favorite_index(), 14);
         assert_eq!(favorite_index(1000), None);
+
+        values.speeds = EepromValues::speeds_from([300, 771, 1301, 1600, 1900, 2200], 2151);
+        assert_eq!(
+            values.calibration_level_rpm(),
+            Some([300, 771, 1301, 1600, 1900, 2200])
+        );
+        assert_eq!(values.calibration_favorite_rpm(), Some(2151));
+        assert_eq!(values.favorite_rpm(), 2151);
+        values.speeds = EepromValues::speeds_from([299, 771, 1301, 1600, 1900, 2200], u32::MAX);
+        assert_eq!(values.calibration_level_rpm(), None);
+        assert_eq!(values.calibration_favorite_rpm(), None);
+        assert_eq!(values.favorite_rpm(), u32::MAX);
     }
 
     #[test]
@@ -177,8 +210,8 @@ mod tests {
 
     #[test]
     fn a_band_begins_above_its_lower_limit() {
-        assert_eq!(aqi_band(35, STOCK_PM25_BANDS), 0);
-        assert_eq!(aqi_band(36, STOCK_PM25_BANDS), 1);
-        assert_eq!(aqi_band(251, STOCK_PM25_BANDS), 5);
+        assert_eq!(aqi_band(35, MB3_PM25_LIMITS), 0);
+        assert_eq!(aqi_band(36, MB3_PM25_LIMITS), 1);
+        assert_eq!(aqi_band(251, MB3_PM25_LIMITS), 5);
     }
 }

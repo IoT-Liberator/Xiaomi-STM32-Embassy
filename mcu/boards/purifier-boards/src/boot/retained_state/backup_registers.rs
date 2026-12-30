@@ -14,15 +14,13 @@
 //! A fault or a hang behind the mark starts the application again as well. The
 //! third one stays stopped until a power cycle. Ten good minutes clear the count.
 use crate::boot::identity::WATCHDOG_RESET;
+use crate::drivers::watchdog;
 pub use crate::drivers::watchdog::feed as feed_watchdog;
-use crate::drivers::{buzzer, fan, watchdog};
 use cortex_m::peripheral::{NVIC, SCB, SYST};
 #[cfg(not(feature = "meb1"))]
 use embassy_stm32::pac::rcc::regs;
 use embassy_stm32::pac::{self, RCC};
-use purifier_core::boot::{
-    Action, AfterFault, after_fault, decode, encode, on_boot, on_late_stop, stopped, why,
-};
+use purifier_core::boot::{Action, decode, encode, on_boot, on_late_stop, stopped, why};
 
 /// Backup data registers 9 and 10 hold the attempt record, high half first. They
 /// keep it over a reset, and unlike RAM no loader uses them as its stack. The
@@ -237,7 +235,7 @@ extern "C" fn prepare() {
     let late = on_late_stop(kept(LATE) as u8, decode(word) == Some(0), stopped);
     keep(LATE, late.count.into());
     if late.halt {
-        halt()
+        super::halt()
     }
     let (action, next) = on_boot(word);
     write_record(next);
@@ -245,7 +243,7 @@ extern "C" fn prepare() {
         #[cfg(not(feature = "meb1"))]
         crate::boot::loader::enter();
         #[cfg(feature = "meb1")]
-        halt()
+        super::halt()
     }
     if !ready {
         // An unknown clock, and nothing is driven yet. The attempt stays counted.
@@ -358,43 +356,6 @@ fn on_internal_clock() -> bool {
     // The multiplier takes a write only while the PLL is off.
     RCC.cfgr().write_value(regs::Cfgr(0));
     true
-}
-
-/// The fan's timer is not clocked before the drivers exist.
-pub(in crate::boot) fn stop_fan() {
-    if crate::board::wiring::fan_clocked() {
-        fan::emergency_stop();
-    }
-    buzzer::silence();
-}
-
-/// Take interrupts from here on: every driver and handler is ready. They were
-/// masked before RAM was initialised.
-pub fn unmask() {
-    // SAFETY: called once by the application, outside any critical section.
-    unsafe { crate::drivers::critical::unmask() }
-}
-
-/// Stop the fan, then reset. The next start decides whether it runs. Without a
-/// valid record there is nothing to count with, and it stays stopped.
-pub fn fault(why: u8) -> ! {
-    cortex_m::interrupt::disable();
-    stop_fan();
-    note_stop(why);
-    if after_fault(read_record()) == AfterFault::Reset {
-        SCB::sys_reset()
-    }
-    halt()
-}
-
-fn halt() -> ! {
-    cortex_m::interrupt::disable();
-    loop {
-        stop_fan();
-        // Once started it cannot be stopped, and its reset would end the halt.
-        feed_watchdog();
-        cortex_m::asm::delay(10_000);
-    }
 }
 
 /// The application runs. What stops it from here on is counted apart.

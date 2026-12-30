@@ -2,13 +2,13 @@ Board: mb3
 Suite: fault_stop
 Fails: mb3::a_fault_silences_the_buzzer: buzzer not silenced
 
---- a/mcu/apps/purifier/src/boot/fault.rs
-+++ b/mcu/apps/purifier/src/boot/fault.rs
-@@ -10,7 +10,6 @@
- #[inline(always)]
- fn stop() {
-     purifier_boards::emergency_stop();
--    purifier_boards::buzzer::emergency_silence();
+Board: meb1 mb5 vb4 za1
+Suite: buzzer
+Fails: {board}::a_fault_silences_a_running_tone_without_a_reset: buzzer not silenced
+
+--- a/mcu/boards/purifier-boards/src/boot/retained_state/mod.rs
++++ b/mcu/boards/purifier-boards/src/boot/retained_state/mod.rs
+@@ -31,3 +31,2 @@
+     }
+-    crate::drivers::buzzer::silence();
  }
- 
- fn stop_then_reset_or_halt(why: u8) -> ! {

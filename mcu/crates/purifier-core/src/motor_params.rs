@@ -200,18 +200,4 @@ impl<S> SpeedLimits<S> {
         }
         Ok(())
     }
-
-    pub(crate) fn try_map<T>(self, convert: impl Fn(S) -> Option<T>) -> Option<SpeedLimits<T>> {
-        Some(SpeedLimits {
-            minimum: convert(self.minimum)?,
-            maximum: convert(self.maximum)?,
-            stall_threshold: convert(self.stall_threshold)?,
-            spinup_grace_ms: self.spinup_grace_ms,
-            stall_window_ms: self.stall_window_ms,
-            retry_backoff_ms: self.retry_backoff_ms,
-            max_retries: self.max_retries,
-            healthy_reset_ms: self.healthy_reset_ms,
-            min_change_interval_ms: self.min_change_interval_ms,
-        })
-    }
 }

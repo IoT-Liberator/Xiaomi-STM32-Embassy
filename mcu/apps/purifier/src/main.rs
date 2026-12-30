@@ -33,8 +33,6 @@ mod boot;
 mod health;
 #[cfg(feature = "board")]
 mod motor;
-#[cfg(all(feature = "board", not(hardware = "mb3")))]
-mod note;
 #[cfg(feature = "board")]
 mod runtime;
 #[cfg(feature = "board")]
@@ -69,10 +67,8 @@ core::arch::global_asm!(
 
 #[unsafe(export_name = "__fault_hard_fault_halt")]
 extern "C" fn hard_fault_halt() -> ! {
-    #[cfg(hardware = "mb3")]
-    boot::fault::hard_fault_halt();
+    #[cfg(feature = "board")]
+    boot::hard_fault();
     #[cfg(feature = "segments")]
     segments::stop();
-    #[cfg(all(feature = "board", not(hardware = "mb3")))]
-    purifier_boards::retained_state::fault(note::FAULT);
 }

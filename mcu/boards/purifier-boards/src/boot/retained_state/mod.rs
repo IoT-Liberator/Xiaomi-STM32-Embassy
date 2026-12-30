@@ -22,3 +22,55 @@ pub use ram::*;
 mod backup_registers;
 #[cfg(feature = "backup-registers")]
 pub use backup_registers::*;
+
+/// Stop outputs without waiting for tasks or taking a critical section.
+#[cfg(feature = "hal")]
+pub(in crate::boot) fn stop_fan() {
+    if crate::board::wiring::fan_clocked() {
+        crate::drivers::fan::emergency_stop();
+    }
+    crate::drivers::buzzer::silence();
+}
+
+/// Stop immediately, then apply the retained boot record's fault policy.
+#[cfg(feature = "hal")]
+pub fn fault(why: u8) -> ! {
+    cortex_m::interrupt::disable();
+    stop_fan();
+    note_stop(why);
+    let record = read_record();
+    use purifier_core::boot::{AfterFault, after_fault};
+    if after_fault(record) == AfterFault::Reset {
+        cortex_m::peripheral::SCB::sys_reset()
+    }
+    halt()
+}
+
+/// Run diagnostics only after stopping outputs and masking interrupts.
+#[cfg(feature = "ports")]
+pub fn fault_with_diagnostics(why: u8, diagnose: impl FnOnce()) -> ! {
+    cortex_m::interrupt::disable();
+    stop_fan();
+    use core::sync::atomic::{AtomicBool, Ordering};
+    static LOGGING: AtomicBool = AtomicBool::new(false);
+    // RTT is configured without blocking. A nested panic must never
+    // enter the logger a second time, even from a different exception.
+    if !LOGGING.swap(true, Ordering::Relaxed) {
+        diagnose();
+        defmt::flush();
+    }
+    // Reassert the stop before recording the reason and requesting a reset.
+    fault(why)
+}
+
+#[cfg(feature = "hal")]
+fn halt() -> ! {
+    cortex_m::interrupt::disable();
+    loop {
+        stop_fan();
+        // An active watchdog would reset the processor and end the halt.
+        crate::drivers::watchdog::feed();
+        // Reassert the stop roughly every millisecond while halted.
+        cortex_m::asm::delay(crate::board::wiring::CLOCKS.sys / 1000);
+    }
+}

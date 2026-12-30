@@ -3,7 +3,6 @@
 //! use the same request and feedback path in apps/purifier/src/motor/mod.rs.
 mod supply;
 use purifier_core::{
-    MotorParams, MotorParamsRaw,
     fan::RpmTimer,
     motor::{RpmLimits, RpmSupervisor},
     profile::{Rpm, SpeedProfile},
@@ -54,9 +53,9 @@ pub enum Edge {
 /// Physical drive configuration and its operating contract.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct MotorProfile {
-    /// Independent calibrated clock limits, when the speed table alone
+    /// Independent drive limits, when the speed table alone
     /// does not describe the drive's allowed range.
-    pub clock_limits: Option<MotorParamsRaw>,
+    pub limits: Option<RpmLimits>,
     /// Cancellation policy after the immediate hardware stop.
     pub open: OpeningPolicy,
     /// Accepted local acknowledgement of a fault.
@@ -78,8 +77,8 @@ impl MotorProfile {
     /// Missing or invalid limits inhibit drive.
     #[must_use]
     pub fn supervisor(self, speeds: &SpeedProfile) -> RpmSupervisor {
-        if let Some(raw) = self.clock_limits {
-            return RpmSupervisor::from_clock(MotorParams::new(raw).ok());
+        if let Some(limits) = self.limits {
+            return RpmSupervisor::validated(Some(limits));
         }
         let limits = Rpm::new(speeds.sleep_rpm)
             .zip(speeds.auto_rpm.last().copied().and_then(Rpm::new))
@@ -117,11 +116,16 @@ pub const MB4_LIMITS: RpmLimits = segment_limits(
 /// 4 Lite uses the calibrated endpoints of its indexed speed table.
 pub const RMB1_LIMITS: RpmLimits = segment_limits(crate::RMB1.sleep_rpm, crate::RMB1.auto_rpm[5]);
 
+/// 3H drive envelope. Preserve stall monitoring from the lowest applied
+/// speed (97 Hz, 388 RPM) and the existing 2200 RPM maximum.
+pub const MB3_LIMITS: RpmLimits =
+    RpmLimits::for_range(Rpm::new(388).unwrap(), Rpm::new(2200).unwrap());
+
 const MB3_TIMER_HZ: u32 = 56_000_000;
 
 /// 3H TIM5_CH2. The tachometer input is PA0.
 pub const MB3: MotorProfile = MotorProfile {
-    clock_limits: Some(crate::whole_hz::motor_params()),
+    limits: Some(MB3_LIMITS),
     open: OpeningPolicy::ConfirmRunning { after_ms: 250 },
     restart: RestartPolicy::Confirmation,
     timer_hz: MB3_TIMER_HZ,
@@ -135,7 +139,7 @@ pub const MB3: MotorProfile = MotorProfile {
 
 /// Elite preserves half-Hz setpoints. TIM3_CH2 is active low.
 pub const MEB1: MotorProfile = MotorProfile {
-    clock_limits: None,
+    limits: None,
     open: OpeningPolicy::StopOnEdge,
     restart: RestartPolicy::ConfirmationOrPower,
     timer_hz: 72_000_000,
@@ -149,7 +153,7 @@ pub const MEB1: MotorProfile = MotorProfile {
 };
 /// 4 uses a true 1 MHz counter.
 pub const MB5: MotorProfile = MotorProfile {
-    clock_limits: None,
+    limits: None,
     open: OpeningPolicy::StopOnEdge,
     restart: RestartPolicy::ConfirmationOrPower,
     timer_hz: 72_000_000,

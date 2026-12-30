@@ -4,12 +4,12 @@ Fails: {board}::the_unit_gives_way_to_its_loader_on_request_or_after_failed_star
 
 --- a/mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs
 +++ b/mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs
-@@ -209,7 +209,7 @@
+@@ -241,7 +241,7 @@
      write_record(next);
      if action == Action::ReturnToLoader {
          #[cfg(not(feature = "meb1"))]
 -        crate::boot::loader::enter();
-+        halt();
++        super::halt();
          #[cfg(feature = "meb1")]
-         halt()
+         super::halt()
      }

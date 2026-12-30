@@ -50,13 +50,10 @@ pub async fn climate_task(
                 }
             }
             Step::Started => {}
-            Step::Failure(error, _new_outage) => {
+            Step::Failure(error, new_outage) => {
                 errors = errors.saturating_add(1);
-                // A bus failure is counted once (MIIO 15:9, kept in the EEPROM as v17 counts I²C
-                // failures), until a step succeeds again: an absent sensor does not wear the EEPROM.
-                #[cfg(hardware = "mb3")]
-                if _new_outage {
-                    crate::storage::eeprom::add(crate::storage::eeprom::Cell::I2C_ERRORS, 1);
+                if new_outage {
+                    crate::storage::record_climate_outage();
                 }
                 if errors.is_power_of_two() {
                     match error {

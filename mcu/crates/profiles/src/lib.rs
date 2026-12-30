@@ -5,15 +5,15 @@
 //! for the shared Auto response and the separate factory Sleep curve.
 #![no_std]
 #![forbid(unsafe_code)]
+pub mod calibration;
 pub mod motor;
 pub mod segmented;
 pub mod tone;
-pub mod whole_hz;
 pub use purifier_models::{Hardware, Model};
 
 use purifier_core::profile::SpeedProfile;
 
-/// Favorite speeds of the 3H. whole_hz.rs derives the timer values from these RPMs.
+/// Favorite speeds of the 3H in nominal RPM.
 pub const MB3_FAVORITE_RPM: [u32; 15] = [
     390, 660, 770, 1200, 1250, 1300, 1360, 1410, 1510, 1560, 1600, 1700, 1900, 1980, 2150,
 ];
@@ -30,7 +30,7 @@ pub static MB3: SpeedProfile = SpeedProfile {
     manual_rpm: Some([770, 1600, 1900]),
     sleep_rpm: 390,
     auto_rpm: [390, 770, 1300, 1600, 1900, 2150],
-    calibrated_clock: true,
+    per_unit_calibration: true,
 };
 
 /// Elite (meb1), original firmware 0057.
@@ -43,7 +43,7 @@ pub static MEB1: SpeedProfile = SpeedProfile {
     manual_rpm: Some([900, 1150, 1400]),
     sleep_rpm: 470,
     auto_rpm: purifier_core::curve::REFERENCE_AUTO_RPM,
-    calibrated_clock: false,
+    per_unit_calibration: false,
 };
 
 /// Rated filter life at the lowest wear on Xiaomi 4 and 4 Pro.
@@ -59,7 +59,7 @@ pub static MB5: SpeedProfile = SpeedProfile {
     manual_rpm: Some([900, 1250, 1500]),
     sleep_rpm: 450,
     auto_rpm: [450, 900, 1050, 1250, 1500, 2000],
-    calibrated_clock: false,
+    per_unit_calibration: false,
 };
 
 /// Xiaomi 4 Pro (vb4), original firmware 0027.
@@ -72,7 +72,7 @@ pub static VB4: SpeedProfile = SpeedProfile {
     manual_rpm: Some([860, 1050, 1360]),
     sleep_rpm: 490,
     auto_rpm: [490, 860, 900, 1050, 1360, 1650],
-    calibrated_clock: false,
+    per_unit_calibration: false,
 };
 
 /// Smartmi (za1), original firmware 0021. It has no Manual mode.
@@ -86,7 +86,7 @@ pub static ZA1: SpeedProfile = SpeedProfile {
     manual_rpm: None,
     sleep_rpm: 420,
     auto_rpm: [420, 640, 1250, 1410, 1700, 2150],
-    calibrated_clock: false,
+    per_unit_calibration: false,
 };
 // The segment panels expose whole clock Hz. Express them in the controller's
 // nominal RPM units for demand, without inferring actual rotor speed.
@@ -113,7 +113,7 @@ pub static MB4: SpeedProfile = SpeedProfile {
     manual_rpm: None,
     sleep_rpm: nominal_rpm(97),
     auto_rpm: nominal_speeds([97, 212, 312, 400, 425, 500]),
-    calibrated_clock: false,
+    per_unit_calibration: false,
 };
 
 /// 4 Lite offers fifteen indexed Favorite settings, from 105 to 474 Hz.

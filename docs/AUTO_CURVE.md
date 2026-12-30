@@ -45,10 +45,11 @@ nominal Auto targets when it loads calibration.
 | 4 Lite | 420, 936, 1236, 1356, 1536, 1896 | 420 |
 
 On 3H, the [unit calibration](../mcu/apps/purifier/src/storage/settings/calibration.rs)
-supplies the first and last RPM levels before clock conversion. The
-timer and service 91 retain whole Hz. For the reference unit these
-are 97, 251, 340, 376, 430 and 537 Hz. The board fallback supplies the
-same clock targets without an EEPROM image. The stored air quality
+supplies the first and last nominal RPM levels. The board profile supplies
+the same reference targets when an EEPROM image is unavailable. The [TIM5
+driver](DRIVERS_DOOR_FAN.md#worked-example-with-the-3h-reference-calibration)
+and the [v17 encoder](MIIO_EXTENSIONS.md#5-curves-and-conditional-settings)
+each convert RPM to whole fan-clock Hz at their boundary. The stored air quality
 threshold remains writable at `13:6` for factory MIIO reporting.
 Auto, default lamp bands and filter wear use the shared limits.
 
@@ -95,12 +96,12 @@ schedule restarts at the current time.
 While the mean is unavailable, Auto uses the latest valid PM2.5 value
 younger than five seconds. With neither input the fine-particle target
 returns to the first anchor. The [curve](../mcu/crates/purifier-core/src/curve.rs)
-interpolates in whole clock Hz on 3H and nominal RPM elsewhere.
+interpolates in nominal RPM on all profiles.
 
 For a reading or mean between adjacent anchors, the position `t` is the fraction of
 the segment already covered. The target before capping is
 `y[i] + (y[i+1] - y[i]) * t^gamma`. At and beyond the last point the target
-is `y[5]`. The controller rounds half up to whole speed units and applies
+is `y[5]`. The controller rounds half up to the nearest RPM and applies
 the integer cap. Rising linear segments use integer division. For other
 segments the [fixed-point calculation](../mcu/crates/purifier-core/src/curve/gamma.rs)
 represents 1 as 2³¹ (Q31) and uses 26 fractional bits of the exponent.
@@ -152,10 +153,10 @@ every 100 ms. After a stop it starts at the first anchor. After ordinary
 operation it starts from the previous request, bounded by the anchors and
 the cap. A change of condition, mode or parameters sets the target immediately.
 Within a condition the dead band is 1% of the span, rounded to the nearest
-unit, at least one.
+RPM, at least 1 RPM.
 
-The ramp stores 1/256 of a unit. Nominal full-span times are 17.6 s upward
-and 35.2 s downward, subject to a minimum movement of one unit per tick. The
+The ramp stores increments of 1/256 RPM. Nominal full-span times are 17.6 s upward
+and 35.2 s downward, subject to a minimum movement of 1 RPM per tick. The
 layer processes up to 64 overdue ticks in one pass. A pending OLED storage
 load keeps demand at zero. The segment profiles start off and accept a
 [live command during restore](DRIVER_EEPROM.md#3c-and-4-lite).

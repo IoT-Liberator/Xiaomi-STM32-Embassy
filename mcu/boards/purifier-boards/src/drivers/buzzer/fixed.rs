@@ -36,6 +36,6 @@ impl Buzzer {
 
 /// Silence immediately. An unclocked timer ignores the compare write.
 #[inline(always)]
-pub fn emergency_silence() {
+pub(crate) fn silence() {
     output(PERIOD, false);
 }

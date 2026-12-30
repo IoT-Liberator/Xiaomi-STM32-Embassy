@@ -41,7 +41,7 @@ impl Controller {
     pub const fn anchor_x(&self) -> [u16; ANCHORS] {
         PM25_ANCHORS
     }
-    /// The normalized Auto targets in the units of the wire curve.
+    /// The normalized Auto targets in nominal RPM.
     #[must_use]
     pub fn anchor_y(&self) -> Option<[u16; ANCHORS]> {
         self.curve_anchors(CurveSet::Auto)
@@ -60,8 +60,7 @@ impl Controller {
             let [first, ..] = &mut rpm;
             *first = table.sleep_rpm;
         }
-        let resolution = self.rpm_per_curve_unit();
-        Some(rpm.map(|v| v.checked_div(resolution).unwrap_or(0)))
+        Some(rpm)
     }
     /// Auto speed for the band of the coarse particles, 0 without them.
     #[must_use]

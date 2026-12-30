@@ -58,10 +58,10 @@ unwritten and actual resets still count toward recovery.
 
 ## Faults
 
-The [runtime fault handlers](../mcu/apps/purifier/src/boot/fault.rs)
-mask interrupts and stop the fan clock. Handlers that log diagnostics stop
-it again afterwards. The common path records the reason and reads the
-attempt word once. [`after_fault`](../mcu/crates/purifier-core/src/boot.rs)
+The [shared fault path](../mcu/boards/purifier-boards/src/boot/retained_state/mod.rs)
+masks interrupts and stops the fan clock and buzzer. The [exception diagnostics](../mcu/apps/purifier/src/boot/fault.rs)
+run between two stop writes. The shared path records the reason and reads
+the attempt word once. [`after_fault`](../mcu/crates/purifier-core/src/boot.rs)
 decides whether to reset.
 
 | Record when the handler reads it | Handler does |

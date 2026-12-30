@@ -96,7 +96,7 @@ for invalid records, reset and readback.
 
 | Component | Shared behavior | Board-specific decisions |
 | --- | --- | --- |
-| [Control loop](../mcu/crates/purifier-runtime/src/lib.rs) | Time, fresh readings, mode requests, inhibits and settings handover | 3H interpolates in whole Hz. Other profiles interpolate in RPM. The polling adapter rounds requests to whole-Hz timer steps in RPM. All supervisors use RPM. |
+| [Control loop](../mcu/crates/purifier-runtime/src/lib.rs) | Time, fresh readings, mode requests, inhibits and settings handover | Curves and supervision use nominal RPM at 1 RPM resolution. Timer and wire adapters apply the board and protocol conversions. |
 | [Speed profiles](../mcu/crates/profiles/src/lib.rs) | Auto bands, Favorite levels, optional Manual speeds and [AutoCurve](AUTO_CURVE.md) active at boot. Every board uses a fresh coarse index when available. | 3H can restore calibrated tables. Only Elite and 4 Pro have the original coarse property at 3:8. |
 | [Motor supervision](SUPERVISOR.md) | Limits, minimum change interval and stall detection | [Pin routing, timers and contacts](DRIVERS_DOOR_FAN.md) vary by board. OLED profiles retry twice. Segment profiles latch on the first stall. |
 | [Sensor services](DRIVER_PMS.md) | The shared particle driver validates frames, identifies H43 and manages recovery. The [sensor primitives](../mcu/crates/purifier-sensors/src/) include Sensirion checksums and filter accounting. | [Product adapters](../mcu/crates/product-inputs/src/) and board wiring determine I/O and how a sample reaches each consumer. |

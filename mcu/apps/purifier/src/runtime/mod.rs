@@ -19,22 +19,13 @@ pub(crate) mod shared_bus;
 /// the slot, `crates/slot-image/src/lib.rs` decodes the version and
 /// `crates/link-service/src/firmware_version.rs` supplies the build fallback.
 pub(crate) fn identity(cause: u8) -> Identity {
-    #[cfg(hardware = "mb3")]
-    let (version, image, note) = (
-        purifier_boards::slot_identity::running_version(),
-        purifier_boards::slot_identity::running_slot(),
-        Some(purifier_boards::retained_state::last_note()),
-    );
-    #[cfg(not(hardware = "mb3"))]
-    let (version, image, note) = (
-        None,
-        Some(purifier_boards::program(crate::MODEL)),
-        crate::note::last(),
-    );
     Identity {
-        fw: FwVersion::running(version),
-        image,
+        fw: FwVersion::running(purifier_boards::installed_version()),
+        image: purifier_boards::installed_image(crate::MODEL),
         uid: Some(purifier_boards::unique_id()),
-        last_stop: Some(LastStop { cause, note }),
+        last_stop: Some(LastStop {
+            cause,
+            note: Some(purifier_boards::retained_state::last_note()),
+        }),
     }
 }

@@ -1,8 +1,8 @@
 //! Continuous Auto and Sleep curves (`docs/AUTO_CURVE.md`).
 //!
-//! The curve maps the one-minute PM2.5 mean to a motor command, in the units of the board's
-//! speed table: whole Hz on the 3H, RPM on the others. It passes through six anchors: the Auto
-//! speeds at common PM2.5 concentrations from 0 to 150 µg/m³. Between two anchors
+//! The curve maps the one-minute PM2.5 mean to a motor command in nominal RPM. It passes
+//! through six Auto speed anchors at common PM2.5 concentrations from 0 to 150 µg/m³.
+//! Between two anchors
 //! `v = yᵢ + (yᵢ₊₁ − yᵢ)·t^γ`; past the last anchor `v = y₅`; a cap then limits `v` to the speed
 //! of one anchor. The host may move anchors 1–5 by an offset.
 //!
@@ -15,7 +15,7 @@ pub const ANCHORS: usize = 6;
 /// Every motor spans the same fractions of its own usable range.
 pub const REFERENCE_AUTO_RPM: [u16; ANCHORS] = [470, 900, 1150, 1250, 1400, 1700];
 
-/// Map the reference fractions to an ordered calibration in its native units.
+/// Map the reference fractions to an ordered calibration in nominal RPM.
 /// Use integer half-up interpolation, including for a single-speed range.
 pub(crate) fn auto_targets(minimum: u16, maximum: u16) -> [u16; ANCHORS] {
     let [low, .., high] = REFERENCE_AUTO_RPM;

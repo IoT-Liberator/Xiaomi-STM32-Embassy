@@ -39,15 +39,13 @@ pub use drivers::{
     supervisor_timer::SUPERVISOR_PERIOD_MS, watchdog,
 };
 #[cfg(feature = "mb3")]
-pub use drivers::{
-    buzzer, contacts::TouchInput, deadline::on_deadline_interrupt, i2c as bus, lights as aqi_led,
-};
+pub use drivers::{buzzer, contacts::TouchInput, i2c as bus, lights as aqi_led};
 #[cfg(feature = "ports")]
 pub use init::init;
 #[cfg(feature = "ports")]
 pub use resources::*;
 #[cfg(not(feature = "polled-io"))]
-pub use {purifier_profiles::whole_hz::*, settings::*};
+pub use settings::*;
 
 /// Continuous closed samples needed before allowing a start.
 pub const DOOR_CLOSE_STABLE_MS: core::num::NonZeroU32 = match core::num::NonZeroU32::new(50) {

@@ -185,8 +185,9 @@ cover rear-button bursts, a particle frame and contact cutoff on 3H.
 They exercise a slow transmitter. They do not establish that the 32-entry
 key queue can absorb an arbitrary burst.
 
-The motor supervisor receives RPM.
-The 3H retains its whole-Hz curve resolution on the wire and in the ramp.
+The curve, ramp and motor supervisor use nominal RPM on all profiles.
+The [v17 wire encoder](../mcu/crates/link-service/src/curve_state.rs)
+reports the 3H curve target and ramp in whole fan-clock Hz.
 
 `FwVersion::running` reports the version retained in a signed header on the 3H
 when available. Otherwise the application reports the workspace version and

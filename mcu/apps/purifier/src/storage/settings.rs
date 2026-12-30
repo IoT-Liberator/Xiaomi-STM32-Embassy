@@ -5,8 +5,9 @@
 //! ownership per record. `Settings::observe` tracks submitted requests.
 //! `eeprom::writer` owns EEPROM confirmation.
 mod calibration;
+mod v17;
 
-use super::eeprom::{self, CALIBRATED, LAYOUT, NvState, want_slot};
+use super::eeprom::{self, LAYOUT, NvState, want_slot};
 use crate::{MODEL, runtime::shared_bus::SharedBus};
 use embassy_executor::Spawner;
 use purifier::{Appliance, Stats};
@@ -23,9 +24,8 @@ fn requested(app: &Appliance) -> Stored {
         plasma_in_sleep: extra.plasma.in_sleep,
         uv: extra.uv,
         ionizer: extra.ionizer,
-        // A whole-Hz drive rounds the wire value. Its calibration owns
-        // the original RPM so a read alone cannot change it.
-        favorite_rpm: if CALIBRATED {
+        // The v17 protocol record owns its nominal Favorite RPM.
+        favorite_rpm: if LAYOUT.has_v17_settings() {
             None
         } else {
             app.controller().favorite_rpm().map(|(rpm, _)| rpm)
@@ -122,9 +122,10 @@ impl Settings {
         extra.ionizer = saved.ionizer;
         let word = |property| LAYOUT.read(image, LAYOUT.slot(property)?);
 
-        if CALIBRATED {
-            if let Some(values) = calibration::load(image) {
-                calibration::apply_speeds(app.controller_mut(), &values);
+        if LAYOUT.has_v17_settings() {
+            if let Some(values) = v17::load(image) {
+                calibration::apply_favorite(app.controller_mut(), &values);
+                calibration::apply_levels(app.controller_mut(), &values);
                 // Even a command selecting the boot default can replace
                 // a custom RPM that has no favorite index.
                 self.favorite_level = if favorite_requested {
@@ -198,8 +199,21 @@ impl Settings {
             next.changes(MODEL, &previous, want_slot);
             self.last_submitted = Some(next);
         }
-        if CALIBRATED {
-            calibration::observe(app, &mut self.favorite_level);
+        if LAYOUT.has_v17_settings() {
+            let favorite_level = app.settings().favorite_level;
+            if let Some(changes) =
+                v17::observe(app.link_mut(), favorite_level, &mut self.favorite_level)
+            {
+                if changes.favorite {
+                    calibration::apply_favorite(app.controller_mut(), &changes.values);
+                }
+                if changes.levels {
+                    calibration::apply_levels(app.controller_mut(), &changes.values);
+                }
+                if changes.filter_max {
+                    app.set_filter_max(changes.values.filter_max_h);
+                }
+            }
         } else {
             let extra = &app.link().model_state;
             if self.favorite_unset

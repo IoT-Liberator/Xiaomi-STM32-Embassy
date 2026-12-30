@@ -30,7 +30,6 @@ macro_rules! exti_mask {
 pub(super) use exti_mask;
 
 // Early faults can precede timer initialization. Only touch a clocked timer.
-#[cfg(feature = "polled-io")]
 macro_rules! enabled {
     (TIM2) => {
         pac::RCC.apb1enr().read().tim2en()
@@ -41,8 +40,10 @@ macro_rules! enabled {
     (TIM4) => {
         pac::RCC.apb1enr().read().tim4en()
     };
+    (TIM5) => {
+        pac::RCC.apb1enr().read().tim5en()
+    };
 }
-#[cfg(feature = "polled-io")]
 pub(super) use enabled;
 
 // Use the same one-based channel for the HAL pin and the PAC register index.
@@ -90,7 +91,6 @@ macro_rules! pinout {
             pac::$timer as FAN_TIMER, peripherals::$timer as FanTimer,
         };
 
-        #[cfg(feature = "polled-io")]
         pub(crate) fn fan_clocked() -> bool { super::pinout::enabled!($timer) }
         pub(crate) struct Pins {
             pub(crate) fan_pwm: Peri<'static, FanPin>,

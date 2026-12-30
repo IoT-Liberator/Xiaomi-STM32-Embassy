@@ -31,13 +31,12 @@ pub struct Motor {
 
 impl Motor {
     /// Count only a completed refresh as evidence of supervisor progress.
-    /// The boot adapter supplies the appropriate fault handler.
     #[inline(never)]
-    pub fn feed(&mut self, stop: fn() -> !) -> bool {
+    pub fn feed(&mut self) -> bool {
         if self.deadline.feed().is_ok() {
             return true;
         }
-        deadline::missed(stop);
+        deadline::missed();
         false
     }
 

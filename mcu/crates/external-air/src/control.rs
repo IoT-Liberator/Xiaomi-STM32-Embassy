@@ -1,4 +1,4 @@
-//! Auto compares demands in the receiving controller's units. Each external
+//! Auto compares demands in RPM. Each external
 //! channel uses a last-valid-sample filter bounded by its own sequence and
 //! remaining lifetime. No mean can carry a revoked room into the next sweep.
 //! The existing one-minute PM2.5 filter runs only on the local UART stream.
@@ -45,7 +45,6 @@ impl<const N: usize> SourceSet<N> {
             return revoked;
         };
         let cap = curve::cap_speed(active.y, inputs.params.cap);
-        let unit = ctl.rpm_per_curve_unit();
         let now = inputs.now_ms;
         let index = self.index(now).filter(|_| self.gas_filter);
         let ppb = self.native_ppb(now).filter(|_| self.gas_filter);
@@ -55,7 +54,7 @@ impl<const N: usize> SourceSet<N> {
         self.remember_winners(now);
         let mut winner = None;
         let mut consider = |id: u16, channel: Channel, speed: u16, from_index: bool| {
-            let rpm = speed.min(cap).saturating_mul(unit);
+            let rpm = speed.min(cap);
             let same = previous
                 .is_some_and(|d| d.id == id && d.channel == channel && d.from_index == from_index);
             if winner.is_none_or(|d: Demand| d.rpm < rpm || (d.rpm == rpm && same)) {
@@ -63,7 +62,7 @@ impl<const N: usize> SourceSet<N> {
                     id,
                     channel,
                     rpm,
-                    ceiling_rpm: cap.saturating_mul(unit),
+                    ceiling_rpm: cap,
                     from_index,
                 });
             }
@@ -99,11 +98,7 @@ impl<const N: usize> SourceSet<N> {
                     pm25: None,
                     coarse: Some(coarse),
                 };
-                let floor = ctl
-                    .coarse_floor(sample)
-                    .checked_div(unit)
-                    .unwrap_or(0)
-                    .min(cap);
+                let floor = ctl.coarse_floor(sample).min(cap);
                 inputs.floor = inputs.floor.max(floor);
                 consider(id, Channel::Coarse, floor, false);
             }

@@ -55,7 +55,9 @@ impl HostLink {
             coarse: self.model_state.coarse,
             tvoc_ppb: self.air.as_ref().and_then(|air| air.native_ppb(now_ms)),
             estimated_tvoc_ppb: self.air.as_ref().and_then(|air| air.estimated_ppb(now_ms)),
-            curve: snap.curve.map(|c| c.fields),
+            curve: snap
+                .curve
+                .map(|c| c.wire_fields(self.miio.profile().dialect)),
         };
         let profile = self.miio.profile();
         let values_3h = match profile.dialect {
@@ -123,7 +125,7 @@ impl HostLink {
     fn v17_values(&self, snap: Snapshot) -> Values3h {
         let bands = self
             .eeprom_values
-            .map_or(purifier_profiles::whole_hz::STOCK_PM25_BANDS, |s| s.bands());
+            .map_or(purifier_core::indicator::MB3_PM25_LIMITS, |s| s.bands());
         let radio_settings = self
             .eeprom_values
             .map(eeprom_values::EepromValues::for_radio);

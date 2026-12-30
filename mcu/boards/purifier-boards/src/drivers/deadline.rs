@@ -7,7 +7,7 @@
 //! `mcu/crates/purifier-core/src/deadline.rs`.
 //!
 //! The polling cutoff uses SysTick in `mcu/apps/purifier/src/runtime/segments/boot.rs`.
-//! On the 3H, a missed deadline enters `mcu/apps/purifier/src/boot/fault.rs`.
+//! A missed OLED deadline enters the shared fault path in boot/retained_state/.
 //! With a debugger attached, `missed` rearms the timer through
 //! `supervisor_timer::recover_debug_halt` to allow a breakpoint to resume.
 use super::{critical, supervisor_timer};
@@ -65,12 +65,21 @@ pub fn start_motor_executor() -> SendSpawner {
     EXECUTOR.start(line)
 }
 
-#[cfg(not(feature = "mb3"))]
-pub(crate) fn stop() -> ! {
-    crate::retained_state::fault(purifier_core::boot::why::DEADLINE);
+/// A late feed and the timer interrupt share one stop path. The deadline
+/// can preempt the RTT logger, which holds a critical section for a whole
+/// frame. In that case do not reenter it.
+fn stop() -> ! {
+    use crate::retained_state::{fault, fault_with_diagnostics};
+    use purifier_core::boot::why;
+    if critical::interrupted_a_critical_section() {
+        fault(why::DEADLINE);
+    }
+    fault_with_diagnostics(why::DEADLINE, || {
+        defmt::error!("fault: supervisor deadline missed")
+    })
 }
 
-pub(crate) fn missed(stop: fn() -> !) {
+pub(crate) fn missed() {
     if super::debug_halt::debugger_attached() {
         supervisor_timer::recover_debug_halt();
     } else {
@@ -79,12 +88,11 @@ pub(crate) fn missed(stop: fn() -> !) {
 }
 
 /// The deadline IRQ preempts critical sections. Signal only through SDIO.
-/// The application supplies the stop routine for its fault record and logger.
 #[inline(always)]
-pub fn on_deadline_interrupt(stop: fn() -> !) {
+fn on_deadline_interrupt() {
     match supervisor_timer::take_event() {
         supervisor_timer::TickEvent::Tick => NVIC::pend(interrupt::SDIO),
-        supervisor_timer::TickEvent::DeadlineMissed => missed(stop),
+        supervisor_timer::TickEvent::DeadlineMissed => missed(),
         supervisor_timer::TickEvent::None => {}
     }
 }
@@ -92,13 +100,13 @@ pub fn on_deadline_interrupt(stop: fn() -> !) {
 #[cfg(feature = "vb4")]
 #[interrupt]
 fn TIM3() {
-    on_deadline_interrupt(stop);
+    on_deadline_interrupt();
 }
 
-#[cfg(all(not(feature = "mb3"), not(feature = "vb4")))]
+#[cfg(not(feature = "vb4"))]
 #[interrupt]
 fn TIM4() {
-    on_deadline_interrupt(stop);
+    on_deadline_interrupt();
 }
 
 #[interrupt]

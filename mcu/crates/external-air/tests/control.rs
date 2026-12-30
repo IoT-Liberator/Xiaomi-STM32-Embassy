@@ -44,7 +44,7 @@ fn step(ctl: &Controller, sources: &mut Sources, now_ms: u64) -> Inputs {
         floor: ctl.coarse_floor(AirSample {
             pm25: local,
             coarse,
-        }) / ctl.rpm_per_curve_unit(),
+        }),
     };
     sources.apply(&mut inputs, ctl);
     inputs
@@ -69,6 +69,29 @@ fn read(s: &mut Sources, now: u64, id: u16, seq: u16, ttl: u32, pollutants: [Opt
 }
 
 #[test]
+fn external_pm_and_coarse_preserve_the_receivers_nominal_rpm() {
+    let (ctl, mut sources) = setup(&MB3);
+    read(&mut sources, 0, 1, 1, 3000, [Some(15), None, None, None]);
+    let first = step(&ctl, &mut sources, 0);
+    let mut ramp = Layer::new();
+    let initial = ramp.step(&first);
+    assert_eq!((initial.curve_target, initial.ramp_cmd), (851, 390));
+    assert_eq!(sources.dominant().unwrap().rpm, 851);
+    read(
+        &mut sources,
+        100,
+        2,
+        1,
+        1000,
+        [Some(20), None, Some(80), None],
+    );
+    let next = step(&ctl, &mut sources, 100);
+    let winner = sources.dominant().unwrap();
+    assert_eq!((winner.id, winner.channel, winner.rpm), (2, Coarse, 1721));
+    assert_eq!(ramp.step(&next).curve_target, 1721);
+}
+
+#[test]
 fn the_large_digits_and_auto_floor_can_have_different_producers_on_all_profiles() {
     // Both 3C revisions use the MB4 speed table. Exercise the common
     // calculation without binding it to an unsupported transport.
@@ -88,7 +111,7 @@ fn the_large_digits_and_auto_floor_can_have_different_producers_on_all_profiles(
         assert_eq!(active.floor, ctl.anchor_y().unwrap()[4]);
         let mut layer = Layer::new();
         let initial = layer.step(&active);
-        assert_eq!(demand.rpm, initial.curve_target * ctl.rpm_per_curve_unit());
+        assert_eq!(demand.rpm, initial.curve_target);
         assert!(initial.ramp_cmd < initial.curve_target);
         assert_eq!(s.dominant_at(999), Some(demand));
         assert_eq!(s.dominant_at(1000), None);

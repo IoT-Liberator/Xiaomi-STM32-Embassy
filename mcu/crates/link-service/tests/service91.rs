@@ -114,7 +114,10 @@ impl Rig {
 
     fn snapshot(&self) -> Snapshot {
         Snapshot {
-            curve: Some(curve_state(&self.ctl, CurveOutput::default())),
+            curve: self
+                .snap
+                .curve
+                .or_else(|| Some(curve_state(&self.ctl, CurveOutput::default()))),
             ..self.snap
         }
     }
@@ -342,6 +345,28 @@ fn calibrated_curve_reports_boot_parameters_without_a_write() {
         response.contains(",1,0,100,0,5,0,100,0,0,-,0,0"),
         "{response}"
     );
+}
+
+#[test]
+fn v17_converts_only_the_two_speed_fields_when_serializing_a_curve() {
+    // The test radio uses the v17 dialect with an unrelated motor calibration.
+    let mut rig = Rig::new(true);
+    rig.snap.curve = Some(curve_state(
+        &rig.ctl,
+        CurveOutput {
+            pm25_avg_x10: Some(150),
+            curve_target: 851,
+            ramp_cmd: 403,
+        },
+    ));
+    for _ in 0..2 {
+        let reply = rig.ask("down get_properties 91 30");
+        assert!(reply.ends_with(",150,212,100\"\r"), "{reply}");
+        assert_eq!(
+            rig.snap.curve.unwrap().record.running,
+            (Some(150), 851, 403)
+        );
+    }
 }
 
 #[test]

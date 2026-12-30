@@ -204,9 +204,9 @@ for use, elapsed running time, purified volume, the AQI sum and sample count.
 It asks for a fresh tag scan at the same time. The AQI increment is the
 current PM2.5 reading or zero when absent. The volume increment is
 `300 * CADR / 3600` for the requested speed at that boundary.
-A clock matching a [3H reference level](../mcu/crates/profiles/src/lib.rs)
-keeps the table's nominal delivery despite rounding to whole Hz. The table
-describes the reference unit. Individual EEPROM settings can differ.
+The [3H delivery table](../mcu/crates/profiles/src/lib.rs) uses nominal RPM.
+The timer's whole-Hz conversion does not change the estimate. Individual
+EEPROM settings can differ from the reference unit.
 At intermediate Auto speeds the [common calculation](../mcu/crates/purifier-core/src/profile.rs)
 interpolates between adjacent delivery values. It uses the nearest endpoint
 outside the table for positive speeds and zero for a stopped motor.

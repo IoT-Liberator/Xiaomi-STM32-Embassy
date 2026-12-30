@@ -9,7 +9,9 @@ use embassy_stm32::pac;
 #[cfg(feature = "mb3")]
 mod fixed;
 #[cfg(feature = "mb3")]
-pub use fixed::{Buzzer, emergency_silence};
+pub use fixed::Buzzer;
+#[cfg(feature = "mb3")]
+pub(crate) use fixed::silence;
 
 #[cfg(feature = "polled-io")]
 mod sequence;
