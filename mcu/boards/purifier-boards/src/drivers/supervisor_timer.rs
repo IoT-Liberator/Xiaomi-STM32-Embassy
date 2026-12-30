@@ -1,7 +1,7 @@
 //! Independent one-pulse supervisor deadline timer. The interrupt in
 //! `drivers/deadline.rs` reads these events. Reload calculation and the
 //! rearming policy live in `crates/purifier-core/src/deadline.rs`.
-// TIM3 on the 4 Pro; TIM4 on the other four boards.
+// The OLED boards route TIM4 to the fan gate except the 4 Pro, which uses TIM3.
 #[cfg(feature = "vb4")]
 use embassy_stm32::{pac::TIM3 as TIMER, peripherals::TIM3 as TimerInstance};
 #[cfg(all(feature = "hal", not(feature = "vb4")))]

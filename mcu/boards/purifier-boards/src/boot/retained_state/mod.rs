@@ -6,6 +6,8 @@
 //! requires the backup domain instead (backup_registers.rs). The motor task
 //! in apps/purifier/src/motor.rs restores the latch before it can drive.
 //! For the local acknowledgement see crates/purifier-runtime/src/motor.rs.
+//! On Cortex-M0, apps/purifier/segments.x reserves a separate latch word
+//! after the DMA buffer. See apps/purifier/src/runtime/segments/boot.rs.
 #[cfg(not(feature = "backup-registers"))]
 #[allow(unsafe_code)]
 mod ram;

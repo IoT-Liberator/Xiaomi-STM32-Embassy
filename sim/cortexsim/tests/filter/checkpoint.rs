@@ -125,9 +125,6 @@ pub fn scheduled_filter_checkpoint_adopts_greater_same_tag_use() {
     );
     filter.wait_for_use_scan(reads_before, 40_000);
 
-    if filter.unit.id == "mb3" {
-        filter.unit.run(1000); // The 3H publishes at its next accounting tick.
-    }
     filter.expect_hours(USED_HOURS);
     {
         let reader = filter.reader.borrow();
@@ -149,9 +146,6 @@ pub fn scheduled_filter_checkpoint_adopts_greater_same_tag_use() {
     let reads_before = filter.reads();
     filter.unit.door(false);
     filter.wait_for_use_scan(reads_before, 2500);
-    if filter.unit.id == "mb3" {
-        filter.unit.run(1000);
-    }
     filter.expect_hours(USED_HOURS);
 }
 

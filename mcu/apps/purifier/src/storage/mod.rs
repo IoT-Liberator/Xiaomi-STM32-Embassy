@@ -4,6 +4,8 @@
 //! tag_task.rs owns the reader, authentication and tag writes. The filter
 //! account in filter/account.rs submits optional EEPROM checkpoints through
 //! filter_mirror.rs. The worker drains them in eeprom/filter_queue.rs.
+//! Without a reader, runtime/segments/settings.rs persists the same wear
+//! through crates/purifier-storage/src/segmented/filter.rs.
 pub(crate) mod eeprom;
 pub(crate) mod filter_mirror;
 mod settings;

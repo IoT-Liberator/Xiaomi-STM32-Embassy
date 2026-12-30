@@ -1,7 +1,8 @@
 //! Timer encoding and ordered, nonblocking fan control.
 //! For the full Auto path start at `mcu/apps/purifier/src/motor.rs`.
-//! The board calls apply from `resources/motor.rs` and implements `FanHw` in
-//! `drivers/fan/gated_timer.rs`. The codec comes from `crates/profiles/src/motor.rs`.
+//! Under `mcu/boards/purifier-boards/src/`, `resources/motor.rs` calls apply
+//! and `drivers/fan/gated_timer.rs` implements `FanHw`. The codec comes from
+//! `mcu/crates/profiles/src/motor.rs`.
 use crate::{Drive, profile::Rpm};
 use core::num::NonZeroU16;
 /// Raw outputs of the fan drive. Implementations must not block.

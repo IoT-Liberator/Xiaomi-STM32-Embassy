@@ -6,7 +6,8 @@
 //! For another selector see [Model] for product identity, independent
 //! reference expectations and scenario registration. [Hardware] owns the
 //! electrical design and loader. The physical board can be reused without
-//! sharing a model name. See docs/SOURCE_MAP.md for the integration checklist.
+//! sharing a model name. The integration checklist is in the repository's
+//! docs/SOURCE_MAP.md. Paths below start at the repository root unless noted.
 //! The low-level slot header codec lives in slot-image.
 #![no_std]
 #![forbid(unsafe_code)]

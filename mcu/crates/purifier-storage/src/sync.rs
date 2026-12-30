@@ -304,7 +304,7 @@ impl<C: Codec, const N: usize> Storage<C, N> {
         ))
     }
 
-    /// Keep the 3H programming interval, attempts and read-back policy.
+    /// Confirm the exact bytes after the EEPROM programming interval.
     async fn write_verified<B: I2c, D: DelayNs>(
         &self,
         bus: &mut B,

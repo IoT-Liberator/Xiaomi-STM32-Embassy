@@ -2,8 +2,10 @@
 //! an immutable boot image. We restore untouched preferences once, keep
 //! the decoded values as a baseline and submit only subsequent differences.
 //! The baseline is the last request. Only the worker confirms a write.
-//! The polling adapter uses the same field ownership in runtime/segments/settings.rs
-//! and reads back sparse records through purifier-storage/src/segmented.rs.
+//! `Controller::untouched` in crates/purifier-core/src/controller.rs decides
+//! which fields belong to an early command. Here `restore_untouched` merges
+//! the boot settings. In runtime/segments/settings.rs, `can_restore` asks the
+//! same question per record before restoring it from purifier-storage/src/segmented.rs.
 mod calibration;
 
 use super::eeprom::{self, CALIBRATED, LAYOUT, NvState, want_slot};

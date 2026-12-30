@@ -14,8 +14,8 @@ pub fn buffered(uart: Uart) -> Buffered {
 
 /// The radio replies only after a complete line. Interleave each transmitted
 /// byte with contact checks and sensor sampling, even if TXE stays low.
-/// The peer waits for a complete line, so the session in `miot/mod.rs`
-/// can reuse the consumed RX buffer until transmission finishes.
+/// The peer waits for a complete line, so `miot_session::Link` can reuse
+/// the consumed RX buffer until transmission finishes.
 #[inline(never)]
 pub fn service(
     radio: &mut Buffered,

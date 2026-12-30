@@ -4,6 +4,8 @@
 //! With a reader, account.rs reconciles the UID and counter. The control
 //! pass below publishes the result. See tag.rs for reader events and
 //! storage/filter_mirror.rs for optional EEPROM persistence.
+//! The storage/eeprom/filter_queue.rs worker passes the pair to the ordered
+//! writer in crates/purifier-storage/src/sync/filter_binding.rs.
 //!
 //! Without a reader, polling/motor.rs charges the same wear into NumericUsage.
 //! projection.rs converts the counter to radio units and requests checkpoints

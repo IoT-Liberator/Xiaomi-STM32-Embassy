@@ -1,5 +1,7 @@
 //! Single-owner EEPROM access on the board's dedicated I²C peripheral.
 //! Policy and sparse record maps live in purifier-storage/src/segmented.rs.
+//! A record may restore only an untouched preference. The buffered equivalent
+//! is `Settings::restore_ready` in apps/purifier/src/storage/settings.rs.
 //! One visit handles at most one data byte. Programming never spins or
 //! sleeps in the control loop. A bus fault leaves the settings volatile.
 use super::registers::{RCC, alternate_function, open_drain, read, update, write};

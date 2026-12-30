@@ -1,6 +1,8 @@
 //! One control decision for every scheduler. The caller supplies timed samples,
 //! current interlocks and a borrowed view of the negotiated air sources.
 //! A previous output is reusable only until the earliest due transition.
+//! For the path from demand to the timer, see apps/purifier/src/motor.rs
+//! and apps/purifier/src/polling/motor.rs. Both use purifier-core/src/motor.rs.
 use crate::{CurveRun, Inputs};
 use link_service::{ControlSources, CurveOutput};
 use purifier_core::{

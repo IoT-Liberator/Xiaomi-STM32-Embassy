@@ -1,4 +1,4 @@
-//! Select the task layout by hardware and link the image for this product.
+//! Resolve one product selector to the board wiring and linker map.
 use purifier_models::{Model, Target};
 use std::{env, fs, path::PathBuf};
 fn main() {

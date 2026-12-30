@@ -22,7 +22,7 @@ pub(super) async fn display(oled: Oled) {
         {
             errors = errors.saturating_add(1);
             if errors.is_power_of_two() {
-                defmt::warn!("oled: SPI2 errors: {}", errors);
+                defmt::warn!("oled: transfer errors: {}", errors);
             }
         }
     }

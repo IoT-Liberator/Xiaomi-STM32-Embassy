@@ -19,7 +19,8 @@ pub(crate) struct Fan {
 }
 
 pub(crate) fn new(timer: Peri<'static, FanTimer>, pin: Peri<'static, FanPin>) -> FanOutput {
-    // Preserve each output's startup slew rate and frequency until the first drive.
+    // The timer starts with the channel disabled. The first drive request
+    // replaces the startup divider before enabling the output.
     #[cfg(feature = "mb3")]
     let pin = PwmPin::new(pin, OutputType::PushPull);
     #[cfg(not(feature = "mb3"))]

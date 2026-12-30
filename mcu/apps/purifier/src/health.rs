@@ -1,4 +1,6 @@
 //! Sustained motor supervision qualifies the boot even when the radio is silent.
+//! The drive cutoff runs independently in boards/purifier-boards/src/drivers/deadline.rs
+//! or, with the polling adapter, in runtime/segments/boot.rs.
 use purifier_boards::retained_state as record;
 use purifier_core::boot::{GOOD_MS, HealthyGate, step};
 

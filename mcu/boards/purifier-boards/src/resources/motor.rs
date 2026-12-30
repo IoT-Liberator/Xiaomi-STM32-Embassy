@@ -1,4 +1,5 @@
-//! One interrupt-owned motor, feedback counter, interlocks and deadline on every board.
+//! Interrupt-owned motor, feedback counter, interlocks and deadline on OLED boards.
+//! For the sampled-pin path see apps/purifier/src/polling/motor.rs.
 //! `Motor::drive` passes the allowed RPM to `FanDrive::apply` (`crates/purifier-core/src/fan.rs`).
 //! `drivers/fan/gated_timer.rs` owns the register writes and emergency stop.
 #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
@@ -115,7 +116,8 @@ impl Motor {
         });
     }
 
-    /// Compatibility spelling for callers of the board API.
+    /// Board API for the ionizer and UV outputs. [Self::air_treatment]
+    /// also covers a plasma stage wired to the ionizer output.
     #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
     pub fn charge(&mut self, ionizer: bool, uv: bool) {
         self.air_treatment(ionizer, uv);

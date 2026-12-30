@@ -2,6 +2,8 @@
 //! OLED interrupt tasks and the segment polling loop both call `MotorLoop::drive`.
 //! Only the interrupt adapter waits for a tick and feeds a dedicated deadline.
 //! Its fault handlers and independent timer gate do not depend on this loop running.
+//! See apps/purifier/src/motor.rs for the interrupt adapter and
+//! apps/purifier/src/polling/motor.rs for the polled adapter.
 pub use crate::motor_params::SpeedLimits;
 use crate::{
     Door, Drive, Inputs, Instant, MotorParams, Output, ParamsError, RpmMeter, Standstill,

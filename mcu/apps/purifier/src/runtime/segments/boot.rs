@@ -1,6 +1,8 @@
-//! Cortex-M0 boot and motor deadline. The observed application starts 8 KiB into
-//! flash. The preceding region is outside the available images. No unverified loader markers are written. See segments.x and
-//! tests/segmented.rs for the transfer layout and interrupted-loop tests.
+//! Cortex-M0 boot, retained motor latch and `SysTick` cutoff. The observed
+//! application starts 8 KiB into flash. The preceding region is outside the
+//! available images. No unverified loader markers are written. See segments.x
+//! and sim/cortexsim/tests/segmented/ for the layout and interrupted-loop tests.
+//! The timer-gated equivalent is in boards/purifier-boards/src/drivers/deadline.rs.
 use super::registers::{RCC, read, update, write};
 use purifier_core::boot::{tagged, untagged};
 use stm32f0_wiring::{STOCK_APPLICATION_BASE as BASE, STOCK_SYSTEM_CLOCK_HZ};

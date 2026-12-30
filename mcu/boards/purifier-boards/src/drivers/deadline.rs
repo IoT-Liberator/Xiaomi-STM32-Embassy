@@ -2,6 +2,7 @@
 //! above BASEPRI, so the intermediate SDIO interrupt does the actual wake-up.
 //! See crates/purifier-core/src/deadline.rs for timing and fan/gated_timer.rs
 //! for the hardware gate that stops the clock even if the task stalls.
+//! The polling adapter uses `SysTick` in apps/purifier/src/runtime/segments/boot.rs.
 //! `drivers/supervisor_timer.rs` programs the timer. On the 3H, a missed deadline enters
 //! `apps/purifier/src/boot/fault.rs`.
 //! With a debugger attached, `missed` rearms the timer through
