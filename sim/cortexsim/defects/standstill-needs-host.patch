@@ -5,14 +5,15 @@ Fails: {board}::quiet_feedback_allows_handover_without_the_host: standstill igno
 
 --- a/mcu/apps/purifier/src/air_control.rs
 +++ b/mcu/apps/purifier/src/air_control.rs
-@@ -162,4 +162,3 @@
+@@ -147,5 +147,4 @@
              coarse: effect.air.coarse,
          };
 -        self.io.link.observe_standstill(feedback.stopped);
          self.io.latched = supervisor.now.latched;
+         let (requested, mut outputs) =
 --- a/mcu/apps/purifier/src/runtime/update.rs
 +++ b/mcu/apps/purifier/src/runtime/update.rs
-@@ -38,5 +38,4 @@
+@@ -39,5 +39,4 @@
      // The supervisor wakes this task at standstill even when the host
      // sends no more bytes after requesting an update.
 -    link.observe_standstill(STANDSTILL.load(Ordering::Relaxed));
