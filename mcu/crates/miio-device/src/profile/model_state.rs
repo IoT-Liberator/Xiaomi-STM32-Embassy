@@ -49,6 +49,8 @@ pub struct ModelState {
     pub filter_days: Option<u16>,
     /// Identity of the filter's tag.
     pub tag: Option<Tag>,
+    /// The current scan confirms a writable counter in this closed-door interval.
+    pub tag_writable: bool,
     /// Favorite speed, and whether a level has it.
     pub favorite_rpm: Option<(u16, bool)>,
     /// The EEPROM contains no Favorite yet. The safe control fallback remains private.
@@ -128,6 +130,12 @@ fn decimal(page: [u8; 4]) -> u16 {
 }
 
 impl ModelState {
+    /// A retained identity alone does not grant write or reset access.
+    #[must_use]
+    pub const fn can_adjust_wear(&self) -> bool {
+        self.tag.is_some() && self.tag_writable
+    }
+
     /// Apply a typed write from the selected profile.
     pub fn write(&mut self, field: ModelProperty, value: crate::WrittenValue) -> i32 {
         use crate::WrittenValue;
@@ -163,8 +171,7 @@ impl ModelState {
             (ModelProperty::UsedHours | ModelProperty::SetUsedHours, WrittenValue::Int(n))
                 if (0..=ranges::TAG_HOURS_MAX).contains(&n) =>
             {
-                // Without a tag there is nothing to keep it on.
-                if self.tag.is_none() {
+                if !self.can_adjust_wear() {
                     return code::FAILED;
                 }
                 self.filter_set = u16::try_from(n).ok();

@@ -1,14 +1,18 @@
 //! Rows of model_expectations.md: the way into an update, and the way out of a blocked bus and
 //! a hang.
 
-use crate::harness::unit::{MiioLink, Setup, Slot, Unit, both};
+use crate::harness::unit::{both, MiioLink, Setup, Slot, Unit};
 
 impl Unit {
     /// The next transfer finds the fault: a changed setting for the memory, on the 3H the
     /// touch key for the other bus. The climate sensor is read all the time.
     fn use_buses(&mut self) {
         let sound = self.ids().sound;
-        let value = if self.get(sound.0, sound.1) == "true" { "false" } else { "true" };
+        let value = if self.get(sound.0, sound.1) == "true" {
+            "false"
+        } else {
+            "true"
+        };
         self.set(sound.0, sound.1, value);
         for on in [true, false] {
             if let Slot(s) = &mut self.board {
@@ -69,7 +73,10 @@ pub fn free_a_blocked_sensor_bus() -> bool {
     });
     again.run(12_000);
     let power = again.ids().power;
-    written && again.get(power.0, power.1) == "true" && again.get(sound.0, sound.1) == "false" && again.number(temperature).is_some()
+    written
+        && again.get(power.0, power.1) == "true"
+        && again.get(sound.0, sound.1) == "false"
+        && again.number(temperature).is_some()
 }
 
 /// Start again after a hang.

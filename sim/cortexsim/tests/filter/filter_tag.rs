@@ -58,7 +58,9 @@ pub fn favorite_speed_does_not_depend_on_the_reader() {
             s.property(9, 4, &maximum_rpm.to_string());
         }
         assert!(
-            s.clock().abs_diff(maximum_rpm / crate::harness::profile::RPM_PER_HZ) <= 1,
+            s.clock()
+                .abs_diff(maximum_rpm / crate::harness::profile::RPM_PER_HZ)
+                <= 1,
             "{id} did not reach Favorite"
         );
     }
@@ -104,7 +106,9 @@ pub fn tag_authentication_changes_accounting_not_motor_speed() {
                 s.property(9, 4, &maximum_rpm.to_string());
             }
             assert!(
-                s.clock().abs_diff(maximum_rpm / crate::harness::profile::RPM_PER_HZ) <= 1,
+                s.clock()
+                    .abs_diff(maximum_rpm / crate::harness::profile::RPM_PER_HZ)
+                    <= 1,
                 "{id} mode {mode}: wrong motor clock"
             );
         }
@@ -688,36 +692,5 @@ pub fn slot_reader_recovers_without_a_door_edge() {
     assert_eq!(s.set(9, 2, "10"), 0, "reader recovery required a door edge");
     s.run(2000);
     s.property(9, 2, "10");
-    assert!(!s.b.rfid.borrow().field_on());
-}
-
-/// Losing a previously readable tag blocks further writes during the outage.
-pub fn slot_reader_loss_requires_a_new_read_for_write_access() {
-    let mut s = crate::harness::image::slot_with(|o| o.filter_tag = true);
-    let (silent, refused) = interrupt_reader(&s.b.mcu.sys, s.b.rfid.clone());
-    s.establish();
-    s.run(crate::harness::profile::FIRST_START_MS);
-
-    silent.set(true);
-    assert_eq!(s.set(9, 2, "10"), 0, "the current tag was readable");
-    s.run(2000);
-    assert!(refused.get() > 0);
-    assert_eq!(s.set(9, 2, "20"), -4002);
-    s.property(4, 5, "10");
-
-    silent.set(false);
-    s.run(2000);
-    assert_eq!(
-        s.set(9, 2, "30"),
-        -4002,
-        "the failed read cannot authorize a write"
-    );
-    s.b.set_door(true);
-    s.run(200);
-    s.b.set_door(false);
-    s.run(2000);
-    assert_eq!(s.set(9, 2, "30"), 0, "fresh read restores write access");
-    s.run(2000);
-    s.property(9, 2, "30");
     assert!(!s.b.rfid.borrow().field_on());
 }

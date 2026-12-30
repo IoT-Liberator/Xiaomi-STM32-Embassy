@@ -130,7 +130,7 @@ fn v17_writable_settings_do_not_depend_on_the_filter_lifetime() {
     let mut view = DeviceState::default();
     view.v17.aqi_bands = Some([35, 75, 115, 150, 250]);
     view.v17.country = Some(1);
-    view.v17.tag_writable = true;
+    view.model_state.tag_writable = true;
     for (loaded, lifetime) in [(false, Some(3600)), (true, None), (true, Some(u32::MAX))] {
         view.v17.settings_loaded = loaded;
         view.v17.filter_max_h = lifetime;
@@ -178,7 +178,7 @@ fn eeprom_and_tag_writes_require_current_state() {
     assert_eq!(range(&MB3.wire, &view, (15, 12), 1), Err(-4004));
     assert_eq!(range(&MB3.wire, &view, (9, 2), 1), Err(-4004));
     view.v17.country = Some(1);
-    view.v17.tag_writable = true;
+    view.model_state.tag_writable = true;
     assert_eq!(range(&MB3.wire, &view, (9, 2), 1), domain(0, 4271, 0));
     assert_eq!(range(&MB3.wire, &view, (15, 12), 1), domain(0, 1, 0));
     // A malformed wire view cannot supply an i32 domain. HostLink validates
@@ -190,6 +190,9 @@ fn eeprom_and_tag_writes_require_current_state() {
         uid: [1; 7],
         pages: None,
     });
+    view.model_state.tag_writable = false;
+    assert_eq!(range(&VB4.wire, &view, (10, 1), 1), Err(-4004));
+    view.model_state.tag_writable = true;
     view.model_state.filter_days = Some(222);
     view.filter_hours = Some(72);
     assert_eq!(range(&VB4.wire, &view, (10, 1), 1), domain(0, 10000, 0));

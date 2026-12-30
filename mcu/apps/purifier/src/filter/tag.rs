@@ -45,6 +45,7 @@ impl Appliance {
 
     fn clear_tag_request(&mut self) {
         self.io.link.model_state.tag = None;
+        self.io.link.observe_filter_tag(false, false);
         self.io.link.model_state.filter_set = None;
     }
 

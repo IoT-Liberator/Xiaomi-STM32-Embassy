@@ -147,8 +147,8 @@ pub fn the_curve_follows_the_speeds_of_the_unit() {
 }
 
 /// The 3H scales Auto over the saved 400–2100 RPM range. At 35 µg/m³,
-/// 400 + (2100 - 400) × 680/1230 rounds to 1340 RPM, or 335 Hz. The old
-/// limit and the stored intermediate 1200 RPM must not move this anchor.
+/// 400 + (2100 - 400) × 680/1230 rounds to 1340 RPM, or 335 Hz. The stored AQI
+/// limit and intermediate 1200 RPM must not move this anchor.
 pub fn the_curve_uses_calibrated_speeds_and_common_limits() {
     let mut s = slot_with_host();
     {

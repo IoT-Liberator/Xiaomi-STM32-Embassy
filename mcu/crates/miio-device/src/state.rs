@@ -61,8 +61,6 @@ pub struct V17Values {
     pub settings_loaded: bool,
     /// Effective lifetime in hours (2000–6000), both GET 9:1 and the SET 9:2 limit.
     pub filter_max_h: Option<u32>,
-    /// A readable tag is available for filter use writes.
-    pub tag_writable: bool,
     /// Filter use 9:2, whole hours, unclamped (4:5 is the same value capped).
     pub filter_use_h: Option<u32>,
     /// Motor speeds 10:1–10:7, rpm, in property order.

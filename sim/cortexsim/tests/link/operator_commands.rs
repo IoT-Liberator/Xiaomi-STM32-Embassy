@@ -1,7 +1,7 @@
 //! Exercise ordered MIIO batches and stale control requests on a running
 //! controller. The property map is independent of the application.
 
-use crate::harness::unit::{MiioLink, Unit};
+use crate::harness::unit::{both, Contact, MiioLink, Unit};
 
 fn generation(u: &mut Unit) -> u16 {
     u.get(91, 30)
@@ -44,16 +44,27 @@ pub fn a_local_mode_tap_invalidates_an_earlier_settings_request() {
     assert!(u.clock() > 0);
 }
 
-pub fn a_conditional_start_consumes_its_generation_exactly_once() {
-    let mut u = Unit::new(Default::default());
-    let (s, p) = u.ids().mode;
-    u.change(2, 1, "false");
+/// Seed OFF before reset so every motor start is attributable to a command,
+/// even when the board fixture normally restores a saved ON.
+fn waiting_for_conditional_start() -> Unit {
+    let mut u = Unit::silent(Default::default());
+    let power = u.expected().power_bytes;
+    both!(u, b => b.ee.borrow_mut().memory[power].fill(0));
+    u.run(3500);
+    u.establish();
+    assert!(u.keeps(u.ids().power, "false"));
     u.change(91, 31, "\"0,6,100,0,5\"");
+    u
+}
+
+pub fn a_conditional_start_consumes_its_generation_exactly_once() {
+    let mut u = waiting_for_conditional_start();
+    let (s, p) = u.ids().mode;
     let g = generation(&mut u);
     let request = |generation: u16, rev: u16| format!("\"0,{generation},0,{rev},1\"");
     assert_eq!(u.set(91, 32, &request(g, 5)), -4006, "wrong revision");
     assert_eq!(u.set(91, 32, &request(g.wrapping_sub(1), 6)), -4006);
-    assert_eq!(u.transfer().fan.borrow().run_episodes, 0);
+    assert_eq!(both!(u, b => b.fan.borrow().run_episodes), 0);
     u.change(91, 32, &request(g, 6));
     let next = g.wrapping_add(1);
     assert_eq!(generation(&mut u), next);
@@ -104,9 +115,9 @@ pub fn out_of_range_favorites_never_reach_the_motor() {
 /// A syntactically valid conditional command is still subject to the
 /// contact interlock. Closing the cover must not replay the cancelled ON.
 pub fn a_conditional_command_cannot_arm_a_start_through_an_open_contact() {
-    let mut u = Unit::new(Default::default());
-    u.change(91, 31, "\"0,6,100,0,5\"");
-    for &contact in crate::harness::unit::Contact::fitted() {
+    let mut u = waiting_for_conditional_start();
+    let (s, p) = u.ids().power;
+    for &contact in Contact::fitted() {
         contact.set(&mut u, true);
         u.run(300);
         for field in [32, 33] {
@@ -120,13 +131,13 @@ pub fn a_conditional_command_cannot_arm_a_start_through_an_open_contact() {
             assert_eq!(status, -4006, "91:{field}");
             assert_eq!(generation(&mut u), g, "refusal consumed a generation");
             u.run(800);
-            assert_eq!(u.get(2, 1), "false");
-            assert_eq!(u.transfer().fan.borrow().run_episodes, 0);
+            assert_eq!(u.get(s, p), "false");
+            assert_eq!(both!(u, b => b.fan.borrow().run_episodes), 0);
         }
         contact.set(&mut u, false);
         u.run(1500);
-        assert_eq!(u.transfer().fan.borrow().run_episodes, 0);
-        assert_eq!(u.get(2, 1), "false");
+        assert_eq!(both!(u, b => b.fan.borrow().run_episodes), 0);
+        assert_eq!(u.get(s, p), "false");
     }
     u.on();
     assert!(u.clock() > 0, "fresh command failed after contact closure");

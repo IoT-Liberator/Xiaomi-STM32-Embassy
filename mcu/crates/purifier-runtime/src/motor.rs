@@ -149,25 +149,22 @@ impl Requests {
         self.fault.load(Relaxed) && self.contacts.load(Relaxed) as u8 == 0
     }
 
-    fn accepts_confirmation(&self) -> bool {
-        self.restart == RestartPolicy::Confirmation || self.can_restart()
-    }
-
     /// Request a local acknowledgement. A host power command is never one.
     pub fn acknowledge(&self, gesture: Acknowledgement) {
         if gesture == Acknowledgement::LocalPowerOn && self.restart == RestartPolicy::Confirmation {
             return;
         }
-        if self.accepts_confirmation() {
+        if self.can_restart() {
             self.clear.store(true, Relaxed);
         }
     }
 
-    /// Recheck eligibility in the interrupt after sampling the contacts.
-    /// MotorLoop clears only a latched fault and still enforces the interlocks.
+    /// Consume the gesture once. An opening sampled since the panel
+    /// confirmed restart cancels the clear even if drive is already gated.
+    /// MotorLoop still requires qualified closure to drive the fan.
     #[must_use]
     pub fn take_clear(&self) -> bool {
-        self.clear.swap(false, Relaxed) && self.accepts_confirmation()
+        self.clear.swap(false, Relaxed) && self.can_restart()
     }
 }
 

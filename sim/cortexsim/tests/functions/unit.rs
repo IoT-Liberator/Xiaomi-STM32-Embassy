@@ -1,6 +1,6 @@
 //! What more than one group of functions does with a unit.
 
-use crate::harness::unit::{MiioLink, Unit, both};
+use crate::harness::unit::{both, MiioLink, Unit};
 
 impl Unit {
     /// Whether the buzzer sounds within `ms`.

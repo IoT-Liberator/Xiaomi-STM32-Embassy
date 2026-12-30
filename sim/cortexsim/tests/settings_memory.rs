@@ -216,7 +216,8 @@ fn a_stored_off_never_runs_the_motor_even_with_a_slow_read_out() {
             0,
             "the motor ran before or despite the stored Off"
         );
-        if restored_at.is_none() && s.now_ms() % 200 == 0 && s.log_contains("power=false") {
+        if restored_at.is_none() && s.now_ms().is_multiple_of(200) && s.log_contains("power=false")
+        {
             restored_at = Some(s.now_ms());
         }
         if restored_at.is_some_and(|t| s.now_ms() >= t + 1000) {
@@ -271,7 +272,8 @@ fn an_early_on_command_starts_the_motor_only_after_read_out() {
 /// As the original firmware does: off, in Auto.
 #[test]
 fn a_unit_without_usable_settings_starts_off() {
-    let damage: [(&str, fn(&mut SlotSim)); 3] = [
+    type Damage = (&'static str, fn(&mut SlotSim));
+    let damage: [Damage; 3] = [
         ("erased", |s| s.b.ee.borrow_mut().blank()),
         ("no value for on or off", |s| {
             s.b.ee.borrow_mut().poke(POWER_WORD + 1, 0x5A)

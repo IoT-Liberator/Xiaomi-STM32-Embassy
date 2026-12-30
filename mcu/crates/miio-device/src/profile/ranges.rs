@@ -198,7 +198,7 @@ impl Profile {
             Field::Favorite => integral(0, self.controls.favorite_level_max),
             Field::Preset => return self.controls.manual_domain(),
             Field::Stored(address) if self.dialect == Dialect::V17 => {
-                return v17_stored_set_range(address, &view.v17);
+                return v17_stored_set_range(address, view);
             }
             Field::ModelSpecific(property) => return self.model_set_range(property, view),
             _ => return Err(code::UNKNOWN),
@@ -216,7 +216,7 @@ impl Profile {
             ModelProperty::Country => integral(i32::MIN, i32::MAX),
             ModelProperty::AirHold => integral(0, i32::MAX),
             ModelProperty::UsedHours | ModelProperty::SetUsedHours => {
-                if view.model_state.tag.is_none() {
+                if !view.model_state.can_adjust_wear() {
                     return Err(code::FAILED);
                 }
                 integral(0, TAG_HOURS_MAX)
@@ -272,7 +272,8 @@ fn aqi_domain(values: &V17Values) -> Result<Domain, i32> {
         .ok_or(code::FAILED)
 }
 
-fn v17_stored_set_range(address: Address, values: &V17Values) -> Result<Domain, i32> {
+fn v17_stored_set_range(address: Address, view: &DeviceState) -> Result<Domain, i32> {
+    let values = &view.v17;
     if address == (13, 9) {
         return Ok(integral(0, AQI_HEARTBEAT_MAX));
     }
@@ -287,7 +288,7 @@ fn v17_stored_set_range(address: Address, values: &V17Values) -> Result<Domain, 
     }
     Ok(match address {
         (9, 1) => integers(FILTER_MAX_H),
-        (9, 2) if values.tag_writable => {
+        (9, 2) if view.model_state.tag_writable => {
             let lifetime = values.filter_max_h.ok_or(code::FAILED)?;
             integral(0, i32::try_from(lifetime).map_err(|_| code::UNKNOWN)?)
         }

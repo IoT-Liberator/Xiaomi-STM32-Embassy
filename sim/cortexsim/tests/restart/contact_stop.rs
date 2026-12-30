@@ -3,7 +3,7 @@
 
 use crate::harness::{
     run_ends::End,
-    unit::{Contact, MiioLink, Slot, Unit, both},
+    unit::{both, Contact, MiioLink, Slot, Unit},
 };
 
 // Read the actual EEPROM, independently of the application's layout decoder.

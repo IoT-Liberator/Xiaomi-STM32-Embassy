@@ -1,4 +1,4 @@
-//! Original MIIO and service 91. A GET of 91:1 enables spontaneous extension reports.
+//! Original MIIO and service 91. Returning 91:1 enables spontaneous extension reports.
 //! The application feeds UART bytes to [`HostLink`] and asks it for lines.
 //! For reads see `property_state.rs` and `miio-device/src/service91.rs`. The
 //! `write_*` modules apply incoming SET requests.
@@ -7,9 +7,9 @@
 //! controller's last settings in place. The touch panel does not go through here.
 //! A GET received after `get_down` queues a reply. At the next `poll_tx`,
 //! `host_link/property_state.rs` supplies the current values to
-//! `miio-device/src/device/downlink.rs`. For 91:5, `firmware_version.rs` chooses the
-//! installed slot metadata on 3H when it matches, with a compiled fallback.
-//! `tests/service91.rs` exercises both sources over the serial exchange.
+//! `miio-device/src/device/downlink.rs`. For 91:5, `firmware_version.rs` supplies the
+//! version and build compiled into the running application on every board.
+//! `tests/service91.rs` checks it alongside the transfer length and CRC at 91:4.
 //! For firmware transfers, `on_bytes` records the request. The application
 //! selects the receiver in `mcu/apps/purifier/src/runtime/update.rs`.
 
@@ -90,8 +90,6 @@ pub struct HostLink {
     aqi_heartbeat: i32,
     /// Brightness before MIIO 6:6 switched the display off, in settings units.
     saved_brightness: Option<u8>,
-    /// A current, readable wear counter is required for 9:2.
-    tag_writable: bool,
     /// Direct speed and the power/mode generation when MIIO 10:8 was accepted.
     motor_set: Option<(u32, u16)>,
     /// MIIO 15:6: why the MCU last started (0 hardware, 1 software, 3 watchdog).
@@ -129,7 +127,6 @@ impl HostLink {
             filter_use_set: None,
             aqi_heartbeat: 0,
             saved_brightness: None,
-            tag_writable: false,
             motor_set: None,
             reboot_cause: 0,
             curve_ready: false,
@@ -138,6 +135,12 @@ impl HostLink {
                 latched: false,
             },
         }
+    }
+
+    /// Physical stages supported by the controller behind this link.
+    #[must_use]
+    pub const fn treatment(&self) -> purifier_profiles::wire::Treatment {
+        self.product.treatment
     }
 
     /// MIIO 15:6, read once at start from the reset flags.
@@ -276,11 +279,11 @@ impl HostLink {
     /// Refresh the precondition of a filter-use write. The reader can lose
     /// the tag between a poll and its reply, even with the door closed.
     pub fn observe_filter_tag(&mut self, door_open: bool, current: bool) {
-        self.tag_writable = !door_open && current;
+        self.model_state.tag_writable = !door_open && current;
     }
 
     // A reply to a pending get_down can probe 91:1 at the peer deadline.
-    // The extension is already armed again when push returns in that case.
+    // Drop the old session before the serialized reply can arm the new one.
     fn check_host_session(&mut self) {
         let lost = self.miio.take_extension_lost();
         if lost {

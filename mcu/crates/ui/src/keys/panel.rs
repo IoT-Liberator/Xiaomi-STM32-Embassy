@@ -56,10 +56,6 @@ impl<P: crate::PanelProfile> Controls<P> {
         }
     }
 
-    pub(crate) fn hardware(&self) -> purifier_profiles::Hardware {
-        self.profile.product().model.hardware()
-    }
-
     fn map(&self) -> &'static KeyMap {
         KeyMap::for_model(self.profile.product().model)
     }

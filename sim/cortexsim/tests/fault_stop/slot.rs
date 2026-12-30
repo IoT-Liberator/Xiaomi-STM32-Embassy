@@ -2,9 +2,9 @@
 //! reset, and the record of failed starts lives through it. Three starts that end so give way
 //! to the loader. `restart.rs` has what comes after the reset on all five models.
 
-use crate::harness::deadline_timer::{Deadline, tim5_enabled_at};
-use crate::harness::{sim::{MiioLink, SlotSim}};
+use crate::harness::deadline_timer::{tim5_enabled_at, Deadline};
 use crate::harness::faults::*;
+use crate::harness::sim::{MiioLink, SlotSim};
 
 /// After the reset the core is halted with RAM kept: select the slot's table, restore
 /// what the loader leaves behind and resume the core at the loader's end.
@@ -26,8 +26,14 @@ fn fault_reset_should_not_have_been_requested(s: &SlotSim, msg: &str) {
 /// reset, which would clear the timer too.
 fn handler_stopped_the_timer(s: &SlotSim, d: &mut Deadline) {
     let gate_stops = d.stats(s).gate_stops;
-    assert!(!tim5_enabled_at(&d.log, u64::MAX), "handler did not stop the timer");
-    assert_eq!(gate_stops, 0, "the deadline gate stopped the clock before the handler did");
+    assert!(
+        !tim5_enabled_at(&d.log, u64::MAX),
+        "handler did not stop the timer"
+    );
+    assert_eq!(
+        gate_stops, 0,
+        "the deadline gate stopped the clock before the handler did"
+    );
 }
 
 fn fault_before_mark_requests_reset(fault: Fault) {
@@ -56,7 +62,10 @@ fn a_fault_inside_a_critical_section_preserves_the_reason_without_logging() {
     let note = s.read32(0x2003_fff8);
     assert_eq!(note >> 16, 0x4e07, "missing retained note");
     assert_eq!((note >> 12) & 7, 2, "wrong retained fault cause");
-    assert!(!s.log_contains("fault: HardFault"), "re-entered diagnostics in critical section");
+    assert!(
+        !s.log_contains("fault: HardFault"),
+        "re-entered diagnostics in critical section"
+    );
 }
 
 /// The firmware starts again, and the next start judges the stop (`restart.rs`).
@@ -86,8 +95,16 @@ fn three_faulting_starts_end_in_the_loader_window() {
         inject_fault(&mut s, Fault::Panic);
         wait_for_stop(&mut s, "clock did not stop within 50 ms");
         s.reset_should_have_been_requested("no reset before the healthy mark");
-        assert_eq!(s.b.reset_log.len(), resets + 1, "no reset before the healthy mark");
-        assert_eq!(record(&s), expected, "record lost across the simulated reset");
+        assert_eq!(
+            s.b.reset_log.len(),
+            resets + 1,
+            "no reset before the healthy mark"
+        );
+        assert_eq!(
+            record(&s),
+            expected,
+            "record lost across the simulated reset"
+        );
     }
     // Restore the loader hand-off and its SysTick return vector for the
     // fourth entry.
@@ -97,19 +114,35 @@ fn three_faulting_starts_end_in_the_loader_window() {
     // The starts of the fan count from power-on, so compare with the count at the entry.
     let episodes = s.episodes();
     s.run(200);
-    assert_eq!(s.pc(), 0x0800_010C, "loader did not regain control after three faulting starts");
+    assert_eq!(
+        s.pc(),
+        0x0800_010C,
+        "loader did not regain control after three faulting starts"
+    );
     assert_eq!(s.read32(0xE000_ED08), 0x0800_0000);
     assert_eq!(s.read32(0xE000_E010) & 7, 7);
     assert_eq!(s.b.mcu.cpu.regs.primask, 0);
     assert_eq!(s.b.mcu.cpu.regs.r[13], 0x2000_1000);
     assert_eq!(record(&s), 0xB07A_00FF, "wrong record");
     assert_eq!(s.clock(), 0);
-    assert_eq!(s.episodes(), episodes, "fan started during the loader window");
+    assert_eq!(
+        s.episodes(),
+        episodes,
+        "fan started during the loader window"
+    );
     assert_eq!(s.read32(0x4001_100C) & 0x2000, 0x2000);
     s.run(3500);
     assert_eq!(record(&s), 0xB07A_00FF, "wrong record");
-    assert_eq!(s.pc(), 0x0800_010C, "loader did not regain control after three faulting starts");
-    assert_eq!(s.episodes(), episodes, "fan started during the loader window");
+    assert_eq!(
+        s.pc(),
+        0x0800_010C,
+        "loader did not regain control after three faulting starts"
+    );
+    assert_eq!(
+        s.episodes(),
+        episodes,
+        "fan started during the loader window"
+    );
 }
 
 #[test]
@@ -239,7 +272,10 @@ fn hardfault_entry_with_an_exhausted_stack_stops_the_clock() {
     wait_for_stop(&mut s, "clock did not stop within 50 ms");
     handler_stopped_the_timer(&s, &mut d);
     let sp = s.b.mcu.cpu.regs.r[13] as i64;
-    assert!(top - 4096 <= sp && sp <= top, "MSP was not reloaded near stack start");
+    assert!(
+        top - 4096 <= sp && sp <= top,
+        "MSP was not reloaded near stack start"
+    );
     clock_stays_stopped(&mut s);
     fault_log_should_contain(&s, &["fault: HardFault"]);
     fault_reset_should_not_have_been_requested(&s, "reset requested without a valid record");

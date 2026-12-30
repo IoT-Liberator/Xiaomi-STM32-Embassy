@@ -40,18 +40,6 @@ impl Device {
                 self.progress.note(percent);
             }
             Parsed::DownGet { n, id } => {
-                // Armed from the answer to a read of 91:1 on (`MIIO_EXTENSIONS.md` §2).
-                if id
-                    .iter()
-                    .take(usize::from(n))
-                    .any(|&pair| pair == (EXTENSION_SERVICE, 1))
-                {
-                    if !self.extended {
-                        self.reported = None;
-                    }
-                    self.extended = true;
-                    self.ever_armed = true;
-                }
                 self.owe = DueReply::Get { n, id };
             }
             Parsed::RangeGet(query) => self.owe = DueReply::Range(query),
@@ -105,7 +93,17 @@ impl Device {
             _ => writer.str("result").ok()?,
         }
         match self.owe {
-            DueReply::Get { n, id } => write_get(&mut writer, n, &id, view, self.profile).ok()?,
+            DueReply::Get { n, id } => {
+                // A partial GET can omit the probe. Only a serialized 91:1
+                // establishes the extension session.
+                if write_get(&mut writer, n, &id, view, self.profile).ok()? {
+                    if !self.extended {
+                        self.reported = None;
+                    }
+                    self.extended = true;
+                    self.ever_armed = true;
+                }
+            }
             DueReply::Range(query) => range::write(&mut writer, query, |query| {
                 if !self.extended {
                     return Err(code::FAILED);
@@ -156,13 +154,15 @@ fn lookup(siid: u16, piid: u16, view: &DeviceState, profile: &Profile) -> Result
     profile.read((siid, piid), view)
 }
 
+/// Return whether the reply includes the service 91 version.
 fn write_get(
     writer: &mut Writer<'_>,
     n: u8,
     id: &[(u16, u16); BATCH_MAX],
     view: &DeviceState,
     profile: &Profile,
-) -> Result<(), ()> {
+) -> Result<bool, ()> {
+    let mut probed = false;
     let mut index = 0usize;
     while index < usize::from(n) {
         let (siid, piid) = *id.get(index).ok_or(())?;
@@ -174,9 +174,10 @@ fn write_get(
             writer.rewind(mark);
             break;
         }
+        probed |= (siid, piid) == (EXTENSION_SERVICE, 1);
         index = index.saturating_add(1);
     }
-    Ok(())
+    Ok(probed)
 }
 
 fn write_get_one(

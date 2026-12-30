@@ -13,6 +13,26 @@ use miio_device::profile::{
 use miio_device::profile::{Field::ModelSpecific, ModelProperty};
 use purifier_core::profile::SpeedProfile;
 
+/// Air treatment fitted to the appliance, independent of the panel and UART map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Treatment {
+    /// Ionizer stage.
+    pub ionizer: bool,
+    /// Plasma stage.
+    pub plasma: bool,
+    /// UV lamp.
+    pub uv: bool,
+}
+
+impl Treatment {
+    /// Filtration without an additional treatment stage.
+    pub const NONE: Self = Self {
+        ionizer: false,
+        plasma: false,
+        uv: false,
+    };
+}
+
 /// Independent radio, drive and controller contracts selected at registration.
 /// See `calibration.rs` for the conversion of per-unit speeds to drive demand.
 pub struct Product {
@@ -22,6 +42,8 @@ pub struct Product {
     pub wire: Profile,
     /// Electrical drive and safety envelope, independent of wire units.
     pub motor: crate::motor::MotorProfile,
+    /// Fitted stages. Their enable settings can change at runtime.
+    pub treatment: Treatment,
     /// Nominal controller speeds.
     pub speeds: &'static SpeedProfile,
 }
@@ -72,6 +94,7 @@ impl Product {
 pub static MB3: Product = Product {
     model: crate::Model::Mb3,
     motor: crate::motor::MB3,
+    treatment: Treatment::NONE,
     wire: Profile {
         controls: controls(&crate::MB3, false),
         ..miio_device::profile::MB3
@@ -247,6 +270,11 @@ const fn mapped(
 pub static MEB1: Product = Product {
     model: crate::Model::Meb1,
     motor: crate::motor::MEB1,
+    treatment: Treatment {
+        plasma: true,
+        uv: true,
+        ..Treatment::NONE
+    },
     wire: Profile {
         unreported: ELITE_QUIET,
         h44_min: 1,
@@ -276,6 +304,10 @@ pub static MEB1: Product = Product {
 pub static MB5: Product = Product {
     model: crate::Model::Mb5,
     motor: crate::motor::MB5,
+    treatment: Treatment {
+        ionizer: true,
+        ..Treatment::NONE
+    },
     wire: Profile {
         fault_encoding: FaultEncoding::SensorAndFilter,
         unreported: FOUR_QUIET,
@@ -297,6 +329,10 @@ pub static MB5: Product = Product {
 pub static VB4: Product = Product {
     model: crate::Model::Vb4,
     motor: crate::motor::VB4,
+    treatment: Treatment {
+        ionizer: true,
+        ..Treatment::NONE
+    },
     wire: Profile {
         fault_encoding: FaultEncoding::SensorAndFilter,
         unreported: PRO_QUIET,
@@ -318,6 +354,7 @@ pub static VB4: Product = Product {
 pub static ZA1: Product = Product {
     model: crate::Model::Za1,
     motor: crate::motor::ZA1,
+    treatment: Treatment::NONE,
     wire: Profile {
         model: "zhimi.airpurifier.za1",
         startup: VersionFirst {

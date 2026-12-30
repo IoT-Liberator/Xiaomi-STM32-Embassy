@@ -91,7 +91,7 @@ unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
 | 4, 4 Pro | 11:4 | R W | Counts down in seconds from what the host wrote |
 | 4, 4 Pro | 10:1 | R W | Used filter hours, 0–10000. A write goes onto the tag |
 | 4, 4 Pro | 11:1 | R | Cleaned air in m³ |
-| 4, 4 Pro | 11:2 | R | Mean of the PM2.5 samples, one every five minutes switched on |
+| 4, 4 Pro | 11:2 | R | Mean of fresh local PM2.5 samples taken every five minutes switched on |
 | Elite | 2:6, 2:7 | R W | [Plasma stage and UV lamp](#ionizer-plasma-and-uv) may run |
 | 4, 4 Pro | 2:6 | R W | [Ionizer](#ionizer-plasma-and-uv) may run |
 | Elite | 9:8 | R | Reset cause as on 4 and 4 Pro |

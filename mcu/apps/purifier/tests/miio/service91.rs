@@ -40,6 +40,29 @@ fn sensor_availability_includes_zero_and_drops_expired_measurements() {
     }
 }
 
+#[test]
+fn a_probe_omitted_from_an_oversized_reply_does_not_open_a_session() {
+    let overflow = format!("get_properties {}91 1", "91 5 ".repeat(28));
+    let verify = |request: &mut dyn FnMut(&str) -> String| {
+        assert_eq!(request("range_get 91 62 91 21 1"), "result 91 62 -4004\r");
+        assert_eq!(request("air_get 91 50"), "result 91 50 -4004\r");
+        assert_eq!(request("get_properties 91 1"), "result 91 1 0 1\r");
+        assert!(request("range_get 91 62 91 21 1").starts_with("result 91 62 0 "));
+    };
+    for model in OLED {
+        let mut host = Radio::new(model);
+        let partial = host.request(&overflow);
+        assert!(partial.starts_with("result 91 5 0 "));
+        assert!(!partial.contains(" 91 1 0 1"));
+        verify(&mut |command| host.request(command));
+    }
+    for board in [&MB4, &MB4A, &RMB1] {
+        let mut host = Peer::new(board);
+        assert_eq!(host.request(&overflow), "error \"command error\" -5001\r");
+        verify(&mut |command| host.request(command));
+    }
+}
+
 fn probe(mut request: impl FnMut(&str) -> String, mask: u16) {
     assert_eq!(request("get_properties 91 4"), IMAGE);
     assert_eq!(

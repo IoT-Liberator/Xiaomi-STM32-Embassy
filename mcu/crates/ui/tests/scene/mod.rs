@@ -2,35 +2,27 @@
 #![allow(dead_code)]
 
 use drv_ssd1327::{Brightness, Framebuffer};
-use purifier_ui::screens::{BrightnessView, Functions, ModeView};
-use purifier_ui::{HoldAction, NetUi, Status, Ui};
+use purifier_profiles::{
+    Model,
+    wire::{Product, product},
+};
+use purifier_ui::{HoldAction, Profile, Status, Ui};
+
+#[path = "../../fixtures/online.rs"]
+mod online;
+pub use online::status as st;
 
 pub const PAYLOAD: &str = "MT:Y.K9042C00KA0648G00";
 
 pub const MANUAL: &str = "34970112332";
 
-pub fn st() -> Status {
-    Status {
-        powered: true,
-        mode: ModeView::Auto,
-        pm25: Some(12),
-        temp: Some(22),
-        temp_unit: purifier_ui::screens::TempUnit::Celsius,
-        rh: Some(45),
-        net: NetUi::Online,
-        child_lock: false,
-        door_open: false,
-        cover_open: false,
-        functions: Functions::default(),
-        secondary: None,
-        fault: None,
-        update: None,
-        brightness: BrightnessView::Bright,
-        sound: true,
-        matter: true,
-        original: false,
-        air: Default::default(),
-    }
+pub fn products() -> impl Iterator<Item = &'static Product> {
+    Model::ALL.into_iter().map(product)
+}
+
+/// Render common scenes with each product's actual artwork and mode list.
+pub fn profiles() -> impl Iterator<Item = Profile> {
+    products().map(Profile::for_product)
 }
 
 pub fn frame(ui: &mut Ui, now: u64, s: &Status) -> (Framebuffer, Brightness) {

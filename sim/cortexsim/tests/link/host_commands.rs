@@ -169,7 +169,9 @@ fn noisy_opening(u: &mut Unit, clock: u32, pulse: bool) {
     assert_eq!(data.len(), 3000);
     both!(u, b => b.opts.host_step_ms = 0);
     let mut pressed = 0;
-    for (i, chunk) in data.chunks_exact(10).enumerate() {
+    let (chunks, rest) = data.as_chunks::<10>();
+    assert!(rest.is_empty());
+    for (i, chunk) in chunks.iter().enumerate() {
         if i == 150 {
             assert_eq!(u.clock(), clock, "stopped before the opening");
             pressed = both!(u, b => b.mcu.ns() / 1000);

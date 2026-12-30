@@ -7,17 +7,17 @@
 //! `update/handover.rs` and `update/page_mark.rs` the way into a loader, and
 //! `main_loop_timing.rs` the effect of a stalled task on motor timing.
 
-mod harness;
 #[path = "restart/contact_stop.rs"]
 mod contact_stop;
-#[path = "restart/saved_settings.rs"]
-mod saved_settings;
-#[path = "restart/factory_reset.rs"]
-mod factory_reset;
-#[path = "restart/prefix_settings.rs"]
-mod prefix_settings;
 #[path = "restart/erased_settings.rs"]
 mod erased_settings;
+#[path = "restart/factory_reset.rs"]
+mod factory_reset;
+mod harness;
+#[path = "restart/prefix_settings.rs"]
+mod prefix_settings;
+#[path = "restart/saved_settings.rs"]
+mod saved_settings;
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
     contact_stop::a_contact_edge_before_the_motor_tick_survives_reset,
@@ -28,10 +28,17 @@ crate::scenarios! { [meb1, mb5, vb4, za1] {
     prefix_settings::repeated_confirmed_settings_do_not_rewrite_the_eeprom,
 } }
 
-use harness::unit::{MiioLink, Transfer, Slot, Unit, both};
 use harness::run_ends::End;
+use harness::unit::{both, MiioLink, Slot, Transfer, Unit};
 
-const ENDS: [End; 6] = [End::Fault, End::Panic, End::Hang, End::MaskedHang, End::Late, End::NoStackLeft];
+const ENDS: [End; 6] = [
+    End::Fault,
+    End::Panic,
+    End::Hang,
+    End::MaskedHang,
+    End::Late,
+    End::NoStackLeft,
+];
 
 /// Twice it starts again in its mode, the third time it stays stopped. Only a power
 /// cycle ends that.
@@ -57,7 +64,11 @@ fn the_unit_starts_again_twice_after_any_stop_and_stays_stopped_after_the_third(
                     assert_eq!(u.clock(), expected, "{id}, {how:?}: fan after stop {n}");
                 }
                 u.run(30_000);
-                assert_eq!((u.clock(), u.resets()), (0, 3), "{id}, {how:?}: until a power cycle");
+                assert_eq!(
+                    (u.clock(), u.resets()),
+                    (0, 3),
+                    "{id}, {how:?}: until a power cycle"
+                );
                 power_cycle(&mut u);
                 u.run(12_000);
                 assert_eq!(u.clock(), clock, "{id}, {how:?}: after a power cycle");
@@ -108,7 +119,12 @@ fn a_hard_fault_in_a_critical_section_is_still_reported_as_a_fault() {
     unit.run(1);
     assert_eq!(unit.clock(), 0, "{}: drive still active", unit.id);
     unit.run(14_000);
-    assert_eq!(unit.resets(), before + 1, "{}: missing or repeated reset", unit.id);
+    assert_eq!(
+        unit.resets(),
+        before + 1,
+        "{}: missing or repeated reset",
+        unit.id
+    );
     let note = unit.get(91, 7);
     let fields = note.trim_matches('"').split(',').collect::<Vec<_>>();
     assert_eq!(fields.len(), 3, "{}: {note}", unit.id);
@@ -124,8 +140,18 @@ fn service_91_tells_how_the_last_run_ended() {
     // Motor supervision preempts a hang in thread mode. The watchdog resets the unit.
     let hang = (End::Hang, "3", "0");
     for healthy in [true, false] {
-        for (how, cause, why) in [(End::Fault, "1", "2"), (End::Panic, "1", "1"), hang, (End::MaskedHang, "3", "0"), (End::Late, "1", "3")] {
-            let mut u = if healthy { Unit::running() } else { Unit::fresh() };
+        for (how, cause, why) in [
+            (End::Fault, "1", "2"),
+            (End::Panic, "1", "1"),
+            hang,
+            (End::MaskedHang, "3", "0"),
+            (End::Late, "1", "3"),
+        ] {
+            let mut u = if healthy {
+                Unit::running()
+            } else {
+                Unit::fresh()
+            };
             if !healthy {
                 u.run(1500);
             }
@@ -133,8 +159,18 @@ fn service_91_tells_how_the_last_run_ended() {
             u.run(14_000);
             let last = u.get(91, 7);
             let parts: Vec<&str> = last.trim_matches('"').split(',').collect();
-            assert_eq!((parts[0], parts[2]), (cause, why), "{} {how:?}, healthy {healthy}: {last}", u.id);
-            assert!(parts[1].parse::<u8>().is_ok_and(|step| (1..=8).contains(&step)), "{last}");
+            assert_eq!(
+                (parts[0], parts[2]),
+                (cause, why),
+                "{} {how:?}, healthy {healthy}: {last}",
+                u.id
+            );
+            assert!(
+                parts[1]
+                    .parse::<u8>()
+                    .is_ok_and(|step| (1..=8).contains(&step)),
+                "{last}"
+            );
         }
     }
 }
@@ -172,7 +208,11 @@ mod mb3 {
         u.door(false);
         u.run(16_000);
         assert_eq!(u.resets(), 1);
-        assert_eq!(both!(u, b => b.fan.borrow().run_episodes), before, "stale ON after watchdog");
+        assert_eq!(
+            both!(u, b => b.fan.borrow().run_episodes),
+            before,
+            "stale ON after watchdog"
+        );
         assert_eq!(u.get(2, 2), "false");
         u.on();
         assert!(u.clock() > 0);
@@ -183,11 +223,16 @@ mod mb3 {
     #[test]
     fn halts_its_watchdog_with_its_core() {
         let mut u = Unit::running();
-        let Slot(s) = &mut u.board else { panic!("a scenario of the 3H") };
+        let Slot(s) = &mut u.board else {
+            panic!("a scenario of the 3H")
+        };
         const FREEZE: u32 = 0xE004_2008;
         const TIM2_TIM4_IWDG: u32 = 1 | 1 << 2 | 1 << 12;
         let sys = s.b.mcu.sys.clone();
-        assert_eq!(sys.p.probe_read(&sys, FREEZE, 4) & TIM2_TIM4_IWDG, TIM2_TIM4_IWDG);
+        assert_eq!(
+            sys.p.probe_read(&sys, FREEZE, 4) & TIM2_TIM4_IWDG,
+            TIM2_TIM4_IWDG
+        );
     }
 }
 
@@ -199,7 +244,11 @@ fn failed_starts_are_counted_with_a_clock_chosen_for_the_rtc() {
         let mut u = Unit::fresh();
         let id = u.id;
         // Clock and write access of the backup domain, and its control register.
-        let (enable, control) = if matches!(id, "mb3" | "meb1") { (0x4002_3840, 0x4002_3870) } else { (0x4002_101C, 0x4002_1020) };
+        let (enable, control) = if matches!(id, "mb3" | "meb1") {
+            (0x4002_3840, 0x4002_3870)
+        } else {
+            (0x4002_101C, 0x4002_1020)
+        };
         let choose = |u: &mut Unit| {
             both!(u, b => {
                 let sys = b.mcu.sys.clone();
@@ -214,7 +263,11 @@ fn failed_starts_are_counted_with_a_clock_chosen_for_the_rtc() {
             choose(&mut u);
             // Behind the start of the HAL, before the healthy mark.
             u.run(1500);
-            assert_eq!(u.failed_starts(), Some(failed), "{id}, {name}: the start is not counted");
+            assert_eq!(
+                u.failed_starts(),
+                Some(failed),
+                "{id}, {name}: the start is not counted"
+            );
             // The fourth entry needs a simulated loader on 3H (see boot_attempt.rs).
             if failed < 3 {
                 u.end(End::Fault);

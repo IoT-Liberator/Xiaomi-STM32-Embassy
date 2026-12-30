@@ -125,7 +125,6 @@ impl HostLink {
         V17Values {
             settings_loaded: self.eeprom_values.is_some(),
             filter_max_h: radio_settings.map(|s| s.filter_max_h),
-            tag_writable: self.tag_writable,
             filter_use_h: snap.filter.map(|life| u32::from(life.used_hours)),
             speeds: radio_settings.map(|s| s.speeds),
             favorite_index: radio_settings

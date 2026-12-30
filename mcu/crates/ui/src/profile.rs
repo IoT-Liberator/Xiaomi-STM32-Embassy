@@ -10,9 +10,6 @@ pub struct Profile {
 }
 
 impl Profile {
-    /// Air Purifier 3H.
-    pub const THREE_H: Self = Self::for_product(&purifier_profiles::wire::MB3);
-
     /// Build from the presence of a manual speed table and the pictures of the unit.
     #[must_use]
     pub const fn new(manual: bool, art: &'static Art) -> Self {

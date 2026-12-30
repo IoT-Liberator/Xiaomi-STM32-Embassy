@@ -101,7 +101,13 @@ fn probe(link: &mut HostLink, ctl: &mut purifier_core::Controller, from: u64) {
         let snap = link_service::Snapshot::default();
         match link.poll_tx(now, ctl.settings(), snap, &mut out) {
             Some(b"get_down\r") => {
-                return link.on_bytes(now, b"down get_properties 91 1\r", ctl);
+                link.on_bytes(now, b"down get_properties 91 1\r", ctl);
+                assert!(!link.extended());
+                assert_eq!(
+                    link.poll_tx(now, ctl.settings(), snap, &mut out),
+                    Some(&b"result 91 1 0 1\r"[..])
+                );
+                return link.on_bytes(now, b"ok\r", ctl);
             }
             Some(_) => link.on_bytes(now, b"ok\r", ctl),
             None => {}

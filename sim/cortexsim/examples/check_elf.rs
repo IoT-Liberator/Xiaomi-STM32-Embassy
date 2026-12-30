@@ -28,7 +28,10 @@ fn main() {
                 return;
             }
             "--target-dir" => dir = args.next().expect("expected target directory").into(),
-            id => models.push(id.parse::<purifier_models::Model>().expect("unknown product")),
+            id => models.push(
+                id.parse::<purifier_models::Model>()
+                    .expect("unknown product"),
+            ),
         }
     }
     if models.is_empty() {

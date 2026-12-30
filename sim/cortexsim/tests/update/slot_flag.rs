@@ -76,7 +76,9 @@ pub fn slot_metadata_cannot_change_the_running_version() {
         } else {
             (&[2, 3, 4][..], 0xabcd)
         };
-        for (pair, n) in image[16..22].chunks_exact_mut(2).zip(fields.0) {
+        let (pairs, rest) = image[16..22].as_chunks_mut::<2>();
+        assert!(rest.is_empty());
+        for (pair, n) in pairs.iter_mut().zip(fields.0) {
             pair.copy_from_slice(&n.to_le_bytes());
         }
         image[22..24].fill(0);

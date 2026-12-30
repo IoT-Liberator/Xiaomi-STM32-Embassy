@@ -24,7 +24,10 @@ pub struct DeadlineStats {
 impl Deadline {
     pub fn watch(s: &SlotSim) -> Self {
         s.b.mcu.sys.watch_writes(Some((TIM4, TIM5 + 0x400)));
-        Deadline { log: vec![], since: s.b.mcu.now() }
+        Deadline {
+            log: vec![],
+            since: s.b.mcu.now(),
+        }
     }
 
     pub fn stats(&mut self, s: &SlotSim) -> DeadlineStats {
@@ -32,7 +35,12 @@ impl Deadline {
         self.log.extend(sys.take_watched_writes());
         let counting = |c: u64| sys.p.f4.trgo_at(4, c);
         let us = |c: u64| sys.p.f4.clocks.borrow().ns(c) / 1000;
-        let mut st = DeadlineStats { feeds: 0, last_feed_us: 0, stopped_count_writes: 0, gate_stops: 0 };
+        let mut st = DeadlineStats {
+            feeds: 0,
+            last_feed_us: 0,
+            stopped_count_writes: 0,
+            gate_stops: 0,
+        };
         let mut last_feed = None;
         for &(c, a, v) in &self.log {
             if a == TIM4 + 0x24 {

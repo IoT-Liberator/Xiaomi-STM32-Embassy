@@ -264,13 +264,12 @@ fn wait_for_slow_reply(s: &mut harness::sim::SlotSim, from: usize) {
         }
         s.run(1);
     }
-    assert!(
-        s.host()
-            .sent
-            .iter()
-            .skip(from)
-            .any(|(_, sent)| sent.trim_end() == BURST)
-    );
+    assert!(s
+        .host()
+        .sent
+        .iter()
+        .skip(from)
+        .any(|(_, sent)| sent.trim_end() == BURST));
     assert_eq!(s.read32(HOST_SR) & TXE, 0, "MIIO TX was never occupied");
 }
 

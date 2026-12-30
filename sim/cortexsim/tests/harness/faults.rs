@@ -5,7 +5,7 @@
 use super::deadline_timer::Deadline;
 use super::{
     image::slot_without_host,
-    profile::{FIRST_START_MS, hz},
+    profile::{hz, FIRST_START_MS},
     sim::{MiioLink, SlotSim},
 };
 

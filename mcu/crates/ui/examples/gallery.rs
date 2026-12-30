@@ -6,11 +6,12 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use drv_ssd1327::{Framebuffer, HEIGHT, WIDTH};
+use purifier_profiles::wire::MB3;
 use purifier_ui::keys::{
     CODE_MS, COMBO_FACTORY_MS, COMBO_PAIR_MS, Controls, FILTER_MS, Input, Key, POWER_MS,
     RESTART_MS, SHORT_MS, SOUND_MS,
 };
-use purifier_ui::{Status, Ui, ui::BOOT_MS};
+use purifier_ui::{Profile, Status, Ui, ui::BOOT_MS};
 
 #[path = "../fixtures/online.rs"]
 mod online;
@@ -53,8 +54,8 @@ fn frame(ui: &mut Ui, st: &Status, now: u64, out: &mut Vec<u8>) {
 }
 
 fn hold(path: &Path, st: Status, keys: &[Key], first: u64, last: u64) -> io::Result<()> {
-    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
-    let mut panel = Controls::new(&purifier_profiles::wire::MB3);
+    let mut ui = Ui::with_profile(Profile::for_product(&MB3));
+    let mut panel = Controls::new(&MB3);
     let mut frames = Vec::new();
     for &key in keys {
         panel.sample(0, Input::Edge(key, true), &st, &mut ui);
@@ -77,7 +78,7 @@ fn main() -> io::Result<()> {
     let dir = Path::new(&dir);
     std::fs::create_dir_all(dir)?;
 
-    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
+    let mut ui = Ui::with_profile(Profile::for_product(&MB3));
     let mut frames = Vec::new();
     ui.boot(0);
     for now in (0..BOOT_MS).step_by(100) {

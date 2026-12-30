@@ -65,13 +65,6 @@ pub(crate) enum SensorSchedule {
     WithPower { lag_ms: u16 },
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum Treatment {
-    None,
-    Ionizer,
-    PlasmaAndUv,
-}
-
 pub(crate) struct OutputProfile {
     sounds: SoundSet,
     pub feedback: crate::power_and_tone::FeedbackPolicy,
@@ -86,12 +79,10 @@ pub(crate) struct OutputProfile {
     pub preserve_power: bool,
     pub indicators: Indicators,
     pub sensor: SensorSchedule,
-    pub treatment: Treatment,
 }
 
 pub(crate) const fn outputs(model: Model) -> OutputProfile {
     use SensorSchedule::*;
-    use Treatment::*;
     match model.hardware() {
         Hardware::Mb3 => OutputProfile {
             sounds: SoundSet::Chirp,
@@ -112,7 +103,6 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
                 keys: Option::None,
             },
             sensor: Continuous,
-            treatment: None,
         },
         Hardware::Meb1 => OutputProfile {
             sounds: SoundSet::StruckChime,
@@ -138,7 +128,6 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
                 }),
             },
             sensor: WithPower { lag_ms: 0 },
-            treatment: PlasmaAndUv,
         },
         Hardware::Mb5 => switched_rail(SoundSet::HighPiezo),
         Hardware::Vb4 => switched_rail(SoundSet::Melody),
@@ -169,7 +158,6 @@ pub(crate) const fn outputs(model: Model) -> OutputProfile {
                 }),
             },
             sensor: WithPower { lag_ms: 2000 },
-            treatment: None,
         },
     }
 }
@@ -194,7 +182,6 @@ const fn switched_rail(sounds: SoundSet) -> OutputProfile {
             keys: None,
         },
         sensor: SensorSchedule::Periodic { initial_ms: 4500 },
-        treatment: Treatment::Ionizer,
     }
 }
 

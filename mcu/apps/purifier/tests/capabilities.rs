@@ -7,11 +7,15 @@ use purifier_profiles::wire::{MB3, Product};
 use purifier_storage::layout::{Layout, Stored};
 use purifier_ui::{Profile, panel::ProductPanel};
 
-static SMARTMI_PANEL: Product = Product {
-    model: Za1,
-    wire: miio_device::profile::MB3,
-    ..MB3
-};
+const fn panel_with_keys(model: product_inputs::Model) -> Product {
+    Product {
+        model,
+        wire: miio_device::profile::MB3,
+        ..MB3
+    }
+}
+
+static SMARTMI_PANEL: Product = panel_with_keys(Za1);
 
 #[test]
 fn the_storage_map_and_panel_art_cannot_replace_the_drive_or_particle_parser() {
@@ -71,4 +75,65 @@ fn the_storage_map_and_panel_art_cannot_replace_the_drive_or_particle_parser() {
     let restored = Stored::decode(Meb1, &image, Stored::from_settings(DEFAULTS)).unwrap();
     assert_eq!(restored.settings, saved.settings);
     assert_eq!(run(restored.settings, &SMARTMI_PANEL), initial);
+}
+
+#[test]
+fn treatment_follows_the_controller_when_only_the_panel_changes() {
+    use product_inputs::Model::{Mb5, Vb4};
+    static ELITE_PANEL: Product = panel_with_keys(Meb1);
+    static FOUR_PANEL: Product = panel_with_keys(Mb5);
+    static PRO_PANEL: Product = panel_with_keys(Vb4);
+    for (model, ionizer, plasma, uv) in [
+        (Meb1, false, true, true),
+        (Mb5, true, false, false),
+        (Vb4, true, false, false),
+        (Za1, false, false, false),
+        (Mb3, false, false, false),
+    ] {
+        let mut unit = Appliance::new(model, Default::default(), 0);
+        unit.restore(Some(Settings {
+            power: true,
+            mode: Mode::Auto,
+            ..DEFAULTS
+        }));
+        let snapshot = unit.control(10, 0, Default::default()).snapshot;
+        let settings = unit.settings();
+        let link = unit.link_mut();
+        let state = &link.model_state;
+        assert_eq!(
+            (state.ionizer, state.plasma.on, state.uv),
+            (ionizer, plasma, uv)
+        );
+        for board in [&MB3, &SMARTMI_PANEL, &ELITE_PANEL, &FOUR_PANEL, &PRO_PANEL] {
+            let mut panel = ProductPanel::new(board);
+            // Unsupported flags must stay invisible, even with synthetic stale settings.
+            for (ion_on, plasma_on, uv_on, mode, in_sleep) in [
+                (true, true, true, Mode::Auto, false),
+                (true, true, true, Mode::Sleep, false),
+                (true, true, true, Mode::Sleep, true),
+                (true, false, false, Mode::Auto, false),
+                (false, true, false, Mode::Auto, false),
+                (false, false, true, Mode::Auto, false),
+                (false, false, false, Mode::Auto, false),
+            ] {
+                link.model_state.ionizer = ion_on;
+                link.model_state.uv = uv_on;
+                link.model_state.plasma.on = plasma_on;
+                link.model_state.plasma.in_sleep = in_sleep;
+                let status =
+                    panel.status_from_link(10, link, Settings { mode, ..settings }, &snapshot);
+                let f = status.functions;
+                assert_eq!(
+                    (f.ionizer, f.plasma, f.uv),
+                    (
+                        ionizer && ion_on,
+                        plasma && plasma_on && (mode != Mode::Sleep || in_sleep),
+                        uv && uv_on
+                    ),
+                    "controller {model:?}, panel {:?}, {mode:?}",
+                    board.model,
+                );
+            }
+        }
+    }
 }

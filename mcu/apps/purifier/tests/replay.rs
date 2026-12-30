@@ -105,7 +105,7 @@ fn frame(a: &mut ReplayUnit, now: u64, pm: u16, index: u16, flag: u16) {
 }
 #[test]
 fn factory_reset_only_preserves_power_on_a_running_elite() {
-    for model in [Meb1, Mb5, Vb4, Za1] {
+    for model in Model::ALL {
         for power in [false, true] {
             let mut app = purifier::Appliance::new(model, Default::default(), 0);
             app.restore(Some(Settings {
@@ -262,7 +262,7 @@ fn every_pair_of_pro_bands_uses_the_worse_reading() {
 }
 #[test]
 fn no_start_before_storage_and_no_zero_as_pwm() {
-    for m in [Meb1, Mb5, Vb4, Za1] {
+    for m in Model::ALL {
         let mut a = ReplayUnit::new(m, Default::default(), 0);
         a.controller_mut()
             .apply(purifier_core::Request::SetPower(true))
@@ -275,13 +275,17 @@ fn no_start_before_storage_and_no_zero_as_pwm() {
 
 #[test]
 fn filter_identity_never_limits_motor_demand() {
-    for model in [Mb5, Vb4] {
+    for model in Model::ALL {
         for (mode, level) in [
             (Mode::Auto, 1),
             (Mode::Manual, 3),
             (Mode::Favorite, 1),
             (Mode::Sleep, 1),
         ] {
+            if mode == Mode::Manual && model == Za1 {
+                // The Smartmi panel and radio offer no Manual speed levels.
+                continue;
+            }
             let mut absent = unit(model, mode, 10, level);
             let mut tagged = unit(model, mode, 10, level);
             assert!(!tagged.tag_read([1; 7], 0));
@@ -302,7 +306,7 @@ fn filter_identity_never_limits_motor_demand() {
                 if tick >= 68 {
                     let rpm = actual.unwrap().get();
                     if mode == Mode::Sleep {
-                        assert_eq!(rpm, product(model).speeds.sleep_rpm);
+                        assert_eq!(rpm, product(model).speeds.sleep_rpm, "{model:?}");
                     } else {
                         assert!(rpm > 600, "{model:?} {mode:?} at {ms} ms");
                     }
@@ -352,38 +356,37 @@ fn four_switches_off_at_an_open_door_and_stays_off() {
 }
 
 #[test]
-fn an_update_request_may_have_a_word() {
-    for (m, line, taken) in [
-        (Vb4, b"down update_fw auto\r".as_slice(), true),
-        (Vb4, b"down update_fw force\r", true),
-        (Vb4, b"down update_fw\r", true),
-        (Vb4, b"down update_fw now\r", false),
-        (Vb4, b"down update_fw auto force\r", false),
-        (Mb5, b"down update_fw auto\r", true),
-        (Za1, b"down update_fw force\r", true),
-        (Za1, b"down update_fw now\r", false),
-        (Meb1, b"down update_fw\r", true),
-        (Meb1, b"down update_fw auto\r", true),
-    ] {
-        let mut a = unit(m, Mode::Auto, 0, 1);
-        let mut out = [0; LINE_OUT];
-        for now in 0..200 {
-            let settings = a.settings();
-            let Some(sent) =
-                a.link_mut()
-                    .poll_tx(now * 100, settings, Snapshot::default(), &mut out)
-            else {
-                continue;
-            };
-            let answer = if sent == b"get_down\r" { line } else { b"ok\r" };
-            a.receive(now * 100 + 1, answer);
+fn only_the_bare_update_request_is_common_to_all_radio_dialects() {
+    for m in Model::ALL {
+        // The v17 dialect accepts only the bare verb.
+        let worded = m != Mb3;
+        for (line, taken) in [
+            (b"down update_fw auto\r".as_slice(), worded),
+            (b"down update_fw force\r", worded),
+            (b"down update_fw\r", true),
+            (b"down update_fw now\r", false),
+            (b"down update_fw auto force\r", false),
+        ] {
+            let mut a = unit(m, Mode::Auto, 0, 1);
+            let mut out = [0; LINE_OUT];
+            for now in 0..200 {
+                let settings = a.settings();
+                let Some(sent) =
+                    a.link_mut()
+                        .poll_tx(now * 100, settings, Snapshot::default(), &mut out)
+                else {
+                    continue;
+                };
+                let answer = if sent == b"get_down\r" { line } else { b"ok\r" };
+                a.receive(now * 100 + 1, answer);
+            }
+            assert_eq!(
+                a.link().update_hold(),
+                taken,
+                "{m:?} {}",
+                String::from_utf8_lossy(line)
+            );
         }
-        assert_eq!(
-            a.link().update_hold(),
-            taken,
-            "{}",
-            String::from_utf8_lossy(line)
-        );
     }
 }
 
@@ -410,8 +413,8 @@ fn ext(a: &mut ReplayUnit, now: u64, snap: Snapshot, piid: u16) -> String {
 }
 
 #[test]
-fn every_board_tells_what_its_particle_sensor_sends() {
-    for model in [Meb1, Mb5, Vb4, Za1] {
+fn every_oled_profile_reports_the_installed_particle_sensor() {
+    for model in Model::ALL {
         let mut a = unit(model, Mode::Auto, 0, 1);
         let snap = a.step(0, 0, 0).snapshot;
         assert_eq!(ext(&mut a, 1000, snap, 14), "-4004");
@@ -435,7 +438,7 @@ fn every_board_tells_what_its_particle_sensor_sends() {
 
 #[test]
 fn particle_uart_error_cannot_complete_a_frame_across_the_gap() {
-    for model in [Meb1, Mb5, Vb4, Za1] {
+    for model in Model::ALL {
         let mut a = unit(model, Mode::Auto, 0, 1);
         a.step(0, 0, 0);
         // Start after wake-up, while the power schedule expects fresh data.
@@ -474,8 +477,8 @@ fn particle_uart_error_cannot_complete_a_frame_across_the_gap() {
 }
 
 #[test]
-fn sleeping_sensor_keeps_the_radio_value_but_never_renews_the_auto_index() {
-    for model in [Meb1, Mb5, Vb4, Za1] {
+fn power_off_does_not_extend_the_auto_index_or_raw_word_lifetime() {
+    for model in Model::ALL {
         let mut a = unit(model, Mode::Auto, 0, 1);
         a.controller_mut()
             .apply(purifier_core::Request::SetPower(false))
@@ -494,8 +497,8 @@ fn sleeping_sensor_keeps_the_radio_value_but_never_renews_the_auto_index() {
 }
 
 #[test]
-fn secondary_mass_requires_a_fresh_frame_even_when_the_radio_keeps_the_last_value() {
-    for model in [Meb1, Mb5, Vb4, Za1] {
+fn displayed_pm10_requires_a_fresh_frame_of_the_right_kind() {
+    for model in Model::ALL {
         let mut a = unit(model, Mode::Auto, 0, 1);
         a.controller_mut()
             .apply(purifier_core::Request::SetPower(false))
@@ -516,22 +519,38 @@ fn secondary_mass_requires_a_fresh_frame_even_when_the_radio_keeps_the_last_valu
     }
 }
 
+// Expected initial standby cutoff and first frame deadline when powered on.
+// The continuous sensor has no standby cutoff or wake-up grace period.
+fn particle_timing_ms(model: Model) -> (Option<u64>, u64) {
+    match model {
+        Mb3 => (None, 5_000),
+        Meb1 => (Some(0), 14_000),
+        Za1 => (Some(2_000), 14_000),
+        Mb5 | Vb4 => (Some(4_500), 14_000),
+    }
+}
+
 #[test]
-fn only_the_oem_fine_reading_and_identity_stay_while_asleep() {
-    for model in [Mb5, Vb4] {
+fn standby_keeps_sensor_identity_and_holds_only_pm25_when_frames_are_not_due() {
+    for model in Model::ALL {
         let mut a = unit(model, Mode::Auto, 0, 1);
         a.controller_mut()
             .apply(purifier_core::Request::SetPower(false))
             .unwrap();
         frame(&mut a, 0, 20, 8, 0);
-        for s in 0..60 {
-            let d = a.step(s * 1000, 0, 0);
+        let (cutoff, _) = particle_timing_ms(model);
+        let early = [0, 1000, 1999, 2000, 3000, 4000, 4499, 4500, 4999];
+        for ms in early.into_iter().chain((5000..60_000).step_by(1000)) {
+            let d = a.step(ms, 0, 0);
             let p = d.snapshot.particles;
+            let sensor_on = cutoff.is_none_or(|at| ms < at);
+            let fine = (ms < 5000 || !sensor_on).then_some(20);
             assert_eq!(
                 (d.snapshot.pm25, p.pm10, p.kind),
-                (Some(20), (s < 5).then_some(80), Some(0x44))
+                (fine, (ms < 5000).then_some(80), Some(0x44)),
+                "{model:?} at {ms} ms"
             );
-            assert_eq!(d.outputs.sensor, s < 5, "{model:?} at {s} s");
+            assert_eq!(d.outputs.sensor, sensor_on, "{model:?} at {ms} ms");
         }
     }
 }
@@ -568,12 +587,19 @@ fn a_written_curve_drives_every_board() {
 }
 
 #[test]
-fn an_opening_shorter_than_two_control_passes_still_switches_off() {
-    for model in [Mb5, Vb4, Meb1, Za1] {
+fn short_openings_inhibit_drive_and_only_edge_latched_contacts_cancel_power() {
+    for model in Model::ALL {
         let mut unit = unit(model, Mode::Auto, 0, 1);
         unit.step(0, 0, 0);
-        unit.step(1000, if matches!(model, Mb5 | Vb4) { 2 } else { 1 }, 200);
+        let open = unit.step(1000, if matches!(model, Mb5 | Vb4) { 2 } else { 1 }, 200);
+        assert!(open.speed.is_none(), "{model:?}");
         let closed = unit.step(1005, 0, 200);
+        // The 3H interlock cuts drive immediately. Its motor supervisor
+        // requires a sustained 250 ms opening to withdraw the power request.
+        if model == Mb3 {
+            assert!(unit.settings().power);
+            continue;
+        }
         assert!(
             !unit.settings().power,
             "{model:?}: short opening was forgotten"
@@ -589,20 +615,26 @@ fn an_opening_shorter_than_two_control_passes_still_switches_off() {
 }
 
 #[test]
-fn the_last_report_during_warmup_cannot_extend_the_frame_deadline() {
-    for model in [Meb1, Mb5, Vb4, Za1] {
+fn the_radio_hold_ends_at_the_first_frame_deadline() {
+    for model in Model::ALL {
         let mut a = unit(model, Mode::Auto, 0, 1);
         frame(&mut a, 0, 20, 8, 1);
         assert_eq!(a.control(0, 0, Feedback::default()).snapshot.pm25, Some(20));
-        let held = a.control(13_999, 0, Feedback::default()).snapshot;
+        // Continuous acquisition expires with the frame. A switched sensor
+        // may hold the fine reading for the radio during its 14 s wake-up.
+        let (_, deadline) = particle_timing_ms(model);
+        let held = a.control(deadline - 1, 0, Feedback::default()).snapshot;
         assert_eq!(held.pm25, Some(20), "{model:?}");
         assert!(!held.pm_fault);
-        let expired = a.control(14_000, 0, Feedback::default()).snapshot;
+        let expired = a.control(deadline, 0, Feedback::default()).snapshot;
         assert_eq!(expired.pm25, None, "{model:?}");
         assert!(expired.pm_fault, "{model:?}");
         // H43 preserves a measured zero on every wire profile.
-        a.particle_batch(14_001, &encode(Reading::from_words(Kind::H43, [0; 13])));
-        let zero = a.control(14_001, 0, Feedback::default()).snapshot;
+        a.particle_batch(
+            deadline + 1,
+            &encode(Reading::from_words(Kind::H43, [0; 13])),
+        );
+        let zero = a.control(deadline + 1, 0, Feedback::default()).snapshot;
         assert_eq!(zero.pm25, Some(0), "{model:?}");
         assert!(!zero.pm_fault);
     }

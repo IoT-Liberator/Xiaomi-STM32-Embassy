@@ -71,7 +71,13 @@ impl<B: Machine> MiioLink for Sim<B> {
             if let Some(log) = &mut self.log {
                 log.poll(&self.b.mcu().mem);
             }
-            assert_eq!(stop, Stop::Reached, "{} stopped at {}", self.id, self.b.describe_pc());
+            assert_eq!(
+                stop,
+                Stop::Reached,
+                "{} stopped at {}",
+                self.id,
+                self.b.describe_pc()
+            );
         }
         nothing_unmodelled(&self.b.mcu().sys);
     }
@@ -122,7 +128,10 @@ impl<B: Machine> Sim<B> {
                 return Ok(t);
             }
         }
-        Err(format!("clock {} Hz, expected {hz} within {max_ms} ms", self.clock()))
+        Err(format!(
+            "clock {} Hz, expected {hz} within {max_ms} ms",
+            self.clock()
+        ))
     }
     /// Every line since `since`, joined by CR.
     pub fn host_text(&mut self, since: u64) -> String {

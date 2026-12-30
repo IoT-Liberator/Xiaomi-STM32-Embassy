@@ -79,7 +79,10 @@ The two storage codecs supply different restore inputs. The
 [image adapter](../mcu/apps/purifier/src/storage/settings.rs) merges typed
 settings with `Controller::restore_untouched`. The [record adapter](../mcu/apps/purifier/src/runtime/segments/settings.rs)
 checks the same field ownership before applying validated numeric values
-and synchronizing the confirmed report state. The [restore tests](../mcu/apps/purifier/tests/segmented/restore.rs)
+and synchronizing the confirmed report state. The [board storage profile](../mcu/crates/profiles/src/storage.rs)
+selects the byte layout independently of the radio address map.
+[Decoded preferences](../mcu/apps/purifier/src/numeric/preferences.rs)
+reach the same validation through either input. The [restore tests](../mcu/apps/purifier/tests/segmented/restore.rs)
 check that every value in the supported records passes numeric validation.
 
 The [image codec](../mcu/crates/purifier-storage/src/layout/settings.rs)
@@ -106,6 +109,23 @@ also works when the application cannot finish the pass.
 | Drive and latch | [Motor supervisor](../mcu/crates/purifier-core/src/motor.rs) | The [board driver](DRIVERS_DOOR_FAN.md) converts the permitted RPM to timer ticks. Contact and deadline protection can revoke drive. |
 | Filter identity and wear | [Filter accounting](../mcu/apps/purifier/src/filter/mod.rs) and [shared counter](../mcu/crates/purifier-core/src/filter.rs) | A matching tag keeps the higher count unless an explicit adjustment targets the current tag. The [record codec](../mcu/crates/purifier-storage/src/segmented/filter.rs) stores wear independently on boards without a reader. |
 | Presentation | [Panel coordinator](../mcu/apps/purifier/src/ui/panel.rs) or [segment state](../mcu/apps/purifier/src/numeric.rs) | Transfers consume the latest picture. Slow displays cannot own gesture timing. |
+
+### What can vary independently?
+
+- [Clock rates](../mcu/boards/purifier-boards/src/clocks/timing.rs) describe the
+  processor and peripheral buses. The [motor](../mcu/crates/profiles/src/motor.rs)
+  supplies electrical limits and the timer conversion. Auto compares speeds
+  in RPM even when a timer can only produce a whole number of pulses per second.
+- [Service 91](MIIO_EXTENSIONS.md) reports nominal target and ramp RPM at
+  `91:30` without a binding. During cooperation, `91:56` explains which source
+  requested ventilation before ramping. Neither field measures rotor speed.
+- The [installed image](../mcu/boards/purifier-boards/src/boot/identity.rs) supplies
+  length and CRC for `91:4`. The [running program](../mcu/crates/link-service/src/firmware_version.rs)
+  supplies `91:5`. Changing the retained fault store cannot select a loader,
+  change the application version or move the vectors.
+- [Fitted sensors](../mcu/crates/purifier-models/src/sensors.rs) determine which
+  buses to probe. A validated particle frame determines available readings.
+  Changing the displayed artwork cannot enable a treatment output.
 
 ## Two ways to visit the hardware
 
@@ -152,12 +172,12 @@ A stop or inhibit always takes precedence.
 
 | Board | Auto demand | Flash of 56,316 B | Static RAM | Stack written / untouched | Drive cutoff | GET values |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 3C mb4 | Reuse | 55,584 B | 228 B | 7,560 / 404 B | 1,432 µs | 32/32 |
-| 3C mb4 | Recompute | 55,496 B | 228 B | 7,560 / 404 B¹ | 83 µs | 0/32 |
-| 3C mb4a | Reuse | 55,576 B | 228 B | 7,560 / 404 B | 1,378 µs | 32/32 |
-| 3C mb4a | Recompute | 55,488 B | 228 B | 7,560 / 404 B¹ | 65 µs | 0/32 |
-| 4 Lite rmb1 | Reuse | 55,672 B | 228 B | 7,488 / 476 B | 1,382 µs | 32/32 |
-| 4 Lite rmb1 | Recompute | 55,584 B | 228 B | 7,488 / 476 B¹ | 103 µs | 0/32 |
+| 3C mb4 | Reuse | 55,496 B | 228 B | 7,560 / 404 B | 1,407 µs | 32/32 |
+| 3C mb4 | Recompute | 55,448 B | 228 B | 7,560 / 404 B¹ | 107 µs | 0/32 |
+| 3C mb4a | Reuse | 55,488 B | 228 B | 7,560 / 404 B | 1,378 µs | 32/32 |
+| 3C mb4a | Recompute | 55,440 B | 228 B | 7,560 / 404 B¹ | 61 µs | 0/32 |
+| 4 Lite rmb1 | Reuse | 55,644 B | 228 B | 7,504 / 460 B | 1,383 µs | 32/32 |
+| 4 Lite rmb1 | Recompute | 55,596 B | 228 B | 7,504 / 460 B¹ | 58 µs | 0/32 |
 
 ¹ [Capacity under load](../sim/cortexsim/tests/segmented/air.rs) fills all
 three source slots and exercises curve writes, range discovery, a 32-property
@@ -167,7 +187,8 @@ The successful runs checked all 48 vector words and the motor latch.
 
 The separate [UART flood test](../sim/cortexsim/tests/segmented/motor.rs)
 injects particles every 40 ms, queues a 32-property GET and opens the guard
-for 2 ms. Recomputing saved 88 flash bytes but the receiver restarted and
+for 2 ms. The normal builds returned all 32 values in 60 ms.
+Recomputing saved 48 flash bytes per board but the receiver restarted and
 lost the GET. The shorter cutoff times therefore reflect different completed
 work. Each time measures one simulated opening to drive cutoff. Rotor coast,
 worst-case interrupt nesting and physical timing require separate evidence.
@@ -175,7 +196,7 @@ Stack paint shows the deepest observed write. Recheck it on each linked image.
 
 ### Reproduce the comparison
 
-Use two source copies of `7ce142d5623b91180a87847b6a9f2deae21e31d9`
+Use two source copies of `bd1fea39cfd57656cfb0d061dd00c937e2988db3`
 outside a Git checkout. Apply the single invalidation above in the second
 copy. In each, run from `mcu/` with the locked dependencies. The release
 profile uses size optimization, fat LTO, one codegen unit and overflow
@@ -189,9 +210,8 @@ for board in mb4 mb4a rmb1; do
 done
 ```
 
-In the same shell, select the three transfers and use the test harness
-at `e3f7013bae4fe865555aa4302dc05dc6b281b4c4` for both runs. Set
-`HARNESS_ROOT` to that checkout's absolute path. Its [flood test](../sim/cortexsim/tests/segmented/motor.rs)
+Use the test harness from the unmodified copy for both runs. Set
+`HARNESS_ROOT` to that copy's absolute path. Its [flood test](../sim/cortexsim/tests/segmented/motor.rs)
 requires all 32 GET values in addition to the contact cutoff.
 
 ```sh

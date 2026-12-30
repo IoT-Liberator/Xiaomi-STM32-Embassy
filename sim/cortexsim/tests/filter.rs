@@ -8,15 +8,20 @@ mod filter_tag;
 #[path = "filter/wear.rs"]
 mod wear;
 
+mod checkpoints {
+    crate::scenarios! { [mb3, meb1, mb5, vb4, za1] {
+        checkpoint::scheduled_filter_checkpoint_adopts_greater_same_tag_use,
+        checkpoint::explicit_filter_commands_can_lower_same_tag_use,
+        checkpoint::explicit_filter_reduction_survives_reader_reset,
+        checkpoint::reader_loss_requires_a_new_read_for_write_access,
+        checkpoint::opening_after_the_filter_info_read_cancels_the_write,
+        checkpoint::opening_during_the_filter_use_read_cancels_the_write,
+    } }
+}
+
 crate::scenarios! { [mb3] {
-    checkpoint::scheduled_filter_checkpoint_adopts_greater_same_tag_use,
-    checkpoint::explicit_filter_commands_can_lower_same_tag_use,
-    checkpoint::explicit_filter_reduction_survives_reader_reset,
-    checkpoint::opening_after_the_filter_info_read_cancels_the_write,
-    checkpoint::opening_during_the_filter_use_read_cancels_the_write,
     filter_tag::closing_the_door_recovers_a_silent_reader,
     filter_tag::slot_reader_recovers_without_a_door_edge,
-    filter_tag::slot_reader_loss_requires_a_new_read_for_write_access,
     wear::stored_filter_values_are_reported,
     wear::an_erased_counter_takes_its_first_value_from_the_tag,
     wear::an_erased_counter_without_a_tag_still_counts_machine_runtime,
@@ -34,11 +39,6 @@ crate::scenarios! { [mb3] {
 } }
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
-    checkpoint::scheduled_filter_checkpoint_adopts_greater_same_tag_use,
-    checkpoint::explicit_filter_commands_can_lower_same_tag_use,
-    checkpoint::explicit_filter_reduction_survives_reader_reset,
-    checkpoint::opening_after_the_filter_info_read_cancels_the_write,
-    checkpoint::opening_during_the_filter_use_read_cancels_the_write,
     filter_tag::describes_its_filter,
     filter_tag::favorite_speed_does_not_depend_on_the_reader,
     filter_tag::tag_authentication_changes_accounting_not_motor_speed,

@@ -6,37 +6,19 @@
     missing_docs
 )]
 
+#[path = "../fixtures/online.rs"]
+mod online;
+use online::status as st;
+use purifier_profiles::wire::{MB3, ZA1};
 use purifier_ui::keys::{Controls, Effect, Input, Key};
-use purifier_ui::screens::{BrightnessView, Functions, ModeView};
-use purifier_ui::{ConfirmAction, HoldAction, NetUi, Note, Overlay, Status, Ui};
+use purifier_ui::screens::{BrightnessView, ModeView};
+use purifier_ui::{ConfirmAction, HoldAction, Note, Overlay, Profile, Status, Ui};
 
 /// Start of every scene: after the boot logo, panel awake.
 const T0: u64 = 20_000;
 
-fn st() -> Status {
-    Status {
-        powered: true,
-        mode: ModeView::Auto,
-        pm25: Some(12),
-        temp: Some(22),
-        temp_unit: purifier_ui::screens::TempUnit::Celsius,
-        rh: Some(45),
-        net: NetUi::Online,
-        child_lock: false,
-        door_open: false,
-        cover_open: false,
-        functions: Functions::default(),
-        secondary: None,
-        fault: None,
-        update: None,
-        brightness: BrightnessView::Bright,
-        sound: true,
-        matter: true,
-        original: false,
-        air: Default::default(),
-    }
-}
-
+/// These edge timings and Touch/Back chords belong to the 3H panel.
+/// The mask and serial input contracts are covered in product_keys.rs.
 struct Rig {
     panel: Controls,
     ui: Ui,
@@ -47,10 +29,10 @@ struct Rig {
 
 impl Rig {
     fn new(st: Status) -> Self {
-        let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
+        let mut ui = Ui::with_profile(Profile::for_product(&MB3));
         ui.input(T0);
         Self {
-            panel: Controls::new(&purifier_profiles::wire::MB3),
+            panel: Controls::new(&MB3),
             ui,
             st,
             now: T0,
@@ -503,7 +485,8 @@ fn touch_power_cutoff_is_three_seconds_on_release() {
 fn next_mode_preview_uses_the_renderers_profile() {
     let mut rig = Rig::new(st());
     rig.st.mode = ModeView::Sleep;
-    rig.ui = Ui::with_profile(purifier_ui::Profile::new(false, &purifier_ui::art::SMARTMI));
+    // Keep the touch input but use artwork and a cycle without Manual levels.
+    rig.ui = Ui::with_profile(Profile::for_product(&ZA1));
     rig.ui.input(T0);
     rig.hold(Key::Touch, 100);
     assert_eq!(rig.actions(), [Effect::NextMode]);
@@ -529,9 +512,9 @@ fn missing_transport_does_not_block_keys_or_duplicate_actions() {
         }
     }
     let mut panel = Ssd1327::new(Absent(0));
-    let mut input = Controls::new(&purifier_profiles::wire::MB3);
+    let mut input = Controls::new(&MB3);
     let mut screen = Screen::new();
-    let mut state = ProductPanel::new(&purifier_profiles::wire::MB3);
+    let mut state = ProductPanel::new(&MB3);
     let mut effects = Vec::new();
     let st = st();
     state.ui().input(T0);

@@ -216,6 +216,12 @@ outside the table for positive speeds and zero for a stopped motor.
 This is a volume estimate.
 These statistics have a separate cadence from the weighted counter.
 
+The [4, 4 Pro and Smartmi counters](../mcu/apps/purifier/src/outputs/account.rs)
+use 300 seconds switched on. At that boundary the volume estimate uses
+the drive applied in the current pass. Only a fresh local PM2.5 reading
+increments the sample count, including a measured zero. A reading held
+for the radio cannot enter the mean.
+
 The [panel reset](PANEL_INPUT.md) clears use and restarts the 300-second
 interval. MIIO `9:1` sets the lifetime in hours.
 A write to `9:2` sets used hours from zero through that lifetime, requires

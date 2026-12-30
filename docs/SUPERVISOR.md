@@ -141,8 +141,12 @@ before applying drive. All eight profiles restore it in `MotorLoop::start`
 before the first motor sample. A user can confirm a
 [fan restart](PANEL_INPUT.md) at the panel. On Elite, 4, 4 Pro and Smartmi,
 switching back on with the local power key also requests a clear.
-Host power commands preserve the latch. A clear still requires a qualified
-closed contact before the timer can start.
+Host power commands preserve the latch. On all OLED profiles the
+[request mailbox](../mcu/crates/purifier-runtime/src/motor.rs) requires an
+existing latch and closed contacts twice, when the panel acknowledges the
+fault and when the motor interrupt consumes that acknowledgement. An
+opening at the second check discards the request. The supervisor still
+requires qualified closure before the timer can start.
 
 A positive pulse count is evidence of edges, not adequate fan speed.
 The algorithm also needs continuing control passes and a working time

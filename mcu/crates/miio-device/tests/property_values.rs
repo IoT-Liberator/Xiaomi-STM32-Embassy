@@ -174,7 +174,6 @@ fn v17_stored_properties_keep_their_original_formats() {
     view.v17 = miio_device::V17Values {
         settings_loaded: true,
         filter_max_h: Some(3500),
-        tag_writable: true,
         filter_use_h: Some(12),
         speeds: Some([2150, 1900, 1600, 1300, 770, 390, 2150]),
         favorite_index: Some(15),

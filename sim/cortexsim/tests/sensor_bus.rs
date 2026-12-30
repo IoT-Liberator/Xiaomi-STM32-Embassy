@@ -4,7 +4,7 @@
 
 mod harness;
 
-use harness::unit::{MiioLink, Setup, Unit, both};
+use harness::unit::{both, MiioLink, Setup, Unit};
 
 /// A device that never lets go: the unit starts, says what is wrong, runs on, and leaves
 /// the stored settings alone, also when the line comes back.
@@ -78,7 +78,9 @@ fn no_delay_in_a_transfer_blocks_a_bus() {
             let faults: u32 = u.get(91, 3).parse().unwrap();
             (faults & 32 != 0).then(|| format!("settings not read, part {part}"))
         })).collect();
-        runs.into_iter().filter_map(|run| run.join().unwrap()).collect()
+        runs.into_iter()
+            .filter_map(|run| run.join().unwrap())
+            .collect()
     });
     assert!(lost.is_empty(), "lost: {lost:?}");
 }
@@ -92,7 +94,14 @@ fn a_blocked_bus_does_not_fail_the_start() {
         // The usual start first. SDA held for some clocks, for good, and a controller that
         // is stuck while the program starts. The last one is blocked for good while the unit
         // runs, with a setting to write.
-        let runs = [("free", 0), ("some clocks", 7), ("for good", u32::MAX), ("stuck", 1), ("while it runs", 0)].map(|(name, clocks)| {
+        let runs = [
+            ("free", 0),
+            ("some clocks", 7),
+            ("for good", u32::MAX),
+            ("stuck", 1),
+            ("while it runs", 0),
+        ]
+        .map(|(name, clocks)| {
             scope.spawn(move || {
                 let mut u = Unit::fresh();
                 let buses = u.buses();
@@ -145,7 +154,10 @@ fn a_blocked_bus_does_not_fail_the_start() {
         println!("start: {results:?} (healthy mark in ms, longest work without a rest in us)");
         for (name, marked, busy) in results {
             let marked = marked.unwrap_or_else(|| panic!("{name}: no healthy mark"));
-            assert!(marked <= usual + 1000, "{name}: marked after {marked} ms, usually {usual}");
+            assert!(
+                marked <= usual + 1000,
+                "{name}: marked after {marked} ms, usually {usual}"
+            );
             assert!(busy < 75_000, "{name}: {busy} us without a rest");
         }
     });

@@ -43,13 +43,12 @@ pub use purifier_profiles::motor::Supply;
 pub use purifier_profiles::wire::product;
 
 /// What the originals allow without stored settings.
-fn outputs_allowed(model: Model, link: &mut HostLink) {
-    use model::Treatment;
-    let treatment = model::outputs(model).treatment;
-    link.model_state.ionizer = matches!(treatment, Treatment::Ionizer);
-    link.model_state.plasma.on = matches!(treatment, Treatment::PlasmaAndUv);
+fn outputs_allowed(link: &mut HostLink) {
+    let treatment = link.treatment();
+    link.model_state.ionizer = treatment.ionizer;
+    link.model_state.plasma.on = treatment.plasma;
     link.model_state.plasma.in_sleep = false;
-    link.model_state.uv = link.model_state.plasma.on;
+    link.model_state.uv = treatment.uv;
 }
 
 /// Fallback in the absence of a recognised settings image.
@@ -271,7 +270,7 @@ impl Appliance {
     pub fn enable_services(&mut self) {
         let model = self.io.model();
         let link = &mut self.io.link;
-        outputs_allowed(model, link);
+        outputs_allowed(link);
         link.air = Some(external_air::Sources::new());
         link.particles = Some(particle_diagnostics::Monitor::new(
             purifier_boards::particle_recovery_ms(model.hardware()),
@@ -342,7 +341,7 @@ impl Appliance {
             // Smartmi has no fan levels.
             let _ = self.ctl.apply(request);
         }
-        outputs_allowed(self.io.model(), &mut self.io.link);
+        outputs_allowed(&mut self.io.link);
         self.io.link.model_state.gestures = false;
     }
 

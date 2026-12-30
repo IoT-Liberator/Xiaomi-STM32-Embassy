@@ -44,8 +44,6 @@ crate::scenarios! { [meb1, mb5, vb4, za1] {
     contact_events::a_sustained_contact_is_reported_once_and_rearms_after_closing,
     operator_commands::invalid_favorite_in_a_batch_does_not_consume_the_following_setting,
     operator_commands::a_local_mode_tap_invalidates_an_earlier_settings_request,
-    operator_commands::a_conditional_start_consumes_its_generation_exactly_once,
-    operator_commands::a_conditional_command_cannot_arm_a_start_through_an_open_contact,
     operator_commands::an_ordinary_mode_request_supersedes_a_pending_curve_switch,
     operator_commands::out_of_range_favorites_never_reach_the_motor,
     host_commands::a_speed_burst_obeys_the_motor_change_interval,
@@ -57,6 +55,13 @@ crate::scenarios! { [meb1, mb5, vb4, za1] {
     start_and_link::runs_with_every_device_live,
     start_and_link::describes_its_program,
 } }
+
+mod conditional {
+    crate::scenarios! { [mb3, meb1, mb5, vb4, za1] {
+        operator_commands::a_conditional_start_consumes_its_generation_exactly_once,
+        operator_commands::a_conditional_command_cannot_arm_a_start_through_an_open_contact,
+    } }
+}
 
 mod manual {
     crate::scenarios! { [meb1, mb5, vb4] {

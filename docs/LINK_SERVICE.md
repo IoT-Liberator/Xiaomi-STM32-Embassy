@@ -150,7 +150,9 @@ The following rules apply to the five OLED profiles.
 
 ## Service 91
 
-A GET of `91:1` arms extension notifications and, on OLED profiles, panel commissioning.
+A GET reply containing `91:1` arms extension notifications and, on OLED
+profiles, panel commissioning. A probe that did not fit in the reply
+cannot open a session. Send the probe separately after reconnecting.
 The [segment profiles](MIIO_EXTENSIONS.md#segment-panel-profiles) append
 available extension fields to their numeric report plan. The probe leaves
 their ordinary polling delays unchanged. On OLED the MCU sends extension

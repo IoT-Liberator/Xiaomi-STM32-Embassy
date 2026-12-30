@@ -1,7 +1,7 @@
 //! Rows of model_expectations.md: the settings the unit keeps and the readings it gives to every
 //! host, original or ours.
 
-use crate::harness::unit::{MiioLink, Setup, Unit, both};
+use crate::harness::unit::{both, MiioLink, Setup, Unit};
 
 /// Use of the filter on its tag, whichever way the board holds its reader.
 trait Tagged {
@@ -9,7 +9,10 @@ trait Tagged {
 }
 impl Tagged for std::rc::Rc<std::cell::RefCell<cortexsim_purifier::devices::Clrc663>> {
     fn seconds(&self) -> u32 {
-        self.borrow().tag.as_ref().map_or(0, |t| u32::from_le_bytes(t.pages[8]))
+        self.borrow()
+            .tag
+            .as_ref()
+            .map_or(0, |t| u32::from_le_bytes(t.pages[8]))
     }
 }
 impl<T: Tagged> Tagged for Option<T> {
@@ -26,7 +29,14 @@ pub fn settings() -> bool {
     let mut u = Unit::new(Setup::default());
     u.on();
     let i = u.ids();
-    u.keeps(i.mode, "1") && u.keeps(i.mode, "2") && u.keeps(i.favorite, "5") && u.keeps(i.lock, "true") && u.keeps(i.lock, "false") && u.keeps(i.sound, "false") && u.keeps(i.light, "1") && u.keeps(i.power, "false")
+    u.keeps(i.mode, "1")
+        && u.keeps(i.mode, "2")
+        && u.keeps(i.favorite, "5")
+        && u.keeps(i.lock, "true")
+        && u.keeps(i.lock, "false")
+        && u.keeps(i.sound, "false")
+        && u.keeps(i.light, "1")
+        && u.keeps(i.power, "false")
 }
 
 /// PM2.5, temperature, humidity.
@@ -34,7 +44,9 @@ pub fn particles_and_climate() -> bool {
     let mut u = Unit::new(Setup::default());
     u.on();
     let i = u.ids();
-    u.number(i.pm25) == Some(60.0) && u.number(i.temperature).is_some() && u.number(i.humidity).is_some()
+    u.number(i.pm25) == Some(60.0)
+        && u.number(i.temperature).is_some()
+        && u.number(i.humidity).is_some()
 }
 
 /// Motor speed.
@@ -69,7 +81,10 @@ pub fn used_filter_hours() -> bool {
         }
         // It is on the tag, in seconds, and the seconds since may be too.
         let tag = both!(u, b => tag_use(&b.rfid));
-        assert!(tag >= h * 3600 && tag < h * 3600 + 60, "{h} h: the tag has {tag} s");
+        assert!(
+            tag >= h * 3600 && tag < h * 3600 + 60,
+            "{h} h: the tag has {tag} s"
+        );
     }
     true
 }
@@ -82,7 +97,9 @@ pub fn cleaned_air_and_mean_pm25() -> bool {
     let before = u.get(air.0, air.1);
     u.run(310_000);
     let after = u.get(air.0, air.1);
-    let ran = after.parse::<i64>().is_ok_and(|a| a > before.parse::<i64>().unwrap_or(-1));
+    let ran = after
+        .parse::<i64>()
+        .is_ok_and(|a| a > before.parse::<i64>().unwrap_or(-1));
     u.run(300_000);
     let mean = u.number(mean);
     // The simulated memory starts empty, at -1: the first sample is lost.

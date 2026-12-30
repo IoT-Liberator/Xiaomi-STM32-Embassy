@@ -283,7 +283,7 @@ fn reprobe_in_the_poll_that_loses_the_peer_cannot_revive_a_session() {
         assert_eq!(poll, Some(&b"get_down\r"[..]), "{profile:?}");
         r.now += miio_device::PEER_LOST_MS;
         r.app.receive(r.now, b"down get_properties 91 1\r");
-        assert!(r.app.link().extended());
+        assert!(!r.app.link().extended());
         assert!(!r.sources().enabled(), "{profile:?}");
         assert!(matches!(
             r.app.link_mut().take_qr(),
@@ -294,6 +294,8 @@ fn reprobe_in_the_poll_that_loses_the_peer_cannot_revive_a_session() {
             r.app.link_mut().poll_tx(r.now, settings, r.snap, &mut out),
             Some(&b"result 91 1 0 1\r"[..])
         );
+        assert!(r.app.link().extended());
+        assert!(!r.sources().enabled(), "{profile:?}");
         r.app.receive(r.now, b"ok\r");
         assert_eq!(r.read(58)[8..10], [0, 0]);
         r.write(53, 1, &[0], -4006);

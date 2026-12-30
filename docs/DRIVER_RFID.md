@@ -52,12 +52,12 @@ seconds. It asks the reader to turn the field off after each scan.
 
 The filter's protected fields require successful tag authentication. A
 selected tag can supply a UID even when these fields are unavailable.
-The [control task](../mcu/apps/purifier/src/runtime/control.rs) uses
-`observed()` for GET replies. A partial read can still expose the UID and
-any available product data. To authorise a `9:2` write, `latest()` also
-requires the use counter from page 8. Opening the door invalidates both
-views and any pending scan, even if the contact closes before the next
-host message. Losing the selection also clears both views.
+The [reader task](../mcu/apps/purifier/src/storage/tag_task.rs) supplies
+`observation(app)` to the [control task](../mcu/apps/purifier/src/runtime/control.rs).
+A partial read can expose the UID and available product data. A use write
+also requires a valid page 8 for the UID held by the account. Opening the
+door invalidates the selection and pending scan, even if the contact closes
+before the next host message.
 
 After reading the use page, the reader checks the scan generation, the
 interrupt's pending opening and the supervisor's contact mailbox before
@@ -105,9 +105,14 @@ The application accepts a tag after authentication and a successful page 8 read.
 filter diagnostics and wear accounting only. Motor speed is independent of it. The
 [tag rules](../mcu/apps/purifier/src/filter/tag.rs) are the same on the four boards:
 
-- It is read at the start and after a door or the lid closes. Ten failed
-  scans, 100 ms apart, make the filter count as missing: no filter life, and
-  on 4 and 4 Pro fault 4 on `2:2`. The search goes on every five seconds.
+- The reader scans at startup and after a door or lid closes. During
+  discovery, ten failures 100 ms apart mark an unknown filter as missing.
+  Filter life is then unavailable. The 4 and 4 Pro also report fault 4 on
+  `2:2`. Discovery continues every five seconds.
+- Losing the reader during a periodic scan preserves the last known
+  account. The next successful scan must verify the wear counter before
+  the radio may adjust or reset it. Until then the SET domain and write
+  both return `-4004` on these four boards.
 - Page 8 holds use in weighted seconds. It seeds the account after a cold
   start or a change of UID. A door opening revokes write permission and
   retains the last UID and count for comparison on the next selection.

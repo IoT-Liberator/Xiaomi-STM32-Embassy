@@ -1,6 +1,6 @@
 //! Rows of model_expectations.md: what a key does, sounds and reports.
 
-use crate::harness::unit::{MiioLink, Transfer, Setup, Slot, Unit};
+use crate::harness::unit::{MiioLink, Setup, Slot, Transfer, Unit};
 
 impl Unit {
     /// The power key, or the button of the 3H, goes down or up.
@@ -57,7 +57,11 @@ pub fn two_keys_held() -> bool {
     for ms in [before_pairing, short] {
         let lines = u.hold_pair(ms);
         assert!(!sent(&lines, "restore"), "restore after {ms} ms");
-        assert_eq!(sent(&lines, "event_occured 91 1"), ms == short, "{ms} ms: {lines:?}");
+        assert_eq!(
+            sent(&lines, "event_occured 91 1"),
+            ms == short,
+            "{ms} ms: {lines:?}"
+        );
     }
     assert_eq!(u.get(sound.0, sound.1), "false");
     u.run(3000);

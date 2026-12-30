@@ -22,9 +22,17 @@ fn closing_a_contact_cannot_restart_a_hung_unit() {
     for elapsed in 1..=110 {
         u.run(10);
         let b = u.transfer();
-        assert_eq!(b.fan.borrow().run_episodes, runs, "{id}: restarted within {} ms", elapsed * 10);
+        assert_eq!(
+            b.fan.borrow().run_episodes,
+            runs,
+            "{id}: restarted within {} ms",
+            elapsed * 10
+        );
         for &(port, pin) in charge {
-            assert!(!b.mcu.sys.p.f4.level(port, pin), "{id}: air treatment resumed");
+            assert!(
+                !b.mcu.sys.p.f4.level(port, pin),
+                "{id}: air treatment resumed"
+            );
         }
     }
     assert_eq!(u.resets(), 0, "{id}: reset before the watchdog");
@@ -68,7 +76,10 @@ fn masked_interrupts_leave_only_the_gate_to_stop_the_clock() {
     assert_eq!(read(fan + 8) & 0x77, trigger, "fan timer is not gated");
     assert_eq!(read(deadline) & 9, 9);
     assert_eq!(read(deadline + 4) & 0x70, 0x10);
-    assert_eq!(read(deadline + 0x28), if u.id == "za1" { 1199 } else { 719 });
+    assert_eq!(
+        read(deadline + 0x28),
+        if u.id == "za1" { 1199 } else { 719 }
+    );
     assert_eq!(read(deadline + 0x2c), 1999);
     assert_eq!(read(deadline + 0x34), 499);
 
@@ -81,11 +92,18 @@ fn masked_interrupts_leave_only_the_gate_to_stop_the_clock() {
     assert_eq!(u.resets(), 0);
     assert_eq!(read(deadline) & 1, 0);
     assert_eq!(read(fan) & 1, 1, "software stopped the timer");
-    assert_ne!(read(fan + 0x20) & channel, 0, "software disabled the fan channel");
+    assert_ne!(
+        read(fan + 0x20) & channel,
+        0,
+        "software disabled the fan channel"
+    );
     let last = sys.take_watched_writes().last().expect("motor feed").0;
     let feed_us = sys.p.f4.clocks.borrow().ns(last) / 1000;
     let stop_us = u.transfer().fan.borrow().last_stop_us;
-    assert!((19_900..=20_100).contains(&(stop_us - feed_us)), "stop at {stop_us} us, last feed at {feed_us} us");
+    assert!(
+        (19_900..=20_100).contains(&(stop_us - feed_us)),
+        "stop at {stop_us} us, last feed at {feed_us} us"
+    );
 }
 
 #[test]
@@ -98,7 +116,12 @@ fn the_deadline_preempts_a_stalled_critical_section() {
     for line in 0..lines {
         let priorities = sys.p.probe_read(&sys, 0xE000_E400 + (line & !3), 4);
         let priority = priorities >> ((line % 4) * 8) & 0xFF;
-        assert_eq!(priority < 0x10, line == deadline, "{}: IRQ {line}, priority {priority:#x}", u.id);
+        assert_eq!(
+            priority < 0x10,
+            line == deadline,
+            "{}: IRQ {line}, priority {priority:#x}",
+            u.id
+        );
     }
     u.hang();
     u.transfer().mcu.cpu.regs.basepri = 0x10;

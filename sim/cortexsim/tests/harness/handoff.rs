@@ -24,7 +24,11 @@ impl SlotSim {
             self.b.mcu.load(&0xBF00u16.to_le_bytes(), a);
         }
         // ldr r0, [pc, #4]; blx r0; b .; literal: the reset entry.
-        for (a, h) in [(0x0800_0108u32, 0x4801u16), (0x0800_010A, 0x4780), (0x0800_010C, 0xE7FE)] {
+        for (a, h) in [
+            (0x0800_0108u32, 0x4801u16),
+            (0x0800_010A, 0x4780),
+            (0x0800_010C, 0xE7FE),
+        ] {
             self.b.mcu.load(&h.to_le_bytes(), a);
         }
         self.b.mcu.load(&vector.to_le_bytes(), 0x0800_0110);

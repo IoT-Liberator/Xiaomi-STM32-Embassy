@@ -68,6 +68,42 @@ impl Filter {
         assert_eq!(self.unit.get(siid, piid), hours.to_string());
     }
 
+    fn write_refusal(&self) -> i64 {
+        // V17 signals a non-writable property. The mapped dialect signals failure.
+        if self.unit.id == "mb3" {
+            -4002
+        } else {
+            -4004
+        }
+    }
+
+    fn has_reset_action(&self) -> bool {
+        matches!(self.unit.id, "mb5" | "vb4")
+    }
+
+    fn query_write_range(&mut self) -> String {
+        let (siid, piid) = self.unit.expected().set_filter_hours;
+        self.unit
+            .ask(&format!("down range_get 91 62 {siid} {piid} 1"))
+    }
+
+    fn expect_write_refused(&mut self, hours: &str) {
+        let (siid, piid) = self.unit.expected().set_filter_hours;
+        let range = self.query_write_range();
+        let write = self.unit.set(siid, piid, hours);
+        let reset = self.unit.ask("down action 4 1");
+        let refused = if self.has_reset_action() {
+            "result 4 1 -4004"
+        } else {
+            "result 4 1 -4003"
+        };
+        assert_eq!(
+            (range.trim(), write, reset.trim()),
+            ("result 91 62 -4004", self.write_refusal(), refused),
+            "an unreadable counter must not authorize SET or reset"
+        );
+    }
+
     fn wait_for_use_scan(&mut self, previous_reads: u64, budget_ms: u64) {
         let since = self.unit.now_ms();
         loop {
@@ -162,7 +198,7 @@ pub fn explicit_filter_commands_can_lower_same_tag_use() {
     filter.wait_for_use_scan(reads_before, 2500);
     filter.expect_explicit_use(12, reads_before, 0);
 
-    if matches!(filter.unit.id, "mb5" | "vb4") {
+    if filter.has_reset_action() {
         filter.seed_use(USED_SECONDS);
         let reads_before = filter.reads();
         let writes_before = filter.reader.borrow().tag.as_ref().unwrap().writes.len();
@@ -223,12 +259,7 @@ pub fn explicit_filter_reduction_survives_reader_reset() {
 
     filter.unit.door(true);
     filter.unit.run(300);
-    let denied = if filter.unit.id == "mb3" {
-        -4002
-    } else {
-        -4004
-    };
-    assert_eq!(filter.unit.set(siid, piid, "5"), denied);
+    assert_eq!(filter.unit.set(siid, piid, "5"), filter.write_refusal());
     let reads_before_close = filter.reads();
     filter.unit.door(false);
     filter.wait_for_use_scan(reads_before_close, 2500);
@@ -240,6 +271,75 @@ pub fn explicit_filter_reduction_survives_reader_reset() {
     assert_eq!(tag.uid(), uid);
     assert_eq!(tag.word(usize::from(USE_PAGE)), seconds);
     assert_eq!(tag.writes, [(USE_PAGE, seconds.to_le_bytes())]);
+}
+
+/// A lost reader revokes write access even if the same UID and hours are
+/// still visible. Restoring the bus alone does not refresh the observation.
+pub fn reader_loss_requires_a_new_read_for_write_access() {
+    let mut filter = Filter::start(0);
+    filter.stop_fan();
+    filter.unit.establish();
+    let (silent, refused) =
+        both!(filter.unit, b => interrupt_reader(&b.mcu.sys, filter.reader.clone()));
+    let (siid, piid) = filter.unit.expected().set_filter_hours;
+    // The V17 fixture uses its default lifetime. Mapped SET accepts up to 10,000 h.
+    let maximum = if filter.unit.id == "mb3" {
+        3500
+    } else {
+        10_000
+    };
+    let available = format!(r#"result 91 62 0 "1,{siid},{piid},1,0,{maximum},1,0""#);
+    assert_eq!(filter.query_write_range().trim(), available);
+    let reads = filter.reads();
+
+    silent.set(true);
+    assert_eq!(
+        filter.unit.set(siid, piid, "10"),
+        0,
+        "the current tag was readable"
+    );
+    filter.unit.run(2000);
+    assert!(refused.get() > 0);
+    filter.expect_write_refused("20");
+    filter.expect_hours(10);
+
+    silent.set(false);
+    filter.unit.run(2000);
+    filter.expect_write_refused("30");
+    filter.expect_hours(10);
+    assert_eq!(filter.reads(), reads, "unexpected read before closure");
+
+    filter.unit.door(true);
+    filter.unit.run(200);
+    filter.unit.door(false);
+    filter.wait_for_use_scan(reads, 2000);
+    assert_eq!(filter.query_write_range().trim(), available);
+    assert!(
+        filter
+            .reader
+            .borrow()
+            .tag
+            .as_ref()
+            .unwrap()
+            .writes
+            .is_empty(),
+        "closure replayed a write before the next request"
+    );
+    let reads = filter.reads();
+    assert_eq!(
+        filter.unit.set(siid, piid, "30"),
+        0,
+        "fresh read restores write access"
+    );
+    filter.expect_explicit_use(30, reads, 0);
+    // Elite exposes the counter on 4:3 but its 10:1 address is write-only.
+    let expected = if filter.unit.id == "meb1" {
+        "-4004"
+    } else {
+        "30"
+    };
+    assert_eq!(filter.unit.get(siid, piid), expected);
+    assert!(!filter.reader.borrow().field_on());
 }
 
 pub fn opening_after_the_filter_info_read_cancels_the_write() {
@@ -283,16 +383,14 @@ fn opening_during_filter_read_cancels_write(protected_reads: u64) {
         "the fixture missed the selected protected read"
     );
     assert!(filter.reader.borrow().field_on());
-    assert!(
-        filter
-            .reader
-            .borrow()
-            .tag
-            .as_ref()
-            .unwrap()
-            .writes
-            .is_empty()
-    );
+    assert!(filter
+        .reader
+        .borrow()
+        .tag
+        .as_ref()
+        .unwrap()
+        .writes
+        .is_empty());
     assert!(filter.unit.clock() > 0);
 
     filter.unit.door(true);

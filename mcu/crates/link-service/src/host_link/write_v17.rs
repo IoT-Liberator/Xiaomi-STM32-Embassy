@@ -129,7 +129,7 @@ impl HostLink {
         let WrittenValue::Int(value) = value else {
             return code::BAD_VALUE;
         };
-        let tag_writable = self.tag_writable;
+        let tag_writable = self.model_state.tag_writable;
         let Some(values) = self.eeprom_values.as_mut() else {
             return code::FAILED;
         };

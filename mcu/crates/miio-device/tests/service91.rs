@@ -445,3 +445,24 @@ fn pm10_is_reannounced_after_a_gap_or_sensor_swap_even_at_the_same_value() {
         assert_eq!(announced, expected, "header {kind:x}, PM10 {pm10:?}");
     }
 }
+
+#[test]
+fn the_probe_must_fit_in_the_get_reply_to_enable_extensions() {
+    let mut view = view();
+    view.service91.capabilities |= miio_device::range::CAPABILITY;
+    let mut device = common::device();
+    let now = ready(&mut device, &view) + POLL_MS;
+    let large = "91 30 ".repeat(16);
+    let partial = get(&mut device, &view, now, &format!("{large}91 1"));
+    assert!(partial.starts_with("result 91 30 0 "));
+    assert!(!partial.contains(" 91 1 0 1"));
+    assert!(!device.extended(), "the probe was omitted");
+    let poll = device.next_deadline_ms();
+    assert_eq!(pull(&mut device, poll, &view), "get_down\r");
+    device.push(poll, b"down range_get 91 62 91 21 1\r");
+    assert_eq!(pull(&mut device, poll, &view), "result 91 62 -4004\r");
+    device.push(poll, b"ok\r");
+    let next = device.next_deadline_ms();
+    assert_eq!(get(&mut device, &view, next, "91 1"), "result 91 1 0 1\r");
+    assert!(device.extended());
+}

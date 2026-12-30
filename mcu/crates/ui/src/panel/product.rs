@@ -8,7 +8,7 @@ use crate::{
 };
 use link_service::{CommissioningAnswer, HostLink, NetState, QrRequest, Snapshot};
 use purifier_core::{Mode, Settings};
-use purifier_profiles::{Hardware, wire::Product};
+use purifier_profiles::wire::Product;
 
 /// Logical panel state. Drawing and transfers run in the display task.
 pub struct ProductPanel<P = &'static Product> {
@@ -141,12 +141,11 @@ impl<P: crate::PanelProfile> ProductPanel<P> {
         let mut st = live_status(settings, snap, link, unit);
         st.original = link.is_original_host(now_ms);
         st.cover_open = link.model_state.grille_open;
+        let fitted = link.treatment();
         st.functions = Functions {
-            ionizer: matches!(self.keys.hardware(), Hardware::Mb5 | Hardware::Vb4)
-                && link.model_state.ionizer,
-            plasma: self.keys.hardware() == Hardware::Meb1
-                && link.model_state.plasma.runs(settings.mode == Mode::Sleep),
-            uv: self.keys.hardware() == Hardware::Meb1 && link.model_state.uv,
+            ionizer: fitted.ionizer && link.model_state.ionizer,
+            plasma: fitted.plasma && link.model_state.plasma.runs(settings.mode == Mode::Sleep),
+            uv: fitted.uv && link.model_state.uv,
         };
         match self.preview.take() {
             Some(Effect::PreviousMode) => ui.show(Overlay::Mode(st.mode), now_ms),

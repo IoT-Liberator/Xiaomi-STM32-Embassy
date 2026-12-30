@@ -160,11 +160,12 @@ fn every_model_offers_service_91() {
         let (mut link, mut ctl) = link_of(p);
         assert!(!link.extended());
         link.on_bytes(1, b"down get_properties 91 1 2 1 2 2\r", &mut ctl);
-        assert!(link.extended());
+        assert!(!link.extended());
         assert_eq!(
             pull(&mut link, &ctl, 1),
             b"result 91 1 0 1 2 1 0 false 2 2 0 0\r"
         );
+        assert!(link.extended());
     }
 }
 

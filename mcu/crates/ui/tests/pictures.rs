@@ -10,10 +10,11 @@ mod scene;
 
 use drv_ssd1327::{Brightness, Framebuffer};
 use proptest::prelude::*;
+use purifier_profiles::wire::{MB5, MEB1, VB4};
 use purifier_ui::ring::{Ring, STEPS, steps_for};
 use purifier_ui::screens::{ModeView, NetIcon};
 use purifier_ui::ui::{BOOT_MS, net_icon};
-use purifier_ui::{HoldAction, NetUi, Note, Overlay, Profile, SecondaryReading, Ui, art};
+use purifier_ui::{HoldAction, NetUi, Note, Overlay, Profile, SecondaryReading, Ui};
 use scene::{HOLDS, frame, same, st};
 
 /// Lit segments of the bar on the right.
@@ -25,101 +26,109 @@ fn lit(fb: &Framebuffer) -> usize {
 
 #[test]
 fn pm25_bar_has_hysteresis_of_three() {
-    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
-    let mut s = st();
-    for (pm, segments) in [
-        (Some(35), 1),
-        (Some(36), 2),
-        (Some(33), 2),
-        (Some(32), 1),
-        (Some(151), 4),
-        (Some(148), 4),
-        (Some(147), 3),
-        (None, 0),
-        (Some(147), 3),
-    ] {
-        s.pm25 = pm;
-        assert_eq!(lit(&frame(&mut ui, 1_000, &s).0), segments, "{pm:?}");
+    for profile in scene::profiles() {
+        let mut ui = Ui::with_profile(profile);
+        let mut s = st();
+        for (pm, segments) in [
+            (Some(35), 1),
+            (Some(36), 2),
+            (Some(33), 2),
+            (Some(32), 1),
+            (Some(151), 4),
+            (Some(148), 4),
+            (Some(147), 3),
+            (None, 0),
+            (Some(147), 3),
+        ] {
+            s.pm25 = pm;
+            assert_eq!(lit(&frame(&mut ui, 1_000, &s).0), segments, "{pm:?}");
+        }
     }
 }
 
 #[test]
 fn the_right_bar_follows_live_measurements_and_clears_its_label() {
-    let mut ui = Ui::with_profile(Profile::new(true, &art::FOUR_PRO));
-    let mut s = st();
-    let mut labels = Vec::new();
-    for (pm25, second, segments) in [
-        (Some(300), Some(SecondaryReading::Coarse(8)), 1),
-        (Some(300), Some(SecondaryReading::Pm10(39)), 2),
-        (None, Some(SecondaryReading::Pm10(80)), 3),
-        (Some(300), Some(SecondaryReading::Tvoc(0)), 1),
-        (Some(300), None, 4),
-        (None, None, 0),
-    ] {
-        (s.pm25, s.secondary) = (pm25, second);
-        let (fb, _) = frame(&mut ui, 1_000, &s);
-        let label: Vec<_> = (7..14)
-            .flat_map(|y| (96..127).map(move |x| (x, y)))
-            .map(|(x, y)| fb.get(x, y).unwrap())
-            .collect();
-        assert_eq!(lit(&fb), segments);
-        assert_eq!(label.iter().any(|&pixel| pixel != 0), second.is_some());
-        assert_eq!(fb.get(116, 60), Some(if segments == 0 { 0 } else { 15 }));
-        labels.push(label);
+    for profile in scene::profiles() {
+        let mut ui = Ui::with_profile(profile);
+        let mut s = st();
+        let mut labels = Vec::new();
+        for (pm25, second, segments) in [
+            (Some(300), Some(SecondaryReading::Coarse(8)), 1),
+            (Some(300), Some(SecondaryReading::Pm10(39)), 2),
+            (None, Some(SecondaryReading::Pm10(80)), 3),
+            (Some(300), Some(SecondaryReading::Tvoc(0)), 1),
+            (Some(300), None, 4),
+            (None, None, 0),
+        ] {
+            (s.pm25, s.secondary) = (pm25, second);
+            let (fb, _) = frame(&mut ui, 1_000, &s);
+            let label: Vec<_> = (7..14)
+                .flat_map(|y| (96..127).map(move |x| (x, y)))
+                .map(|(x, y)| fb.get(x, y).unwrap())
+                .collect();
+            assert_eq!(lit(&fb), segments);
+            assert_eq!(label.iter().any(|&pixel| pixel != 0), second.is_some());
+            assert_eq!(fb.get(116, 60), Some(if segments == 0 { 0 } else { 15 }));
+            labels.push(label);
+        }
+        assert_ne!(
+            labels[0], labels[1],
+            "coarse index and PM10 have different labels"
+        );
+        assert_eq!(
+            labels[1], labels[2],
+            "PM10 label stays when PM2.5 is missing"
+        );
+        assert_ne!(labels[1], labels[3], "TVOC keeps its separate label");
     }
-    assert_ne!(
-        labels[0], labels[1],
-        "coarse index and PM10 have different labels"
-    );
-    assert_eq!(
-        labels[1], labels[2],
-        "PM10 label stays when PM2.5 is missing"
-    );
-    assert_ne!(labels[1], labels[3], "TVOC keeps its separate label");
 }
 
 #[test]
 fn every_hold_has_a_picture_of_its_own() {
-    let mut seen: Vec<Vec<u8>> = Vec::new();
-    for action in HOLDS {
-        let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
-        ui.show(
-            Overlay::Hold {
-                action,
-                steps: 100,
-                countdown: Some(7),
-            },
-            0,
-        );
-        // The icon alone, without ring and name.
-        let fb = frame(&mut ui, 0, &st()).0;
-        let icon: Vec<u8> = (14..58)
-            .flat_map(|y| (38..128).map(move |x| (x, y)))
-            .map(|(x, y)| fb.get(x, y).unwrap())
-            .collect();
-        let power = matches!(action, HoldAction::PowerOff);
-        assert_eq!(seen.contains(&icon), power, "{action:?}");
-        seen.push(icon);
+    for profile in scene::profiles() {
+        let mut seen: Vec<Vec<u8>> = Vec::new();
+        for action in HOLDS {
+            let mut ui = Ui::with_profile(profile);
+            ui.show(
+                Overlay::Hold {
+                    action,
+                    steps: 100,
+                    countdown: Some(7),
+                },
+                0,
+            );
+            // The icon alone, without ring and name.
+            let fb = frame(&mut ui, 0, &st()).0;
+            let icon: Vec<u8> = (14..58)
+                .flat_map(|y| (38..128).map(move |x| (x, y)))
+                .map(|(x, y)| fb.get(x, y).unwrap())
+                .collect();
+            let power = matches!(action, HoldAction::PowerOff);
+            assert_eq!(seen.contains(&icon), power, "{action:?}");
+            seen.push(icon);
+        }
     }
 }
 
 #[test]
 fn an_open_cover_and_an_open_door_have_their_own_pictures() {
-    let shot = |art, door, cover| {
-        let mut ui = Ui::with_profile(Profile::new(true, art));
+    let shot = |product, door, cover| {
+        let mut ui = Ui::with_profile(Profile::for_product(product));
         let mut s = st();
         (s.door_open, s.cover_open) = (door, cover);
         frame(&mut ui, 0, &s)
     };
-    let door = shot(&art::FOUR_PRO, true, false);
-    let cover = shot(&art::FOUR_PRO, false, true);
-    assert_eq!((door.1, cover.1), (Brightness::Bright, Brightness::Bright));
-    assert!(!same(&door.0, &cover.0));
-    assert!(same(&door.0, &shot(&art::FOUR_PRO, true, true).0));
+    for product in [&MB5, &VB4] {
+        let door = shot(product, true, false);
+        let cover = shot(product, false, true);
+        assert_eq!((door.1, cover.1), (Brightness::Bright, Brightness::Bright));
+        assert!(!same(&door.0, &cover.0));
+        assert!(same(&door.0, &shot(product, true, true).0));
+    }
     // The Elite has a cover only, and one contact.
     assert!(same(
-        &shot(&art::ELITE, true, false).0,
-        &shot(&art::ELITE, false, true).0
+        &shot(&MEB1, true, false).0,
+        &shot(&MEB1, false, true).0
     ));
 }
 
@@ -127,14 +136,8 @@ fn an_open_cover_and_an_open_door_have_their_own_pictures() {
 fn the_warning_triangle_never_moves() {
     let mut s = st();
     let mut alerts = Vec::new();
-    for model in [
-        &art::THREE_H,
-        &art::FOUR,
-        &art::FOUR_PRO,
-        &art::ELITE,
-        &art::SMARTMI,
-    ] {
-        let mut ui = Ui::with_profile(Profile::new(true, model));
+    for profile in scene::profiles() {
+        let mut ui = Ui::with_profile(profile);
         s.fault = Some(1);
         alerts.push(frame(&mut ui, 0, &s).0);
         s.fault = None;
@@ -189,37 +192,34 @@ fn wifi_icon_moves_with_the_state() {
 
 #[test]
 fn boot_logo_brightens_turns_and_makes_way() {
-    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
-    let s = st();
-    ui.boot(0);
-    // The filter waits for the logo.
-    ui.show(Overlay::Note(Note::FilterLife(79)), 500);
-    let (dark, b) = frame(&mut ui, 0, &s);
-    assert_eq!(b, Brightness::Bright);
-    assert!(dark.bytes().iter().all(|&v| v == 0));
-    let (rest, _) = frame(&mut ui, 1_000, &s);
-    let (half, _) = frame(&mut ui, 1_600, &s);
-    let (full, _) = frame(&mut ui, 2_200, &s);
-    assert!(same(&rest, &full), "one turn takes 1.2 s");
-    assert!(!same(&rest, &half));
-    for y in 0..96 {
-        for x in (0..27).chain(75..128) {
-            assert_eq!(rest.get(x, y), half.get(x, y), "only the ring moves");
+    for profile in scene::profiles() {
+        let mut ui = Ui::with_profile(profile);
+        let s = st();
+        ui.boot(0);
+        // The filter waits for the logo.
+        ui.show(Overlay::Note(Note::FilterLife(79)), 500);
+        let (dark, b) = frame(&mut ui, 0, &s);
+        assert_eq!(b, Brightness::Bright);
+        assert!(dark.bytes().iter().all(|&v| v == 0));
+        let (rest, _) = frame(&mut ui, 1_000, &s);
+        let (half, _) = frame(&mut ui, 1_600, &s);
+        let (full, _) = frame(&mut ui, 2_200, &s);
+        assert!(same(&rest, &full), "one turn takes 1.2 s");
+        assert!(!same(&rest, &half));
+        for y in 0..96 {
+            for x in (0..27).chain(75..128) {
+                assert_eq!(rest.get(x, y), half.get(x, y), "only the ring moves");
+            }
         }
+        let mut plain = Ui::with_profile(profile);
+        plain.show(Overlay::Note(Note::FilterLife(79)), BOOT_MS);
+        assert!(same(
+            &frame(&mut ui, BOOT_MS, &s).0,
+            &frame(&mut plain, BOOT_MS, &s).0
+        ));
+        let main = frame(&mut Ui::with_profile(profile), BOOT_MS + 3_000, &s).0;
+        assert!(same(&frame(&mut ui, BOOT_MS + 3_000, &s).0, &main));
     }
-    let mut plain = Ui::with_profile(purifier_ui::Profile::THREE_H);
-    plain.show(Overlay::Note(Note::FilterLife(79)), BOOT_MS);
-    assert!(same(
-        &frame(&mut ui, BOOT_MS, &s).0,
-        &frame(&mut plain, BOOT_MS, &s).0
-    ));
-    let main = frame(
-        &mut Ui::with_profile(purifier_ui::Profile::THREE_H),
-        BOOT_MS + 3_000,
-        &s,
-    )
-    .0;
-    assert!(same(&frame(&mut ui, BOOT_MS + 3_000, &s).0, &main));
 }
 
 #[test]
@@ -256,12 +256,13 @@ proptest! {
     #[test]
     fn any_status_can_be_drawn(pm in proptest::option::of(0u16..=u16::MAX), t in proptest::option::of(-100i16..200),
                                rh in proptest::option::of(0u8..=255), fav in 0u8..=255, now in 0u64..10_000_000) {
-        let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
         let mut s = st();
         s.pm25 = pm;
         s.temp = t;
         s.rh = rh;
         s.mode = ModeView::Favorite(fav);
-        let _ = frame(&mut ui, now, &s);
+        for profile in scene::profiles() {
+            let _ = frame(&mut Ui::with_profile(profile), now, &s);
+        }
     }
 }

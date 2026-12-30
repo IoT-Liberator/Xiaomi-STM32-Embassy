@@ -1,7 +1,11 @@
 //! The control task can be preempted immediately before publishing its decision.
 use purifier_boards::{DOOR_CLOSE_STABLE_MS, DOOR_MAX_SAMPLE_GAP_MS};
 use purifier_core::{Door, Instant, door::DoorFilter, profile::Rpm};
-use purifier_profiles::motor::{self, MotorProfile, SwitchedOutputs};
+use purifier_profiles::{
+    Model,
+    motor::{self, MotorProfile, SwitchedOutputs},
+    wire::product,
+};
 use purifier_runtime::motor::{Acknowledgement, Contacts, Requests};
 
 const EDGE_STOP: [MotorProfile; 4] = [motor::MEB1, motor::MB5, motor::VB4, motor::ZA1];
@@ -131,28 +135,69 @@ fn a_sustained_opening_rejects_power_but_does_not_cancel_stall_backoff() {
 
 #[test]
 fn local_power_cycles_are_distinct_from_confirmed_restart_gestures() {
-    for profile in [motor::MB3, motor::MEB1, motor::MB5, motor::VB4, motor::ZA1] {
-        let control = Requests::new(profile);
-        let mut inputs = contacts();
-        let accepts_power = profile != motor::MB3;
+    for model in Model::ALL {
+        let control = Requests::new(product(model).motor);
         assert!(!control.can_restart());
         control.latch(true);
         assert!(control.can_restart());
         control.acknowledge(Acknowledgement::LocalPowerOn);
-        assert_eq!(control.take_clear(), accepts_power);
+        assert_eq!(control.take_clear(), model != Model::Mb3);
         assert!(!control.take_clear());
         control.acknowledge(Acknowledgement::ConfirmedRestart);
         assert!(control.take_clear());
-        // On boards accepting the power key, qualify at enqueue and consumption.
-        if accepts_power {
+        assert!(!control.take_clear());
+    }
+}
+
+#[test]
+fn an_opening_between_panel_confirmation_and_motor_pass_preserves_the_latch() {
+    for model in Model::ALL {
+        for contact in [1, 2] {
+            let control = Requests::new(product(model).motor);
+            let mut inputs = contacts();
+            control.latch(true);
+            for ms in (0..=50).step_by(5) {
+                let _ = inputs.sample(&control, at(ms), 0, false);
+            }
             control.acknowledge(Acknowledgement::ConfirmedRestart);
-            let _ = inputs.sample(&control, at(0), 1, false);
-            assert!(!control.take_clear());
+            assert_eq!(
+                inputs.sample(&control, at(55), contact, false).door,
+                Door::Open
+            );
+            assert!(
+                !control.take_clear(),
+                "{model:?}: contact {contact} after confirmation"
+            );
             assert!(!control.can_restart());
+            // Neither gesture may leave a clear pending until the next closure.
+            control.acknowledge(Acknowledgement::ConfirmedRestart);
             control.acknowledge(Acknowledgement::LocalPowerOn);
-            let _ = inputs.sample(&control, at(5), 0, false);
-            assert!(!control.take_clear());
+            for ms in (60..=110).step_by(5) {
+                let _ = inputs.sample(&control, at(ms), 0, false);
+                assert!(!control.take_clear(), "{model:?}: stale acknowledgement");
+            }
+            assert!(control.can_restart());
+            control.acknowledge(Acknowledgement::ConfirmedRestart);
+            assert!(control.take_clear());
         }
+    }
+}
+
+#[test]
+fn confirmation_requires_a_latched_fault_at_both_ends() {
+    for model in Model::ALL {
+        let control = Requests::new(product(model).motor);
+        control.acknowledge(Acknowledgement::ConfirmedRestart);
+        control.latch(true);
+        assert!(
+            !control.take_clear(),
+            "{model:?}: confirmed before the fault"
+        );
+        control.acknowledge(Acknowledgement::ConfirmedRestart);
+        control.latch(false);
+        assert!(!control.take_clear(), "{model:?}: fault already cleared");
+        control.latch(true);
+        assert!(!control.take_clear());
     }
 }
 

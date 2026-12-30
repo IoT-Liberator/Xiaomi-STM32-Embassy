@@ -132,7 +132,12 @@ result 91 1 0 1
 ok
 ```
 
-An accepted GET containing `91:1` arms the MCU. A host receiving an unsupported
+A GET reply that includes `91:1` arms the MCU. If a batch exhausts the
+reply buffer before that field, the buffered adapter returns the complete
+entries that fit. The numeric adapter rejects an oversized reply with
+`-5001`. Neither case establishes a session. Send the probe on its own.
+
+A host receiving an unsupported
 version, a negative result, `error` or no reply should continue with the
 [ordinary MIIO profile](MIIO_PARITY.md). The stock 3H v17 MCU returns
 `result 91 1 -4001`. Direct GET and SET requests are parsed even before the
@@ -267,7 +272,10 @@ when they have the same limits. The [OLED resolver](../mcu/crates/miio-device/sr
 and [segment resolver](../mcu/apps/purifier/src/miio/numeric/range.rs) list the
 supported fields. PM2.5 is read-only on every profile.
 
-In the V17 dialect a partial RFID scan can supply the UID at `14:1`.
+A cached RFID identity alone never permits a filter adjustment or reset.
+After loss of the reader, the SET domain for used hours returns `-4004`
+until a new scan succeeds. In the V17 dialect a partial scan can supply
+the UID at `14:1`.
 Changing wear at `9:2` requires a readable counter for that same tag
 since the last door opening. Until then its SET domain returns `-4004`
 and the actual write returns `-4002`.

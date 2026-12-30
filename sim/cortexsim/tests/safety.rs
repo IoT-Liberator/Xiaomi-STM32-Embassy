@@ -47,7 +47,11 @@ fn the_motor_preempts_a_hung_main_task_until_the_watchdog_resets_the_unit() {
     let mut u = Unit::running();
     u.hang();
     u.run(200);
-    assert!(u.clock() > 0 && u.resets() == 0, "{}: motor did not preempt the hang", u.id);
+    assert!(
+        u.clock() > 0 && u.resets() == 0,
+        "{}: motor did not preempt the hang",
+        u.id
+    );
     u.run(3500);
     assert_eq!(u.resets(), 1, "{}: watchdog failed to reset", u.id);
 }
