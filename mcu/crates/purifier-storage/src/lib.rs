@@ -1,4 +1,6 @@
-//! Persistent settings for all purifier models.
+//! EEPROM layout, programming and readback for purifier settings.
+//! The controller in purifier-core/src/controller.rs owns boot precedence.
+//! A verified value may restore only a preference still untouched by input.
 //!
 //! - `layout/` selects the OLED marker, addresses and writable fields.
 //! - `sync.rs` reconciles pending OLED changes with verified bytes. Its

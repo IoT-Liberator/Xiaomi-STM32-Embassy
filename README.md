@@ -47,7 +47,7 @@ cargo xtask sim --board mb3
 
 - [Applications](mcu/apps/) contain the [purifier firmware](mcu/apps/purifier/) and simulation libraries for the [fan](mcu/apps/fan/) and [humidifier](mcu/apps/humidifier/).
 - [Board definitions](mcu/boards/) map pins and peripherals. The [purifier registry](mcu/crates/purifier-models/src/lib.rs) selects each build.
-- [Architecture](docs/ARCHITECTURE.md) shows who owns each decision. Follow [sensor input](mcu/crates/drivers/pms/src/driver.rs), [motor control](mcu/apps/purifier/src/motor/mod.rs), [MIIO requests](mcu/apps/purifier/src/miio/mod.rs) and [storage](mcu/apps/purifier/src/storage/mod.rs) in the code or use the [source map](docs/SOURCE_MAP.md).
+- [Architecture](docs/ARCHITECTURE.md) shows who owns each decision. Follow [sensor input](mcu/crates/drivers/pms/src/driver.rs), [motor control](mcu/apps/purifier/src/motor/mod.rs), [MIIO requests](mcu/apps/purifier/src/miio/mod.rs), [preference ownership](mcu/crates/purifier-core/src/controller.rs) and [EEPROM writes](mcu/apps/purifier/src/storage/mod.rs) in the code or use the [source map](docs/SOURCE_MAP.md).
 - [CortexSim](sim/cortexsim/) tests the firmware, including [update handover](mcu/apps/purifier/src/runtime/update.rs) and [receiver scenarios](sim/cortexsim/tests/update/main.rs). [Tools](tools/) include the sensor diagnostic client. [Reference comparisons](sim/comparison/) check behavior against original firmware.
 
 [Apache 2.0](LICENSE) · [Inter font license](mcu/crates/ui/assets/LICENSE-OFL-copyright.txt) · [Display assets](docs/UI_OLED.md)

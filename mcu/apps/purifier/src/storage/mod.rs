@@ -1,6 +1,7 @@
-//! The control task owns Settings (settings.rs). It merges any input that
-//! arrived during the startup read, then submits changes relative to the
-//! decoded image. Only the worker in eeprom.rs programs and verifies pages.
+//! Controller::restore_untouched in purifier-core/src/controller.rs keeps
+//! preferences claimed by accepted commands during the boot read. The
+//! settings.rs adapter keeps the decoded image as the writeback baseline.
+//! Only the worker in eeprom.rs programs and verifies pages.
 //! tag_task.rs owns the reader, authentication and tag writes. The filter
 //! account in filter/account.rs submits optional EEPROM checkpoints through
 //! filter_mirror.rs. The worker drains them in eeprom/filter_queue.rs.
