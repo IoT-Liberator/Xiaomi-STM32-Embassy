@@ -13,125 +13,7 @@ use miot_session::{Fields, Identity, Properties, ReportPlan, Value, code};
 use purifier_profiles::segmented::PropertyLayout;
 use purifier_profiles::storage::Preference;
 
-impl Appliance<Numeric> {
-    fn particle_words(&self) -> miio_device::ParticleWords {
-        self.io
-            .sensors
-            .particles
-            .words(self.io.sensors.coarse.map(|v| u16::from(v.get())))
-    }
-
-    pub(crate) fn indexed(&self) -> bool {
-        self.io.board.protocol.properties == PropertyLayout::Indexed
-    }
-
-    fn brightness_max(&self) -> i32 {
-        self.io.board.speeds.brightness_max.into()
-    }
-
-    fn favorite_level_max(&self) -> i32 {
-        self.io.board.speeds.favorite_rpm.len() as i32 - 1
-    }
-
-    fn faults(&self) -> u16 {
-        use purifier_core::freshness::{PM_STALE_MS, TH_STALE_MS};
-        let now = self.io.telemetry.now_ms;
-        link_service::fault_mask(&link_service::Snapshot {
-            latched: self.io.motor.stalled,
-            stall_backoff: self.io.motor.backoff,
-            nvm_fault: self.io.storage_fault,
-            pm_fault: now.saturating_sub(self.io.sensors.pm.map_or(0, |(at, _)| at))
-                >= u64::from(PM_STALE_MS.get()),
-            th_fault: self.io.board.climate.is_some()
-                && now.saturating_sub(self.io.sensors.last_climate_ms)
-                    >= u64::from(TH_STALE_MS.get()),
-            ..Default::default()
-        })
-    }
-
-    fn set_preference(&mut self, preference: Preference, value: u16) -> Result<(), i32> {
-        self.apply_preference(preference, value)
-            .then_some(())
-            .ok_or(code::BAD_VALUE)
-    }
-
-    /// Startup supplies the length and CRC-32 of the application for GET 91:4.
-    /// No identity is reported when the running image has no metadata.
-    pub fn set_running_image(&mut self, len: u32, crc32: u32) {
-        self.io.image = Some((len, crc32));
-    }
-
-    /// The factory revision remains part of the original radio handshake.
-    /// GET 91:5 identifies our firmware independently of that protocol token.
-    pub fn identity(&self) -> Identity {
-        Identity {
-            model: self.io.board.protocol.radio_id,
-            version: self.io.board.protocol.stock_version,
-            ble: self.io.board.protocol.ble,
-        }
-    }
-}
-
-// Region identifiers observed with both GET and SET. For example, the
-// radio's UK token maps to 44, while GB is an unknown region.
-const REGIONS: &[(&str, i32)] = &[
-    ("US", 1),
-    ("EU", 2),
-    ("UK", 44),
-    ("TH", 66),
-    ("KR", 82),
-    ("CN", 86),
-    ("IN", 91),
-    ("TW", 886),
-];
-
 impl Properties for Appliance<Numeric> {
-    fn model(&self) -> &'static str {
-        self.io.board.protocol.radio_id
-    }
-    fn set_cloud(&mut self, state: bool) {
-        self.network(state);
-    }
-    fn set_country(&mut self, code: &str) {
-        self.io.telemetry.country = REGIONS
-            .iter()
-            .find(|(region, _)| *region == code)
-            .map_or(0, |(_, value)| *value);
-    }
-    fn downlink(&mut self, now_ms: u64) {
-        self.io.host_seen_ms = now_ms;
-        if self.io.extension_until > now_ms {
-            self.io.extension_until = now_ms.saturating_add(PEER_LOST_MS);
-        }
-    }
-
-    fn read_completed(&mut self, ids: &[(u16, u16)]) {
-        if ids.contains(&(EXTENSION_SERVICE, 1)) {
-            if !self.extension_active() {
-                self.invalidate_particle_reports();
-            }
-            self.io.extension_until = self.io.telemetry.now_ms.saturating_add(PEER_LOST_MS);
-        }
-    }
-
-    fn report_fields(&self) -> Fields {
-        self.notifications()
-    }
-    fn report_plan(&self, confirmed: &Self) -> Option<ReportPlan> {
-        self.notification_plan(confirmed)
-    }
-    fn report_value(&self, s: u16, p: u16) -> Result<Value, i32> {
-        match (s, p) {
-            (EXTENSION_SERVICE, _) if !self.extension_active() => Err(code::FAILED),
-            (1, 5) if self.indexed() => Ok(Value::Text("")),
-            (3, 4) if self.io.telemetry.warming => Ok(Int(20)),
-            (11, 4) if self.indexed() => Ok(Int(self.io.telemetry.last_countdown_set.into())),
-            _ => self.read_numeric(s, p),
-        }
-    }
-    fn take_event(&mut self) -> Option<(u16, u16)> {
-        self.io.event.take()
-    }
     fn read_numeric(&self, s: u16, p: u16) -> Result<Value, i32> {
         let settings = self.settings();
         let indexed = self.indexed();
@@ -211,6 +93,58 @@ impl Properties for Appliance<Numeric> {
                 });
             }
         })
+    }
+
+    fn model(&self) -> &'static str {
+        self.io.board.protocol.radio_id
+    }
+    fn set_cloud(&mut self, state: bool) {
+        self.network(state);
+    }
+    fn set_country(&mut self, code: &str) {
+        self.io.telemetry.country = REGIONS
+            .iter()
+            .find(|(region, _)| *region == code)
+            .map_or(0, |(_, value)| *value);
+    }
+    fn downlink(&mut self, now_ms: u64) {
+        self.io.host_seen_ms = now_ms;
+        // A complete downlink can renew a live peer only. Disarm before
+        // dispatch so a private read cannot use the previous control tick.
+        self.io.extension_until = if self.io.extension_until > now_ms {
+            now_ms.saturating_add(PEER_LOST_MS)
+        } else {
+            0
+        };
+    }
+
+    fn read_completed(&mut self, ids: &[(u16, u16)]) {
+        if ids.contains(&(EXTENSION_SERVICE, 1)) {
+            if !self.extension_active() {
+                self.invalidate_particle_reports();
+            }
+            let now = self.io.host_seen_ms.max(self.io.telemetry.now_ms);
+            self.io.extension_until = now.saturating_add(PEER_LOST_MS);
+        }
+    }
+
+    fn report_fields(&self) -> Fields {
+        self.notifications()
+    }
+    fn report_plan(&self, confirmed: &Self) -> Option<ReportPlan> {
+        self.notification_plan(confirmed)
+    }
+    fn report_value(&self, s: u16, p: u16) -> Result<Value, i32> {
+        match (s, p) {
+            (EXTENSION_SERVICE, _) if !self.extension_active() => Err(code::FAILED),
+            (1, 5) if self.indexed() => Ok(Value::Text("")),
+            (3, 4) if self.io.telemetry.warming => Ok(Int(20)),
+            (11, 4) if self.indexed() => Ok(Int(self.io.telemetry.last_countdown_set.into())),
+            _ => self.read_numeric(s, p),
+        }
+    }
+    fn take_event(&mut self) -> Option<(u16, u16)> {
+        self.io.event.take()
     }
     fn write_text(&mut self, s: u16, p: u16, text: &[u8]) -> Result<(), i32> {
         if s != EXTENSION_SERVICE || !(31..=33).contains(&p) {
@@ -308,3 +242,75 @@ impl Properties for Appliance<Numeric> {
         Ok(())
     }
 }
+
+impl Appliance<Numeric> {
+    fn particle_words(&self) -> miio_device::ParticleWords {
+        self.io
+            .sensors
+            .particles
+            .words(self.io.sensors.coarse.map(|v| u16::from(v.get())))
+    }
+
+    pub(crate) fn indexed(&self) -> bool {
+        self.io.board.protocol.properties == PropertyLayout::Indexed
+    }
+
+    fn brightness_max(&self) -> i32 {
+        self.io.board.speeds.brightness_max.into()
+    }
+
+    fn favorite_level_max(&self) -> i32 {
+        self.io.board.speeds.favorite_rpm.len() as i32 - 1
+    }
+
+    fn faults(&self) -> u16 {
+        use purifier_core::freshness::{PM_STALE_MS, TH_STALE_MS};
+        let now = self.io.telemetry.now_ms;
+        link_service::fault_mask(&link_service::Snapshot {
+            latched: self.io.motor.stalled,
+            stall_backoff: self.io.motor.backoff,
+            nvm_fault: self.io.storage_fault,
+            pm_fault: now.saturating_sub(self.io.sensors.pm.map_or(0, |(at, _)| at))
+                >= u64::from(PM_STALE_MS.get()),
+            th_fault: self.io.board.climate.is_some()
+                && now.saturating_sub(self.io.sensors.last_climate_ms)
+                    >= u64::from(TH_STALE_MS.get()),
+            ..Default::default()
+        })
+    }
+
+    fn set_preference(&mut self, preference: Preference, value: u16) -> Result<(), i32> {
+        self.apply_preference(preference, value)
+            .then_some(())
+            .ok_or(code::BAD_VALUE)
+    }
+
+    /// Startup supplies the length and CRC-32 of the application for GET 91:4.
+    /// No identity is reported when the running image has no metadata.
+    pub fn set_running_image(&mut self, len: u32, crc32: u32) {
+        self.io.image = Some((len, crc32));
+    }
+
+    /// The factory revision remains part of the original radio handshake.
+    /// GET 91:5 identifies our firmware independently of that protocol token.
+    pub fn identity(&self) -> Identity {
+        Identity {
+            model: self.io.board.protocol.radio_id,
+            version: self.io.board.protocol.stock_version,
+            ble: self.io.board.protocol.ble,
+        }
+    }
+}
+
+// Region identifiers observed with both GET and SET. For example, the
+// radio's UK token maps to 44, while GB is an unknown region.
+const REGIONS: &[(&str, i32)] = &[
+    ("US", 1),
+    ("EU", 2),
+    ("UK", 44),
+    ("TH", 66),
+    ("KR", 82),
+    ("CN", 86),
+    ("IN", 91),
+    ("TW", 886),
+];

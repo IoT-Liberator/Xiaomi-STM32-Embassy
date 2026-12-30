@@ -1,12 +1,16 @@
-//! One control-owned logical display. Input and settings are applied in
-//! controls.rs. Host requests and readings then produce the latest complete
-//! snapshot. Only screen.rs draws and transfers it.
-use super::Controls;
+//! ProductPanel::input consumes timestamped input and applies controller
+//! requests. Controls::sample in ../keys/panel.rs owns gesture recognition.
+//! Each accepted effect reaches the application before the next input.
+//! Host requests and readings then produce the latest snapshot. Only
+//! screen.rs draws and transfers it.
+use super::{Controls, Input};
+use crate::keys::Effects;
 use crate::{
     Effect, Function, NetUi, Note, Overlay, Profile, SecondaryReading, Status, Ui,
     screens::{BrightnessView, Functions, ModeView, TempUnit},
 };
 use link_service::{CommissioningAnswer, HostLink, NetState, QrRequest, Snapshot};
+use purifier_core::Controller;
 use purifier_core::{Mode, Settings};
 use purifier_profiles::wire::Product;
 
@@ -45,6 +49,41 @@ impl<P: crate::PanelProfile> ProductPanel<P> {
         core::mem::take(&mut self.chirp)
     }
 
+    /// Disabling the serial receiver interrupts a sequence of repeated gestures.
+    pub fn clear_gestures(&mut self) {
+        self.keys.clear_gestures();
+    }
+
+    /// Resolve a timestamped input against current settings and contacts.
+    /// The caller handles the application effects (tones, reset, restart
+    /// and plasma) immediately. Only an accepted action changes settings.
+    pub fn input(
+        &mut self,
+        now: u64,
+        input: Input,
+        ctl: &mut Controller,
+        link: &mut HostLink,
+        door_open: bool,
+        restart_available: bool,
+    ) -> Effects {
+        let mut st = status(ctl.settings());
+        st.door_open = door_open;
+        st.fault = restart_available.then_some(1);
+        st.matter = link.extended();
+        st.original = link.is_original_host(now);
+        if link.update_hold() || link.network() == Some(NetState::Updating) {
+            st.update = Some(None);
+        }
+        let mut accepted = Effects::default();
+        for effect in self.keys.sample(now, input, &st, &mut self.ui).iter() {
+            if effect.apply(ctl).is_ok() {
+                self.feedback(now, effect, link);
+                accepted.push(effect);
+            }
+        }
+        accepted
+    }
+
     /// Show feedback for an effect already applied by the input handler.
     /// No settings are changed here.
     pub fn feedback(&mut self, now_ms: u64, effect: Effect, link: &mut HostLink) {
@@ -74,18 +113,16 @@ impl<P: crate::PanelProfile> ProductPanel<P> {
             // These previews run from the input timestamp. Refreshing
             // their deadline on snapshot publication would prolong them.
             Effect::SetSound(_) | Effect::NextBrightness | Effect::NextMode => {}
-            Effect::Chirp
-            | Effect::Beep
-            | Effect::NetworkReset { .. }
-            | Effect::ResetFilter
-            | Effect::Unlock => {}
+            Effect::Chirp | Effect::Beep | Effect::NetworkReset { .. } | Effect::Unlock => {}
             Effect::FactoryReset => {
                 link.request_restore();
                 ui.show(Overlay::Note(Note::Resetting), now_ms);
             }
-            Effect::PreviousMode | Effect::FilterLife | Effect::Plasma | Effect::SetPower(true) => {
-                self.preview = Some(effect)
-            }
+            Effect::PreviousMode
+            | Effect::FilterLife
+            | Effect::ResetFilter
+            | Effect::Plasma
+            | Effect::SetPower(true) => self.preview = Some(effect),
             Effect::ChildLock(true) => ui.show(Overlay::Note(Note::ChildLock), now_ms),
             Effect::ChildLock(false) => ui.show(Overlay::Note(Note::Unlocked), now_ms),
             Effect::RestartFan | Effect::SetPower(false) | Effect::Main => ui.clear(),
@@ -141,11 +178,11 @@ impl<P: crate::PanelProfile> ProductPanel<P> {
         let mut st = live_status(settings, snap, link, unit);
         st.original = link.is_original_host(now_ms);
         st.cover_open = link.model_state.grille_open;
-        let fitted = link.treatment();
+        let requested = link.requested_treatment(settings.mode);
         st.functions = Functions {
-            ionizer: fitted.ionizer && link.model_state.ionizer,
-            plasma: fitted.plasma && link.model_state.plasma.runs(settings.mode == Mode::Sleep),
-            uv: fitted.uv && link.model_state.uv,
+            ionizer: requested.ionizer,
+            plasma: requested.plasma,
+            uv: requested.uv,
         };
         match self.preview.take() {
             Some(Effect::PreviousMode) => ui.show(Overlay::Mode(st.mode), now_ms),
@@ -154,7 +191,7 @@ impl<P: crate::PanelProfile> ProductPanel<P> {
                 ui.show(Overlay::Note(Note::Function { function, on }), now_ms);
             }
             Some(Effect::SetPower(_)) => self.greeted = false,
-            Some(Effect::FilterLife) => {
+            Some(Effect::FilterLife | Effect::ResetFilter) => {
                 let note = snap
                     .filter
                     .map_or(Note::FilterUnknown, |f| Note::FilterLife(f.life_pct));
@@ -174,6 +211,7 @@ impl<P: crate::PanelProfile> ProductPanel<P> {
                 ui.show(Overlay::Note(Note::FilterLife(filter.life_pct)), now_ms);
             }
         }
+        ui.refresh_filter(snap.filter.map(|reading| reading.life_pct));
         self.presentation.project_link(now_ms, link, &mut st);
         ui.maintain(now_ms, Some(&st));
         st

@@ -1,6 +1,7 @@
 //! The control task owns gestures, presentation and all logical state.
 //! keys.rs timestamps each input. ProductPanel::input in
-//! crates/ui/src/panel/controls.rs resolves it against the current settings.
+//! crates/ui/src/panel/product.rs calls Controls::sample in keys/panel.rs
+//! to recognize gestures, then applies controller requests.
 //! effects.rs submits device actions. display.rs receives replaceable pictures.
 use super::{display, effects, keys};
 use crate::{MODEL, runtime::shared_bus::SharedBus};

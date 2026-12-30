@@ -22,7 +22,7 @@ and suppresses further taps until all keys are up.
 
 On every OLED, [input tasks](../mcu/apps/purifier/src/ui/keys.rs) timestamp
 samples before queuing them. The [control task](../mcu/apps/purifier/src/runtime/control.rs)
-passes them in order to [ProductPanel::input](../mcu/crates/ui/src/panel/controls.rs).
+passes them in order to [ProductPanel::input](../mcu/crates/ui/src/panel/product.rs).
 [Controls::sample](../mcu/crates/ui/src/keys/panel.rs) resolves a gesture
 against the current lock, contacts, fault and host. Settings, host requests
 and [device effects](../mcu/apps/purifier/src/ui/effects.rs) take effect
@@ -104,8 +104,12 @@ it only for Touch, strictly before 5 s have elapsed. Back or expiry cancels
 the prompt. The [gesture tests](../mcu/crates/ui/tests/gestures.rs) compare
 4,999 ms and 5,000 ms without a timer tick between release and confirmation.
 
-Filter reset restarts the usage account and requests
-updates to the [filter tag](DRIVER_RFID.md) and [EEPROM](DRIVER_EEPROM.md).
+The reset prompt shows the resulting [local account](FILTER_LIFE.md)
+or an unavailable reading when the account could not be reset. With the
+door open, only a usable [EEPROM mirror](DRIVER_EEPROM.md) can be reset.
+Closing the door requires a fresh [tag scan](DRIVER_RFID.md). A higher
+count on the same tag then wins. A reset cannot authorize a future tag
+write across a door opening.
 Fan restart requests a latch clear from the [supervisor](SUPERVISOR.md).
 Other inhibits continue to apply. A factory reset switches the unit off, as
 the original firmware does. It uses the normal settings persistence path and

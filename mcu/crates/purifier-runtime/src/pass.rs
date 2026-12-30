@@ -10,8 +10,9 @@ pub trait Adapter {
     type Output;
     /// Controller::untouched in purifier-core/src/controller.rs owns the
     /// precedence rule. Under apps/purifier/src, storage/settings.rs merges an
-    /// image and runtime/segments/settings.rs admits one record at a time.
-    /// Both update the writeback baseline after reading verified values.
+    /// image and runtime/segments/settings.rs reads records incrementally.
+    /// The latter applies the verified preferences together in one restore
+    /// pass. Both respect ownership per field when updating the baseline.
     fn restore(&mut self);
     /// Return a mask of open contacts and latched edges.
     fn contacts(&mut self) -> u8;

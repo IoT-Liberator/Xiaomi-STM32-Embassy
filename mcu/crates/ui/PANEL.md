@@ -16,7 +16,7 @@ five OLED boards.
    lines. The [serial decoder](../product-inputs/src/lib.rs) supplies
    validated IDs. Disabling gestures clears the gesture state.
 2. The [control task](../../apps/purifier/src/runtime/control.rs) calls
-   [ProductPanel::input](src/panel/controls.rs) for each queued input.
+   [ProductPanel::input](src/panel/product.rs) for each queued input.
    [Controls::sample](src/keys/panel.rs) uses the [key map](src/keys/layout.rs)
    for the allowed pair and the action of each key. The
    [press clock](../purifier-core/src/panel/tracker.rs) measures holds

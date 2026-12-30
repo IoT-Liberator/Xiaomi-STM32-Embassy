@@ -330,7 +330,7 @@ header fields without recalculating the CRC. Package metadata in the signed
 Both [UART input paths](../mcu/apps/purifier/src/miio/mod.rs) answer
 `down get_properties 91 5` before and after the service probe. The
 [version selector](../mcu/crates/link-service/src/firmware_version.rs)
-supplies the four fields to the [wire encoder](../mcu/crates/miio-device/src/wire_value.rs).
+supplies the four fields to the [identity encoder](../mcu/crates/miio-device/src/service91.rs).
 The [exchange test](../mcu/apps/purifier/tests/miio.rs) checks the exact
 reply on each profile. The factory `mcu_version` handshake remains separate.
 
@@ -348,9 +348,12 @@ They retain a motor latch separately.
 | Stop | 0 none noted, 1 panic, 2 fault, 3 motor deadline, 4 no answer from the host (older firmware), 5 ended for an update of the controller |
 
 Stop 5 says that the run ended for an update, not whether the update succeeded.
-Step and stop are [kept over a reset](FAULT_STOP.md#after-a-stop-on-the-five-oled-profiles) and not
-over a loss of power. A controller that stays stopped does not answer, so after
-unplugging it nothing is left to read. On all five boards the motor supervisor runs independently of these steps.
+All five OLED profiles retain the [diagnostic note](FAULT_STOP.md#after-a-stop-on-the-five-oled-profiles)
+across a warm restart. The 3H discards its SRAM history after power loss
+or brownout. On the other four profiles the last note can survive loss
+of main power if the backup domain stays powered. [Cold reset rules](BOOT_ATTEMPT.md)
+for the motor latch and late stops are separate. A stopped controller
+cannot answer until it restarts.
 
 ### Local gas readings
 

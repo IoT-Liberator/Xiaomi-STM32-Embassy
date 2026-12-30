@@ -13,8 +13,8 @@
 //! Without a reader, `polling/motor.rs` charges the same wear into
 //! `NumericUsage` in `numeric_usage.rs`. That account converts radio
 //! values and supplies checkpoints to `runtime/segments/settings.rs`.
-//! The record format and readback live in
-//! `crates/purifier-storage/src/segmented/filter.rs`.
+//! In crates/purifier-storage/src, segmented/filter.rs selects and encodes
+//! the record. Records::filter_step in segmented.rs verifies readback.
 mod account;
 mod numeric_usage;
 mod tag;

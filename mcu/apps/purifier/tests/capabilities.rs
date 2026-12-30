@@ -90,16 +90,8 @@ fn treatment_follows_the_controller_when_only_the_panel_changes() {
         (Za1, false, false, false),
         (Mb3, false, false, false),
     ] {
-        let mut unit = Appliance::new(model, Default::default(), 0);
-        unit.restore(Some(Settings {
-            power: true,
-            mode: Mode::Auto,
-            ..DEFAULTS
-        }));
-        let snapshot = unit.control(10, 0, Default::default()).snapshot;
-        let settings = unit.settings();
-        let link = unit.link_mut();
-        let state = &link.model_state;
+        let initial = Appliance::new(model, Default::default(), 0);
+        let state = &initial.link().model_state;
         assert_eq!(
             (state.ionizer, state.plasma.on, state.uv),
             (ionizer, plasma, uv)
@@ -116,13 +108,31 @@ fn treatment_follows_the_controller_when_only_the_panel_changes() {
                 (false, false, true, Mode::Auto, false),
                 (false, false, false, Mode::Auto, false),
             ] {
+                let mut unit = Appliance::new(model, Default::default(), 0);
+                unit.restore(Some(Settings {
+                    power: true,
+                    mode,
+                    ..DEFAULTS
+                }));
+                unit.particle_batch(10, &encode(Reading::new(Kind::H42, 40)));
+                let link = unit.link_mut();
                 link.model_state.ionizer = ion_on;
                 link.model_state.uv = uv_on;
                 link.model_state.plasma.on = plasma_on;
                 link.model_state.plasma.in_sleep = in_sleep;
-                let status =
-                    panel.status_from_link(10, link, Settings { mode, ..settings }, &snapshot);
+                let pass = unit.control(10, 0, Default::default());
+                assert!(pass.speed.is_some());
+                let settings = unit.settings();
+                let status = panel.status_from_link(10, unit.link_mut(), settings, &pass.snapshot);
                 let f = status.functions;
+                assert_eq!(
+                    (pass.outputs.ionizer, pass.outputs.uv),
+                    (f.ionizer || f.plasma, f.uv),
+                    "drive for {model:?}, panel {:?}, {mode:?}",
+                    board.model
+                );
+                let stopped = unit.control(12, 1, Default::default());
+                assert!(!stopped.outputs.ionizer && !stopped.outputs.uv);
                 assert_eq!(
                     (f.ionizer, f.plasma, f.uv),
                     (

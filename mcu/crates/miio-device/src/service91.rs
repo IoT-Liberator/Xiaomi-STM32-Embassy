@@ -5,9 +5,11 @@
 //! calls `service91_value` at transmit time. The polled link calls
 //! `read_numeric` in `mcu/apps/purifier/src/miio/numeric/mod.rs` directly.
 //! `mcu/crates/link-service/src/firmware_version.rs` selects the version.
-//! `wire_value.rs` writes its quoted representation on both paths.
+//! Both use `Service91Identity::write` below for the quoted version and
+//! eight lowercase hexadecimal digits of the build identifier.
 
-use crate::wire_value::{Service91Identity, WireValue};
+use crate::text::Writer;
+use crate::wire_value::{WireValue, hex_fixed};
 
 /// Fields of the curve state, 91:30.
 pub const CURVE_FIELDS: usize = 16;
@@ -17,11 +19,118 @@ pub const EXTENSION_SERVICE: u16 = 91;
 /// GET 91:5 identifies the installed application on both transports.
 pub const FIRMWARE_VERSION_PIID: u16 = 5;
 
+/// Service 91 values (`MIIO_EXTENSIONS.md` §3). The write-only ids have none.
+pub(crate) fn service91_value(siid: u16, piid: u16, ext: &Service91) -> Option<WireValue> {
+    if siid != EXTENSION_SERVICE {
+        return None;
+    }
+    match piid {
+        1 => Some(WireValue::Num(EXTENSION_VERSION)),
+        2 => Some(WireValue::Num(ext.capabilities)),
+        3 => Some(WireValue::Num(ext.faults)),
+        4 => ext
+            .image
+            .map(|(len, crc)| WireValue::Identity(Service91Identity::Image(len, crc))),
+        FIRMWARE_VERSION_PIID => Some(WireValue::Identity(Service91Identity::firmware_version(
+            ext.version,
+        ))),
+        6 => ext
+            .uid
+            .map(|uid| WireValue::Identity(Service91Identity::Uid(uid))),
+        7 => Some(WireValue::Identity(Service91Identity::LastStop(
+            ext.last_stop,
+        ))),
+        10..=12 | 15 => ext.particles.get(piid).map(WireValue::Num),
+        13 => ext
+            .sensor_serial
+            .map(|words| WireValue::Identity(Service91Identity::SensorSerial(words))),
+        14 => ext
+            .sensor_kind
+            .map(|header| WireValue::Identity(Service91Identity::SensorKind(header))),
+        16 => ext.tvoc_ppb.map(WireValue::Num),
+        17 => ext.estimated_tvoc_ppb.map(WireValue::Num),
+        // The v1 air transport is independent of the Auto response policy.
+        60 if ext.capabilities & capabilities::EXTERNAL_AIR != 0 => {
+            Some(WireValue::Num(AIR_POLICY))
+        }
+        30 => ext.curve.map(WireValue::Csv),
+        _ => None,
+    }
+}
+
+/// Read-only, quoted identities shared by both MIIO encoders. Keeping the
+/// binary fields until transmission avoids a second text buffer on the MCU.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Service91Identity {
+    /// 91:4, length and CRC-32 of the running image.
+    Image(u32, u32),
+    /// 91:5, major, minor, patch and build.
+    Version(u16, u16, u16, u32),
+    /// 91:6, MCU unique identifier.
+    Uid([u8; 12]),
+    /// 91:7, reason for the last restart and retained fault information.
+    LastStop(LastStop),
+    /// 91:13, particle sensor serial in wire order.
+    SensorSerial([u16; 5]),
+    /// 91:14, the format header of the particle sensor.
+    SensorKind(u8),
+}
+
 impl Service91Identity {
     /// Keep all 91:5 fields together until the shared wire encoder writes them.
     #[must_use]
     pub const fn firmware_version((major, minor, patch, build): (u16, u16, u16, u32)) -> Self {
         Self::Version(major, minor, patch, build)
+    }
+    /// Write one complete quoted value. Discard the partial bytes on failure.
+    #[must_use]
+    pub fn encode(self, out: &mut [u8]) -> Option<usize> {
+        let mut writer = Writer::new(out);
+        self.write(&mut writer).ok()?;
+        Some(writer.len())
+    }
+
+    pub(crate) fn write(self, writer: &mut Writer<'_>) -> Result<(), ()> {
+        writer.byte(b'"')?;
+        match self {
+            Self::Image(len, crc) => {
+                writer.u32(len)?;
+                writer.byte(b',')?;
+                hex_fixed(writer, &crc.to_be_bytes())?;
+            }
+            Self::Version(major, minor, patch, build) => {
+                writer.u16(major)?;
+                writer.byte(b'.')?;
+                writer.u16(minor)?;
+                writer.byte(b'.')?;
+                writer.u16(patch)?;
+                writer.byte(b'+')?;
+                hex_fixed(writer, &build.to_be_bytes())?;
+            }
+            Self::LastStop(last) => {
+                writer.u16(last.cause.into())?;
+                match last.note {
+                    Some((step, reason)) => {
+                        writer.byte(b',')?;
+                        writer.u16(step.into())?;
+                        writer.byte(b',')?;
+                        writer.u16(reason.into())?;
+                    }
+                    None => writer.str(",-,-")?,
+                }
+            }
+            Self::SensorKind(header) => {
+                writer.byte(b'H')?;
+                hex_fixed(writer, &[header])?;
+            }
+            Self::Uid(bytes) => hex_fixed(writer, &bytes)?,
+            Self::SensorSerial(words) => {
+                for word in words {
+                    hex_fixed(writer, &word.to_be_bytes())?;
+                }
+            }
+        }
+        writer.byte(b'"')
     }
 }
 
@@ -92,45 +201,6 @@ pub struct Service91 {
     pub estimated_tvoc_ppb: Option<u16>,
     /// 91:30, the curve state; `None` stands for an absent optional field (`-`).
     pub curve: Option<[Option<i32>; CURVE_FIELDS]>,
-}
-
-/// Service 91 values (`MIIO_EXTENSIONS.md` §3). The write-only ids have none.
-pub(crate) fn service91_value(siid: u16, piid: u16, ext: &Service91) -> Option<WireValue> {
-    if siid != EXTENSION_SERVICE {
-        return None;
-    }
-    match piid {
-        1 => Some(WireValue::Num(EXTENSION_VERSION)),
-        2 => Some(WireValue::Num(ext.capabilities)),
-        3 => Some(WireValue::Num(ext.faults)),
-        4 => ext
-            .image
-            .map(|(len, crc)| WireValue::Identity(Service91Identity::Image(len, crc))),
-        FIRMWARE_VERSION_PIID => Some(WireValue::Identity(Service91Identity::firmware_version(
-            ext.version,
-        ))),
-        6 => ext
-            .uid
-            .map(|uid| WireValue::Identity(Service91Identity::Uid(uid))),
-        7 => Some(WireValue::Identity(Service91Identity::LastStop(
-            ext.last_stop,
-        ))),
-        10..=12 | 15 => ext.particles.get(piid).map(WireValue::Num),
-        13 => ext
-            .sensor_serial
-            .map(|words| WireValue::Identity(Service91Identity::SensorSerial(words))),
-        14 => ext
-            .sensor_kind
-            .map(|header| WireValue::Identity(Service91Identity::SensorKind(header))),
-        16 => ext.tvoc_ppb.map(WireValue::Num),
-        17 => ext.estimated_tvoc_ppb.map(WireValue::Num),
-        // The v1 air transport is independent of the Auto response policy.
-        60 if ext.capabilities & capabilities::EXTERNAL_AIR != 0 => {
-            Some(WireValue::Num(AIR_POLICY))
-        }
-        30 => ext.curve.map(WireValue::Csv),
-        _ => None,
-    }
 }
 
 /// How the previous run of the controller ended (91:7).

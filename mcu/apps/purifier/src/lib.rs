@@ -430,7 +430,7 @@ impl Appliance {
             self.io.started = None;
         }
         self.io.link.model_state.grille_open = contacts & 2 != 0;
-        let extra = &self.io.link.model_state;
+        let treatment = self.io.link.requested_treatment(settings.mode);
         // Only with a running fan behind closed covers, whatever the original allows.
         let charged = self.io.settled
             && settings.power
@@ -438,8 +438,8 @@ impl Appliance {
             && contacts == 0
             && !self.io.link.update_hold();
         let mut outputs = Outputs {
-            ionizer: charged && (extra.ionizer || extra.plasma.runs(settings.mode == Mode::Sleep)),
-            uv: charged && extra.uv,
+            ionizer: charged && (treatment.ionizer || treatment.plasma),
+            uv: charged && treatment.uv,
             ..Outputs::default()
         };
         self.account_filter(now_ms, contacts, speed, local_air, requested);

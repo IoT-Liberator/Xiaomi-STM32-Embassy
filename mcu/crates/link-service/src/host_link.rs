@@ -143,6 +143,24 @@ impl HostLink {
         self.product.treatment
     }
 
+    /// Requested stages shared by the panel and drive before power and contact inhibits.
+    #[must_use]
+    pub fn requested_treatment(
+        &self,
+        mode: purifier_core::Mode,
+    ) -> purifier_profiles::wire::Treatment {
+        let fitted = self.treatment();
+        purifier_profiles::wire::Treatment {
+            ionizer: fitted.ionizer && self.model_state.ionizer,
+            plasma: fitted.plasma
+                && self
+                    .model_state
+                    .plasma
+                    .runs(mode == purifier_core::Mode::Sleep),
+            uv: fitted.uv && self.model_state.uv,
+        }
+    }
+
     /// MIIO 15:6, read once at start from the reset flags.
     pub fn set_reboot_cause(&mut self, cause: u8) {
         self.reboot_cause = cause;

@@ -13,7 +13,6 @@ mod outputs;
 #[cfg(feature = "embassy")]
 pub use outputs::{BeepRequest, BuzzerRequests};
 
-mod controls;
 mod product;
 pub use crate::{
     Effect,

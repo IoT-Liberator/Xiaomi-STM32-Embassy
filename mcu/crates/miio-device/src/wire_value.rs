@@ -2,7 +2,7 @@
 //! of service 91 return one, the replies and the reports write it.
 
 use crate::text::Writer;
-use crate::{CURVE_FIELDS, LastStop};
+use crate::{CURVE_FIELDS, Service91Identity};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WireValue {
@@ -28,77 +28,6 @@ pub(crate) enum WireValue {
     /// 91:30.
     Csv([Option<i32>; CURVE_FIELDS]),
     Identity(Service91Identity),
-}
-
-/// Read-only, quoted identities shared by both MIIO encoders. Keeping the
-/// binary fields until transmission avoids a second text buffer on the MCU.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Service91Identity {
-    /// 91:4, length and CRC-32 of the running image.
-    Image(u32, u32),
-    /// 91:5, major, minor, patch and build.
-    Version(u16, u16, u16, u32),
-    /// 91:6, MCU unique identifier.
-    Uid([u8; 12]),
-    /// 91:7, reason for the last restart and retained fault information.
-    LastStop(LastStop),
-    /// 91:13, particle sensor serial in wire order.
-    SensorSerial([u16; 5]),
-    /// 91:14, the format header of the particle sensor.
-    SensorKind(u8),
-}
-
-impl Service91Identity {
-    /// Write one complete quoted value. Discard the partial bytes on failure.
-    #[must_use]
-    pub fn encode(self, out: &mut [u8]) -> Option<usize> {
-        let mut writer = Writer::new(out);
-        self.write(&mut writer).ok()?;
-        Some(writer.len())
-    }
-
-    fn write(self, writer: &mut Writer<'_>) -> Result<(), ()> {
-        writer.byte(b'"')?;
-        match self {
-            Self::Image(len, crc) => {
-                writer.u32(len)?;
-                writer.byte(b',')?;
-                hex_fixed(writer, &crc.to_be_bytes())?;
-            }
-            Self::Version(major, minor, patch, build) => {
-                writer.u16(major)?;
-                writer.byte(b'.')?;
-                writer.u16(minor)?;
-                writer.byte(b'.')?;
-                writer.u16(patch)?;
-                writer.byte(b'+')?;
-                hex_fixed(writer, &build.to_be_bytes())?;
-            }
-            Self::LastStop(last) => {
-                writer.u16(last.cause.into())?;
-                match last.note {
-                    Some((step, reason)) => {
-                        writer.byte(b',')?;
-                        writer.u16(step.into())?;
-                        writer.byte(b',')?;
-                        writer.u16(reason.into())?;
-                    }
-                    None => writer.str(",-,-")?,
-                }
-            }
-            Self::SensorKind(header) => {
-                writer.byte(b'H')?;
-                hex_fixed(writer, &[header])?;
-            }
-            Self::Uid(bytes) => hex_fixed(writer, &bytes)?,
-            Self::SensorSerial(words) => {
-                for word in words {
-                    hex_fixed(writer, &word.to_be_bytes())?;
-                }
-            }
-        }
-        writer.byte(b'"')
-    }
 }
 
 /// A counter as MIIO carries it: the stock grammar's integers stop at `i32::MAX`, so a larger

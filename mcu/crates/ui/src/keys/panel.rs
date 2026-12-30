@@ -203,10 +203,8 @@ impl<P: crate::PanelProfile> Controls<P> {
             } else {
                 match action {
                     ConfirmAction::RestartFan if self.fault => out.push(Effect::RestartFan),
-                    ConfirmAction::ResetFilter => {
-                        out.push(Effect::ResetFilter);
-                        ui.show(Overlay::Note(Note::FilterLife(100)), now);
-                    }
+                    // The account supplies the result after the gesture is applied.
+                    ConfirmAction::ResetFilter => out.push(Effect::ResetFilter),
                     _ => ui.show(Overlay::Note(Note::Cancelled), now),
                 }
             }

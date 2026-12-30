@@ -28,7 +28,7 @@ use boot::Transfer;
 /// | Consumer | Lookup for that revision |
 /// | --- | --- |
 /// | Build output and MIIO profile | Exact `mb5r` selector |
-/// | `xtask sim` suites and `check_elf` register expectations | [Hardware::reference] → `mb5` |
+/// | `xtask sim` suites and `sim/cortexsim/examples/check_elf.rs` register expectations | [Hardware::reference] → `mb5` |
 /// | Packed scenarios (`sim/cortexsim/tests/harness/image.rs`) | `reference_board_id()` → independent expected board → `mb5` |
 /// | Transfer comparison (`sim/comparison/purifiers/main.rs`) | `Product::by_id(self.selector)` → exact `mb5r` in the pinned CortexSim registry |
 ///

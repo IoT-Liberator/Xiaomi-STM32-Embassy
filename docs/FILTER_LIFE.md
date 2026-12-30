@@ -137,9 +137,12 @@ remaining_percent = (life - used_hours) * 100 / life    on Smartmi
 days_left = (life - used_hours) / 24
 ```
 
-All divisions round down and results below zero count as zero. Without a
-readable tag the life and used-hours properties listed above return `-4004`.
-On 4 and 4 Pro this also applies to the remaining days at `4:4`. The first time the life
+All divisions round down and results below zero count as zero. Before
+a successful scan the life and used-hours properties listed above return
+`-4004`. On 4 and 4 Pro this also applies to the remaining days at `4:4`.
+A [subsequent reader outage](../sim/cortexsim/tests/filter/checkpoint.rs)
+keeps the known account readable while revoking write access. Opening
+the door requires a new selection. The first time the life
 reaches zero sends event `9:5`, on Smartmi `9:1`. The host sets the use on
 `10:1`, on Smartmi on `9:2`. On 4 and 4 Pro action `4:1` sets it to zero. The tag
 gets the new value with the next scan, which follows at once.

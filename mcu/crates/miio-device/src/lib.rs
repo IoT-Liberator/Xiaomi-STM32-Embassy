@@ -37,11 +37,11 @@ pub use request::{NetState, PendingRequest, PropertyWrite, WrittenValue};
 pub use result_code::code;
 pub use service91::{
     AIR_POLICY, CURVE_FIELDS, EXTENSION_SERVICE, EXTENSION_VERSION, FIRMWARE_VERSION_PIID,
-    LastStop, PARTICLE_REPORT_IDS, ParticleWords, Service91, capabilities, service91_listed,
-    service91_writable,
+    LastStop, PARTICLE_REPORT_IDS, ParticleWords, Service91, Service91Identity, capabilities,
+    service91_listed, service91_writable,
 };
 pub use state::{DeviceState, V17Values};
-pub use wire_value::{Service91Identity, quoted_hex};
+pub use wire_value::quoted_hex;
 
 /// Bytes of text before the CR. Same limit as in the ESP32 firmware.
 pub const LINE_MAX: usize = 511;

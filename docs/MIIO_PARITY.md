@@ -68,8 +68,10 @@ unavailable on 3H and Smartmi. The 4 and 4 Pro target reading is limited to
   recognised EEPROM and reconciles a readable tag. An interrupted UID
   update requires a complete tag read. Elite, 4, 4 Pro and Smartmi take
   filter life from the [tag](DRIVER_RFID.md#elite-4-4-pro-and-smartmi).
-  Without a readable tag those four omit the values from reports and
-  return `-4004`. This also prevents a spent-filter transition.
+  Until the first readable tag in a closed-door interval, those four
+  omit the values from reports and return `-4004`. This also prevents a
+  spent-filter transition. If a later scan loses the reader, the last
+  account remains readable. Writes and resets require a fresh selection.
 
 ## Additional product properties
 

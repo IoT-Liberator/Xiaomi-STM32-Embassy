@@ -141,6 +141,16 @@ impl Ui {
         self.overlay = Some((overlay, from, from.saturating_add(overlay.duration_ms())));
     }
 
+    /// A tag may be read again while a reset result is on screen.
+    /// Keep the original display deadline when the account reconciles.
+    pub(crate) fn refresh_filter(&mut self, percent: Option<u8>) {
+        if let Some((Overlay::Note(note @ (Note::FilterLife(_) | Note::FilterUnknown)), ..)) =
+            &mut self.overlay
+        {
+            *note = percent.map_or(Note::FilterUnknown, Note::FilterLife);
+        }
+    }
+
     /// Remove the feedback.
     pub fn clear(&mut self) {
         self.overlay = None;

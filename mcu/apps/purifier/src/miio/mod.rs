@@ -9,8 +9,10 @@
 //!   through `crates/miot-session/src/numeric.rs`.
 //!
 //! Both use `FwVersion::running` in `crates/link-service/src/firmware_version.rs`
-//! and the encoder in `crates/miio-device/src/wire_value.rs`. For the complete
-//! exchange before and after the probe see `apps/purifier/tests/miio.rs`.
+//! and `Service91Identity::write` in `crates/miio-device/src/service91.rs`.
+//! Both replies are `result 91 5 0 "major.minor.patch+0123abcd"` followed by CR.
+//! `runtime/control.rs` sends a buffered line, `runtime/segments/radio.rs`
+//! drains a line incrementally. See `apps/purifier/tests/miio.rs` for both.
 mod numeric;
 
 use crate::{Appliance, Numeric, Polling};
@@ -36,6 +38,11 @@ impl Polling {
         unit: &mut Appliance<Numeric>,
     ) -> Option<Frame> {
         reports.receive_with(link, byte, now, unit, |id, unit, line, command| {
+            // Downlink expiry precedes dispatch. A successful 91:1 GET can
+            // rearm reports before the next control pass sees the timeout.
+            if unit.io.extension_until == 0 && self.air_session.close(&mut self.air) {
+                unit.io.demand.invalidate();
+            }
             if command.starts_with("air_") || command == "get_properties 91 50" {
                 return self.air_reply(unit, command, now);
             }

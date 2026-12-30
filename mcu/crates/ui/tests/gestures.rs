@@ -309,7 +309,7 @@ fn door_open_back_five_seconds_then_a_tap_resets_the_filter() {
     r.wait(2_000);
     r.hold(Key::Touch, 100);
     assert_eq!(r.actions(), [Effect::ResetFilter]);
-    assert_eq!(r.overlay(), Some(Overlay::Note(Note::FilterLife(100))));
+    assert_eq!(r.overlay(), None, "gesture alone cannot confirm a reset");
     assert!(!r.panel.busy());
 }
 
