@@ -1,13 +1,14 @@
 # Runs on real units
 
 These tables record historical runs and release artifacts. Each result
-applies to the tested build and unit. The 0.9.4 runs predate the
+applies to the tested build and unit. The December 30 test used a local
+0.9.5 candidate. The 0.9.4 runs predate the
 [fixed-point interpolation](AUTO_CURVE.md) in 0.9.5.
 
 | Model | On a real unit | In the simulator |
 |---|---|---|
-| 3H | 0.9.4, on two units, installed by the original loader | [Packed application scenarios](../sim/cortexsim/README.md) for `mb3` |
-| 4 Pro | 0.9.3 and 0.9.4, installed by the original loader | Packed application scenarios for `vb4` |
+| 3H | 0.9.4 and a local 0.9.5 build on two units | [Packed application scenarios](../sim/cortexsim/README.md) for `mb3` |
+| 4 Pro | 0.9.3, 0.9.4 and a local 0.9.5 build | Packed application scenarios for `vb4` |
 | Elite, 4, Smartmi, 3C, 4 Lite | Nothing | Packed application scenarios for `meb1`, `mb5`, `za1`, `mb4`, `mb4a` and `rmb1` |
 
 The simulator column describes the [CI jobs](CI.md) for a revision.
@@ -18,7 +19,20 @@ through the original loader. The [update paths for Elite, 4 and Smartmi](UPDATE_
 have only been exercised in simulation. Both 3C revisions and the 4 Lite
 refuse MCU updates pending [loader evidence](../sim/cortexsim/firmware/segmented/README.md).
 
-## Filter observation on 4 Pro, 30 December 2026
+## Local test on three purifiers, 30 December 2026
+
+The [development applications](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/actions/runs/52704844254)
+were signed locally. All three units reported MCU `0.9.5+820b38a6`,
+boot status 4 and no MCU fault. The ESP32 remained on 0.9.4. This run
+checked startup and immediate telemetry. It predates the RFID correction.
+
+| Unit | MCU bytes and CRC-32 | Transfer display | Filter before and after |
+| --- | --- | ---: | --- |
+| 3H A | `201752,1180bdad` | 100% | 82% → 82% |
+| 3H B | `201752,1180bdad` | 100% | 86% → 86% |
+| 4 Pro | `227324,1faea870` | 99% | 77% → 100% |
+
+### Filter observation on 4 Pro
 
 The 4 Pro reported 77% before the update to MCU `0.9.5+820b38a6` and 100%,
 zero whole hours and 291 days remaining within 25 seconds of reboot.
