@@ -25,9 +25,9 @@ use std::{env, fs};
 /// Build and inspect the MCU workspace.
 #[derive(Parser)]
 struct Args {
-    /// Select a board. Only mb3 produces the 3H stock slot.
-    #[arg(long, global = true, default_value = "mb3")]
-    board: board::Target,
+    /// Required for commands operating on a single firmware image.
+    #[arg(long, global = true)]
+    board: Option<board::Target>,
     /// Disable network access for cargo.
     #[arg(long, global = true)]
     offline: bool,
@@ -120,10 +120,14 @@ fn main() -> Result<()> {
         offline: args.offline || env::var("XTASK_OFFLINE").is_ok_and(|v| v == "1"),
         locked: args.locked || env::var("XTASK_LOCKED").is_ok_and(|v| v == "1"),
     };
-    let board = args.board;
+    let board = || {
+        args.board
+            .context("select the firmware with --board <selector> (see docs/BUILD_TARGETS.md)")
+    };
     match args.command {
-        Task::CheckBoard => board::check(board, opts)?,
+        Task::CheckBoard => board::check(board()?, opts)?,
         Task::Build | Task::Size { .. } | Task::Faults => {
+            let board = board()?;
             let elf = cargo::build(board, opts)?;
             match board {
                 t if t.oled_hardware() != Some(purifier_models::Hardware::Mb3) => {
@@ -134,7 +138,7 @@ fn main() -> Result<()> {
             println!("{}", elf.display());
         }
         Task::Pack { out } => {
-            pack::pack(board, out, opts)?;
+            pack::pack(board()?, out, opts)?;
         }
         Task::Artifacts { out } => artifacts::collect(&out, opts)?,
         Task::Release {
@@ -142,15 +146,15 @@ fn main() -> Result<()> {
             public_key,
             out,
         } => release::release(&files, &public_key, &out)?,
-        Task::Verify { image } => match board {
+        Task::Verify { image } => match board()? {
             t if t.oled_hardware() != Some(purifier_models::Hardware::Mb3) => {
                 product::verify(t, &image)?
             }
-            _ => {
+            slot => {
                 let header = slot_image::verify(&fs::read(image)?, &flash_map::SLOT_LAYOUT)?;
                 println!(
                     "{} length={} CRC={:#010x}",
-                    board.id(),
+                    slot.id(),
                     header.len,
                     header.crc
                 );
@@ -186,7 +190,7 @@ fn main() -> Result<()> {
             names,
             suite,
             options,
-        } => sim::run(board, suite.as_deref(), &names, &options, opts)?,
+        } => sim::run(board()?, suite.as_deref(), &names, &options, opts)?,
         Task::SimDefects {
             segmented,
             only,

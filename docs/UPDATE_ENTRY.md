@@ -53,7 +53,7 @@ and receives the transfer. [Runs on real units](UNITS.md) says where this was se
 ## 4, 4 Pro and Smartmi
 
 Every image of these three and of the Elite carries its product selector followed by
-` stock-loader`. `cargo xtask pack` refuses an ELF without it. **An application without
+` stock-loader`. `cargo xtask pack --board mb3` refuses an ELF without it. **An application without
 such a way could be replaced only over SWD.**
 
 These three have the [hand-over](../mcu/boards/purifier-boards/src/boot/loader.rs).

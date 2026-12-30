@@ -119,7 +119,7 @@ power cycle or local confirmation.
 ## Tests
 
 - [Host tests](../mcu/crates/purifier-core/src/boot.rs) cover `encode`/`decode`/`on_boot` (every count and complement byte) and `HealthyGate`.
-- `cargo xtask faults` inspects the release ELF. The reset entry starts
+- `cargo xtask faults --board mb3` inspects the release ELF. The reset entry starts
   with `cpsid i` and uses only permitted instructions and registers r0–r3.
   There are no stack pointer writes, push/pop operations or calls. Branches
   land on instruction starts and skip the return instruction. A single

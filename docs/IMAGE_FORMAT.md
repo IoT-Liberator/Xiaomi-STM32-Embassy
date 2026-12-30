@@ -117,7 +117,7 @@ requires a nonzero matching CRC, a four-byte-aligned initial stack pointer in
 lies in the image after those two vectors. These checks prevent unsafe lengths,
 unchecked data and invalid hand-off targets (sections 2, 4.2 and 8).
 
-From `mcu`, run `cargo xtask pack` to build the application and write
+From `mcu`, run `cargo xtask pack --board mb3` to build the application and write
 `target/pack/mb3.bin`. Default packing also writes identical bytes to
 `target/pack/app-3h.slot.bin` for existing consumers. Use `--out PATH` to
 select the output. The packer uses physical load addresses, fills gaps with

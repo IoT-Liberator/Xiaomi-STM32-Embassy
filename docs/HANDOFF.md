@@ -82,7 +82,7 @@ See [unit observations](UNITS.md) for handoff on a physical 3H.
 ## Tests
 
 - Board host tests pin interrupt coverage, peripheral reset masks and clock interrupt masks.
-- `cargo xtask faults` and `cargo xtask pack` check the linked 3H image. The slot's table holds exactly the stubs above, the
+- `cargo xtask faults --board mb3` and `cargo xtask pack --board mb3` check the linked 3H image. The slot's table holds exactly the stubs above, the
   reset entry's first instruction is `cpsid i` and it branches to the runtime's reset code, whose first instruction is
   the call to `__pre_init`. The run-time table starts at `RUNTIME_BASE`. Unit tests refuse a run-time handler in any
   of the 113 positions, a missing mask, a different branch target and reset code that does something first.

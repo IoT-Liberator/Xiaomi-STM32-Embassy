@@ -47,7 +47,7 @@ Paths are relative to `mcu/`. `<board>` is a selector from either table. Use the
 | `cargo xtask artifacts --out DIR` | [Unsigned development files](../mcu/xtask/src/artifacts.rs) for all eight selectors in an empty directory |
 | `cargo xtask release --public-key KEY FILE... --out DIR` | Collects a release in an empty directory: signed copies of [files that ran on a unit](UNITS.md) as `<board>.signed.bin`, the public key and `SHA256SUMS` |
 
-Omitting the selector chooses `mb3`. `check-board` compiles the OLED board crate or the polled firmware. That checks the pin routes, except those of the lights and the buzzer
+Single-image commands require an explicit `--board`. Workspace commands such as `test`, `lint` and `artifacts` need no selector. `check-board` compiles the OLED board crate or the polled firmware. That checks the pin routes, except those of the lights and the buzzer
 of 4, 4 Pro and Smartmi. Use `faults` to check the fault entry in the ELF,
 and `size` to check flash usage. `pack` checks the HardFault stack switch on
 every board and the two startup tables on the 3H. An image names the

@@ -124,7 +124,7 @@ ELF for symbols. The [3H smoke tests](../sim/cortexsim/tests/smoke.rs)
 also read the RTT log in RAM. Simulation needs no firmware feature or
 separate build.
 
-The default is `mb3`. Each selector
+Commands for a single image require `--board <selector>`. Each selector
 links a separate binary with its own [clock and pin assignments](../docs/PURIFIER_PROFILES.md).
 The [MIIO link](../docs/LINK_SERVICE.md) is shared. [Extensions](../docs/MIIO_EXTENSIONS.md#applicability)
 depend on the model, sensor and negotiated capabilities.

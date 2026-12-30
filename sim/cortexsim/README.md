@@ -30,11 +30,11 @@ manifest. They cover startup on each board and a separate 3H loader suite.
 From `mcu/`, with the [firmware toolchain](../../docs/LOCAL_VALIDATION.md):
 
 ```sh
-cargo xtask sim                       # 3H
+cargo xtask sim --board mb3           # 3H
 cargo xtask sim --board meb1          # or mb5, vb4, za1
 cargo xtask sim --board mb4           # or mb4a, rmb1
 cargo xtask sim --board vb4 door      # only the scenarios with this word in their name
-cargo xtask sim --suite restart       # only this test file
+cargo xtask sim --board mb3 --suite restart  # only this test file
 cargo xtask sim-defects               # OLED, or --only NAME, --shard 1/8
 cargo xtask sim-defects --segmented   # segment panels, or --only NAME, --shard 1/4
 ```
