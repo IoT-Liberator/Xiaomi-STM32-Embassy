@@ -1,5 +1,7 @@
 # MCU Rust workspace
 
+[Follow a reading, motor command or firmware update through the source](../docs/SOURCE_MAP.md)
+
 [Board selectors and output paths](../docs/BUILD_TARGETS.md) ·
 [Hardware and drivers](../docs/README.md) · [Local validation](../docs/LOCAL_VALIDATION.md)
 

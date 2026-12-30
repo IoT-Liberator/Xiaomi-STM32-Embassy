@@ -21,7 +21,7 @@ guides below. The Smartmi air purifier (`zhimi.airpurifier.za1`) is an
 
 [Build the firmware](../README.md#build-a-controller) · [Run local tests](LOCAL_VALIDATION.md) · [Compare boards](PURIFIER_PROFILES.md)
 
-[OLED gallery](UI_GALLERY.md) · [MIIO extensions by model and sensor](MIIO_EXTENSIONS.md#applicability)
+[Display walkthrough](UI_GALLERY.md) · [Xiaomi UI comparison](UI_COMPARISON.md) · [Source map](SOURCE_MAP.md) · [MIIO extensions](MIIO_EXTENSIONS.md#applicability)
 
 Start with the model identifier on the MIIO link. The board identifier
 selects the pin assignments. The selector also determines the [image format](IMAGE_FORMAT.md).

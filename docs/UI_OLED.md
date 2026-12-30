@@ -1,6 +1,6 @@
 # OLED user interface
 
-[Browse the screen gallery and animations](UI_GALLERY.md) · [Panel actions](PANEL_INPUT.md) · [OLED drivers](DRIVER_OLED.md)
+[Display walkthrough](UI_GALLERY.md) · [Xiaomi comparison](UI_COMPARISON.md) · [Panel actions](PANEL_INPUT.md) · [OLED drivers](DRIVER_OLED.md)
 
 The [shared renderer](../mcu/crates/ui/src/ui.rs) draws into one 128 × 96
 frame with 16 gray levels. `Ui::render` returns the brightness for the
@@ -95,7 +95,7 @@ An opted-in [cooperative Auto session](EXTERNAL_AIR.md#selection-resources-and-v
 can show effective PM2.5 and the source that determines Auto demand.
 When an external sensor sets the request, the [Auto view](../mcu/crates/ui/src/panel/sources.rs)
 selects the winning pollutant for the bar. When gas wins, local or external,
-the [gas demand bar](UI_GALLERY.md#cooperative-auto-and-source-inspection)
+the [gas demand bar](gallery/sensors.md#gas-readings-and-auto)
 shows the requested speed as a fraction of the allowed maximum. The
 ordinary sensor properties continue to report local measurements.
 
@@ -145,8 +145,9 @@ Expiration and dismissal are processed even while the display bus is offline.
 
 ## Update progress
 
-The [gallery](UI_GALLERY.md#update-progress) compares the original 3H update
-notice with the Rust screen at 42%. All five boards accept
+The [3H comparison](ui-comparison/3h.md#original-update-notice) shows the
+original notice. The [walkthrough](UI_GALLERY.md#update-progress) shows
+the current screen with and without a percentage. All five boards accept
 `down MIIO_net_change updating` with or without
 a percentage. The extension adds a progress bar and numeric percentage to
 the host update screen. Only decimal digits from 0 to 100 are accepted.
@@ -162,7 +163,7 @@ The MCU displays reported steps without estimating progress from elapsed time.
 [UpdateProgress](../mcu/crates/miio-device/src/progress.rs) retains the last
 and highest step across intervening network states and a host restart. When
 the update screen returns, it draws the highest step. Without a percentage in
-the session the progress bar is hidden. A lower value after a step in 51–99
+the session it shows an empty outline with no number. A lower value after a step in 51–99
 sets the regression flag. Only the 3H
 [runtime](../mcu/crates/purifier-runtime/src/cycle.rs)
 uses that flag to hold the AQI LED red. Duplicates do not set it. Zero, 100

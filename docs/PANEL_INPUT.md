@@ -162,6 +162,9 @@ The front key starts the unit when off or advances the mode when on. A tap
 lasts 50–1999 ms. Holding for at least 2000 ms switches power off. The rear
 key cycles brightness on release after 50–4999 ms.
 
+The [pairing screen](gallery/controls.md#pairing-and-identify) shows the
+QR and 11-digit code together. Neither key selects a separate 21-digit page.
+
 The serial sensor supplies [validated IDs](DRIVER_BUTTON.md) independently
 of the keys. The application enables this path when gestures are enabled and
 the link is outside update hold. The control handler also requires power on.

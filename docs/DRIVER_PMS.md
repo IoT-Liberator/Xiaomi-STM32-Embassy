@@ -197,8 +197,10 @@ models, using each motor's speed table.
 This is a control policy inferred from OEM behaviour. The reference 4 Pro
 uses the direct word even for selector 1. The physical meanings of the two
 words across sensor variants remain unconfirmed. Keep the index unitless.
-With H44 the bar shows the index even when TVOC is available. If the
-index disappears, a fresh TVOC reading takes precedence over H42 PM10.
+The [local bar](UI_OLED.md#main-screen) prefers the H44 index, then a
+fresh gas index, H42 PM10 and PM2.5. When gas drives Auto, the
+[TVOC demand bar](gallery/sensors.md#gas-readings-and-auto) takes priority.
+External demand can also select a different bar.
 The shared driver retains raw H44 PM2.5. The factory radio encoding bounds
 H44 PM2.5 to 1…600 on Elite and applies a floor of 1 on Smartmi before its
 600 ceiling. The index always uses the raw pair.
