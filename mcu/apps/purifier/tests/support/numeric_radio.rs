@@ -1,0 +1,79 @@
+//! A synthetic companion on the byte-at-a-time MIIO link. Keep request
+//! timing independent of per-board startup and report schedules.
+use drv_pms::{Kind, Reading, encode};
+use miot_session::{Frame, Link, Reports};
+use purifier::{Appliance, Numeric, Polling};
+use purifier_boards::BoardProfile;
+
+pub struct Peer {
+    pub unit: Appliance<Numeric>,
+    pub inputs: Polling,
+    pub link: Link,
+    pub reports: Reports<Appliance<Numeric>>,
+    pub now: u64,
+    pub particle: Option<Reading>,
+}
+
+impl Peer {
+    pub fn new(profile: &'static BoardProfile) -> Self {
+        let unit = Appliance::with_segments(profile);
+        let mut peer = Self {
+            inputs: Polling::new(false),
+            link: Link::new(unit.identity()),
+            reports: Reports::new(&unit),
+            unit,
+            now: 0,
+            particle: Some(Reading::new(Kind::H43, 12)),
+        };
+        assert!(peer.link.poll(0).unwrap().as_bytes().starts_with(b"model "));
+        for _ in 0..3 {
+            peer.line("ok").unwrap();
+        }
+        peer.line("offline");
+        peer
+    }
+    pub fn line(&mut self, text: &str) -> Option<Frame> {
+        text.bytes().chain(*b"\r").find_map(|byte| {
+            self.inputs.receive_radio(
+                &mut self.link,
+                &mut self.reports,
+                byte,
+                self.now,
+                &mut self.unit,
+            )
+        })
+    }
+    pub fn local(&mut self) {
+        if let Some(reading) = self.particle {
+            for byte in encode(reading) {
+                self.inputs
+                    .sample_particles(&mut self.unit, self.now, Some(byte));
+            }
+        } else {
+            self.inputs.sample_particles(&mut self.unit, self.now, None);
+        }
+    }
+    pub fn advance(&mut self, ms: u64) -> u16 {
+        let end = self.now + ms;
+        let mut hz = 0;
+        while self.now < end {
+            self.now = (self.now + 100).min(end);
+            self.unit.sample_feedback(self.now, 0);
+            self.local();
+            hz = self.unit.requested_hz(self.now, &mut self.inputs);
+        }
+        hz
+    }
+    #[track_caller]
+    pub fn ask(&mut self, line: &str, answer: &str) {
+        self.advance(200);
+        assert_eq!(self.link.poll(self.now).unwrap().as_bytes(), b"get_down\r");
+        let frame = self.line(&format!("down {line}")).unwrap();
+        assert_eq!(
+            std::str::from_utf8(frame.as_bytes()).unwrap(),
+            format!("result {answer}\r"),
+            "{line}"
+        );
+        self.line("ok");
+    }
+}

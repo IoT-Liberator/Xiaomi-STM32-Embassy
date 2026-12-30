@@ -1,10 +1,13 @@
-//! Motor scheduling on the unused SPI vector. Only the deadline handler runs
-//! above BASEPRI, so the intermediate SDIO interrupt does the actual wake-up.
-//! See crates/purifier-core/src/deadline.rs for timing and fan/gated_timer.rs
-//! for the hardware gate that stops the clock even if the task stalls.
-//! The polling adapter uses `SysTick` in apps/purifier/src/runtime/segments/boot.rs.
-//! `drivers/supervisor_timer.rs` programs the timer. On the 3H, a missed deadline enters
-//! `apps/purifier/src/boot/fault.rs`.
+//! Motor deadline interrupt and executor dispatch.
+//! The timer programmed by `supervisor_timer.rs` raises the deadline IRQ above
+//! BASEPRI. On a tick it pends SDIO, which signals the motor task. The task
+//! executor runs on a spare SPI interrupt vector.
+//! `fan/gated_timer.rs` owns the clock gated by the deadline timer, so the clock
+//! can stop even if the task stalls. Timing policy is in
+//! `mcu/crates/purifier-core/src/deadline.rs`.
+//!
+//! The polling cutoff uses SysTick in `mcu/apps/purifier/src/runtime/segments/boot.rs`.
+//! On the 3H, a missed deadline enters `mcu/apps/purifier/src/boot/fault.rs`.
 //! With a debugger attached, `missed` rearms the timer through
 //! `supervisor_timer::recover_debug_halt` to allow a breakpoint to resume.
 use super::{critical, supervisor_timer};

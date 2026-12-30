@@ -1,6 +1,6 @@
 //! Installed firmware version (GET 91:5). Paths are relative to `mcu/`.
 //!
-//! At startup, `identity` in `apps/purifier/src/runtime.rs` calls
+//! At startup, `identity` in `apps/purifier/src/runtime/mod.rs` calls
 //! `FwVersion::running`. On 3H it supplies the running slot metadata from
 //! `boards/purifier-boards/src/boot/slot_identity.rs`. `slot_image::signed_version`
 //! in `crates/slot-image/src/lib.rs` checks the MSIG fields and matching
@@ -13,14 +13,14 @@
 //! to the first eight hex digits of HEAD when the index and tracked files are
 //! clean. An empty, absent or invalid build value produces build zero.
 //!
-//! `HostLink::on_bytes` passes the CR-terminated `down get_properties 91 5`
-//! to the miio-device parser. The device accepts it while waiting for the
-//! response to `get_down` and queues a GET reply. On the next `poll_tx`,
-//! `HostLink::build_property_state` supplies the firmware identity in
-//! `Service91` and miio-device writes it as a quoted `major.minor.patch+build`
-//! value with eight lowercase hex digits for the build. The exchange in
-//! `crates/link-service/tests/service91.rs` asserts the exact bytes for a
-//! matching, inconsistent and absent header.
+//! Both paths in `apps/purifier/src/miio/mod.rs` report the same fields.
+//! The buffered reply takes them from `host_link/property_state.rs`. The
+//! numeric adapter calls `running(None)` on demand. The factory handshake
+//! has a separate, four-digit version token.
+//!
+//! `apps/purifier/tests/miio.rs` checks the complete exchange on all eight
+//! profiles. `crates/link-service/tests/service91.rs` covers a matching,
+//! inconsistent and absent header.
 
 /// Firmware version, as 91:5 spells it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -44,6 +44,12 @@ const fn component(text: &str) -> u16 {
 }
 
 impl FwVersion {
+    /// The four fields of MIIO property 91:5 in wire order.
+    #[must_use]
+    pub const fn fields(self) -> (u16, u16, u16, u32) {
+        (self.major, self.minor, self.patch, self.build)
+    }
+
     /// 91:5 names the installed version. Only a loader retaining a signed
     /// header can override the version built into the application.
     #[must_use]

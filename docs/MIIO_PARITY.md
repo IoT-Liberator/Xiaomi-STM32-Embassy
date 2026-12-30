@@ -153,7 +153,7 @@ this fixture. The meaning of `15:10–12` remains unresolved.
 
 ## 3C and 4 Lite
 
-The [numeric properties](../mcu/apps/purifier/src/miot/mod.rs) below use
+The [numeric properties](../mcu/apps/purifier/src/miio/numeric/mod.rs) below use
 the [segment radio exchange](LINK_SERVICE.md#segment-panel-exchange).
 Both 3C revisions use direct Favorite RPM. 4 Lite uses a level index.
 

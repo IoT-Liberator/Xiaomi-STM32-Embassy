@@ -3,7 +3,8 @@
 //! next transmit poll. A GET reads the current view at that point.
 //! The host supplies the same view to GET and change reports through
 //! `build_property_state` in `link-service/src/host_link/property_state.rs`.
-//! `service91.rs` selects extension values and `wire_value.rs` encodes them.
+//! `../service91.rs` selects extension values and `../wire_value.rs` encodes
+//! them. For the source of 91:5 see `mcu/crates/link-service/src/firmware_version.rs`.
 
 use super::{Device, DueReply, IdentityLine, IdentityScope, SentLine, UpdateFw};
 use crate::line::Parsed;

@@ -65,7 +65,7 @@ pub(crate) fn note_drive_started() {
     }
 }
 
-/// Only local panel input may clear the latch. See apps/purifier/src/motor.rs.
+/// Only local panel input may clear the latch. See apps/purifier/src/motor/mod.rs.
 /// Record a change of the supervisor's motor fault latch.
 pub fn note_latch(latched: bool) {
     keep(LATCH, if latched { MOTOR_FAULT } else { 0 });

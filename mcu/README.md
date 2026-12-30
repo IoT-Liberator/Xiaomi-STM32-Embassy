@@ -78,7 +78,7 @@ The [purifier application](apps/purifier/src/lib.rs) uses a common
 The [3C and 4 Lite application state](apps/purifier/src/numeric.rs) supports
 the [segment keys](apps/purifier/src/segment_keys.rs),
 [digit rendering](apps/purifier/src/segment_display.rs) and
-[numeric radio properties](apps/purifier/src/miot/mod.rs).
+[numeric radio properties](apps/purifier/src/miio/numeric/mod.rs).
 
 ## Segment scheduling
 
@@ -100,7 +100,7 @@ These three profiles are simulation targets. They cannot accept MCU updates.
 ## OLED scheduling
 
 The [entry point](apps/purifier/src/main.rs) binds the selected peripherals.
-The [motor task](apps/purifier/src/motor.rs) runs on an interrupt executor.
+The [motor task](apps/purifier/src/motor/mod.rs) runs on an interrupt executor.
 It arms the independent timer once, then feeds it at the end of each
 completed motor pass. A thread-mode
 [health task](apps/purifier/src/health.rs) feeds the watchdog after observing

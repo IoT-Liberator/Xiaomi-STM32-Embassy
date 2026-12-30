@@ -3,6 +3,8 @@
 //! for the shared RPM decision in crates/purifier-runtime/src.
 //! Buffered ports start at runtime/ports.rs. Numeric MIoT starts at
 //! runtime/segments/mod.rs with the compact transactional state in numeric.rs.
+//! Both UART paths enter miio/mod.rs. GET 91:5 uses the firmware identity
+//! from crates/link-service/src/firmware_version.rs on both paths.
 //! The motor supervisor has exclusive authority over the applied drive.
 //! See filter/mod.rs for filter wear, tag identity and radio reporting.
 //! For board capabilities, see boards/purifier-boards/src/board/.
@@ -11,7 +13,7 @@
 
 mod air_control;
 mod filter;
-mod miot;
+mod miio;
 mod model;
 mod numeric;
 mod outputs;
@@ -380,11 +382,6 @@ impl Appliance {
     /// Other panels acknowledge the resulting setting change in power_and_tone.rs.
     pub fn key_pressed(&mut self) {
         self.io.key_pressed = true;
-    }
-
-    /// Process a complete or fragmented MIIO line.
-    pub fn receive(&mut self, now: u64, bytes: &[u8]) {
-        self.io.link.on_bytes(now, bytes, &mut self.ctl);
     }
 
     /// Apply start timing, account for the drive and publish peripheral outputs.

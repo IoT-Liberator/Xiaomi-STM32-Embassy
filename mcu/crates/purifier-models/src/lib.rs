@@ -13,9 +13,8 @@
 #![forbid(unsafe_code)]
 use slot_image::{Error, crc, word};
 
-/// A product selector names one firmware image. Multiple products can share
-/// a [Hardware] design. This registry selects executable purifier images.
-/// An appliance that keeps its original MCU firmware has no entry here.
+/// An OLED product selector names one firmware image. Multiple products can
+/// share a [Hardware] design. Use [Target] for either display family.
 ///
 /// # Which selector does the simulator use?
 ///
@@ -37,17 +36,20 @@ use slot_image::{Error, crc, word};
 /// # Registration on shared hardware
 ///
 /// For a product with the 4's electronics and loader, bind the new selector
-/// here (variant, ALL, id, parser and hardware arm) to `Hardware::Mb5`.
+/// here (variant, [Model::ALL], [Model::id] and [Model::hardware]).
+/// Parsing and [Target::all] already use [Model::ALL].
 /// The other firmware locations relative to mcu/ are apps/purifier/Cargo.toml
 /// (reuse purifier-boards/mb5), apps/purifier/src/model.rs (MODEL) and
 /// crates/profiles/src/wire.rs (name, lookup, bindings and speeds).
 ///
-/// Independent expectations live under sim/cortexsim/tests in harness/profile.rs
-/// and functions/model_expectations.md. Check applicable defect patches.
-/// Register the exact selector in sim/comparison/purifiers/{main,profiles}.rs
-/// and its pinned reference in sim/comparison/purifiers.txt. The board matrices
-/// live in .github/workflows/{rust,cortexsim}.yml. See [Hardware] when the
-/// electronics differ and [Target] for the Cortex-M0 application profiles.
+/// Standalone validation inputs live under `sim/`: packed-image expectations
+/// in `cortexsim/tests/harness/profile.rs`, scenario expectations in
+/// `cortexsim/tests/functions/model_expectations.md` and register checks in
+/// `cortexsim/examples/check_elf/`. Keep these expectations independent of
+/// the firmware profile. Register the exact UART identity in
+/// `comparison/purifiers/{main,profiles}.rs` and pin its reference in
+/// `comparison/purifiers.txt`. CI matrices live in
+/// `.github/workflows/{rust,cortexsim}.yml`. See [Hardware] for new wiring.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Model {
     /// Xiaomi 3H.
@@ -122,7 +124,8 @@ pub const MB3_SLOT: slot_image::Layout = slot_image::Layout {
 };
 
 impl Model {
-    /// Supported models in build order, also the column order of the scenario table.
+    /// OLED selectors in build and OLED scenario-table column order.
+    /// [Target::all] also includes the segmented controller profiles.
     pub const ALL: [Self; 5] = [Self::Mb3, Self::Meb1, Self::Mb5, Self::Vb4, Self::Za1];
 
     /// Stable model suffix, also the Cargo feature name.

@@ -1,7 +1,7 @@
-//! Output choices for Appliance in the control task and in host replay.
-//! For new models see `mcu/crates/purifier-models/src/lib.rs`. Bind the new
-//! selector below. Reuse an existing Hardware arm for identical electronics.
-//! Wire bindings and speeds live in crates/profiles/src/{wire,lib}.rs.
+//! OLED firmware identity and output profiles for the control task and replay.
+//! `MODEL` follows the product feature. `outputs` follows its electrical
+//! design. Registration begins in `mcu/crates/purifier-models/src/lib.rs`,
+//! with exact wire identity and speeds in `mcu/crates/profiles/src/wire.rs`.
 use crate::filter::Lifetime;
 use product_inputs::Model;
 use purifier_profiles::Hardware;

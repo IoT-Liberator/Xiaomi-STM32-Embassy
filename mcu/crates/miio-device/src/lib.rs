@@ -9,7 +9,7 @@
 //! No allocation. No function panics on input. A byte stream that is not MIIO is discarded
 //! and does not change the [`DeviceState`] the caller supplies.
 //! Follow GET from `line.rs` through `device/downlink.rs` to `wire_value.rs`.
-//! For the 91:5 version source and a full exchange see `link-service/src/version.rs`
+//! For the 91:5 version source and a full exchange see `link-service/src/firmware_version.rs`
 //! and `link-service/tests/service91.rs`.
 #![no_std]
 #![forbid(unsafe_code)]
@@ -36,8 +36,8 @@ pub use progress::UpdateProgress;
 pub use request::{NetState, PendingRequest, PropertyWrite, WrittenValue};
 pub use result_code::code;
 pub use service91::{
-    AIR_POLICY, CURVE_FIELDS, EXTENSION_SERVICE, EXTENSION_VERSION, LastStop, PARTICLE_REPORT_IDS,
-    Service91, capabilities, service91_listed, service91_writable,
+    AIR_POLICY, CURVE_FIELDS, EXTENSION_SERVICE, EXTENSION_VERSION, FIRMWARE_VERSION_PIID,
+    LastStop, PARTICLE_REPORT_IDS, Service91, capabilities, service91_listed, service91_writable,
 };
 pub use state::{DeviceState, Values3h};
 pub use wire_value::{Service91Identity, quoted_hex};

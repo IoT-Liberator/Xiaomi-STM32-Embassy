@@ -6,7 +6,7 @@ use miot_session::{Frame, wire::Line};
 
 impl Polling {
     #[inline(never)]
-    pub(super) fn air_reply(
+    pub(in crate::miio) fn air_reply(
         &mut self,
         unit: &mut Appliance<Numeric>,
         command: &str,

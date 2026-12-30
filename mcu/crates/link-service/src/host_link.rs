@@ -7,7 +7,7 @@
 //! controller's last settings in place. The touch panel does not go through here.
 //! A GET received after `get_down` queues a reply. At the next `poll_tx`,
 //! `host_link/property_state.rs` supplies the current values to
-//! `miio-device/src/device/downlink.rs`. For 91:5, `version.rs` chooses the
+//! `miio-device/src/device/downlink.rs`. For 91:5, `firmware_version.rs` chooses the
 //! installed slot metadata on 3H when it matches, with a compiled fallback.
 //! `tests/service91.rs` exercises both sources over the serial exchange.
 //! For firmware transfers, `on_bytes` records the request. The application
@@ -25,7 +25,7 @@ mod write_service91;
 use miio_device::{CommissioningAnswer, Device, DeviceState, LastStop};
 use purifier_core::{Controller, Settings};
 
-use crate::version::version_digits;
+use crate::firmware_version::version_digits;
 use crate::{EepromValues, FwVersion, QrRequest, Snapshot};
 
 /// Longest wait for a standstill between a MIIO `down update_fw` and the hand-over to the stock

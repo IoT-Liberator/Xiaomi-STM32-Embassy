@@ -1,8 +1,11 @@
-//! Resolve one product selector to the board wiring and linker map.
+//! Resolve a product feature from `Target::all()` to its linker map.
+//! OLED products emit the electrical reference as `cfg(hardware = "...")`.
+//! The exact product stays in `PRODUCT` and selects the identity in
+//! `src/model.rs`. Both runtimes enter through `src/main.rs`.
 use purifier_models::{Model, Target};
 use std::{env, fs, path::PathBuf};
 fn main() {
-    let variants: Vec<_> = Target::all()
+    let selected_targets: Vec<_> = Target::all()
         .filter(|t| env::var_os(format!("CARGO_FEATURE_{}", t.id().to_uppercase())).is_some())
         .collect();
     for model in Model::ALL {
@@ -14,7 +17,7 @@ fn main() {
     if env::var_os("CARGO_FEATURE_FIRMWARE").is_none() {
         return;
     }
-    let [t] = variants.as_slice() else {
+    let [t] = selected_targets.as_slice() else {
         panic!("choose a single product through cargo xtask build --board MODEL");
     };
     let Some(hardware) = t.oled_hardware() else {

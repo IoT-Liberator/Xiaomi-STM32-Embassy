@@ -1,5 +1,7 @@
 //! Arbitration for one awake pass, independent of the UART or executor.
-//! Board adapters supply operations. Only this module orders them.
+//! Both `BufferedPass` in `mcu/apps/purifier/src/runtime/control.rs` and
+//! `PolledPass` in `mcu/apps/purifier/src/runtime/segments/mod.rs` supply
+//! operations. `run` defines their shared order.
 
 /// A visit must not block on a peripheral. Waiting for the next event,
 /// writing the host reply and servicing the watchdog belong to the adapter.
@@ -23,9 +25,11 @@ pub trait Adapter {
     fn apply(&mut self, open: u8) -> Self::Output;
 }
 
-/// The local operator sees the effect of this pass's host command. A brief
-/// contact opening invalidates this entire pass even if the second sample
-/// is closed. The final physical interlock remains with the motor owner.
+/// The local operator sees the effect of this pass's host command. An opening
+/// observed at either contact check remains in the interlock mask passed to
+/// the operator and output adapters. The second sample does not roll back a
+/// host command already processed. The motor owner enforces the final
+/// physical interlock.
 #[inline(always)]
 pub fn run<A: Adapter>(port: &mut A) -> A::Output {
     port.restore();

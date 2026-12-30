@@ -1,14 +1,11 @@
-//! Service 91, our extension of the MIIO properties: its values, which ids exist, and which values
-//! are reported. The caller fills a [`Service91`], the replies and the reports read it.
+//! MIIO service 91. This module owns the extension identifiers and the
+//! buffered property lookup. Both UART paths share the firmware identity.
 //!
-//! For a GET, `line.rs` parses `DownGet`, then `device/downlink.rs` queues
-//! `DueReply::Get` and writes the result. The lookup here chooses the
-//! spelling in `wire_value.rs`. For 91:5, `link-service/src/version.rs` selects
-//! the installed version. `HostLink::poll_tx` in `link-service/src/host_link.rs`
-//! calls `build_property_state` in `host_link/property_state.rs` to supply
-//! that version before `write_value` formats the reply.
-//! For an executable request and reply with and without a slot header,
-//! see `mcu/crates/link-service/tests/service91.rs`.
+//! For `down get_properties 91 5`, `device/downlink.rs` queues a GET and
+//! calls `service91_value` at transmit time. The polled link calls
+//! `read_numeric` in `mcu/apps/purifier/src/miio/numeric/mod.rs` directly.
+//! `mcu/crates/link-service/src/firmware_version.rs` selects the version.
+//! `wire_value.rs` writes its quoted representation on both paths.
 
 use crate::wire_value::{Service91Identity, WireValue};
 
@@ -17,6 +14,16 @@ pub const CURVE_FIELDS: usize = 16;
 /// The `MIoT` service of our extensions (`docs/MIIO_EXTENSIONS.md`): 91, away from the services
 /// stock devices use.
 pub const EXTENSION_SERVICE: u16 = 91;
+/// GET 91:5 identifies the installed application on both transports.
+pub const FIRMWARE_VERSION_PIID: u16 = 5;
+
+impl Service91Identity {
+    /// Keep all 91:5 fields together until the shared wire encoder writes them.
+    #[must_use]
+    pub const fn firmware_version((major, minor, patch, build): (u16, u16, u16, u32)) -> Self {
+        Self::Version(major, minor, patch, build)
+    }
+}
 
 /// PM1 and PM10 are the two particle changes sent after negotiation.
 /// Identity, capabilities, fan speed and the unitless index are polled.
@@ -77,12 +84,9 @@ pub(crate) fn service91_value(siid: u16, piid: u16, ext: &Service91) -> Option<W
         4 => ext
             .image
             .map(|(len, crc)| WireValue::Identity(Service91Identity::Image(len, crc))),
-        5 => {
-            let (major, minor, patch, build) = ext.version;
-            Some(WireValue::Identity(Service91Identity::Version(
-                major, minor, patch, build,
-            )))
-        }
+        FIRMWARE_VERSION_PIID => Some(WireValue::Identity(Service91Identity::firmware_version(
+            ext.version,
+        ))),
         6 => ext
             .uid
             .map(|uid| WireValue::Identity(Service91Identity::Uid(uid))),

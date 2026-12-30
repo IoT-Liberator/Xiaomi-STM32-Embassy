@@ -3,6 +3,8 @@
 //! invalidates old authorizations before applying input, advances the
 //! controller once, then publishes outputs and replies. The motor interrupt
 //! enforces the interlocks even while the host UART is stalled.
+//! See `../miio/mod.rs` for both UART inputs and `send_reply` below for
+//! the buffered write after the control decision.
 use crate::{
     motor,
     sensors::{climate::TH_READING, particles},

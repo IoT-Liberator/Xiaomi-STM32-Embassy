@@ -1,15 +1,15 @@
-//! Tachometer, door, lid and key edges on every board. `interrupts.rs` captures
-//! the active lines from the selected pin map. The motor task consumes latched
-//! openings even if the contact has already closed by the time it runs.
-//! The interrupt calls `fan::emergency_stop` on an opening.
-//! For reopening the gate after closure see `DoorFilter` in
-//! `crates/purifier-core/src/door.rs` and the motor supervisor.
-//! `crates/purifier-runtime/src/motor.rs` withdraws a latched request on the
-//! four boards that require a fresh command after closure.
-//! See `resources/motor.rs` for the final interlock and pulse accounting.
-//! The edge and pulses per revolution come from `crates/profiles/src/motor.rs`.
-//! `purifier-boards/src/init.rs` enables the edges. Only 4 and 4 Pro have a separate lid input
-//! (`board/mb5.rs` and `board/vb4.rs`).
+//! OLED EXTI events for motor tachometer, door, lid and keys.
+//! `interrupts.rs` captures the selected board's enabled lines. It calls
+//! `fan::emergency_stop` on an opening. `Events` counts tach pulses and
+//! preserves contact openings until the motor task can observe them.
+//!
+//! `../../resources/motor.rs` reads pulse deltas and rechecks the contacts before
+//! driving. `mcu/crates/purifier-core/src/door.rs` governs reopening the gate
+//! after closure. `mcu/crates/purifier-runtime/src/motor.rs` withdraws a latched
+//! request on boards that require a fresh command after closure.
+//! The segment runtime samples the door and tach pins in
+//! `mcu/apps/purifier/src/runtime/segments/mod.rs` and
+//! `mcu/apps/purifier/src/polling/motor.rs`.
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
 
 #[cfg(feature = "hal")]

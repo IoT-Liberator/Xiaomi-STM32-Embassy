@@ -115,7 +115,7 @@ feed [gesture recognition](../mcu/crates/ui/src/keys/panel.rs) and
 [display task](../mcu/apps/purifier/src/ui/display.rs) owns the framebuffer
 and can retry a failed transfer. [Screen](../mcu/crates/ui/src/panel/screen.rs)
 paces repeated boot frames to leave time for verified storage reads.
-The [motor interrupt](../mcu/apps/purifier/src/motor.rs) reads an atomic
+The [motor interrupt](../mcu/apps/purifier/src/motor/mod.rs) reads an atomic
 [request](../mcu/crates/purifier-runtime/src/motor.rs) every 5 ms.
 
 **Polled I/O.** [`PolledPass`](../mcu/apps/purifier/src/runtime/segments/mod.rs)

@@ -1,10 +1,10 @@
 //! OLED air inputs and the control decision for one pass.
 //!
-//! The particle receiver queues bytes with their acquisition time. The
-//! application retains the latest frame for local reporting and passes
-//! each new sample to the shared cycle once. The control task publishes
-//! the resulting demand. Only the motor supervisor may enable the drive.
-//! For polled panels see `polling/mod.rs`, which feeds the same Cycle.
+//! `particle_batch` receives UART bytes stamped at acquisition. `Appliance::control`
+//! passes new readings through `step_with_coarse` to `BufferedInputs` in
+//! `mcu/crates/purifier-runtime/src/buffered.rs`. Its `step_with_published_particles`
+//! supplies the local air sample to `Cycle::step` in that crate's `cycle.rs`.
+//! The polled adapter calls the same cycle from `polling/mod.rs`.
 use super::{Appliance, Decision, Feedback, ParticleFrame, ParticleSnapshot, particle_fields};
 use link_service::{MotorSpeeds, Snapshot};
 use product_inputs::{Reading, Sample};

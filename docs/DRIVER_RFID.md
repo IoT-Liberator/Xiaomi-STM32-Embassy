@@ -59,10 +59,11 @@ requires the use counter from page 8. Opening the door invalidates both
 views and any pending scan, even if the contact closes before the next
 host message. Losing the selection also clears both views.
 
-After reading the use page, the reader checks the scan generation and
-the motor supervisor's pending contact events before handing a page update
-to the driver. This also covers a brief opening sampled while the control
-task was sending a radio reply. Control still receives that event. A
+After reading the use page, the reader checks the scan generation, the
+interrupt's pending opening and the supervisor's contact mailbox before
+handing a page update to the driver. This covers an opening before the
+next supervisor tick as well as a brief opening sampled while control
+was sending a radio reply. Both observers still receive the event. A
 transfer already submitted to the reader can finish after the cover opens.
 The next closed interval requires a fresh selection and use reading.
 

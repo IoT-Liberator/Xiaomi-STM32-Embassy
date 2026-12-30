@@ -1,7 +1,9 @@
 //! Sensor polling and motor supervision for the segment panels.
-//! A full loop pass feeds the independent 20 ms SysTick cutoff and the
-//! watchdog in runtime/segments/boot.rs. Loss of rotor feedback
-//! is handled by the same MotorLoop::drive that governs the OLED motors.
+//! `demand_rpm` supplies timestamped readings to `Cycle::step` in
+//! `mcu/crates/purifier-runtime/src/cycle.rs`. The motor adapter in `motor.rs`
+//! uses this demand and sampled feedback. Local gesture timing and stall
+//! acknowledgement live in `../segment_keys.rs`. A full foreground pass feeds
+//! the 20 ms SysTick cutoff and independent watchdog in `../runtime/segments/boot.rs`.
 mod motor;
 mod particles;
 use crate::{Appliance, Numeric};

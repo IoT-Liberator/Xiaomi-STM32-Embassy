@@ -97,7 +97,7 @@ That setting does not change Auto, the lamp bands or filter wear.
 ## 3C and 4 Lite
 
 The [shared wear counter](../mcu/crates/purifier-core/src/filter.rs) accumulates
-weighted half-seconds during motor drive. The [radio projection](../mcu/apps/purifier/src/filter/projection.rs)
+weighted half-seconds during motor drive. The [radio projection](../mcu/apps/purifier/src/filter/numeric_usage.rs)
 reports whole hours or days. The [storage codec](EEPROM_LAYOUT.md#3c-and-4-lite)
 converts the counter to whole minutes on 3C and whole seconds on 4 Lite.
 With a verified starting record the controller saves use after an hour

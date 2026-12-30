@@ -1,7 +1,8 @@
 //! One reader task for the filter tag. The filter account requests a scan
 //! after closing the door and when a write is due. Only the matching tag
 //! in the same closed-door interval may receive the pending write.
-//! The optional EEPROM mirror consumes reconciled records in filter_mirror.rs.
+//! `filter/mod.rs` maps the full accounting flow. The optional EEPROM mirror
+//! consumes reconciled records in `storage/filter_mirror.rs`.
 use core::cell::Cell;
 use embassy_stm32::gpio::Output;
 use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
@@ -328,6 +329,8 @@ fn retain_unattempted(scan: &Scan) {
 fn same_scan(generation: u32) -> bool {
     // The supervisor can see a brief opening while control is sending a
     // reply. Reject the old scan even before control advances the generation.
+    // This check leaves the opening pending for control and cannot recall an
+    // I2C transfer the reader has already submitted.
     SCAN.lock(|scan| scan.get().generation == generation && !crate::motor::contact_interrupted())
 }
 

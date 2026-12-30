@@ -1,5 +1,5 @@
 //! Timer encoding and ordered, nonblocking fan control.
-//! For the full Auto path start at `mcu/apps/purifier/src/motor.rs`.
+//! For the full Auto path start at `mcu/apps/purifier/src/motor/mod.rs`.
 //! Under `mcu/boards/purifier-boards/src/`, `resources/motor.rs` calls apply
 //! and `drivers/fan/gated_timer.rs` implements `FanHw`. The codec comes from
 //! `mcu/crates/profiles/src/motor.rs`.

@@ -8,10 +8,9 @@ Fails: a_line_held_for_good_costs_the_sensors_and_not_the_settings: settings mem
 
 --- a/mcu/crates/link-service/src/host_link/property_state.rs
 +++ b/mcu/crates/link-service/src/host_link/property_state.rs
-@@ -36,7 +36,7 @@
+@@ -36,6 +36,6 @@
          }
          ext_caps |= particles.capabilities();
-         let fw = self.identity.fw;
 -        let faults = fault_mask(&snap);
 +        let faults = fault_mask(&snap) & !crate::fault::NVM;
          let service91 = Service91 {

@@ -30,7 +30,7 @@ SRAM and reset flags. Whether the original loader preserves them is unknown.
 
 ## OLED controllers
 
-[The interrupt adapter](../mcu/apps/purifier/src/motor.rs) calls the shared
+[The interrupt adapter](../mcu/apps/purifier/src/motor/mod.rs) calls the shared
 decision through `MotorLoop::pass`. Only a completed pass feeds the deadline
 timer, which requests the next pass about 5 ms later. The
 [control task](../mcu/apps/purifier/src/runtime/control.rs) publishes speed
@@ -120,7 +120,7 @@ speed requests and fault acknowledgements.
 ## Fault clearing and timing
 
 On OLED boards a latched stall survives a processor reset. The
-[motor task](../mcu/apps/purifier/src/motor.rs) records the latch on change
+[motor task](../mcu/apps/purifier/src/motor/mod.rs) records the latch on change
 before applying drive. All eight profiles restore it in `MotorLoop::start`
 before the first motor sample. A user can confirm a
 [fan restart](PANEL_INPUT.md) at the panel. On Elite, 4, 4 Pro and Smartmi,

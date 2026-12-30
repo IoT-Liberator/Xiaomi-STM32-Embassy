@@ -1,6 +1,6 @@
-//! One decision in RPM plus its auxiliary outputs. Only the motor interrupt
-//! changes the timer or switches treatment. Control receives the applied
-//! setpoint independently of the measured RPM and qualified standstill.
+//! Publication of OLED motor requests and feedback. The interrupt supervisor in
+//! `mod.rs` consumes the request, checks interlocks and applies it to the board.
+//! The applied setpoint, measured RPM and qualified standstill are reported separately.
 use super::{PROFILE, REQUESTS};
 use crate::status;
 use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering::Relaxed};

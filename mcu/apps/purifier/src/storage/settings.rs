@@ -1,11 +1,9 @@
-//! One settings owner for all OLED boards. The EEPROM worker publishes
-//! an immutable boot image. We restore untouched preferences once, keep
-//! the decoded values as a baseline and submit only subsequent differences.
-//! The baseline is the last request. Only the worker confirms a write.
-//! `Controller::untouched` in crates/purifier-core/src/controller.rs decides
-//! which fields belong to an early command. Here `restore_untouched` merges
-//! the boot settings. In runtime/segments/settings.rs, `can_restore` asks the
-//! same question per record before restoring it from purifier-storage/src/segmented.rs.
+//! OLED startup settings merge and write requests.
+//! `Settings::restore_ready` merges the verified boot image through
+//! `Controller::restore_untouched` in `mcu/crates/purifier-core/src/controller.rs`.
+//! The polled adapter in `../runtime/segments/settings.rs` checks the same
+//! ownership per record. `Settings::observe` tracks submitted requests.
+//! `eeprom::writer` owns EEPROM confirmation.
 mod calibration;
 
 use super::eeprom::{self, CALIBRATED, LAYOUT, NvState, want_slot};
@@ -44,7 +42,8 @@ fn stage(property: Property, value: u32) {
 #[derive(Default)]
 pub(crate) struct Settings {
     defaults: Option<Stored>,
-    baseline: Option<Stored>,
+    // Starts at the decoded boot image, then advances on submission.
+    last_submitted: Option<Stored>,
     favorite_level: u8,
     favorite_unset: bool,
     fahrenheit: Option<bool>,
@@ -85,15 +84,15 @@ impl Settings {
         }
         self.defaults = None;
         let image = eeprom::recognised_image();
-        self.baseline = image.and_then(|bytes| Stored::decode(MODEL, bytes, defaults));
-        if eeprom::fault() || (image.is_some() && self.baseline.is_none()) {
+        self.last_submitted = image.and_then(|bytes| Stored::decode(MODEL, bytes, defaults));
+        if eeprom::fault() || (image.is_some() && self.last_submitted.is_none()) {
             app.storage_failed();
         }
-        let saved = self.baseline.unwrap_or(defaults);
+        let saved = self.last_submitted.unwrap_or(defaults);
         let favorite_requested = app
             .controller_mut()
             .restore_untouched(super::restorable(saved.settings));
-        if let (Some(image), Some(saved)) = (image, self.baseline) {
+        if let (Some(image), Some(saved)) = (image, self.last_submitted) {
             self.restore_properties(app, image, saved, favorite_requested);
         }
         app.restore(None);
@@ -176,7 +175,7 @@ impl Settings {
 
     #[cfg(hardware = "za1")]
     pub(crate) fn gas(&self) -> product_inputs::Gas {
-        self.baseline
+        self.last_submitted
             .and_then(|_| eeprom::recognised_image())
             .and_then(|image| LAYOUT.gas_state(image))
             .and_then(|state| product_inputs::Gas::restore(&state))
@@ -191,13 +190,13 @@ impl Settings {
     /// Compare with the decoded image on the first pass, including requests
     /// that arrived during startup. Queue only mapped changes after that.
     pub(crate) fn observe(&mut self, app: &mut Appliance) {
-        let Some(previous) = self.baseline else {
+        let Some(previous) = self.last_submitted else {
             return;
         };
         let next = requested(app);
         if next != previous {
             next.changes(MODEL, &previous, want_slot);
-            self.baseline = Some(next);
+            self.last_submitted = Some(next);
         }
         if CALIBRATED {
             calibration::observe(app, &mut self.favorite_level);

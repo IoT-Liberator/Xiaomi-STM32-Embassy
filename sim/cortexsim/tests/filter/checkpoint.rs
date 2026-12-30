@@ -241,3 +241,92 @@ pub fn explicit_filter_reduction_survives_reader_reset() {
     assert_eq!(tag.word(usize::from(USE_PAGE)), seconds);
     assert_eq!(tag.writes, [(USE_PAGE, seconds.to_le_bytes())]);
 }
+
+pub fn opening_after_the_filter_info_read_cancels_the_write() {
+    opening_during_filter_read_cancels_write(1);
+}
+
+pub fn opening_during_the_filter_use_read_cancels_the_write() {
+    opening_during_filter_read_cancels_write(2);
+}
+
+/// Exercise both protected read milestones. An adjustment already
+/// submitted to the tag cannot be recalled by changing the contact.
+fn opening_during_filter_read_cancels_write(protected_reads: u64) {
+    let mut filter = Filter::start(USED_SECONDS);
+    for (siid, piid, value) in filter.unit.favorite_run() {
+        filter.unit.change(siid, piid, value);
+    }
+    filter.unit.run(2000);
+    assert!(filter.unit.clock() > 0);
+
+    let reads_before = filter.reads();
+    let (siid, piid) = filter.unit.expected().set_filter_hours;
+    let reply_index = filter.unit.host().results.len();
+    filter
+        .unit
+        .host()
+        .queue
+        .push_back(write_property(siid, piid, "12"));
+
+    let started = filter.unit.now_ms();
+    while filter.reads() < reads_before + protected_reads {
+        assert!(
+            filter.unit.now_ms() - started < 2500,
+            "protected read did not start"
+        );
+        filter.unit.run(1);
+    }
+    assert_eq!(
+        filter.reads(),
+        reads_before + protected_reads,
+        "the fixture missed the selected protected read"
+    );
+    assert!(filter.reader.borrow().field_on());
+    assert!(
+        filter
+            .reader
+            .borrow()
+            .tag
+            .as_ref()
+            .unwrap()
+            .writes
+            .is_empty()
+    );
+    assert!(filter.unit.clock() > 0);
+
+    filter.unit.door(true);
+    filter.wait_for_use_scan(reads_before, 2500);
+    assert!(
+        filter
+            .reader
+            .borrow()
+            .tag
+            .as_ref()
+            .unwrap()
+            .writes
+            .is_empty(),
+        "the reader wrote to the tag before the contact closed"
+    );
+    assert_eq!(filter.unit.clock(), 0, "opening did not stop the motor");
+    let reads_before_close = filter.reads();
+    filter.unit.door(false);
+    // A canceled scan goes idle. Observing a new read of both pages after
+    // closure verifies that control received the opening and requested a
+    // fresh observation. It must not replay the accepted adjustment.
+    filter.wait_for_use_scan(reads_before_close, 2500);
+    filter.unit.run(2000);
+    assert_eq!(
+        filter.unit.host().results[reply_index].1.trim(),
+        format!("result {siid} {piid} 0")
+    );
+    let reader = filter.reader.borrow();
+    let tag = reader.tag.as_ref().unwrap();
+    assert!(
+        tag.writes.is_empty(),
+        "the canceled adjustment reached the tag"
+    );
+    assert_eq!(tag.word(usize::from(USE_PAGE)), USED_SECONDS);
+    drop(reader);
+    filter.expect_hours(USED_HOURS);
+}

@@ -1,5 +1,5 @@
 //! Read the 3H running slot. The MSIG fields are decoded by crates/slot-image/src/lib.rs.
-//! crates/link-service/src/version.rs chooses what to report over MIIO 91:5.
+//! crates/link-service/src/firmware_version.rs chooses what to report over MIIO 91:5.
 use crate::flash_map;
 /// Decode plausible header fields without validating the image CRC.
 #[must_use]

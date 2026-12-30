@@ -1,45 +1,19 @@
-//! Segment panel radio dispatch and MIoT properties. The numeric protocol
-//! shares a session with the private air commands in `air`. For an ordinary
-//! SET, follow `receive_radio` to `Identity::respond` in the miot-session
-//! crate's `src/identity.rs`. Its sibling `numeric.rs` calls `write_numeric`
-//! here. See `contact_in_each_mode` in sim/cortexsim/tests/segmented/motor.rs
-//! for the interlock after an accepted power request.
+//! Numeric MIoT properties on the polled UART path. The byte entry point
+//! is `Polling::receive_radio` in `../mod.rs`. For the buffered GET and SET
+//! handlers see `mcu/crates/miio-device/src/device/downlink.rs`.
+//! `Identity::respond` in `mcu/crates/miot-session/src/identity.rs` delegates
+//! numeric property access to `read_numeric` and `write_numeric` below.
 mod air;
 mod range;
 pub(crate) mod telemetry;
-use super::{Appliance, Mode, Numeric, Polling, Request};
+use crate::{Appliance, Mode, Numeric, Request};
 use Value::{Bool, Int};
 use miio_device::{EXTENSION_SERVICE, EXTENSION_VERSION, PEER_LOST_MS, Service91Identity};
-use miot_session::{
-    Fields, Frame, Identity, Link, Properties, ReportPlan, Reports, Value, code, session::Endpoint,
-};
+use miot_session::{Fields, Identity, Properties, ReportPlan, Value, code};
 use purifier_profiles::segmented::PropertyLayout;
 
-impl Polling {
-    /// Dispatch numeric and companion requests through the same radio session.
-    #[inline(never)]
-    pub fn receive_radio(
-        &mut self,
-        link: &mut Link,
-        reports: &mut Reports<Appliance<Numeric>>,
-        byte: u8,
-        now: u64,
-        unit: &mut Appliance<Numeric>,
-    ) -> Option<Frame> {
-        reports.receive_with(link, byte, now, unit, |id, unit, line, command| {
-            if command.starts_with("air_") || command == "get_properties 91 50" {
-                return self.air_reply(unit, command, now);
-            }
-            if let Some(query) = miio_device::range::parse(command) {
-                return unit.range_reply(query);
-            }
-            id.respond(unit, line, command)
-        })
-    }
-}
-
 impl Appliance<Numeric> {
-    pub(super) fn indexed(&self) -> bool {
+    pub(crate) fn indexed(&self) -> bool {
         self.io.board.protocol.properties == PropertyLayout::Indexed
     }
 
@@ -183,11 +157,9 @@ impl Properties for Appliance<Numeric> {
                 let (len, crc) = self.io.image.ok_or(code::FAILED)?;
                 Value::Identity(Service91Identity::Image(len, crc))
             }
-            (EXTENSION_SERVICE, 5) => {
-                let fw = link_service::FwVersion::running(None);
-                Value::Identity(Service91Identity::Version(
-                    fw.major, fw.minor, fw.patch, fw.build,
-                ))
+            (EXTENSION_SERVICE, miio_device::FIRMWARE_VERSION_PIID) => {
+                let version = link_service::FwVersion::running(None);
+                Value::Identity(Service91Identity::firmware_version(version.fields()))
             }
             (EXTENSION_SERVICE, 7) => {
                 Value::Identity(Service91Identity::LastStop(miio_device::LastStop {

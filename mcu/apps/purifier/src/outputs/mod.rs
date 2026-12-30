@@ -1,4 +1,5 @@
-//! Outputs and per-model policies used by the control task.
+//! Sensor power, lights and running statistics for the buffered control pass.
+//! The motor interrupt applies drive through `../motor/outputs.rs`.
 mod account;
 mod lights;
 mod particles;

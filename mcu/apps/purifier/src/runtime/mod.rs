@@ -1,10 +1,10 @@
-//! Board scheduling. The 3H loader enters with interrupts enabled.
-//! In `boot/slot_entry.rs`, the first instruction of `__early_reset` masks them.
-//! ports.rs hands each bus to one owner. control.rs awaits UART, sensor,
-//! panel and motor events in one Embassy task on every OLED board.
-//! The installed identity is derived once before serving MIIO requests.
-//! Firmware updates flow in the opposite direction. `runtime/update.rs`
-//! selects the transfer protocol after the shared MIIO request.
+//! Buffered runtime. `ports.rs` gives each peripheral one owner. The control
+//! task in `control.rs` runs the same pass as the polled entry in `segments/mod.rs`.
+//! The latter binds pins and buses to the state in `../polling/mod.rs`.
+//!
+//! `identity` supplies the running version to `../miio/mod.rs` at startup.
+//! For a host-requested update see `update.rs`. The loader's entry into
+//! the 3H application is a separate path in `../boot/slot_entry.rs`.
 use link_service::{FwVersion, Identity, LastStop};
 
 pub(crate) mod update;
@@ -16,7 +16,7 @@ pub(crate) mod shared_bus;
 /// The installed image (91:4), version (91:5), chip ID and previous stop.
 /// Only the 3H keeps the signed header in the running application's slot.
 /// See `boards/purifier-boards/src/boot/slot_identity.rs` and
-/// `crates/link-service/src/version.rs` for the decoder and build fallback.
+/// `crates/link-service/src/firmware_version.rs` for the decoder and build fallback.
 pub(crate) fn identity(cause: u8) -> Identity {
     #[cfg(hardware = "mb3")]
     let (version, image, note) = (

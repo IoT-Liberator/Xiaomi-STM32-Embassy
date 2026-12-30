@@ -56,9 +56,9 @@ extension even when the application supplies no matching data.
 ### Segment panel profiles
 
 The 3C mb4, 3C mb4a and 4 Lite rmb1 applications implement this subset.
-They use the [numeric link](../mcu/apps/purifier/src/miot/mod.rs). A probe
+They use the [numeric link](../mcu/apps/purifier/src/miio/numeric/mod.rs). A probe
 enables change reports even when the 4 Lite suppresses factory traffic
-offline. The [report plan](../mcu/apps/purifier/src/miot/telemetry.rs)
+offline. The [report plan](../mcu/apps/purifier/src/miio/numeric/telemetry.rs)
 reannounces available PM1.0 and PM10 on a new session or after a measurement
 gap, even for equal values. Poll the mask and individual fields to detect loss.
 
@@ -166,7 +166,7 @@ Check `91:3` and refresh `91:2` if a sensor becomes stale.
 ### Capability bits
 
 The [OLED link](../mcu/crates/link-service/src/host_link/property_state.rs)
-and [segment link](../mcu/apps/purifier/src/miot/mod.rs) build the mask from
+and [segment link](../mcu/apps/purifier/src/miio/numeric/mod.rs) build the mask from
 the current snapshot. With a ready curve and no sensor fields the OLED
 value is **995** (1 + 2 + 32 + 64 + 128 + 256 + 512) and the segment value is **834**.
 
@@ -273,7 +273,7 @@ produce every value or that a motor can run at every accepted setpoint.
 Discard the cached domain on reconnection or a relevant change to the sensor,
 settings or tag. Reprobe after session loss. Keep GET and SET separate even
 when they have the same limits. The [OLED resolver](../mcu/crates/miio-device/src/profile/ranges.rs)
-and [segment resolver](../mcu/apps/purifier/src/miot/range.rs) list the
+and [segment resolver](../mcu/apps/purifier/src/miio/numeric/range.rs) list the
 supported fields. PM2.5 is read-only on every profile.
 
 | Profile | PM2.5 | H42 | H43 | H44 |
@@ -312,6 +312,13 @@ the stored length fits the slot and the CRC is nonzero. It returns these
 header fields without recalculating the CRC. The [version decoder](../mcu/crates/slot-image/src/lib.rs)
 uses a recognized `MSIG` block with a matching length. A host can compare
 `91:4` and `91:5` after an [update](UPDATE_ENTRY.md) of the controller.
+
+Both [UART input paths](../mcu/apps/purifier/src/miio/mod.rs) answer
+`down get_properties 91 5` before and after the service probe. The
+[version selector](../mcu/crates/link-service/src/firmware_version.rs)
+supplies the four fields to the [wire encoder](../mcu/crates/miio-device/src/wire_value.rs).
+The [exchange test](../mcu/apps/purifier/tests/miio.rs) checks the exact
+reply on each profile. The factory `mcu_version` handshake remains separate.
 
 ### Last stop
 

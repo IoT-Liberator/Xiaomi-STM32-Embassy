@@ -1,17 +1,22 @@
-//! Filter wear and reporting. Both drive paths use WearClock::charge in
-//! crates/purifier-core/src/filter.rs. Only applied drive contributes to wear.
+//! Filter wear and reporting. Both drive paths use
+//! `WearClock::charge` in `crates/purifier-core/src/filter.rs` to charge
+//! only applied drive.
 //!
-//! With a reader, account.rs reconciles the UID and counter. The control
-//! pass below publishes the result. See tag.rs for reader events and
-//! storage/filter_mirror.rs for optional EEPROM persistence.
-//! The storage/eeprom/filter_queue.rs worker passes the pair to the ordered
-//! writer in crates/purifier-storage/src/sync/filter_binding.rs.
+//! With a reader, `storage/tag_task.rs` passes observations to `tag.rs`.
+//! `TagAccount` in `account.rs` reconciles the UID and use. The control
+//! pass below applies any authorized adjustment, charges wear, and publishes
+//! the result for display and radio. `storage/tag_task.rs` owns tag writes.
+//! For boards that mirror use in EEPROM, `storage/filter_mirror.rs` submits
+//! the reconciled record through `storage/eeprom/filter_queue.rs` to the
+//! ordered writer in `crates/purifier-storage/src/sync/filter_binding.rs`.
 //!
-//! Without a reader, polling/motor.rs charges the same wear into NumericUsage.
-//! projection.rs converts the counter to radio units and requests checkpoints
-//! from the record manager in crates/purifier-storage/src/segmented.rs.
+//! Without a reader, `polling/motor.rs` charges the same wear into
+//! `NumericUsage` in `numeric_usage.rs`. That account converts radio
+//! values and supplies checkpoints to `runtime/segments/settings.rs`.
+//! The record format and readback live in
+//! `crates/purifier-storage/src/segmented/filter.rs`.
 mod account;
-mod projection;
+mod numeric_usage;
 mod tag;
 
 #[cfg(test)]
@@ -19,7 +24,7 @@ mod tests;
 
 use crate::Appliance;
 pub(crate) use account::{Lifetime, TagAccount};
-pub(crate) use projection::NumericUsage;
+pub(crate) use numeric_usage::NumericUsage;
 use purifier_core::profile::{AirSample, Rpm};
 
 /// Running seconds between checkpoints of the tag and machine statistics.

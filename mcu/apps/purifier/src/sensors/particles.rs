@@ -5,15 +5,16 @@
 //! feeds particle-diagnostics::Monitor before drv_pms::Driver validates the
 //! frame and runs Cubic identification (crates/drivers/pms/src/driver.rs).
 //! The polled adapter in polling/particles.rs uses that same driver directly.
-//! Both feed purifier-runtime/src/cycle.rs and its curve_run.rs. Follow
-//! motor::request in motor/outputs.rs for the path to the physical timer.
+//! Both feed Cycle::step in mcu/crates/purifier-runtime/src/cycle.rs.
+//! Follow motor/mod.rs from the curve decision through to the timer.
 //! PM_STALE_MS in crates/purifier-core/src/freshness.rs applies from the
 //! original acquisition (5 s), even while the radio retains a value during sleep.
 //! In Appliance::control, outputs/particles.rs gates the silence fault during
 //! the first 14 s awake. Retained values bypass the measurement tracker in
 //! crates/purifier-runtime/src/fresh_readings.rs. The hold adds no time to it.
 //! boards/purifier-boards/src/lib.rs provides particle_recovery_ms independently
-//! of the power schedule. See sim/cortexsim/tests/particles.rs for both cases.
+//! of the power schedule. sim/cortexsim/tests/particles.rs registers the
+//! scenarios in particles/dialogue.rs and particles/frames.rs.
 //!
 //! Embassy 0.6 handles IRQ errors internally. Only errors delivered by the
 //! read API or a known queue loss can explicitly break an incomplete frame.

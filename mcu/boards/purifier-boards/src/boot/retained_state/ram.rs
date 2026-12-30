@@ -1,7 +1,8 @@
 //! Reset-persistent words of the 3H: the boot attempt record, the count of late stops
 //! and the notes for `91:7`. The policy is shared, see [`purifier_core::boot`].
-//! `apps/purifier/src/motor.rs` restores the latch on warm starts and follows
-//! the confirmation gesture through `Effect::RestartFan`. A cold power reset
+//! `mcu/apps/purifier/src/motor/mod.rs` restores the latch on warm starts.
+//! `mcu/apps/purifier/src/ui/effects.rs` handles `Effect::RestartFan` and
+//! forwards the local confirmation to that motor task. A cold power reset
 //! clears the note. A panel power command does not clear it.
 pub use purifier_core::boot::*;
 /// Record address, outside linker RAM.
@@ -80,7 +81,7 @@ pub fn note_stop(why: u8) {
     }
 }
 /// On the fault screen, hold and confirm Touch. See crates/ui/src/keys/panel.rs
-/// and apps/purifier/src/motor.rs for the local RestartFan request.
+/// and apps/purifier/src/motor/mod.rs for the local RestartFan request.
 /// Keep the motor's latch over a restart, or let it go.
 #[cfg(feature = "hal")]
 pub fn note_latch(latched: bool) {

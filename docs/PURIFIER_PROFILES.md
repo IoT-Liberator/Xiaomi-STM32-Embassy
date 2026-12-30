@@ -42,7 +42,7 @@ A peripheral added to either port must use the effective frequencies.
 
 `Appliance::with_segments` binds the [segment key policy](../mcu/apps/purifier/src/segment_keys.rs),
 [display](../mcu/apps/purifier/src/segment_display.rs) and
-[MIoT telemetry](../mcu/apps/purifier/src/miot/telemetry.rs) for the 3C and 4 Lite.
+[MIoT telemetry](../mcu/apps/purifier/src/miio/numeric/telemetry.rs) for the 3C and 4 Lite.
 The [polling loop](../mcu/apps/purifier/src/runtime/segments/mod.rs) runs
 the [packed application](IMAGE_FORMAT.md) on a simulated STM32F030C8.
 All three profiles start off. The display shows local values even when
@@ -56,7 +56,7 @@ an [external sensor](EXTERNAL_AIR.md) determines the fan request.
 
 ### Service 91 on the segment panels
 
-Read `91:1` to negotiate reports. [Capabilities](../mcu/apps/purifier/src/miot/mod.rs)
+Read `91:1` to negotiate reports. [Capabilities](../mcu/apps/purifier/src/miio/numeric/mod.rs)
 at `91:2` start at 834 (curves 2, Identify 64, external air 256 and
 [numeric domains](MIIO_EXTENSIONS.md#numeric-domains) 512). Additional
 bits depend on the particle data available. The [radio tests](../mcu/apps/purifier/tests/segmented/properties.rs)
@@ -73,7 +73,7 @@ for the full exchange.
 - [Identify](PANEL_INPUT.md#3c-and-4-lite) at `91:21` flashes three dashes
   and plays one tone. The [curve controls](AUTO_CURVE.md) at `91:30–33`
   tune Auto and Sleep. None of these boards has the three Manual levels.
-- Request `91:50` on its own. Each [private session](../mcu/apps/purifier/src/miot/air.rs)
+- Request `91:50` on its own. Each [private session](../mcu/apps/purifier/src/miio/numeric/air.rs)
   accepts three external sources. The control policy is version 2.
 
 The simulator models flash size without establishing a unique controller
@@ -88,7 +88,7 @@ checks two reads before applying preferences. An accepted operator input
 during startup takes precedence for that field. Other verified preferences
 are restored in the same pass. The [filter record](../mcu/crates/purifier-storage/src/segmented/filter.rs)
 is checked separately. Both families count wear from applied drive and
-local air quality. [Reporting](../mcu/apps/purifier/src/filter/projection.rs)
+local air quality. [Reporting](../mcu/apps/purifier/src/filter/numeric_usage.rs)
 uses whole hours on 3C and whole days on 4 Lite. See the [storage scenarios](../sim/cortexsim/tests/segmented/storage.rs)
 for invalid records, reset and readback.
 

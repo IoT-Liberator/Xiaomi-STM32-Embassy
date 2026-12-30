@@ -1,5 +1,5 @@
 //! A synthetic companion that waits for get_down and acknowledges each UART result.
-use link_service::{LINE_OUT, Snapshot};
+use link_service::{FwVersion, Identity, LINE_OUT, Snapshot};
 use product_inputs::Model::{self, *};
 use purifier::{Appliance, DEFAULTS};
 use purifier_core::{Mode, Settings};
@@ -13,7 +13,11 @@ pub struct Radio {
 
 impl Radio {
     pub fn new(model: Model) -> Self {
-        let mut app = Appliance::new(model, Default::default(), 0);
+        let identity = Identity {
+            fw: FwVersion::running(None),
+            ..Identity::default()
+        };
+        let mut app = Appliance::new(model, identity, 0);
         app.restore(Some(Settings {
             power: true,
             brightness: 1,

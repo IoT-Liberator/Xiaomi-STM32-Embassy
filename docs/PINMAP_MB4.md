@@ -56,7 +56,7 @@ The [filter record](../mcu/crates/purifier-storage/src/segmented/filter.rs)
 at `0xe0` contains four little-endian bytes of minutes followed by the
 little-endian CRC-16/XMODEM of those bytes. With synthetic records in
 simulation, `4:3` reports whole hours and `4:1` rounds the percentage
-remaining over 3,500 h to the nearest integer. The [candidate](../mcu/apps/purifier/src/filter/projection.rs)
+remaining over 3,500 h to the nearest integer. The [candidate](../mcu/apps/purifier/src/filter/numeric_usage.rs)
 keeps wear in RAM when the CRC fails. The combined [Power/Mode key](PANEL_INPUT.md#3c-and-4-lite)
 differs from the separate keys on mb4a.
 

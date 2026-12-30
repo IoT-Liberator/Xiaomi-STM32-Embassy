@@ -54,8 +54,8 @@ impl Appliance {
         self.io.filter.use_s()
     }
 
-    /// Finish an attempted write. An uncertain result requires a fresh
-    /// scan before another checkpoint can advance this counter.
+    /// Transfer the pending adjustment to the reader. A write is confirmed
+    /// by a subsequent reader observation, not by submission.
     pub fn tag_written(&mut self) {
         self.io.filter.written();
     }

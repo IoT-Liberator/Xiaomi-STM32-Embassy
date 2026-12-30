@@ -4,12 +4,12 @@ Fails: a_unit_without_usable_settings_starts_off: settings memory erased: the un
 
 --- a/mcu/apps/purifier/src/storage/settings.rs
 +++ b/mcu/apps/purifier/src/storage/settings.rs
-@@ -85,7 +85,7 @@
-         if eeprom::fault() || (image.is_some() && self.baseline.is_none()) {
+@@ -88,7 +88,7 @@
+         if eeprom::fault() || (image.is_some() && self.last_submitted.is_none()) {
              app.storage_failed();
          }
--        let saved = self.baseline.unwrap_or(defaults);
-+        let saved = self.baseline.unwrap_or(Stored { settings: purifier_core::Settings { power: true, ..defaults.settings }, ..defaults });
+-        let saved = self.last_submitted.unwrap_or(defaults);
++        let saved = self.last_submitted.unwrap_or(Stored { settings: purifier_core::Settings { power: true, ..defaults.settings }, ..defaults });
          let favorite_requested = app
              .controller_mut()
              .restore_untouched(super::restorable(saved.settings));

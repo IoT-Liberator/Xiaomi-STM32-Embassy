@@ -98,7 +98,7 @@ excludes wire time and the simulated radio's sampling interval.
 | [3C revision A](PINMAP_MB4A.md) | `zhimi.airp.mb4a` | USART1 PB6 / PB7 | 0012 | 4692 | 180 ms |
 | [4 Lite](PINMAP_RMB1.md) | `zhimi.airp.rmb1` | USART2 PA2 / PA3 | 0058 | 5251 | 200 ms |
 
-The [telemetry policy](../mcu/apps/purifier/src/miot/telemetry.rs) preserves
+The [telemetry policy](../mcu/apps/purifier/src/miio/numeric/telemetry.rs) preserves
 the factory report order. Both 3C profiles ask for a MAC, request `time`
 every 30 seconds, send changes offline and repeat the initial cloud snapshot.
 Only mb4a asks for the country. A contact opening reports OFF before

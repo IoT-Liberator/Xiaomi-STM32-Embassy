@@ -46,6 +46,13 @@ impl Motor {
         deadline::TICK.wait().await;
     }
 
+    /// An opening latched by EXTI since the last supervisor sample.
+    /// Looking at it leaves the event pending for [Self::interlocks].
+    #[must_use]
+    pub fn opening_pending() -> bool {
+        EVENTS.inhibited()
+    }
+
     /// Active-high open contacts (primary: bit 0, upper lid: bit 1).
     /// Includes short opening pulses since the previous read.
     pub fn interlocks(&self) -> u8 {
@@ -124,7 +131,9 @@ impl Motor {
     }
 
     fn inhibited(&self) -> bool {
-        EVENTS.inhibited() || self.contact.is_high() || self.lid.as_ref().is_some_and(Line::is_high)
+        Self::opening_pending()
+            || self.contact.is_high()
+            || self.lid.as_ref().is_some_and(Line::is_high)
     }
 
     /// Wrapping total of the feedback edges selected by the motor profile.

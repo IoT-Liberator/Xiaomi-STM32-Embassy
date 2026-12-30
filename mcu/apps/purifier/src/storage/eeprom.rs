@@ -1,8 +1,9 @@
 //! Single bus owner for all OLED settings. At boot, publish one immutable
 //! snapshot after two matching reads. The control task in settings.rs can
 //! stage individual changes without keeping a second copy of this image.
-//! The filter queue is in eeprom/filter_queue.rs. Ordinary fields and
-//! grouped records use the same verified writer in purifier-storage/src/sync.rs.
+//! `writer` calls `Storage::flush_next` in `mcu/crates/purifier-storage/src/sync.rs`.
+//! `Storage::write_verified` reads back the programmed bytes before confirming
+//! an ordinary field or grouped record. The ordered filter queue is separate.
 use crate::runtime::shared_bus::SharedBus;
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},

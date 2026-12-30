@@ -2,8 +2,7 @@
 //! successful batch replaces the live state. The sampling loop retains the
 //! sensor UART, air history, source slots and motor supervisor across copies.
 use crate::{
-    Appliance, BoardProfile, DEFAULTS, Request, Settings, filter::NumericUsage,
-    miot::telemetry::Telemetry,
+    Appliance, BoardProfile, DEFAULTS, Request, Settings, filter::NumericUsage, miio::Telemetry,
 };
 use purifier_core::panel::Press;
 

@@ -187,7 +187,7 @@ generation, even when the value stays the same.
 Both links use the [same validator](../mcu/crates/link-service/src/curve_write.rs).
 Unsupported operations return `-4003`, a bad value `-4005` and a stale
 generation, revision or starting state `-4006`. On 3C and 4 Lite the
-[segment adapter](../mcu/apps/purifier/src/miot/mod.rs) also returns `-4006`
+[segment adapter](../mcu/apps/purifier/src/miio/numeric/mod.rs) also returns `-4006`
 for a conditional start while the contact is open or a motor fault is latched.
 Only OLED boards enter [update hold](LINK_SERVICE.md#mcu-update-hold).
 

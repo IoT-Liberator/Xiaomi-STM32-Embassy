@@ -116,7 +116,7 @@ image digest. Repeat with `mb4` and `mb4a` for the two 3C revisions.
 
 ## Radio behaviour
 
-The [telemetry policy](../../../../mcu/apps/purifier/src/miot/telemetry.rs)
+The [telemetry policy](../../../../mcu/apps/purifier/src/miio/numeric/telemetry.rs)
 selects the [session schedule](../../../../mcu/crates/miot-session/src/session/queries.rs).
 The 3C revisions request a MAC, and only the later revision requests a
 country code. They send changes offline and repeat their initial cloud
@@ -143,9 +143,9 @@ profile enables automatic MCU updates.
 
 ### Service 91
 
-The [numeric link](../../../../mcu/apps/purifier/src/miot/mod.rs) implements
+The [numeric link](../../../../mcu/apps/purifier/src/miio/numeric/mod.rs) implements
 the [segment subset](../../../../docs/MIIO_EXTENSIONS.md#segment-panel-profiles).
-GET `91:1` enables [change reports](../../../../mcu/apps/purifier/src/miot/telemetry.rs)
+GET `91:1` enables [change reports](../../../../mcu/apps/purifier/src/miio/numeric/telemetry.rs)
 for faults, curve context and available PM1.0 and PM10 fields, even on an
 offline 4 Lite. A changing mean alone does not trigger a curve report.
 Timely downlinks renew the session for 3 s. After expiry the original
@@ -158,7 +158,7 @@ report fields and cadence apply.
 | `91:4–5`, `91:10–15` | Running image length and CRC, version and build, and the available local particle fields. The radio handshake still uses the original revision. |
 | `91:21` | [Identify](../../tests/segmented/panel.rs) requests a chirp and alternates three dashes with a blank frame every 500 ms, even in standby. A 1–600 s request leaves power unchanged. Zero or peer loss cancels it. An open contact or latched stall takes priority. |
 | `91:30–33` | [Curve tests](../../tests/segmented/curve.rs) read context, change parameters and check conditional writes against revisions, mode generations and open contacts. Manual mode is unavailable. |
-| `91:50–58`, `91:60` | Read `91:50` alone after probing. [Private air commands](../../../../mcu/apps/purifier/src/miot/air.rs) handle three external sources under policy 2. A generic SET cannot register a source. The digits and local properties stay local. |
+| `91:50–58`, `91:60` | Read `91:50` alone after probing. [Private air commands](../../../../mcu/apps/purifier/src/miio/numeric/air.rs) handle three external sources under policy 2. A generic SET cannot register a source. The digits and local properties stay local. |
 
 These profiles do not expose an MCU unique ID, pairing page, local gas
 reading, UART diagnostic bridge or external source page. The simulated radio

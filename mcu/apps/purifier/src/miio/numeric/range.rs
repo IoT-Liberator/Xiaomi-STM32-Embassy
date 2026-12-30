@@ -8,7 +8,7 @@ use purifier_profiles::segmented::DIRECT_FAVORITE_RPM;
 
 impl Appliance<Numeric> {
     #[inline(never)]
-    pub(super) fn range_reply(&self, query: Result<Query, i32>) -> Option<Frame> {
+    pub(in crate::miio) fn range_reply(&self, query: Result<Query, i32>) -> Option<Frame> {
         let mut reply = Line::new();
         range::write(&mut reply, query, |query| self.domain(query)).ok()?;
         Some(reply.finish())

@@ -1,28 +1,23 @@
-//! Interrupt adapter for MotorLoop::drive on boards with a hardware gate.
-//! See polling/motor.rs for the sampled-pin adapter. Both call the supervisor
-//! in crates/purifier-core/src/motor.rs. The interrupt mailbox and contact
-//! history live in crates/purifier-runtime/src/motor.rs.
+//! OLED motor supervision. The foreground adapter is in `polling/motor.rs`.
+//! Paths starting with `crates/` or `boards/` are relative to `mcu/`.
+//! Other paths name modules in this application.
 //!
-//! Follow a request from purifier-runtime/src/cycle.rs through
-//! runtime/control.rs and motor/outputs.rs into Requests. MotorPort::door
-//! samples the interlocks before MotorPort::requested supplies the RPM.
-//! MotorPort::apply records a latch change before the board can drive.
-//! boards/purifier-boards/src/resources/motor.rs checks contacts again,
-//! then purifier-core/src/fan.rs converts RPM to the timer divider.
-//! The gate and pulse registers live in the board's drivers/fan/gated_timer.rs.
-//! Trace the upstream sample through sensors/particles.rs and air_control.rs.
-//!
-//! Opening a contact gates the clock immediately. MotorProfile.open decides
-//! whether a brief opening also cancels the run. The higher-priority
-//! drivers/deadline.rs timer guards a stalled supervisor. The hardware
-//! gate can expire even if interrupts are masked. See the timer setup in
-//! boards/purifier-boards/src/drivers/supervisor_timer.rs.
-//!
-//! Boot restores the latch from boards/purifier-boards/src/boot/retained_state/
-//! before the first pass.
-//! ui/effects.rs forwards a confirmed restart or an eligible local power
-//! action. Requests::take_clear consumes it once. The motor still has
-//! to pass its contact and feedback checks.
+//! - **Demand:** `air_control.rs` passes timestamped readings to `BufferedInputs`
+//!   in `crates/purifier-runtime/src/buffered.rs`. Both schedulers resolve demand
+//!   in `crates/purifier-runtime/src/cycle.rs` and `curve_run.rs`.
+//!   `runtime/control.rs` publishes the OLED decision through `motor/outputs.rs`.
+//! - **Contact and tachometer:** `boards/purifier-boards/src/drivers/contacts/mod.rs`
+//!   records EXTI edges. `MotorPort` supplies contact state and tach pulses to
+//!   `MotorLoop::drive` in `crates/purifier-core/src/motor.rs`.
+//! - **Drive and cutoff:** `boards/purifier-boards/src/resources/motor.rs` rechecks
+//!   contacts before applying the request. Under that board crate's `src/drivers/`,
+//!   `fan/gated_timer.rs` owns the registers, `contacts/interrupts.rs` stops the
+//!   clock on an opening and `supervisor_timer.rs` gates the timer on deadline
+//!   expiry even with interrupts masked. `deadline.rs` dispatches the timer IRQ.
+//! - **Fault latch:** The motor task restores and records the latch through
+//!   `boards/purifier-boards/src/boot/retained_state/mod.rs`. Local actions from
+//!   `ui/effects.rs` submit a one-shot acknowledgement through
+//!   `crates/purifier-runtime/src/motor.rs`. Contact and feedback checks still apply.
 use crate::status;
 use core::sync::atomic::Ordering::Relaxed;
 use purifier_boards::{Motor, retained_state};
@@ -48,7 +43,10 @@ pub(crate) fn contacts() -> u8 {
 }
 
 pub(crate) fn contact_interrupted() -> bool {
-    REQUESTS.contact_interrupted()
+    // EXTI latches a new opening before the next 5 ms supervisor tick.
+    // The supervisor then transfers it to the control mailbox. Read in
+    // transfer order so a preempting tick cannot take the event past us.
+    Motor::opening_pending() || REQUESTS.contact_interrupted()
 }
 
 pub(crate) fn door_confirmed_open() -> bool {

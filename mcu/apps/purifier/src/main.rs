@@ -7,9 +7,9 @@
 //! map is boards/purifier-boards/memory.x. Other maps come from build.rs.
 //! Every OLED board passes through runtime/ports.rs for startup and task ownership.
 //! Every board uses `purifier_runtime::Cycle` and `MotorLoop::drive`.
-//! For control through the PWM registers see `motor.rs`. For the installed
-//! version over MIIO see `crates/link-service/src/version.rs`. Model registration
-//! starts at `crates/purifier-models/src/lib.rs`. Paths are relative to mcu/.
+//! The drive path ends at the timer registers. Start in `motor/mod.rs`.
+//! MIIO requests enter `miio/mod.rs`, including GET 91:5 for the running
+//! version. Register products in `mcu/crates/purifier-models/src/lib.rs`.
 #![no_std]
 #![no_main]
 

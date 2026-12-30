@@ -224,8 +224,9 @@ impl<C: Codec, const N: usize> Storage<C, N> {
         }
     }
 
-    /// Attempt the next dirty setting in this pass. The caller owns the
-    /// cursor so it can leave time between transfers for a sharing sensor.
+    /// Attempt the next dirty setting in this pass. A target becomes
+    /// `Sync::Saved` only after `write_verified` reads matching bytes back.
+    /// The caller owns the cursor and can yield between transfers.
     pub async fn flush_next<B: I2c, D: DelayNs>(
         &self,
         slots: &mut core::ops::Range<usize>,

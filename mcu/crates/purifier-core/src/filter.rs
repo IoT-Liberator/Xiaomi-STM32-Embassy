@@ -1,7 +1,7 @@
 //! Shared filter wear and the EEPROM-backed remaining life counter.
 //! Both adapters charge only applied drive through `WearClock`. The application
 //! in apps/purifier/src/filter/ reconciles RFID in account.rs or translates
-//! wear to the radio and EEPROM units for boards without a reader in projection.rs.
+//! wear to the radio and EEPROM units for boards without a reader in `numeric_usage.rs`.
 
 /// Wear incurred per running second.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

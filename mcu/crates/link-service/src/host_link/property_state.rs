@@ -3,7 +3,7 @@
 //! at transmit time. Both paths use the same units and missing-value rules.
 //!
 //! The installed version (91:5) stays fixed. The application supplies
-//! `identity.fw` at startup. See `version.rs` in
+//! `identity.fw` at startup. See `firmware_version.rs` in
 //! link-service for selection and `wire_value.rs` in miio-device for encoding.
 
 use miio_device::profile::{Dialect, FaultEncoding};
@@ -36,13 +36,12 @@ impl HostLink {
             ext_caps |= capabilities::CURVES;
         }
         ext_caps |= particles.capabilities();
-        let fw = self.identity.fw;
         let faults = fault_mask(&snap);
         let service91 = Service91 {
             capabilities: ext_caps,
             faults,
             image: self.identity.image,
-            version: (fw.major, fw.minor, fw.patch, fw.build),
+            version: self.identity.fw.fields(),
             uid: self.identity.uid,
             last_stop: self.identity.last_stop.unwrap_or(LastStop {
                 cause: self.reboot_cause,

@@ -247,8 +247,10 @@ impl Records {
     /// Advance one transfer or one controller pass. Both startup reads
     /// must agree before the first restore. Comparing decoded records is
     /// exact because each accepted value has one valid byte representation.
-    /// Returns true only on restoration, so the caller can establish
-    /// the initial report baseline without announcing restored values.
+    /// During restoration, `Port::can_restore` grants each untouched field
+    /// and `Port::restore` updates that field and its report baseline.
+    /// Returns true when that pass completes. During tracking, only matching
+    /// readback in `Phase::Confirm` advances the confirmed value.
     pub fn step(&mut self, port: &mut impl Port) -> bool {
         if matches!(self.phase, Phase::Track) && self.cursor == 0 {
             if let Some(saved) = self.filter_seconds

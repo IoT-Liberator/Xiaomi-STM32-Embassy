@@ -1,5 +1,7 @@
-//! Buffered sensor mailboxes, host overrides and lamp outputs.
-//! Numeric and buffered transports converge at Cycle::step in cycle.rs.
+//! OLED adapter from buffered observations and host overrides to drive and lamp effects.
+//! `step_with_published_particles` prepares fresh readings and calls `Cycle::step`
+//! in `cycle.rs`. The polled adapter reaches the same decision from
+//! `mcu/apps/purifier/src/polling/mod.rs`.
 use crate::Inputs;
 use crate::fresh_readings::{Readings, Sensors};
 use crate::{Cycle, Demand};

@@ -3,6 +3,8 @@
 //! loader boundary, boot.rs for exception routing and independent cutoff.
 //! Appliance owns settings and demand. Radio and display send at most one
 //! byte per pass so the next contact and feedback samples never wait on TX.
+//! Hardware access belongs here. `../../polling/mod.rs` holds the control
+//! history between passes. `../../miio/mod.rs` receives the host bytes.
 mod boot;
 mod climate;
 mod display;
