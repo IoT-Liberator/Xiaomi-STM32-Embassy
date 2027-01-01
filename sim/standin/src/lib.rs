@@ -140,6 +140,12 @@ pub fn send(bytes: &[u8]) {
     }
 }
 
+/// Wait for the final stop bit before resetting the USART with the MCU.
+pub fn finish_transmission() {
+    const TC: u32 = 1 << 6;
+    while rd(USART1) & TC == 0 {}
+}
+
 pub fn receive() -> Option<u8> {
     if rd(USART1) & 0x20 != 0 {
         Some(rd(USART1 + 4) as u8)

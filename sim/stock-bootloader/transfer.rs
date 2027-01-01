@@ -75,6 +75,30 @@ fn install(boot: &[u8], primary: &[u8]) {
     assert!(m.matches(PRIMARY, &staging_slot()) && m.matches(SECONDARY, &staging_slot()));
     assert_eq!((m.flag(), m.pc()), (0, ENTRY));
 }
+
+#[test]
+fn final_ack_precedes_reset() {
+    // Step faster than a UART frame. A queued byte alone is insufficient
+    // when the simulated processor requests a reset.
+    let mut m = Machine::new(
+        standin(),
+        1,
+        &primary_slot(),
+        &[],
+        Host::offer(staging_slot()),
+    );
+    const STEP_NS: u64 = 10_000;
+    assert_eq!(m.run_with_quantum(90_000, STEP_NS), Exit::Reset);
+    assert_eq!(m.flag(), 0);
+    assert!(m.matches(SECONDARY, &staging_slot()));
+    assert!(
+        m.host.done,
+        "sender did not receive the EOT acknowledgement"
+    );
+    const TRANSMISSION_COMPLETE: u32 = 1 << 6;
+    assert_ne!(m.reg(USART1) & TRANSMISSION_COMPLETE, 0);
+}
+
 fn no_flag(boot: &[u8]) {
     for (primary, exit) in [(primary_slot(), Exit::Entry), (vec![], Exit::Reset)] {
         let mut m = Machine::new(boot, 0, &primary, &[], Host::offer(staging_slot()));

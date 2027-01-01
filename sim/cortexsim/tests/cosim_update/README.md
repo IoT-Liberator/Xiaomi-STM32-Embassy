@@ -43,6 +43,9 @@ and uses `3h` when the older server advertises that selector alone.
 - Both directions measure the longest UART silence between timestamped bytes
   after transfer completion. The simulated flash copy must exceed three
   seconds.
+- A round trip installs the candidate, restores the stand-in and reinstalls
+  the candidate without cycling power. Every leg requires the final UART
+  acknowledgement, correct slot bytes and a running application.
 - A power cut during transfer verifies the interrupted sender, unchanged
   working application, incomplete staging, and successful retry.
 - A power cut at a trapped primary-slot write verifies an incomplete primary,

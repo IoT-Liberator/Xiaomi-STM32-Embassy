@@ -350,6 +350,27 @@ fn downgrade() {
 
 #[test]
 #[ignore = "requires CortexSim server and development OTA input artifacts"]
+fn round_trip_without_a_power_cycle() {
+    // All three transfers share one running radio and MCU. A valid slot or a
+    // fresh model announcement cannot substitute for the sender's EOT ACK.
+    let mut unit = Unit::power_on_with(Image::Standin, "round-trip");
+    unit.standin_is_running();
+    for image in [Image::Candidate, Image::Standin, Image::Candidate] {
+        eprintln!("{} at {} ms", image.offer(), unit.now_ms);
+        unit.install(image);
+        unit.transfer_complete();
+        match image {
+            Image::Standin => unit.standin_is_running(),
+            Image::Candidate => unit.candidate_is_running(),
+        }
+        assert!(unit.holds(true, image));
+        unit.bootloader_untouched();
+    }
+    unit.close();
+}
+
+#[test]
+#[ignore = "requires CortexSim server and development OTA input artifacts"]
 fn power_cut_during_transfer() {
     let mut unit = Unit::power_on_with(Image::Candidate, "power-cut-transfer");
     unit.candidate_is_running();

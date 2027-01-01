@@ -11,8 +11,8 @@
 
 use standin::{
     APP_VECTORS, FLAG, FLASH_END, NVIC_ISER, PRIMARY, STAGING, STAGING_BYTES, VECTORS, VTOR,
-    Vector, copy, delay, erase, flash_byte, idle, is_offer, now, program, rd, receive,
-    receive_within, send, system_reset, tick, tick_interrupt_off, tick_start, uarts_start,
+    Vector, copy, delay, erase, finish_transmission, flash_byte, idle, is_offer, now, program, rd,
+    receive, receive_within, send, system_reset, tick, tick_interrupt_off, tick_start, uarts_start,
     unexpected, wr,
 };
 
@@ -211,6 +211,7 @@ fn receive_image(offset: &mut u32) -> Ended {
             Some(EOT) => {
                 clear_flag();
                 send(&[ACK]);
+                finish_transmission();
                 return Ended::Complete;
             }
             Some(CAN) => {

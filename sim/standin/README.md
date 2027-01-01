@@ -40,8 +40,12 @@ the application **in memory for simulation**. Unused flash reads as `0xFF`.
 After startup the bootloader checks the mode flag. With a clear flag it
 evaluates the primary and staging slots and can hand off to the application.
 With an update request it opens a window of up to 100 `get_down` polls.
-A completed transfer resets the machine. The subsequent boot evaluates
-the staged image.
+The receiver waits for USART1 transmission complete after the final EOT
+acknowledgement. Resetting earlier can discard the byte even with valid
+staging contents. A [regression test](../stock-bootloader/transfer.rs)
+advances the simulator in 10 µs steps to observe that boundary. The
+subsequent boot evaluates the staged image. This describes the substitute
+loader only.
 
 The application stand-in sends `get_down` every 200 ms. On an update offer
 it sends a `result` line, erases sector 2, sets the flag to `0x01`, waits

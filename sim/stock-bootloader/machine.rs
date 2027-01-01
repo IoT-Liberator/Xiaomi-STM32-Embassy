@@ -183,6 +183,10 @@ impl Machine {
         self.run_for(90_000)
     }
     pub fn run_for(&mut self, ms: u64) -> Exit {
+        self.run_with_quantum(ms, self.chunk_ms * 1_000_000)
+    }
+
+    pub fn run_with_quantum(&mut self, ms: u64, step_ns: u64) -> Exit {
         let end = self.ms() + ms;
         let mut stepping = 0;
         loop {
@@ -193,8 +197,14 @@ impl Machine {
             let until = if stepping > 0 {
                 self.mcu.now() + 1
             } else {
-                self.mcu
-                    .cycle_at_ns(end.min(at + self.chunk_ms) * 1_000_000)
+                // Coarse schedules keep the millisecond boundaries used by the
+                // boot traces. Smaller steps must advance inside a tick.
+                let start = if step_ns < 1_000_000 {
+                    self.mcu.ns()
+                } else {
+                    at * 1_000_000
+                };
+                self.mcu.cycle_at_ns((start + step_ns).min(end * 1_000_000))
             };
             let host = &mut self.host;
             let debug = &mut self.debug;
