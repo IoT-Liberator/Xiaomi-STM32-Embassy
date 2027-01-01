@@ -141,7 +141,7 @@ pub fn report(b: &mut ProductBoard, stop: &Stop, wall: std::time::Duration) {
     let f = b.fan.borrow();
     let params = &f.params;
     println!("fan fixture: {} FG/period, {} pulses/rev, {} ms delay, rise/coast/brake {}/{}/{} ms, brake enabled {}",
-        params.fg_per_clock, params.pulses_per_rev, params.start_delay_ms,
+        params.fg_per_clock, f.pulses_per_rev, params.start_delay_ms,
         params.tau_up_ms, params.tau_coast_ms, params.tau_brake_ms, params.brake_enabled);
     println!(
         "fan: clock {} Hz, {:.0} rpm, {} starts, {} tach pulses, last start {} us, stop {} us",

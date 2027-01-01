@@ -184,6 +184,7 @@ pub fn assert_matches(selector: &str, p: &Product) {
     assert_eq!(p.vectors, r.vectors, "{} vectors", r.id);
     assert_eq!((p.miio, p.particles, p.gestures), r.uart, "{} UART", r.id);
     assert_eq!(p.i2c_pins().collect::<Vec<_>>(), r.i2c, "{} I²C", r.id);
+    assert_eq!(p.pulses_per_rev, 15, "{} reference tachometer", r.id);
     assert_eq!(p.panel, r.panel, "{} display", r.id);
     if matches!(p.panel, Panel::Ssd1327 { .. } | Panel::Ssd1320 { .. }) {
         assert_eq!(

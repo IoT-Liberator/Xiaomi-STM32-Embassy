@@ -40,10 +40,14 @@ The virtual devices and legacy board and timing material trace to [CortexSim at 
 
 The [runner](../runner/cli.rs) prints the processor family from the declaration,
 the compatible peripheral map, the CortexSim chip description and the actual
-fan parameters used in the run. The latter are [fixture parameters](../components/fan.rs).
+fan parameters used in the run. The [fitted drive](../../../mcu/products/purifier/motor.rs)
+supplies its tachometer calibration. The [load fixture](../components/fan.rs)
+supplies the feedback ratio, delay and inertia. For the simulation-only
+mb5a reference the 15-pulse tachometer remains an assumption.
 The direct profile models one feedback pulse per command period. At 15 pulses
 per revolution, 97 Hz corresponds to 388 RPM. The divided profile emits one
-pulse every ten periods for the protocol-1 streaming reference. It models
+pulse every ten periods for the protocol-1 mb3 reference. Selecting a
+particle stream alone leaves the feedback ratio unchanged. This fixture models
 38.8 RPM at the same command. Use `--bench-fan` to select direct feedback on
 any assembly. The [paired startup scenario](../tests/harness/lockstep.rs)
 uses direct feedback and an H44 stream for all eight product profiles.

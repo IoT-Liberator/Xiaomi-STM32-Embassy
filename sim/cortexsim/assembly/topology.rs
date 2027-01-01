@@ -92,6 +92,7 @@ pub struct Product {
     pub panel: Panel,
     /// Reset of the tag reader (`NONE`: the board has no reader).
     pub reader_reset: Pin,
+    pub pulses_per_rev: u32,
     pub fan_clock: Pin,
     pub fan_fg: Pin,
     /// Active-low brake input consumed by the motor model. `NONE` leaves
@@ -112,8 +113,6 @@ pub struct Product {
     /// Separate striker line for the chime model. `NONE` uses the buzzer
     /// waveform alone.
     pub strike: Pin,
-    /// Reference radio dialect that sends the country code without a label.
-    pub bare_country: bool,
     pub indicators: &'static [Pin],
     /// Synthetic power-on EEPROM marker at offset 0x20 when no state is loaded.
     pub eeprom_marker: Option<&'static [u8]>,

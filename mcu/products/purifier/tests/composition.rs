@@ -510,3 +510,21 @@ fn registered_targets_narrow_to_only_the_fitted_adapter() {
         assert!(target.buffered().is_none());
     }
 }
+
+#[test]
+fn feedback_requires_a_nonzero_edge_count_for_both_waveforms() {
+    use purifier_profiles::motor::Drive;
+    for mut product in [mb3::PRODUCT, meb1::PRODUCT] {
+        assert_eq!(product.drive.pulses_per_rev(), 15);
+        match &mut product.drive {
+            Drive::Pulse(pulse) => pulse.pulses_per_rev = 0,
+            Drive::Timer(timer) => timer.pulses_per_rev = 0,
+        }
+        assert_eq!(
+            product.check_bindings(),
+            Err("tachometer requires at least one edge per revolution"),
+            "{}",
+            product.identity.id
+        );
+    }
+}

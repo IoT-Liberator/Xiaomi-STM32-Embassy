@@ -83,6 +83,14 @@ pub enum Drive {
 }
 
 impl Drive {
+    /// Counted feedback edges for one shaft revolution, independent of the waveform.
+    pub const fn pulses_per_rev(self) -> u32 {
+        match self {
+            Self::Pulse(pulse) => pulse.pulses_per_rev,
+            Self::Timer(timer) => timer.pulses_per_rev,
+        }
+    }
+
     /// Bind an unscaled whole-Hz command to the board's motor clock.
     pub const fn buffered(self, board: &crate::Board) -> MotorProfile {
         match self {

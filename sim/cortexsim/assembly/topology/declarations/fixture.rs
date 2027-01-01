@@ -12,21 +12,14 @@ pub(super) const fn eeprom_marker(storage: Storage) -> Option<&'static [u8]> {
     }
 }
 
-// Model-only brake and unlabeled country response used by reference runs.
+/// Observe these unqualified auxiliary lines in the reference fixture only.
+/// The motor does not brake unless a test explicitly enables that hypothesis.
+/// Reserving some other pad low never connects it to the motor.
 pub(super) const fn fixture_brake(wiring: &PhysicalBoard) -> Pin {
     match wiring.key.as_bytes() {
         b"ac-m6-b01" => (2, 2),
+        b"mb4" | b"mb4a" => (1, 2),
         _ => NONE,
-    }
-}
-
-pub(super) const fn fixture_bare_country(source: &purifier_profiles::Product) -> bool {
-    use purifier_profiles::{catalogue::Protocol, numeric::Session};
-    match source.protocol {
-        Protocol::Numeric(Session::Factory(profile)) => {
-            matches!(profile.radio_id.as_bytes(), b"zhimi.airp.mb4a")
-        }
-        _ => false,
     }
 }
 
@@ -65,6 +58,7 @@ pub static MB5A: Product = Product {
         reset: (2, 6),
     },
     reader_reset: (1, 8),
+    pulses_per_rev: 15, // Assumed in the reference bench only.
     fan_clock: (0, 1),
     fan_fg: (0, 0),
     fan_brake: NONE,
@@ -73,7 +67,6 @@ pub static MB5A: Product = Product {
     particle_control: (0, 15),
     buzzer: (2, 8),
     strike: NONE,
-    bare_country: false,
     indicators: &[(0, 6), (0, 7), (1, 0)],
     eeprom_marker: FAMILY_4,
     // The historical model assumes the same device population on this bus.

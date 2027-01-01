@@ -9,7 +9,7 @@ mod registry;
 mod tests;
 
 pub use fixture::MB5A;
-use fixture::{eeprom_marker, fixture_bare_country, fixture_brake};
+use fixture::{eeprom_marker, fixture_brake};
 pub use registry::{MB3, MB4, MB4A, MB5, MEB1, PRODUCTS, RMB1, VB4, ZA1};
 
 const fn port_pad(name: &str) -> Pin {
@@ -259,6 +259,7 @@ const fn buffered(
         touch,
         panel,
         reader_reset: pin(routing, "rfid_rst"),
+        pulses_per_rev: source.drive.pulses_per_rev(),
         fan_clock: port_pad(routing.fan),
         fan_fg: pin(routing, "tach"),
         fan_brake: fixture_brake(wiring),
@@ -271,7 +272,6 @@ const fn buffered(
             Some(pad) => pad,
             None => NONE,
         },
-        bare_country: false,
         indicators: outputs.indicators.split_at(outputs.indicator_count).0,
         eeprom_marker: eeprom_marker(source.storage),
         treatment: outputs.treatment.split_at(outputs.treatment_count).0,
@@ -369,14 +369,10 @@ const fn polled(
         touch: None,
         panel,
         reader_reset: NONE,
+        pulses_per_rev: source.drive.pulses_per_rev(),
         fan_clock: segment_pin(pins.fan_clock.pin),
         fan_fg: segment_pin(pins.fg),
-        // Reference model drives braking from the 3C's observed low line.
-        // Firmware records it as held-low and does not infer a brake contract.
-        fan_brake: match pins.held_low {
-            Some(pad) => segment_pin(pad),
-            None => NONE,
-        },
+        fan_brake: fixture_brake(wiring),
         guard: segment_pin(pins.door),
         lid: None,
         keys: outputs.keys.split_at(outputs.key_count).0,
@@ -386,7 +382,6 @@ const fn polled(
         },
         buzzer: segment_pin(pins.buzzer.pin),
         strike: NONE,
-        bare_country: fixture_bare_country(source),
         indicators: &[],
         eeprom_marker: None,
         treatment: &[],

@@ -19,7 +19,7 @@ pub struct ProductOptions {
     pub pms_period_ms: u64,
     /// The control line puts the particle sensor to sleep while low, also
     /// from power-on until it is raised for the first time. Off
-    /// by default: the simulator firmware never raises the line.
+    /// by default so a scenario can supply a free-running sensor.
     pub pms_control: bool,
     /// EEPROM contents at power-on (None: erased, with the family marker
     /// where the product has one).
@@ -40,7 +40,6 @@ impl ProductOptions {
             initially_asleep: false,
             instant_log_uart: true,
             boot_alias: false,
-            fan: FanParams::divided_feedback(),
             ..Self::default()
         }
     }
@@ -57,8 +56,8 @@ impl Default for ProductOptions {
             pms_period_ms: 1000,
             pms_control: false,
             eeprom: None,
-            // The common test bench assumes 15 pulses per turn and a
-            // direct feedback ratio. Use an explicit fixture for other motors.
+            // The bench feeds one edge back for each command period.
+            // Tachometer calibration belongs to the drive.
             fan: FanParams::direct_feedback(),
             after_reset: AfterReset::Halt,
             reader: true,

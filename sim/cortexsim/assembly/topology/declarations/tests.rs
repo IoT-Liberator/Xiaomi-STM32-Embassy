@@ -102,3 +102,43 @@ fn primary_key_polarity_follows_the_board_not_the_gesture_profile() {
         "release restores the inactive level"
     );
 }
+
+#[test]
+fn replacing_the_tachometer_changes_only_the_counted_edges() {
+    use purifier_profiles::motor::Drive;
+    static OTHER: purifier_profiles::Product = purifier_profiles::Product {
+        drive: {
+            let Drive::Pulse(mut pulse) = SOURCE.drive else {
+                panic!("expected pulse fixture")
+            };
+            pulse.pulses_per_rev = 12;
+            Drive::Pulse(pulse)
+        },
+        ..*SOURCE
+    };
+    static OUTPUTS: Outputs = Outputs::new(&OTHER);
+    static BOARD: Product = resolve(&OTHER, &OUTPUTS);
+    let original = running(&MB3);
+    let changed = running(&BOARD);
+    let reference = original.fan.borrow();
+    let replacement = changed.fan.borrow();
+    assert_eq!(
+        (reference.pulses_per_rev, replacement.pulses_per_rev),
+        (15, 12)
+    );
+    assert_eq!(
+        reference.params.fg_per_clock,
+        replacement.params.fg_per_clock
+    );
+    assert_eq!(MB3.fan_fg, BOARD.fan_fg);
+    assert_eq!(MB3.keys, BOARD.keys);
+    assert_eq!(MB3.uart_pins, BOARD.uart_pins);
+}
+
+#[test]
+fn selecting_particle_frames_does_not_select_motor_dynamics() {
+    let a = ProductOptions::streaming().fan;
+    let b = ProductOptions::default().fan;
+    assert_eq!(a.fg_per_clock, b.fg_per_clock);
+    assert_eq!(a.tau_up_ms, b.tau_up_ms);
+}

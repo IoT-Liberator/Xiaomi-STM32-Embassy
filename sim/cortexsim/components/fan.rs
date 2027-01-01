@@ -29,7 +29,6 @@ const PS_PER_MS: u64 = 1_000_000_000;
 pub struct FanParams {
     /// Steady FG pulses per clock period.
     pub fg_per_clock: f64,
-    pub pulses_per_rev: u32,
     pub start_delay_ms: u32,
     pub tau_up_ms: f64,
     pub tau_coast_ms: f64,
@@ -47,7 +46,6 @@ impl FanParams {
     pub fn divided_feedback() -> Self {
         FanParams {
             fg_per_clock: 0.1,
-            pulses_per_rev: 15,
             start_delay_ms: 100,
             tau_up_ms: 0.0,
             tau_coast_ms: 0.0,
@@ -63,7 +61,6 @@ impl FanParams {
     pub fn direct_feedback() -> Self {
         FanParams {
             fg_per_clock: 1.0,
-            pulses_per_rev: 15,
             start_delay_ms: 100,
             tau_up_ms: 600.0,
             tau_coast_ms: 2500.0,
@@ -77,6 +74,8 @@ impl FanParams {
 
 pub struct Fan {
     pub params: FanParams,
+    /// Tachometer calibration from the fitted drive, independent of load dynamics.
+    pub pulses_per_rev: u32,
     /// Clock input (port, pin) and FG output (port, pin); brake input.
     clock_pin: (u8, u8),
     fg_pin: (u8, u8),
@@ -112,12 +111,15 @@ pub struct Fan {
 impl Fan {
     pub fn new(
         params: FanParams,
+        pulses_per_rev: u32,
         clock_pin: (u8, u8),
         fg_pin: (u8, u8),
         brake_pin: (u8, u8),
     ) -> Self {
+        assert!(pulses_per_rev > 0, "missing tachometer calibration");
         Fan {
             params,
+            pulses_per_rev,
             clock_pin,
             fg_pin,
             brake_pin,
@@ -153,7 +155,7 @@ impl Fan {
     }
     /// Rotor speed now (rpm).
     pub fn rpm(&self) -> f64 {
-        self.rate * 60.0 / self.params.pulses_per_rev as f64
+        self.rate * 60.0 / self.pulses_per_rev as f64
     }
     /// FG pulse rate now (pulses/s).
     pub fn fg_rate(&self) -> f64 {
@@ -442,7 +444,7 @@ mod tests {
     }
 
     fn fan(p: FanParams) -> Fan {
-        Fan::new(p, (0, 1), (0, 0), (2, 2))
+        Fan::new(p, 15, (0, 1), (0, 0), (2, 2))
     }
 
     #[test]

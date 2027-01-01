@@ -173,6 +173,9 @@ impl Product {
             }
         }
         let buffered = matches!(self.board.routing, Routing::Hal(_));
+        if self.drive.pulses_per_rev() == 0 {
+            return Err("tachometer requires at least one edge per revolution");
+        }
         match self.drive {
             Drive::Timer(_) if !buffered => {
                 return Err("register waveform generator requires a whole-Hz pulse drive");
@@ -190,9 +193,6 @@ impl Product {
                     ) =>
             {
                 return Err("power-key recovery requires a local power acknowledgement");
-            }
-            Drive::Pulse(pulse) if pulse.pulses_per_rev == 0 => {
-                return Err("tachometer requires at least one edge per revolution");
             }
             Drive::Pulse(_) if buffered && !self.board.supports_direct_32bit_period() => {
                 return Err(

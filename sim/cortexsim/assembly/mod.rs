@@ -258,6 +258,7 @@ impl ProductBoard {
         let display = Display::attach(p, &sys)?;
         let fan = Rc::new(RefCell::new(Fan::new(
             opts.fan,
+            p.pulses_per_rev,
             p.fan_clock,
             p.fan_fg,
             p.fan_brake,
@@ -331,8 +332,7 @@ impl ProductBoard {
         devices.extend(indicators.iter().map(|d| d.clone() as _));
 
         mcu.start_at_vector_table(start);
-        let mut host = MiioHost::new();
-        host.bare_country = p.bare_country;
+        let host = MiioHost::reference(p.id);
         Ok(ProductBoard {
             product: p,
             mcu,

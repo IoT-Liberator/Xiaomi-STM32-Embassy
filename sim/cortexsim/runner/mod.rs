@@ -78,7 +78,10 @@ pub fn reference_stimuli(p: &Product) -> ProductOptions {
     // Preserve the initial stimuli of the protocol-1 reference runs.
     // These describe the test bench, not the installed sensor or wiring.
     match p.id {
-        "mb3" => ProductOptions::streaming(),
+        "mb3" => ProductOptions {
+            fan: crate::devices::fan::FanParams::divided_feedback(),
+            ..ProductOptions::streaming()
+        },
         _ => ProductOptions::default(),
     }
 }
