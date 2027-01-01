@@ -58,6 +58,28 @@ macro_rules! segment_buses {
     }};
 }
 
+pub mod segment_pins;
+#[macro_use]
+mod registration;
+
+// Register each physical assembly once, even when several products use it.
+// Each feature in products/purifier/Cargo.toml is named wiring-<board key>.
+// The HAL takes an additional type name for peripheral ownership. Register
+// adapters consume the schematic directly. The two 3C revisions share a file.
+assemblies! {
+    hal {
+        ac_m6_b01: AC_M6_B01 => AcM6B01 "wiring-ac-m6-b01",
+        meb1_board: MEB1_BOARD => Meb1Board "wiring-meb1",
+        mb5_board: MB5_BOARD => Mb5Board "wiring-mb5",
+        ac_m15_sc_b01: AC_M15_SC_B01 => AcM15ScB01 "wiring-ac-m15-sc-b01",
+        za1_board: ZA1_BOARD => Za1Board "wiring-za1",
+    }
+    registers {
+        three_c: { MB4_BOARD "wiring-mb4", MB4A_BOARD "wiring-mb4a" },
+        rmb1_board: { RMB1_BOARD "wiring-rmb1" },
+    }
+}
+
 /// I²C controller owners in the buffered adapter, independent of the number of devices.
 pub const BUFFERED_I2C_CAPACITY: usize = 2;
 
@@ -658,38 +680,6 @@ impl Board {
         }
     }
 }
-
-#[cfg(any(full_catalogue, feature = "wiring-ac-m6-b01"))]
-mod ac_m6_b01;
-pub mod segment_pins;
-#[cfg(any(full_catalogue, feature = "wiring-mb4", feature = "wiring-mb4a"))]
-mod three_c;
-#[cfg(any(full_catalogue, feature = "wiring-ac-m6-b01"))]
-pub use ac_m6_b01::AC_M6_B01;
-#[cfg(any(full_catalogue, feature = "wiring-meb1"))]
-mod meb1_board;
-#[cfg(any(full_catalogue, feature = "wiring-meb1"))]
-pub use meb1_board::MEB1_BOARD;
-#[cfg(any(full_catalogue, feature = "wiring-mb5"))]
-mod mb5_board;
-#[cfg(any(full_catalogue, feature = "wiring-mb5"))]
-pub use mb5_board::MB5_BOARD;
-#[cfg(any(full_catalogue, feature = "wiring-ac-m15-sc-b01"))]
-mod ac_m15_sc_b01;
-#[cfg(any(full_catalogue, feature = "wiring-ac-m15-sc-b01"))]
-pub use ac_m15_sc_b01::AC_M15_SC_B01;
-#[cfg(any(full_catalogue, feature = "wiring-za1"))]
-mod za1_board;
-#[cfg(any(full_catalogue, feature = "wiring-mb4"))]
-pub use three_c::MB4_BOARD;
-#[cfg(any(full_catalogue, feature = "wiring-mb4a"))]
-pub use three_c::MB4A_BOARD;
-#[cfg(any(full_catalogue, feature = "wiring-za1"))]
-pub use za1_board::ZA1_BOARD;
-#[cfg(any(full_catalogue, feature = "wiring-rmb1"))]
-mod rmb1_board;
-#[cfg(any(full_catalogue, feature = "wiring-rmb1"))]
-pub use rmb1_board::RMB1_BOARD;
 
 #[cfg(all(test, full_catalogue))]
 mod tests;

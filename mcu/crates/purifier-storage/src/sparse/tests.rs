@@ -16,9 +16,12 @@ const PLAIN: SparseLayout = SparseLayout {
     filter: FilterRecord::Seconds,
 };
 use std::collections::BTreeMap;
+use std::vec;
 use std::vec::Vec;
 
-struct Machine {
+type Machine = Eeprom<false>;
+
+struct Eeprom<const SPLIT: bool> {
     image: [u8; 320],
     usage: Option<u32>,
     live: BTreeMap<Preference, u16>,
@@ -29,7 +32,7 @@ struct Machine {
     fail_program: bool,
 }
 
-impl Machine {
+impl<const SPLIT: bool> Eeprom<SPLIT> {
     fn new(layout: SparseLayout) -> Self {
         let mut image = [0x93; 320];
         match layout.preferences {
@@ -64,8 +67,8 @@ impl Machine {
     }
 }
 
-impl Port for Machine {
-    const FILTER_SPLIT: Option<usize> = None;
+impl<const SPLIT: bool> Port for Eeprom<SPLIT> {
+    const FILTER_SPLIT: Option<usize> = if SPLIT { Some(3) } else { None };
     fn read(&mut self, address: u16, bytes: &mut [u8]) -> Poll<bool> {
         if self.pending {
             return Poll::Pending;
@@ -380,6 +383,93 @@ fn blank_seconds_record_is_replaced_only_on_reset_even_during_boot() {
         machine.run(&mut records);
         assert_eq!(machine.writes, [(13, [0; 4].to_vec())]);
         assert_eq!(machine.usage, Some(0));
+    }
+}
+
+fn carry_checkpoint<const SPLIT: bool>() -> (Eeprom<SPLIT>, Records) {
+    let mut machine = Eeprom::<SPLIT>::new(PLAIN);
+    machine.image[13..17].copy_from_slice(&0x00ff_ffff_u32.to_le_bytes());
+    let mut records = Records::new(PLAIN);
+    machine.run(&mut records);
+    assert_eq!(machine.usage, Some(0x00ff_ffff));
+    machine.usage = Some(0x0100_0e0f); // one hour later
+    (machine, records)
+}
+
+#[test]
+fn carry_within_one_physical_page_keeps_one_program_and_one_readback() {
+    let (mut machine, mut records) = carry_checkpoint::<false>();
+    machine.run(&mut records);
+    assert_eq!(machine.writes, [(13, vec![15, 14, 0, 1])]);
+    assert_eq!(machine.reads, 14 + 1);
+    assert!(records.tracking());
+}
+
+#[test]
+fn split_checkpoint_does_not_restore_wrapped_low_seconds_on_reboot() {
+    let (mut machine, mut records) = carry_checkpoint::<true>();
+    let mut expected = machine.image;
+    let mut writes = 0;
+    for _ in 0..50 {
+        records.step(&mut machine);
+        if machine.writes.len() > writes {
+            writes += 1;
+            match writes {
+                1 => expected[16] = 0xfe,
+                2 => expected[13..16].copy_from_slice(&[15, 14, 0]),
+                3 => expected[16] = 1,
+                _ => panic!("unexpected write"),
+            }
+            assert_eq!(machine.image, expected);
+            let mut reboot = Eeprom::<true>::new(PLAIN);
+            reboot.image = machine.image;
+            let mut recovered = Records::new(PLAIN);
+            reboot.run(&mut recovered);
+            assert_eq!(reboot.live[&Mode], 1);
+            assert_eq!(reboot.usage, (writes == 3).then_some(0x0100_0e0f));
+            assert_eq!(recovered.faulted(), writes != 3);
+            assert!(reboot.writes.is_empty());
+            if writes != 3 {
+                reboot.usage = Some(0); // explicit reset after a stable double read
+                reboot.run(&mut recovered);
+                assert_eq!(reboot.writes, [(13, vec![0; 3]), (16, vec![0])]);
+                assert!(!recovered.faulted());
+            }
+        }
+    }
+    assert_eq!(writes, 3);
+    assert_eq!(machine.reads, 14 + 3);
+    assert!(records.tracking());
+    assert!(!records.faulted());
+}
+
+#[test]
+fn split_carry_stops_at_each_unverified_page() {
+    for (after_write, corrupt) in [(1, 16), (2, 13), (2, 16), (3, 16)] {
+        let (mut machine, mut records) = carry_checkpoint::<true>();
+        for _ in 0..50 {
+            records.step(&mut machine);
+            if machine.writes.len() == after_write {
+                break;
+            }
+        }
+        machine.image[corrupt] ^= 1;
+        machine.run(&mut records);
+        assert!(records.faulted());
+        assert_eq!(machine.writes.len(), after_write);
+    }
+}
+
+#[test]
+fn split_counter_leaves_erased_high_bytes_alone() {
+    for value in [0xff00_0000, 0xff00_0e0f, u32::MAX] {
+        let mut machine = Eeprom::<true>::new(PLAIN);
+        machine.image[13..17].copy_from_slice(&value.to_le_bytes());
+        let mut records = Records::new(PLAIN);
+        machine.run(&mut records);
+        assert!(!records.faulted());
+        assert_eq!(machine.usage, Some(value));
+        assert!(machine.writes.is_empty());
     }
 }
 

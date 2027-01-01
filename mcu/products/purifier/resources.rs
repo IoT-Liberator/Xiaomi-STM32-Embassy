@@ -132,6 +132,10 @@ impl Product {
     }
 
     /// Solve the complete active set before taking any peripheral handles.
+    /// In mcu/processors/resources/, routes.rs lists trigger, DMA and IRQ
+    /// bindings, timers.rs checks PWM periods and interrupts.rs checks claims.
+    /// The typed adapter uses mcu/boards/purifier-boards/build/bindings.rs
+    /// and src/board/pinout.rs. See segment_resources.rs for register I/O.
     pub const fn resolve_resources(&self) -> Result<Resources, ResourceError> {
         let board = self.board;
         let memory = self.memory_layout();

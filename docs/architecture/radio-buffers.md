@@ -13,7 +13,7 @@ static memory and a load test for observed stack use.
 
 | Link and strategy | Inbound data and framing | Decoder arrays | RX / TX rings | Largest write |
 | --- | --- | ---: | ---: | ---: |
-| Buffered radio | 511 printable bytes + CR | 511 B or 512 B by session | 512 / 512 B | 512 B |
+| Buffered radio | 511 printable bytes + CR | 511 B, or 1,023 B with both decoders | 512 / 512 B | 512 B |
 | Polled radio | Same line | 512 B shared with TX | 32 / 0 B | 512 B streamed |
 | Buffered particles | 32 B measurement or up to 52 + 4 B Cubic answer | 32 + 56 B | 128 / 41 B | 41 B |
 | Polled particles | Same parsers | 32 + 56 B | 0 / 0 B | 7 B streamed |
@@ -48,6 +48,13 @@ tracks two 16-byte halves. Both flags set indicate a possible overwrite,
 even when the counter looks empty. Discard through the next CR on a reported
 error. The [8 KiB measurements](execution.md#what-fits-in-8-kib) include
 the cost of this ring and the effect of delaying consumption.
+
+A buffered [numeric factory session](../../mcu/apps/purifier/src/miio/factory.rs)
+owns two line arrays. Its 512-byte timed parser receives the numeric
+exchange while the 511-byte MIIO decoder accepts replies to delegated
+notifications. The sum is decoder storage. Each UART ring still holds
+one complete wire line. The [transport plan](../../mcu/products/purifier/transport.rs)
+accounts for both arrays when these components are combined.
 
 The [poll/ACK decoder](../../mcu/crates/miio-device/src/device/receive.rs)
 stores only printable bytes. It accepts one optional LF immediately after

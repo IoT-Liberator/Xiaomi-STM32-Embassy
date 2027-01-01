@@ -2,9 +2,8 @@
 
 use purifier_boards::KeyLayout;
 use purifier_boards::{
-    MB4, MB4A,
     Pin::{Pa, Pb, Pf},
-    RMB1,
+    fixtures::{MB4, MB4A, RMB1},
 };
 use purifier_profiles::numeric::PropertyLayout;
 

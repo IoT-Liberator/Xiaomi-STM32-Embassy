@@ -129,13 +129,12 @@ fn every_verified_preference_is_accepted_by_the_numeric_writer() {
 
 #[test]
 fn the_same_sparse_image_restores_even_with_the_other_radio_map() {
-    use purifier_profiles::numeric;
     static CRC: BoardProfile = BoardProfile {
-        protocol: &numeric::RMB1,
+        protocol: RMB1.protocol,
         ..MB4
     };
     static BYTES: BoardProfile = BoardProfile {
-        protocol: &numeric::MB4,
+        protocol: MB4.protocol,
         ..RMB1
     };
 

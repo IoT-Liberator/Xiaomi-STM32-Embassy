@@ -4,7 +4,10 @@ use miot_session::{
     Value::{Bool, Int, Text},
 };
 use purifier::{Appliance, Numeric, Polling};
-use purifier_boards::{BoardProfile, MB4, MB4A, RMB1};
+use purifier_boards::{
+    BoardProfile,
+    fixtures::{MB4, MB4A, RMB1},
+};
 use purifier_core::Mode;
 
 fn running(board: &'static BoardProfile) -> Appliance<Numeric> {

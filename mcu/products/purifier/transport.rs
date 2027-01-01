@@ -121,10 +121,13 @@ impl Product {
     pub const fn transport(&self) -> Ports {
         let buffered = matches!(self.board.routing, Routing::Hal(..));
         let radio = if buffered {
-            let staging = match self.protocol {
-                Protocol::Numeric(Session::Factory(_)) => miio_device::LINE_BYTES,
-                _ => miio_device::LINE_MAX,
-            };
+            // Every buffered link owns the MIIO decoder. Factory also
+            // holds a numeric line while MIIO parses delegated notice ACKs.
+            let staging = miio_device::LINE_MAX
+                + match self.protocol {
+                    Protocol::Numeric(Session::Factory(_)) => miio_device::LINE_BYTES,
+                    _ => 0,
+                };
             radio(
                 Receive::Burst {
                     frames: miio_device::RESPONSE_BURST,

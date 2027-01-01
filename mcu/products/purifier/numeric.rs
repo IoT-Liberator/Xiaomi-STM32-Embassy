@@ -250,13 +250,6 @@ impl NumericProperties {
     }
 }
 
-#[cfg(mb4)]
-pub use crate::catalogue::mb4::protocol::PROFILE as MB4;
-#[cfg(mb4a)]
-pub use crate::catalogue::mb4a::protocol::PROFILE as MB4A;
-#[cfg(rmb1)]
-pub use crate::catalogue::rmb1::protocol::PROFILE as RMB1;
-
 #[cfg(all(test, mb3))]
 mod tests {
     use super::*;

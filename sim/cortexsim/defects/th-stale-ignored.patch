@@ -8,11 +8,11 @@ Fails: {board}::a_silent_climate_sensor_raises_and_clears_the_fault: stale clima
 
 --- a/mcu/crates/purifier-runtime/src/fresh_readings.rs
 +++ b/mcu/crates/purifier-runtime/src/fresh_readings.rs
-@@ -71,6 +71,6 @@
+@@ -81,6 +81,6 @@
          Readings {
              pm,
 -            th: th.and_then(|tracker| tracker.current(now)),
 +            th: th.and_then(|tracker| tracker.current(Instant::from_millis(0))),
-             pm_fault: self.tracker.silent(now),
-             th_fault: th.is_some_and(|tracker| tracker.silent(now)),
+             pm_fault,
+             th_fault,
          }

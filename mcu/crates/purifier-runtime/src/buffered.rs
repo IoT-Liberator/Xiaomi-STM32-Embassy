@@ -78,6 +78,13 @@ impl BufferedInputs {
         }
     }
 
+    /// Particle and climate silence at dispatch, before the next control pass.
+    /// This reads the acquisition clocks without advancing either tracker.
+    #[must_use]
+    pub fn sensor_silence(&self, now: Instant) -> (bool, bool) {
+        self.sensors.silence(now)
+    }
+
     /// Earliest protocol or measurement transition.
     #[must_use]
     pub fn deadline(&self, now: Instant, link_deadline_ms: u64) -> u64 {

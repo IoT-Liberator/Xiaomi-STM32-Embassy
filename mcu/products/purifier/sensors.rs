@@ -1,5 +1,8 @@
 //! Physical sensors wired to the climate and reader buses. Display art,
 //! EEPROM history, radio properties and motor speeds do not select a driver.
+//! The climate attachment selects the driver in mcu/apps/purifier/build.rs.
+//! Follow it to mcu/apps/purifier/src/sensors/climate.rs for buffered I/O,
+//! or to sim/cortexsim/assembly/i2c.rs for the virtual sensor.
 pub use drv_sht4x::{Acquisition as Sht4xAcquisition, Publication as Sht4xPublication};
 
 /// Installed temperature and humidity sensor and its I²C route.

@@ -60,7 +60,8 @@ fn scheduling_and_handshake_never_select_the_uart_adapter() {
         assert_eq!(plan.particles, original.particles);
         assert_eq!(plan.gestures, original.gestures);
         assert_eq!((plan.radio.rx, plan.radio.tx), (512, 512));
-        assert_eq!(plan.radio.frame.staging, 512);
+        // The numeric line and delegated notice ACK parser retain separate arrays.
+        assert_eq!(plan.radio.frame.staging, 512 + 511);
         assert_eq!(
             plan.control_wake_ms,
             if execution == Execution::AsyncTasks {

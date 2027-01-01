@@ -5,6 +5,18 @@
 //! 2. Add `Variant => id` below. This completes firmware registration.
 //!    Run `sim/cortexsim/component_trial.sh` to exercise this two-edit path.
 //!
+//! Existing hardware, both adapters
+//!
+//! - Buffered products bind the selected HAL assembly in
+//!   mcu/boards/purifier-boards/src/board/mod.rs.
+//! - Register products use Numeric::SELECTED_BOARD in
+//!   mcu/apps/purifier/src/numeric.rs. The named boards in
+//!   mcu/boards/purifier-boards/src/fixtures.rs are for host tests only.
+//! - A new PCB adds its schematic, one row in the assemblies! list in
+//!   mcu/boards/purifier/mod.rs and one wiring-<key> feature in this
+//!   crate's Cargo.toml. That same row generates the module export and
+//!   any typed HAL selector. An existing PCB requires none of these edits.
+//!
 //! What follows automatically
 //!
 //! - catalogue.rs and selectors.rs consume these rows. The board routing
@@ -25,8 +37,6 @@
 //!
 //! Separate decisions, outside build registration
 //!
-//! - A different PCB needs a board declaration and wiring feature. See
-//!   mcu/boards/purifier/mod.rs, this crate's Cargo.toml and selectors.rs.
 //! - An authorized OEM reference requires sim/comparison/purifiers.txt and
 //!   the independent selector and expectations in sim/comparison/purifiers.
 //! - Distribution requires an assigned kind in mcu/xtask/src/package.rs

@@ -1,5 +1,6 @@
 //! Interrupt-owned motor, feedback counter, interlocks and deadline.
-//! For the sampled-pin path see apps/purifier/src/motor/polled.rs.
+//! See drivers/contacts/mod.rs for the contact lines and drivers/contacts/interrupts.rs
+//! for their interrupt handlers. For polling see apps/purifier/src/motor/polled.rs.
 //! `Motor::drive` passes the allowed RPM to `FanDrive::apply` (`crates/purifier-core/src/fan.rs`).
 //! `drivers/fan/gated_timer.rs` owns the register writes and emergency stop.
 use crate::board::ACTIVE_CONTACTS;

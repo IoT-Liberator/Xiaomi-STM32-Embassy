@@ -9,7 +9,7 @@ mod radio_update;
 #[path = "miio/service91.rs"]
 mod service91;
 
-use purifier_boards::{MB4, MB4A, RMB1};
+use purifier_boards::fixtures::{MB4, MB4A, RMB1};
 
 /// Private extensions keep one error vocabulary independent of the factory
 /// property map. An H43 provides PM2.5 but none of the optional words.

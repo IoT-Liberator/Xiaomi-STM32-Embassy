@@ -139,6 +139,16 @@ lower a saved value, and it applies to a single checkpoint. The
 [packed scenarios](../../../sim/cortexsim/tests/segmented/storage.rs)
 check the units, reset, rounding and inconsistent reads.
 
+On 4 Lite, a checkpoint that crosses 2²⁴ seconds changes both EEPROM
+pages in the 16-byte page model. If the low three bytes were written
+first, a restart could show a new filter after 194 days of weighted use.
+The [storage driver](../../drivers/storage/eeprom.md#3c-and-4-lite) marks
+the record incomplete before that carry and verifies each stage. On
+restart with the marker, the controller reports unknown usage using the
+exhausted values above and sets bit 5 of `91:3`. Only an explicit reset
+can replace that incomplete record. Simulation covers interruptions
+between completed writes. The physical page geometry is unconfirmed.
+
 ## Elite, 4, 4 Pro and Smartmi
 
 The nominal life at base wear is 8200 hours on Elite, 7000 on 4 and

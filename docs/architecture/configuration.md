@@ -213,6 +213,14 @@ and a registry entry are needed. The trial inspects the ARM crate's compiler
 inputs to catch a reference to a complete donor product. The host build
 uses all registered products by design.
 
+A second pass keeps the product identities and registers two synthetic
+PCB revisions. One moves the rear button from PC12 to PC11. The other
+swaps the 4 Lite key inputs on PB14 and PB15. Each revision has a
+schematic, a [physical registry row](../../mcu/boards/purifier/mod.rs)
+and a Cargo wiring feature. Each product points to its new board.
+The trial checks the selected pins in the inspection report and builds
+both Arm images. It does not assert that either board exists.
+
 From the repository root, with the normal build dependencies cached, run
 `sh sim/cortexsim/component_trial.sh /path/to/existing/scratch`. The
 resulting test images stay outside the distribution catalogue.

@@ -1,6 +1,8 @@
 //! Translate the electrical schematic into the cooperative driver's wiring.
 //! The motor and buzzer routes remain mandatory. The processor resolves the
 //! muxes, and the radio and sensor protocols supply the serial line rates.
+//! Each polled I²C client owns one controller. The EEPROM and climate
+//! state machines have no shared transaction arbiter (see segment_pins.rs).
 
 #[allow(unused_macros)]
 macro_rules! segment_assembly {

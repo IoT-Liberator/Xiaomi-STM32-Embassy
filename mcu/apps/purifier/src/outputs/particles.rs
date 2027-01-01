@@ -112,6 +112,11 @@ impl SensorPower {
         matches!(self.state, Sensor::Running { .. })
     }
 
+    /// Sleeping or waking can defer a silence fault, never the expiry of a measurement.
+    pub(crate) fn fault(&self, silent: bool, now: u64) -> bool {
+        silent && (self.awaited(now) || self.dead())
+    }
+
     /// Frames are due. Before that the last reading stands.
     pub(crate) fn awaited(&self, now: u64) -> bool {
         matches!(self.schedule, SensorSchedule::Continuous)

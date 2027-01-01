@@ -98,7 +98,7 @@ impl Appliance<Numeric> {
 mod tests {
     use super::*;
     use miot_session::{Properties, Value};
-    use purifier_boards::{MB4, MB4A, RMB1};
+    use purifier_boards::fixtures::{MB4, MB4A, RMB1};
     use purifier_core::Setting;
 
     #[test]

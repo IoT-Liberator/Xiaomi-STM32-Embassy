@@ -2,13 +2,13 @@ Board: mb3
 Suite: buzzer
 Fails: mb3::update_hold_silences_the_panel: tone during update hold
 
-Board: meb1
+Board: meb1 mb5 vb4 za1
 Suite: buzzer
-Fails: meb1::an_update_silences_a_running_tone: buzzer still active after update stopped the fan
+Fails: {board}::an_update_silences_a_running_tone: buzzer still active after update stopped the fan
 
 --- a/mcu/apps/purifier/src/runtime/control.rs
 +++ b/mcu/apps/purifier/src/runtime/control.rs
-@@ -286,5 +286,5 @@
+@@ -189,5 +189,5 @@
              // Silence the timer before publishing the stop request to the
              // motor interrupt. An executor wakeup can land after the stop.
 -            self.ports.speaker.stop();

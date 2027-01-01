@@ -175,12 +175,26 @@ For unknown page sizes it divides writes on eight-byte boundaries. This
 covers the 8, 16 and 32 byte page hypotheses. The 4 Lite counter occupies
 `0x0d–0x10`. A single write on a 16-byte part would wrap the final byte
 to `0x00`, potentially even passing readback if the high byte was already
-zero. The controller programs three bytes, waits for the write cycle, then
-programs the fourth and verifies the whole counter. It halts writes on a
-transfer or verification failure. A power cut between writes can leave a
-partial record. The original format provides no transaction journal.
-The [full-image comparison](../../../sim/cortexsim/tests/segmented/storage.rs)
-checks all three page hypotheses and reboots with the resulting image.
+zero. Normally the controller programs three bytes, waits for the write
+cycle, then programs the fourth and verifies the whole counter. A transfer
+or verification failure halts further writes.
+
+When increasing usage carries into the fourth byte, either ordinary write
+order can leave a plausible but incorrect age. The [checkpoint sequence](../../../mcu/crates/purifier-storage/src/sparse.rs)
+first writes and verifies `0xFE` at `0x10`, outside the valid seconds range.
+It then writes the low three bytes and verifies the entire intermediate
+record before replacing the marker with the final high byte. A final
+read checks all four bytes. No other EEPROM address is involved.
+
+After a restart with that marker the controller leaves usage unknown.
+It reports the exhausted values (0% remaining, 1,000 days used, 0 days left)
+and storage fault 32 on `91:3`. It never silently reconstructs an age from
+the low bytes. An explicit filter reset can restore a valid record.
+
+The [full-image tests](../../../sim/cortexsim/tests/segmented/storage.rs)
+cover the page hypotheses and restart between completed write cycles.
+The format has no journal. Neither the behavior during an interrupted
+programming pulse nor the physical page size has been established.
 
 ## Simulation coverage
 

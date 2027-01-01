@@ -55,4 +55,44 @@ for id in $selectors; do
     done < "$trial/$id.deps"
     printf 'PASS %s\n' "$id"
 done
-exit "$failed"
+
+[ "$failed" -eq 0 ] || exit "$failed"
+
+# Now keep each product and move only its controls to a new PCB. These
+# assemblies must compile without editing selectors, drivers or the HAL.
+boards=boards/purifier
+sed -e 's/AC_M6_B01/TRIAL_HAL/g' \
+    -e 's/key: "ac-m6-b01".*/key: "trial-hal", id: "trial-hal", revision: Unknown,/' \
+    -e 's/rear: PC12/rear: PC11/' "$boards/ac_m6_b01.rs" > "$boards/trial_hal.rs"
+sed -e 's/RMB1_BOARD/TRIAL_REG/g' \
+    -e 's/key: "rmb1".*/key: "trial-reg", id: "trial-reg", revision: Unknown,/' \
+    -e 's/primary: PB14/primary: PB15/' \
+    -e 's/secondary: PB15/secondary: PB14/' "$boards/rmb1_board.rs" > "$boards/trial_reg.rs"
+
+awk '
+    { print }
+    /^    hal \{$/ { print "        trial_hal: TRIAL_HAL => TrialHal \"wiring-trial-hal\"," }
+    /^    registers \{$/ { print "        trial_reg: { TRIAL_REG \"wiring-trial-reg\" }," }
+' "$boards/mod.rs" > "$trial/boards.rs"
+cp "$trial/boards.rs" "$boards/mod.rs"
+awk '
+    { print }
+    /^\[features\]$/ { print "wiring-trial-hal = []\nwiring-trial-reg = []" }
+' products/purifier/Cargo.toml > "$trial/features.toml"
+cp "$trial/features.toml" products/purifier/Cargo.toml
+
+check_wiring() {
+    spec=products/purifier/$1/mod.rs
+    sed "s/$2/$3/g" "$spec" > "$trial/variant.rs"
+    cp "$trial/variant.rs" "$spec"
+    cargo xtask --offline --locked inspect --product "$1" --explain > "$trial/$3.inspect"
+    grep -Fq "$4" "$trial/$3.inspect"
+    cargo xtask --offline --locked --product "$1" build > "$trial/$3.log" 2>&1 || {
+        tail -20 "$trial/$3.log" >&2
+        exit 1
+    }
+    printf 'PASS %s wiring for %s\n' "$3" "$1"
+}
+
+check_wiring mb3 AC_M6_B01 TRIAL_HAL 'PC11 rear_button'
+check_wiring rmb1 RMB1_BOARD TRIAL_REG 'keys PB15 / PB14 active low'

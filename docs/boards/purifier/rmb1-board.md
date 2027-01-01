@@ -80,7 +80,9 @@ reference computes the remaining percentage from whole hours over
 The factory filter reset action `4:1` produced one contiguous four-byte write in
 simulation. The physical EEPROM page size and behavior across `0x10`
 still require qualification. The [candidate](../../../sim/cortexsim/tests/segmented/storage.rs)
-writes three bytes and then one byte before reading the whole record back.
+splits a normal write at the page boundary and verifies the entire record.
+A carry across that boundary uses an [intermediate invalid marker](../../drivers/storage/eeprom.md)
+so that an interrupted checkpoint cannot look like a new filter on restart.
 
 ## Particle UART evidence
 

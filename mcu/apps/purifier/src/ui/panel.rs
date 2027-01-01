@@ -5,6 +5,11 @@
 //!    and panel/release.rs or panel/held.rs selects an action.
 //! 3. crates/purifier-core/src/panel/effect.rs applies settings. The adjacent
 //!    effects.rs handles device actions. display.rs transfers the OLED frame.
+//!
+//! Example in crates/ui/src: keys/button.rs samples a button, keys/layout.rs
+//! maps it to a role, and a short brightness release in keys/panel/release.rs
+//! emits `Effect::NextBrightness`. After the setting changes, panel/screen.rs
+//! applies the resulting presentation on the display task.
 #[cfg(oled)]
 use super::display;
 use super::{effects, keys};

@@ -16,13 +16,12 @@ fn a_lower_counter_needs_one_explicit_reset_even_on_the_seconds_record() {
 
 #[test]
 fn swapping_only_the_radio_cannot_reinterpret_the_counter() {
-    use purifier_profiles::numeric;
     static MINUTES: BoardProfile = BoardProfile {
-        protocol: &numeric::RMB1,
+        protocol: RMB1.protocol,
         ..MB4
     };
     static SECONDS: BoardProfile = BoardProfile {
-        protocol: &numeric::MB4,
+        protocol: MB4.protocol,
         ..RMB1
     };
     let mut minutes = Appliance::with_segments(&MINUTES);
@@ -40,9 +39,8 @@ fn swapping_only_the_radio_cannot_reinterpret_the_counter() {
 
 #[test]
 fn the_same_filter_keeps_its_rating_when_the_radio_changes_units() {
-    use purifier_profiles::numeric;
     static DAYS: BoardProfile = BoardProfile {
-        protocol: &numeric::RMB1,
+        protocol: RMB1.protocol,
         ..MB4
     };
     static LONGER: BoardProfile = BoardProfile {
@@ -61,7 +59,7 @@ fn the_same_filter_keeps_its_rating_when_the_radio_changes_units() {
 #[test]
 fn indexed_factory_counts_days_from_the_polled_products_filter_rating() {
     static DAYS: BoardProfile = BoardProfile {
-        protocol: &purifier_profiles::numeric::RMB1,
+        protocol: RMB1.protocol,
         ..MB4
     };
     for (hours, elapsed, left) in [(0, 0, 145), (1750, 72, 73), (3500, 145, 0), (6000, 250, 0)] {

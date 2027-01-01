@@ -6,7 +6,7 @@ mod numeric_radio;
 use drv_pms::{Kind, Reading};
 use miot_session::{Properties, Value};
 use numeric_radio::Peer;
-use purifier_boards::{MB4, MB4A, RMB1};
+use purifier_boards::fixtures::{MB4, MB4A, RMB1};
 
 impl Peer {
     fn negotiate(&mut self) {

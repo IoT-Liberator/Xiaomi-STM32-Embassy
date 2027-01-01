@@ -62,12 +62,14 @@ The [4 Lite](mcu/products/purifier/rmb1/mod.rs) drives a [three-wire panel](mcu/
 | EEPROM and RFID | [Restore settings](mcu/apps/purifier/src/storage/settings.rs) · [filter accounting](mcu/apps/purifier/src/filter/mod.rs) · [verified checkpoint](mcu/apps/purifier/src/storage/filter_mirror.rs) |
 | MIIO 91:5 | [Request](mcu/apps/purifier/src/miio/mod.rs) → [buffered identity](mcu/apps/purifier/src/runtime/mod.rs) or [numeric GET](mcu/apps/purifier/src/miio/numeric/service91.rs) → [running version](mcu/crates/link-service/src/firmware_version.rs) and [build identifier](mcu/xtask/src/cargo.rs) |
 | Update | [Signed package](mcu/xtask/src/package.rs) → [native image](mcu/xtask/src/purifier.rs) → [loader contract](mcu/loaders/purifier.rs) |
-| Simulation | [Virtual boards](sim/cortexsim/assembly/) · [ESP32 co-simulation](sim/cortexsim/run-paired.sh) · [defects](sim/cortexsim/defects/) · [injection runner](mcu/xtask/src/defects.rs) |
+| Simulation | [Virtual boards](sim/cortexsim/assembly/) · [ESP32 co-simulation](sim/cortexsim/run-paired.sh) (radio, CortexSim and stock packer checkouts) · [defects](sim/cortexsim/defects/) · [injection runner](mcu/xtask/src/defects.rs) |
 
-To reuse a board, add a product declaration and a [registry row](mcu/products/purifier/registry.rs).
-For new wiring, also [declare the board and select it for compilation](docs/development/source-map.md#adding-a-purifier).
-CI reads the [catalogue](mcu/xtask/src/catalogue.rs).
-[Independent wiring checks](sim/cortexsim/wiring_reference.rs) and [distribution eligibility](mcu/xtask/src/release.rs)
-have [separate requirements](docs/development/source-map.md#adding-a-purifier).
+### Adding a purifier
+
+| Goal | Files to change |
+| --- | --- |
+| Build on an existing board | A [product declaration](mcu/products/purifier/) and one [registry row](mcu/products/purifier/registry.rs). The [component trial](sim/cortexsim/component_trial.sh) checks this for both adapters. |
+| Wire a different PCB | Also add its schematic, one [assembly row](mcu/boards/purifier/mod.rs) and its [Cargo feature](mcu/products/purifier/Cargo.toml). |
+| Validate or distribute it | Supply [independent expectations](sim/cortexsim/wiring_reference.rs) and follow the [qualification checklist](docs/development/source-map.md#adding-a-purifier). |
 
 [Apache 2.0](LICENSE) · [Inter font license](mcu/crates/ui/assets/LICENSE-OFL-copyright.txt) · [Display assets](docs/apps/purifier/oled.md)

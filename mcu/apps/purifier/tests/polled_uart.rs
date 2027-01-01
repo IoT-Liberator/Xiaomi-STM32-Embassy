@@ -117,7 +117,7 @@ fn blocked_tdr_and_stalled_shift_register_share_the_command_deadline() {
 #[test]
 fn serial_reply_survives_sample_expiry_but_never_a_sensor_swap() {
     use miot_session::{Properties, Value::Int, numeric};
-    use purifier_boards::{MB4, MB4A, RMB1};
+    use purifier_boards::fixtures::{MB4, MB4A, RMB1};
     for board in [&MB4, &MB4A, &RMB1] {
         let mut unit = purifier::Appliance::with_segments(board);
         let mut inputs = Polling::new(false);

@@ -182,10 +182,27 @@ pub const fn filter_split(layout: SparseLayout, memory: drv_ee24::SerialMemory) 
     }
 }
 
+// A carry across the page boundary changes both halves of a seconds
+// counter. Either write order alone can turn an interrupted checkpoint
+// into a different, plausible age. A high byte of FE is outside the
+// 1000-day reporting range and distinct from an erased high byte (FF).
+// Use only the counter itself. This guards the intervals *between*
+// completed page writes, not power failure inside a programming cycle.
+const INCOMPLETE: u8 = 0xfe;
+
+#[derive(Clone, Copy)]
+enum Carry {
+    Mark,
+    CheckMark,
+    WriteLow,
+    CheckLow,
+}
+
 #[derive(Clone, Copy)]
 enum Phase {
     ReadFilter,
     VerifyFilter,
+    Carry(Carry),
     WriteFilter { tail: bool },
     ConfirmFilter,
     Load,
@@ -239,7 +256,8 @@ impl Records {
         }
     }
 
-    /// True on an invalid settings record, a bus fault or a failed readback.
+    /// True on invalid preferences, an incomplete seconds checkpoint,
+    /// a bus fault or a failed readback.
     /// A valid but superseded boot snapshot is not a storage fault.
     pub fn faulted(&self) -> bool {
         self.invalid || matches!(self.phase, Phase::Held)
@@ -257,6 +275,7 @@ impl Records {
             Phase::Track
             | Phase::Program(_)
             | Phase::Confirm(_)
+            | Phase::Carry(_)
             | Phase::WriteFilter { .. }
             | Phase::ConfirmFilter
             | Phase::Held => true,
@@ -275,6 +294,44 @@ impl Records {
         self.preferences = false;
         self.cursor = 0;
         self.phase = Phase::Track;
+    }
+
+    // Verify the guard before wrapping the low bytes, then verify both
+    // pages before replacing the guard with the actual high byte.
+    fn carry_step(&mut self, port: &mut impl Port, step: Carry) {
+        let (address, bytes) = filter::record(self.filter, &mut self.bytes);
+        let (result, next) = match step {
+            Carry::Mark => (
+                port.program(address + 3, &[INCOMPLETE]),
+                Phase::Carry(Carry::CheckMark),
+            ),
+            Carry::CheckMark => (
+                port.read(address + 3, &mut bytes[3..])
+                    .map(|ok| ok && bytes[3] == INCOMPLETE),
+                Phase::Carry(Carry::WriteLow),
+            ),
+            Carry::WriteLow => (
+                port.program(address, &bytes[..3]),
+                Phase::Carry(Carry::CheckLow),
+            ),
+            Carry::CheckLow => {
+                let Poll::Ready(ok) = port.read(address, bytes) else {
+                    return;
+                };
+                let Some(target) = self.filter_seconds.map(u32::to_le_bytes) else {
+                    self.phase = Phase::Held;
+                    return;
+                };
+                let verified = ok && bytes[3] == INCOMPLETE && bytes[..3] == target[..3];
+                bytes[3] = target[3];
+                (Poll::Ready(verified), Phase::WriteFilter { tail: true })
+            }
+        };
+        self.phase = match result {
+            Poll::Pending => return,
+            Poll::Ready(true) => next,
+            Poll::Ready(false) => Phase::Held,
+        };
     }
 
     fn filter_step<P: Port>(&mut self, port: &mut P) {
@@ -306,11 +363,16 @@ impl Records {
         } else if matches!(self.phase, Phase::VerifyFilter) {
             if seconds != self.filter_seconds {
                 self.filter_seconds = None;
+            } else if self.filter == FilterRecord::Seconds && bytes[3] == INCOMPLETE {
+                // Leave usage unknown. A matching pair of reads permits
+                // an explicit reset, never a repair inferred from the low bytes.
+                self.invalid = true;
             } else if let Some(value) = seconds {
                 port.restore_filter(value);
             }
             self.phase = Phase::Load;
         } else if seconds == self.filter_seconds {
+            self.invalid = !self.preferences;
             self.phase = Phase::Track;
         } else {
             self.phase = Phase::Held;
@@ -324,7 +386,7 @@ impl Records {
     /// and `Port::restore` updates that field and its report baseline.
     /// Returns true when that pass completes. During tracking, only matching
     /// readback in `Phase::Confirm` advances the confirmed value.
-    pub fn step(&mut self, port: &mut impl Port) -> bool {
+    pub fn step<P: Port>(&mut self, port: &mut P) -> bool {
         if matches!(self.phase, Phase::Track) && self.cursor == 0 {
             if let Some(saved) = self.filter_seconds
                 && let Some(next) = port.filter_checkpoint(saved)
@@ -333,7 +395,14 @@ impl Records {
                 let (_, bytes) = filter::record(self.filter, &mut self.bytes);
                 filter::encode(self.filter, next, bytes);
                 self.filter_seconds = filter::decode(self.filter, bytes);
-                self.phase = Phase::WriteFilter { tail: false };
+                self.phase = if P::FILTER_SPLIT == Some(3)
+                    && self.filter == FilterRecord::Seconds
+                    && next >> 24 > saved >> 24
+                {
+                    Phase::Carry(Carry::Mark)
+                } else {
+                    Phase::WriteFilter { tail: false }
+                };
                 return false;
             }
             if !self.preferences {
@@ -344,6 +413,7 @@ impl Records {
         let saved = &mut self.confirmed[self.cursor];
         let bytes = &mut self.bytes[..usize::from(field.width)];
         match self.phase {
+            Phase::Carry(step) => self.carry_step(port, step),
             Phase::ReadFilter
             | Phase::VerifyFilter
             | Phase::WriteFilter { .. }

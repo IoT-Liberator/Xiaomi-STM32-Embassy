@@ -140,6 +140,16 @@ mod transfer {
         );
     }
 
+    fn wait_for_tone(u: &mut Unit, message: &str) {
+        for _ in 0..100 {
+            if u.transfer().buzzer.borrow().toggling() {
+                return;
+            }
+            u.run(1);
+        }
+        assert!(u.transfer().buzzer.borrow().toggling(), "{message}");
+    }
+
     /// With a damaged record the fault path must halt. Otherwise resetting
     /// the peripherals could hide a failure to silence the buzzer.
     pub fn a_fault_silences_a_running_tone_without_a_reset() {
@@ -148,16 +158,7 @@ mod transfer {
         u.damage_attempt_record();
         let sys = u.transfer().mcu.sys.clone();
         u.change(91, 21, "3");
-        for _ in 0..100 {
-            if u.transfer().buzzer.borrow().toggling() {
-                break;
-            }
-            u.run(1);
-        }
-        assert!(
-            u.transfer().buzzer.borrow().toggling(),
-            "identify did not sound"
-        );
+        wait_for_tone(&mut u, "identify did not sound");
         u.end(End::Fault);
         u.run(5);
         assert_eq!(u.clock(), 0);
@@ -178,27 +179,34 @@ mod transfer {
         let mut u = Unit::running();
         assert_eq!(u.get(91, 1), "1");
         u.change(91, 21, "3");
+        wait_for_tone(&mut u, "identify did not sound");
         let buzzer = u.transfer().buzzer.clone();
-        for _ in 0..100 {
-            if buzzer.borrow().toggling() {
-                break;
-            }
-            u.run(1);
+
+        // Hold the reply to a real poll. A short Identify tone can finish
+        // between polls, so use a rear-key acknowledgement if it has ended.
+        let start = u.now_ms();
+        u.board.host_silent(true);
+        u.wait_line("get_down", 1000, start + 1).unwrap();
+        if !buzzer.borrow().toggling() {
+            u.press_and_release(u.panel().rear, 100);
+            wait_for_tone(&mut u, "rear key did not sound");
         }
-        assert!(buzzer.borrow().toggling(), "identify did not sound");
-        u.host().queue.push_back("down update_fw".into());
-        for _ in 0..1000 {
+        assert_ne!(u.clock(), 0, "fan stopped before update");
+        u.board.host_write_raw("down update_fw");
+        u.board.host_silent(false);
+        while u.clock() != 0 && u.now_ms() - start < 1000 {
             u.run(1);
-            if u.clock() == 0 {
-                break;
-            }
         }
         assert_eq!(u.clock(), 0, "update did not stop the fan");
-        let at = u.transfer().now_ps();
+        // The receiver also silences the buzzer, possibly in the same 1 ms
+        // step. Check from the observed fan pin transition, not the next poll.
+        let stopped_ps = u.transfer().fan.borrow().last_stop_us * 1_000_000;
         u.run(350);
         assert_eq!(u.resets(), 0, "a reset could hide a running tone");
         assert_eq!(
-            buzzer.borrow().toggling_ps(at, u.transfer().now_ps()),
+            buzzer
+                .borrow()
+                .toggling_ps(stopped_ps, u.transfer().now_ps()),
             0,
             "buzzer still active after update stopped the fan"
         );

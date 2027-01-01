@@ -45,6 +45,15 @@ impl Sensors {
         }
     }
 
+    pub(super) fn silence(&self, now: Instant) -> (bool, bool) {
+        (
+            self.tracker.silent(now),
+            self.th_tracker
+                .as_ref()
+                .is_some_and(|tracker| tracker.silent(now)),
+        )
+    }
+
     pub(super) fn update(&mut self, input: Inputs) -> Readings {
         let Inputs {
             now_ms,
@@ -60,6 +69,7 @@ impl Sensors {
         }
         let now = Instant::from_millis(now_ms);
         let th = self.th_tracker.as_ref();
+        let (pm_fault, th_fault) = self.silence(now);
         // The schedule may mask silence for the radio. Once the hold ends,
         // report freshness and silence immediately from the last real frame.
         let pm = if input.pm_held {
@@ -71,8 +81,8 @@ impl Sensors {
         Readings {
             pm,
             th: th.and_then(|tracker| tracker.current(now)),
-            pm_fault: self.tracker.silent(now),
-            th_fault: th.is_some_and(|tracker| tracker.silent(now)),
+            pm_fault,
+            th_fault,
         }
     }
 }

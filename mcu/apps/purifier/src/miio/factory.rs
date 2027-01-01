@@ -185,6 +185,26 @@ impl FactoryHal {
         self.wire.panel.temperature_unit == 2
     }
 
+    // A closing CR or report slot may cross a sensor deadline since the
+    // preceding control pass. Withdraw only stale measurements. Retain the
+    // sensor identity and use the same fault policy as the control loop.
+    fn age_snapshot(&mut self, now: u64, app: &mut Appliance) {
+        let (pm_silent, th_silent) = app
+            .io
+            .buffered
+            .sensor_silence(purifier_core::Instant::from_millis(now));
+        if pm_silent {
+            self.snapshot.particles = self.snapshot.particles.stale();
+            app.io.link.model_state.coarse = None;
+        }
+        if th_silent {
+            self.snapshot.temp = None;
+            self.snapshot.rh = None;
+        }
+        self.snapshot.pm_fault = app.io.sensor.fault(pm_silent, now);
+        self.snapshot.th_fault = th_silent;
+    }
+
     /// Apply one command or idle step, then return the consumed prefix and the reply.
     pub fn service(
         &mut self,
@@ -193,6 +213,7 @@ impl FactoryHal {
         inputs: Inputs,
         input: &[u8],
     ) -> (usize, Option<Frame>) {
+        self.age_snapshot(now, app);
         let mut unit = self.project(now, app, inputs);
         let link = &mut app.io.link;
         link.observe_interlocks(inputs.doors_open, inputs.motor_latched);
@@ -359,6 +380,145 @@ mod tests {
     fn expect_unavailable(wire: &Appliance<FactoryWire>, fields: &[(u16, u16)]) {
         for &(s, p) in fields {
             assert_eq!(wire.read_numeric(s, p), Err(code::FAILED), "{s}:{p}");
+        }
+    }
+
+    // Match runtime/control.rs and runtime/radio/timed.rs. Radio dispatch
+    // precedes acquisition and control. Only finish publishes the new snapshot.
+    fn pass(bridge: &mut FactoryHal, app: &mut Appliance, now: u64, input: &[u8]) -> Option<Frame> {
+        let (used, frame) = bridge.service(now, app, CLOSED, input);
+        assert_eq!(used, input.len());
+        bridge.set_snapshot(app.control(now, 0, Default::default()).snapshot);
+        frame
+    }
+
+    fn armed(reading: drv_pms::Reading) -> (FactoryHal, Appliance) {
+        let mut app = appliance();
+        let mut bridge = FactoryHal::configured(&app, &INDEXED);
+        bridge.link = Link::new(bridge.project(0, &app, CLOSED).identity());
+        app.restore(None);
+        app.particle_batch(0, &drv_pms::encode(reading));
+        app.climate(
+            0,
+            product_inputs::Reading {
+                temp_decic: 235,
+                rh_permille: 478,
+            },
+        );
+        bridge.set_snapshot(app.control(0, 0, Default::default()).snapshot);
+        pass(&mut bridge, &mut app, 4500, b"");
+        for _ in 0..3 {
+            pass(&mut bridge, &mut app, 4500, b"ok\r");
+        }
+        pass(&mut bridge, &mut app, 4500, b"offline\r");
+        let poll = pass(&mut bridge, &mut app, 4700, b"").unwrap();
+        assert_eq!(poll.as_bytes(), b"get_down\r");
+        let probe = pass(&mut bridge, &mut app, 4700, b"down get_properties 91 1\r").unwrap();
+        assert_eq!(probe.as_bytes(), b"result 91 1 0 1\r");
+        (bridge, app)
+    }
+
+    fn at_expiry(reading: drv_pms::Reading, command: &[u8], now: u64) -> Frame {
+        let (mut bridge, mut app) = armed(reading);
+        pass(&mut bridge, &mut app, 4700, b"ok\r");
+        let poll = pass(&mut bridge, &mut app, 4900, b"").unwrap();
+        assert_eq!(poll.as_bytes(), b"get_down\r");
+        assert!(pass(&mut bridge, &mut app, 4998, command).is_none());
+        pass(&mut bridge, &mut app, now, b"\r").unwrap()
+    }
+
+    #[test]
+    fn delegated_notice_ages_the_last_sample_before_control_runs() {
+        for (now, prefix) in [
+            (4999, "properties_changed 91 3 0 91 10 0 91 11 0 91 30 "),
+            (5000, "properties_changed 91 3 12 91 30 "),
+        ] {
+            let (mut bridge, mut app) = armed(drv_pms::Reading::new(drv_pms::Kind::H42, 0));
+            pass(&mut bridge, &mut app, 4998, b"ok\r");
+            let notice = pass(&mut bridge, &mut app, now, b"").unwrap();
+            let text = core::str::from_utf8(notice.as_bytes()).unwrap();
+            assert!(text.starts_with(prefix), "{now} ms: {text}");
+        }
+    }
+
+    #[test]
+    fn closing_cr_ages_the_previous_control_pass_before_a_mixed_get() {
+        let command = b"down get_properties 3 4 91 2 91 10 91 11 91 12 91 14 3 7 3 1 91 3";
+        let sample = drv_pms::Reading::new(drv_pms::Kind::H42, 0);
+        assert_eq!(
+            at_expiry(sample, command, 4999).as_bytes(),
+            b"result 3 4 0 0 91 2 0 4079 91 10 0 0 91 11 0 0 91 12 0 0 91 14 0 \"H42\" 3 7 0 23 3 1 0 47 91 3 0 0\r"
+        );
+        for now in [5000, 5001] {
+            assert_eq!(
+                at_expiry(sample, command, now).as_bytes(),
+                b"result 3 4 -4004 91 2 0 4067 91 10 -4004 91 11 -4004 91 12 -4004 91 14 0 \"H42\" 3 7 -4004 3 1 -4004 91 3 0 12\r"
+            );
+        }
+    }
+
+    #[test]
+    fn refreshing_one_sensor_does_not_extend_the_other_at_dispatch() {
+        let sample = drv_pms::Reading::new(drv_pms::Kind::H42, 0);
+        for (renew_pm, expected) in [
+            (true, "result 91 11 0 0 3 7 -4004 91 3 0 8\r"),
+            (false, "result 91 11 -4004 3 7 0 21 91 3 0 4\r"),
+        ] {
+            let (mut bridge, mut app) = armed(sample);
+            pass(&mut bridge, &mut app, 4700, b"ok\r");
+            if renew_pm {
+                app.particle_batch(4800, &drv_pms::encode(sample));
+            } else {
+                app.climate(
+                    4800,
+                    product_inputs::Reading {
+                        temp_decic: 215,
+                        rh_permille: 530,
+                    },
+                );
+            }
+            let poll = pass(&mut bridge, &mut app, 4900, b"").unwrap();
+            assert_eq!(poll.as_bytes(), b"get_down\r");
+            let reply = pass(
+                &mut bridge,
+                &mut app,
+                5000,
+                b"down get_properties 91 11 3 7 91 3\r",
+            )
+            .unwrap();
+            assert_eq!(reply.as_bytes(), expected.as_bytes());
+        }
+    }
+
+    #[test]
+    fn closing_cr_expires_coarse_and_the_delegated_domains() {
+        let mut words = [0; 13];
+        words[..4].copy_from_slice(&[0, 20, 80, 8]);
+        let sample = drv_pms::Reading::from_words(drv_pms::Kind::H44, words);
+        for (command, fresh, expired) in [
+            (
+                "down get_properties 91 15",
+                "result 91 15 0 8\r",
+                "result 91 15 -4004\r",
+            ),
+            (
+                "down range_get 91 62 91 11 0",
+                "result 91 62 0 \"1,91,11,0,0,65535,1,0\"\r",
+                "result 91 62 -4004\r",
+            ),
+            (
+                "down range_get 91 62 3 7 0",
+                "result 91 62 0 \"1,3,7,0,-45,129,1,0\"\r",
+                "result 91 62 -4004\r",
+            ),
+        ] {
+            for (now, expected) in [(4999, fresh), (5000, expired), (5001, expired)] {
+                assert_eq!(
+                    at_expiry(sample, command.as_bytes(), now).as_bytes(),
+                    expected.as_bytes(),
+                    "{command} at {now}"
+                );
+            }
         }
     }
 

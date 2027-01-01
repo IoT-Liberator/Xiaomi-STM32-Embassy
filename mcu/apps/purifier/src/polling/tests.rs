@@ -1,7 +1,7 @@
 //! Exercise the actual control adapters with identical calibrated inputs.
 use super::{Appliance, Numeric, Polling};
 use crate::{DEFAULTS, Feedback};
-use purifier_boards::RMB1;
+use purifier_boards::fixtures::RMB1;
 use purifier_core::{Controller, Mode, Settings};
 
 fn paired() -> (Appliance, Appliance<Numeric>, Polling) {

@@ -131,10 +131,14 @@ to see the [resolved resource plan](../architecture/resources.md).
 
 ### New wiring from supported parts
 
-Declare the PCB once in [boards/purifier](../../mcu/boards/purifier/mod.rs).
-Register its wiring feature in [purifier-profiles](../../mcu/products/purifier/Cargo.toml)
-and expose the schematic in the board module. For a typed HAL attachment,
-include the assembly in [selectors](../../mcu/products/purifier/selectors.rs).
+Write the PCB schematic and add one row to
+[the physical assembly list](../../mcu/boards/purifier/mod.rs). Declare
+its `wiring-<key>` feature in [purifier-profiles](../../mcu/products/purifier/Cargo.toml).
+[Registration](../../mcu/boards/purifier/registration.rs) generates the module
+and export for both adapters and the typed selector for HAL peripherals.
+The [host fixtures](../../mcu/boards/purifier-boards/src/fixtures.rs)
+only name examples for tests. The register adapter binds the selected
+product [directly](../../mcu/apps/purifier/src/numeric.rs).
 [xtask](../../mcu/xtask/src/board.rs) selects that feature directly and
 derives the adapter, processor map and clock source from the board.
 A second product on the same board shares these declarations.

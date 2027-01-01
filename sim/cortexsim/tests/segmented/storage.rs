@@ -466,6 +466,64 @@ fn filter_write_respects_unconfirmed_pages(id: &str) {
     }
 }
 
+// The seconds counter spans a page boundary. Run long enough to cross
+// both 2^24 seconds and a whole minute, then stop to request a checkpoint.
+profile_tests!(filter_carry, rmb1);
+fn filter_carry(id: &str) {
+    let mut image = fixture(true);
+    image[13..17].copy_from_slice(&0x00ff_ffff_u32.to_le_bytes());
+    let mut b = with_image(id, &image);
+    b.ee.borrow_mut().page = 16;
+    let report = "result 4 1 0 33 4 3 0 194 4 4 0 97";
+    ask(&mut b, FILTER, report);
+    power_on(&mut b);
+    // At 74 µg/m³, 32 running seconds add 48 weighted seconds.
+    run(&mut b, 32_000);
+    assert!(b.ee.borrow().write_log.is_empty());
+    b.host
+        .queue
+        .push_back("down set_properties 2 1 false".into());
+    let mut snapshots = Vec::new();
+    for _ in 0..800 {
+        run(&mut b, 1);
+        let memory = b.ee.borrow();
+        if memory.write_log.len() > snapshots.len() {
+            snapshots.push(memory.image());
+        }
+    }
+    assert_eq!(snapshots.len(), 3);
+    for (interrupted, low) in snapshots.iter().zip([[255; 3], [47, 0, 0]]) {
+        let mut partial = image.clone();
+        partial[13..16].copy_from_slice(&low);
+        partial[16] = 0xfe;
+        assert_eq!(*interrupted, partial);
+        let mut reboot = with_image(id, interrupted);
+        ask(&mut reboot, FILTER, "result 4 1 0 0 4 3 0 1000 4 4 0 0");
+        ask(&mut reboot, "get_properties 91 1", "result 91 1 0 1");
+        ask(&mut reboot, "get_properties 91 3", "result 91 3 0 32");
+        assert_eq!(reboot.ee.borrow().image(), *interrupted);
+        assert!(reboot.ee.borrow().write_log.is_empty());
+        ask(&mut reboot, "action 4 1", "result 4 1 0");
+        run(&mut reboot, 100);
+        ask(&mut reboot, FILTER, "result 4 1 0 100 4 3 0 0 4 4 0 291");
+        ask(&mut reboot, "get_properties 91 3", "result 91 3 0 0");
+        partial[13..17].fill(0);
+        assert_eq!(reboot.ee.borrow().image(), partial);
+    }
+    let saved = b.ee.borrow().image();
+    let used = u32::from_le_bytes(saved[13..17].try_into().unwrap());
+    assert_eq!(used, 0x00ff_ffff + 48);
+    assert_eq!(b.ee.borrow().reads, read_count(id) + 3);
+    assert_eq!(
+        b.ee.borrow().write_log,
+        [(16, vec![0xfe]), (13, vec![47, 0, 0]), (16, vec![1])]
+    );
+    image[13..17].copy_from_slice(&used.to_le_bytes());
+    assert_eq!(saved, image);
+    let mut reboot = with_image(id, &saved);
+    ask(&mut reboot, FILTER, report);
+}
+
 profile_tests!(filter_second_page_refused, rmb1);
 fn filter_second_page_refused(id: &str) {
     let mut image = used_filter(id);
@@ -480,11 +538,16 @@ fn filter_second_page_refused(id: &str) {
     ask(&mut b, "get_properties 91 3", "result 91 3 0 32");
     ask(&mut b, "set_properties 6 1 true", "result 6 1 0");
     run(&mut b, 100);
-    let memory = b.ee.borrow();
-    assert_eq!(memory.busy_nacks, 1);
-    assert_eq!(memory.write_log, [(13, vec![0; 3])]);
+    assert_eq!(b.ee.borrow().busy_nacks, 1);
+    assert_eq!(b.ee.borrow().write_log, [(13, vec![0; 3])]);
     image[13..16].fill(0);
-    assert_eq!(memory.image(), image);
+    let interrupted = b.ee.borrow().image();
+    assert_eq!(interrupted, image);
+    // The failed explicit reset left the original high byte intact.
+    // Reboot with those bytes, without replaying the reset.
+    let mut reboot = with_image(id, &interrupted);
+    ask(&mut reboot, FILTER, "result 4 1 0 33 4 3 0 194 4 4 0 97");
+    assert!(reboot.ee.borrow().write_log.is_empty());
 }
 
 profile_tests!(filter_reset);

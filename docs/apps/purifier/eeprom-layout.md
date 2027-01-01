@@ -288,7 +288,8 @@ The candidate leaves the factory initialization pattern untouched.
 4 Lite has no trailing checksum on these records. In simulation the
 original firmware reset its counter with one four-byte write from
 `0x0D` through `0x10`. The [candidate](../../../mcu/crates/purifier-storage/src/sparse/filter.rs)
-splits that range at `0x10` into [two transfers](../../drivers/storage/eeprom.md#3c-and-4-lite).
+splits a reset at `0x10`. An [advancing counter](../../drivers/storage/eeprom.md#3c-and-4-lite)
+that carries into the last byte also needs an intermediate marker.
 The physical page boundary still needs confirmation.
 
 In simulation the original 4 Lite wrote the lock byte but restarted

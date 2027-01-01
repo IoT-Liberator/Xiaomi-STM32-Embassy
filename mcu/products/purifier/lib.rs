@@ -19,7 +19,7 @@ pub mod segment_keys;
 pub mod segment_resources;
 pub mod segments;
 pub mod sensors;
-pub use boards::Board;
+pub use boards::{Board, Hardware};
 #[path = "catalogue.rs"]
 pub mod catalogue;
 pub use catalogue::{Product, SettingsMap};
@@ -36,7 +36,7 @@ use boot::Transfer;
 
 mod registry;
 mod selectors;
-pub use selectors::{BufferedModel, Hardware, Model, PolledModel};
+pub use selectors::{BufferedModel, Model, PolledModel};
 
 impl core::str::FromStr for BufferedModel {
     type Err = &'static str;

@@ -125,15 +125,13 @@ impl Sim {
     pub fn host_silent(&mut self, silent: bool) {
         self.b.host.silent = silent;
     }
-    /// Bytes into USART1 as they are.
-    pub fn usart1_write(&mut self, bytes: &[u8]) {
-        let sys = self.b.mcu.sys.clone();
-        sys.p.f4.uart_rx.borrow_mut()[1].extend(bytes.iter().copied());
-        sys.p.rx_byte(&sys, 0x4001_1000, 0);
-    }
-    /// Write `text` and a CR to the MCU outside the exchange.
+    /// Send a line on the radio UART at the time chosen by the scenario.
     pub fn host_write_raw(&mut self, text: &str) {
-        self.usart1_write(&[text.as_bytes(), b"\r"].concat());
+        let link = self.b.product.miio;
+        let sys = &self.b.mcu.sys;
+        let line = text.bytes().chain(std::iter::once(b'\r'));
+        sys.p.f4.uart_rx.borrow_mut()[link].extend(line);
+        sys.p.rx_byte(sys, self.b.product.uart_base(link), 0);
     }
 
     // Keys -----------------------------------------------------------------

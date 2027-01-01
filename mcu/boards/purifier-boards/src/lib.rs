@@ -2,7 +2,7 @@
 //! - `board/`: HAL and register bindings for those routes. The 3C and 4 Lite
 //!   pin maps describe routes exercised in simulation and require no HAL.
 //! - drivers/: fan, contacts, lights, buzzer, watchdog and communication.
-//!   drivers/io.rs applies the display SPI frequency resolved in crates/bus-config/src/spi.rs.
+//!   board/pinout.rs applies the SPI rate from crates/bus-config/src/spi.rs in `display_config()`.
 //! - clocks/: clock sources and divisors. boot/: reset records and loader protocols.
 //! - resources/: handles passed to Embassy tasks or kept by the control loop.
 //!
@@ -21,12 +21,8 @@ mod resources;
 #[cfg(all(test, not(feature = "hal")))]
 mod tests;
 
-#[cfg(mb4)]
-pub use board::MB4;
-#[cfg(mb4a)]
-pub use board::MB4A;
-#[cfg(rmb1)]
-pub use board::RMB1;
+#[cfg(all(full_catalogue, not(target_arch = "arm")))]
+pub mod fixtures;
 pub use board::{
     BoardProfile, I2cPads, KeyLayout, KeyLine, PanelBus, Pin, SegmentPins, StandardI2c,
     TimerOutput, UartPins,

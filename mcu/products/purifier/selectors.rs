@@ -1,7 +1,7 @@
 //! Typed selectors for the active catalogue. Expansion makes every selected
 //! declaration provide its bindings, and keeps missing profiles out of ARM
 //! compilation. Host tools see every profile including simulation-only ones.
-use crate::{Board, Target, boards::Routing, catalogue::*, outputs::OutputProfile, wire};
+use crate::{Hardware, Target, boards::Routing, catalogue::*, outputs::OutputProfile, wire};
 
 macro_rules! selectors {
     ($($name:ident => $module:ident,)*) => {
@@ -104,32 +104,4 @@ impl PolledModel {
     pub const fn model(self) -> Model {
         self.0
     }
-}
-
-// A HAL adapter needs one independently identified board for pin and
-// register expectations. New products on that PCB reuse its adapter.
-macro_rules! assemblies {
-    ($($name:ident => $module:ident $feature:literal,)*) => {
-        /// Physical wiring supported by the typed HAL.
-        #[cfg_attr(all(not(full_catalogue),not(any($(feature=$feature),*))),non_exhaustive)]
-        #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-        pub enum Hardware {
-            $(#[cfg(any(full_catalogue,feature=$feature))] #[doc=$feature] $name,)*
-        }
-        impl Hardware {
-            $(#[cfg(any(full_catalogue,feature=$feature))]
-              pub(crate) const $module: Self = Self::$name;)*
-            /// Components of the physical assembly.
-            pub const fn board(self)->&'static Board {
-                match self { $(#[cfg(any(full_catalogue,feature=$feature))] Self::$name=> &crate::boards::$module,)* }
-            }
-        }
-    };
-}
-assemblies! {
-    AcM6B01 => AC_M6_B01 "wiring-ac-m6-b01",
-    Meb1Board => MEB1_BOARD "wiring-meb1",
-    Mb5Board => MB5_BOARD "wiring-mb5",
-    AcM15ScB01 => AC_M15_SC_B01 "wiring-ac-m15-sc-b01",
-    Za1Board => ZA1_BOARD "wiring-za1",
 }

@@ -11,17 +11,6 @@ pub use profile::{
     BoardProfile, I2cPads, KeyLayout, KeyLine, PanelBus, Pin, SegmentPins, StandardI2c,
     TimerOutput, UartPins,
 };
-// Compose statically so the polled loop carries no registry or extra copies.
-#[cfg(mb4)]
-/// Resolved inputs and peripherals of mb4.
-pub const MB4: BoardProfile = BoardProfile::bind(&purifier_profiles::catalogue::mb4::PRODUCT);
-#[cfg(mb4a)]
-/// Resolved inputs and peripherals of mb4a.
-pub const MB4A: BoardProfile = BoardProfile::bind(&purifier_profiles::catalogue::mb4a::PRODUCT);
-#[cfg(rmb1)]
-/// Resolved inputs and peripherals of rmb1.
-pub const RMB1: BoardProfile = BoardProfile::bind(&purifier_profiles::catalogue::rmb1::PRODUCT);
-
 #[cfg(feature = "hal")]
 const ACTIVE_MODEL: purifier_profiles::BufferedModel =
     match purifier_profiles::Target::selected(env!("PURIFIER_BOARD_PRODUCT")) {
@@ -64,6 +53,7 @@ pub(crate) mod wiring {
 #[cfg(test)]
 mod revisions {
     use super::*;
+    use crate::fixtures::{MB4, MB4A};
     use purifier_profiles::catalogue::mb4 as product;
 
     #[test]
