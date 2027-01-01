@@ -50,6 +50,10 @@ fn product(kind: u8) -> Result<BufferedModel> {
     })
 }
 
+/// The v1 slot used a single header for both signing and boot. Its transfer
+/// starts at byte zero. All other v1 packages and every v2 package have
+/// an external 512-byte envelope. The v2 slot still starts with its own
+/// native 512-byte header after the envelope.
 pub fn authenticate<'a>(signed: &'a [u8], key: &[u8]) -> Result<Package<'a>> {
     ensure!(
         signed.len() >= CONTENT && &signed[8..12] == b"MSIG",

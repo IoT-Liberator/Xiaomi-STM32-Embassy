@@ -4,9 +4,30 @@
 //! vectors are fixed to the routes exercised by the board's safety tests.
 //! Dispatch and executor vectors schedule software and claim no external pads.
 //! A valid alternate function alone cannot certify another timing route.
-//! The display requests any legal SPI TX DMA route. If the processor and
-//! adapter offer only one, a collision fails the build. PWM resolution is
-//! a preference within the declared carrier period, not a channel choice.
+//! Trace a claim from a board to its hardware binding
+//!
+//! Start at `Product::resolve_resources`. The buffered adapter calls `buffered`
+//! below. The register adapter calls the sibling segment_resources.rs.
+//! Both use mcu/processors/resources. Its routes.rs describes the supported
+//! mux, trigger, DMA and vector choices for the installed processor.
+//!
+//! | Requirement | Allocator in processors/resources | Hardware consumer |
+//! | --- | --- | --- |
+//! | GPIO ownership and mode | mod.rs `reserve_pin` | board/pinout.rs and init.rs |
+//! | Indicator duty and period | timers.rs `pwm` via boards/purifier/indicators.rs | drivers/lights/mod.rs |
+//! | Motor timer and cutoff | timers.rs `timer_output` and `gate` | drivers/fan/gated_timer.rs and drivers/deadline.rs |
+//! | Display SPI TX | buses.rs `spi_tx_dma` | board/pinout.rs `display_binding` |
+//! | Contact and feedback edges | interrupts.rs `exti` and `reserve_irq` | drivers/contacts/interrupts.rs |
+//!
+//! Consumer paths start in mcu/boards/purifier-boards/src. The sibling
+//! build/bindings.rs generates the grouped interrupt and DMA bindings.
+//! On a register board follow `uart_rx_dma` in buses.rs to radio.rs in
+//! mcu/apps/purifier/src/runtime/segments. Its registers.rs applies GPIO
+//! and timer settings. Its boot.rs owns the independent cutoff.
+//!
+//! The SPI TX adapter currently supports one DMA route per processor.
+//! `Selection::Any` accepts it only if free. PWM resolution is a preference
+//! within the declared carrier period, not a channel choice.
 use crate::boards::Schematic;
 use crate::{
     Product,

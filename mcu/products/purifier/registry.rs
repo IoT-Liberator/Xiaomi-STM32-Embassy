@@ -16,6 +16,9 @@
 //!   mcu/boards/purifier/mod.rs and one wiring-<key> feature in this
 //!   crate's Cargo.toml. That same row generates the module export and
 //!   any typed HAL selector. An existing PCB requires none of these edits.
+//! - Check the actual adapter limits before moving a component. The board
+//!   module declares BUFFERED_I2C_CAPACITY. Its segment_pins.rs requires
+//!   one owner per controller. resources.rs explains the fixed safety routes.
 //!
 //! What follows automatically
 //!

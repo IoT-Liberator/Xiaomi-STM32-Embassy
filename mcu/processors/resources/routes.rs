@@ -118,7 +118,7 @@ pub(super) const fn exti_irq(hal: PeripheralMap, line: u8) -> Irq {
 }
 
 // These are the supported SPI2 transmit routes for the current drivers.
-// A free choice selects among implemented routes. A conflicting claim cannot
+// The adapter implements one route per processor. A conflicting claim cannot
 // silently move the transfer to a different stream or change its IRQ.
 pub(super) const fn spi_tx_dma(hal: PeripheralMap, instance: u8) -> Option<DmaRoute> {
     let (channel, request, irq) = match (hal, instance) {
