@@ -128,13 +128,22 @@ impl Sim {
     }
     /// Send a line on the radio UART at the time chosen by the scenario.
     pub fn host_write_raw(&mut self, text: &str) {
+        self.host_write_bytes(format!("{text}\r").as_bytes());
+    }
+
+    /// Inject an exact byte sequence on the fitted radio port, without framing.
+    pub fn host_write_bytes(&mut self, bytes: &[u8]) {
         let link = self.b.product.miio;
-        let line = format!("{text}\r");
         self.b
             .mcu
             .sys
-            .uart_send(link, self.b.product.uart_base(link), line.as_bytes())
+            .uart_send(link, self.b.product.uart_base(link), bytes)
             .expect("radio UART");
+    }
+
+    /// Bytes still waiting for the USART to begin a frame.
+    pub fn radio_bytes_queued(&self) -> usize {
+        self.b.mcu.sys.p.st.uart_rx.borrow()[self.b.product.miio].len()
     }
 
     // Keys -----------------------------------------------------------------

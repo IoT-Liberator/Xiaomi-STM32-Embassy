@@ -161,7 +161,7 @@ impl Machine {
 
     pub(super) fn receive(&mut self, input: &[u8]) {
         let m = &mut self.mcu;
-        // Observe the receiver's acceptance as well as queuing the bytes.
+        // Check dispatch to the mapped peripheral. The exchange checks the reply.
         m.sys.p.st.uart_rx.borrow_mut()[1].extend(input);
         assert!(m.sys.p.rx_byte(&m.sys, USART1, 0));
     }

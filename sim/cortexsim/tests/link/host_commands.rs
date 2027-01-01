@@ -7,7 +7,6 @@ use crate::harness::{
     sim::{MiioLink, Sim},
 };
 use crate::harness::{is_version, unit::Unit};
-use cortexsim_core::board::Board;
 
 fn assert_clock_stays_zero(s: &mut Sim, ms: u64) {
     for _ in (0..ms).step_by(10) {
@@ -146,21 +145,6 @@ pub fn host_loss_keeps_the_fan_running_and_the_interlock_alive() {
     assert_eq!(u.get(91, 1), "1", "no response when the host returns");
 }
 
-fn send(u: &mut Unit, bytes: &[u8]) {
-    // The host connects to USART1, except on 4 Pro (UART4) and Smartmi (USART2).
-    let (port, base) = match u.id {
-        "vb4" => (4, 0x4000_4c00),
-        "za1" => (2, 0x4000_4400),
-        _ => (1, 0x4001_1000),
-    };
-    u.board
-        .b
-        .mcu
-        .sys
-        .uart_send(port, base, bytes)
-        .expect("radio UART");
-}
-
 /// Interrupt a running fan halfway through the same burst in both cases.
 fn noisy_opening(u: &mut Unit, clock: u32, pulse: bool) {
     // Fixed noise fixture, MT19937 with seed 0x5133.
@@ -180,8 +164,18 @@ fn noisy_opening(u: &mut Unit, clock: u32, pulse: bool) {
             assert_eq!(u.clock(), 0, "pulse failed to stop the fan");
             u.door(false);
         }
-        send(u, chunk);
+        // Ten 8N1 frames take 868 µs at 115200 baud. Check that the first
+        // frame starts now and that the next burst finds an empty queue.
+        u.board.host_write_bytes(chunk);
+        assert!(
+            u.board.radio_bytes_queued() < chunk.len(),
+            "idle USART did not start receiving burst {i}"
+        );
         u.run(1);
+        assert!(
+            u.board.radio_bytes_queued() == 0,
+            "queue did not drain before the next burst after {i}"
+        );
     }
     let stopped = u.board.b.fan.borrow().last_stop_us;
     assert!(
@@ -195,7 +189,7 @@ fn noisy_opening(u: &mut Unit, clock: u32, pulse: bool) {
         }
     }
     // One CR ends whatever line the flood left open.
-    send(u, b"\r");
+    u.board.host_write_bytes(b"\r");
     u.board.b.opts.host_step_ms = 20;
     u.establish();
 }

@@ -207,7 +207,7 @@ fn exchange(
                 Response::Service(text) => text.bytes(),
                 Response::Command(command) => command.bytes(),
             };
-            // Require acceptance by this USART, beyond the board's queue operation.
+            // Check dispatch to the mapped peripheral. Replies are observed separately.
             sys.p.st.uart_rx.borrow_mut()[1].extend(bytes.chain(*b"\r"));
             if !sys.p.rx_byte(&sys, USART1, 0) {
                 return Err("reference receive path unavailable");

@@ -31,15 +31,18 @@ manifest. They cover startup on each board and a separate 3H loader suite.
 The [manifest](Cargo.toml) pins the core, device models and host protocol to
 one CortexSim revision. The core enables the three families used by these
 assemblies, STM32F0, STM32F4 and GD32F30x.
-[Assembly](assembly/mod.rs) selects the chip and wiring. Use the simulator's `Board` interface to attach components and
-exchange UART bytes. A [touch controller](components/touch_keys.rs) receives
+[Assembly](assembly/mod.rs) selects the chip and wiring. Use the simulator's
+`Board` interface to attach components and exchange UART bytes. A [touch controller](components/touch_keys.rs) receives
 a narrower `soc::Context` for operations such as driving its interrupt pin.
 
 Keep one reader per event queue. A board-wide drain consumes events on every
 port. A [reference observer](../comparison/smartmi/reference.rs) that needs
-one USART, its acceptance result or an undrained trace inspects that port
-directly. Shared peripheral state lives under `st`, virtual time and device
-queues under `soc`. Chip-specific observations such as F0 timer bus activity
+one USART or an undrained trace inspects that port directly. A successful
+`rx_byte` dispatch confirms a mapped peripheral. The [link noise
+scenarios](tests/link/host_commands.rs) check separately that the USART
+starts each burst and empties its input queue before the next one.
+UART queues live under `st`. Virtual time and pin and waveform events live
+under `soc`. Chip-specific observations such as F0 timer bus activity
 belong to the corresponding family.
 
 ## Run
