@@ -83,6 +83,15 @@ for intervening serial messages. The total number of polls
 also depends on initialization, command latency, competing UART traffic and
 the duration of the final readback. It is recorded separately.
 
+Each `POLLS` line accounts for one phase of the same exchange. Windows
+are half open, with boundaries at boot, ON acknowledgement, opening,
+closure, restart acknowledgement, OFF acknowledgement and the end of
+the final readback. The first delay is measured from the phase boundary.
+The two histograms count gaps in milliseconds between polls in that phase.
+A busy gap contains at least one other output line. Gaps that straddle a
+boundary belong to neither histogram. These summaries expose differences
+in traffic without exporting serial payloads or changing the cadence oracle.
+
 #### What triggers repeated reports
 
 Additional private runs varied startup delay, particulate input and the

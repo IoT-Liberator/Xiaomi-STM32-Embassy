@@ -272,6 +272,7 @@ impl Experiment<'_> {
             return Err("missing coasting feedback");
         }
         phases.replies = self.replies;
+        phases.end_ms = self.board.mcu.ns() / 1_000_000;
         super::uart::check(
             self.profile,
             self.original,
