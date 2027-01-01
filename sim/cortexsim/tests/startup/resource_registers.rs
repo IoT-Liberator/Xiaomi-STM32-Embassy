@@ -82,6 +82,80 @@ fn peripheral_resource_registers() {
     indicator_pwm_and_display_dma_registers(id, sys);
 }
 
+/// Watch the bus from reset. A stopped motor at the end of startup alone
+/// would miss a short pulse from the HAL's initial timer period.
+#[test]
+fn the_first_motor_pulse_uses_the_requested_divider() {
+    use crate::harness::{profile, run_ends::End, unit::MiioLink};
+    const CCER: u32 = 0x20;
+    const ENABLES: u32 = 0x1111; // CC1E, CC2E, CC3E, CC4E
+    const UPDATE: (u32, u32) = (0x14, 1); // EGR.UG
+
+    let mut unit = Unit::fresh();
+    let power = unit.expected().power_bytes;
+    unit.board.b.ee.borrow_mut().memory[power].fill(0);
+    {
+        let mut pms = unit.board.b.pms.borrow_mut();
+        (pms.pm1, pms.pm25, pms.pm10) = (0, 0, 0);
+    }
+    let id = unit.id;
+    let fixture = drive(id);
+    let timer = fixture.timer;
+    let sys = unit.board.b.mcu.sys.clone();
+    sys.watch_writes(Some((timer, timer + 0x40)));
+    let writes = || {
+        sys.take_watched_writes()
+            .into_iter()
+            .map(|(_, address, value)| (address - timer, value))
+            .collect::<Vec<_>>()
+    };
+    let enables_channel = |&(offset, value): &(u32, u32)| offset == CCER && value & ENABLES != 0;
+    let check_start = || {
+        let sequence = writes();
+        let enable = sequence
+            .iter()
+            .position(enables_channel)
+            .expect("no enabled fan channel");
+        let [psc, arr, ccr] = profile::minimum_drive(id);
+        assert!(
+            sequence[..enable].ends_with(&[psc, arr, ccr, UPDATE]),
+            "{id} channel enabled before the complete divider and update event: {sequence:?}"
+        );
+        assert_eq!(
+            sequence[enable].1, fixture.channel,
+            "{id} channel and polarity"
+        );
+        assert_eq!(read(&sys, timer + 8) & 0x77, fixture.gate);
+    };
+
+    unit.run(4000);
+    assert_eq!(unit.board.episodes(), 0);
+    assert!(!writes().iter().any(enables_channel));
+    unit.on();
+    check_start();
+    assert_eq!(unit.board.episodes(), 1);
+
+    unit.end(End::Fault);
+    unit.run(1);
+    assert_eq!(unit.clock(), 0);
+    assert_eq!(unit.resets(), 1);
+    assert!(writes()
+        .iter()
+        .any(|&(offset, v)| offset == CCER && v & ENABLES == 0));
+    unit.run(8000);
+    check_start();
+    assert_eq!(unit.board.episodes(), 2);
+
+    unit.door(true);
+    unit.run(20);
+    assert_eq!(unit.clock(), 0);
+    unit.end(End::Fault);
+    unit.run(4000);
+    assert_eq!(unit.resets(), 2);
+    assert!(!writes().iter().any(enables_channel));
+    assert_eq!(unit.board.episodes(), 2);
+}
+
 fn motor_pad_cutoff_and_executor_registers(id: &str, sys: &System) {
     let fixture = drive(id);
     let (port, pin, alternate) = fixture.pad;

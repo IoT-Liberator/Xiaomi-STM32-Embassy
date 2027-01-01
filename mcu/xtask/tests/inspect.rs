@@ -135,3 +135,32 @@ fn explanation_is_opt_in_and_probe_only_products_cannot_audit_an_elf() {
         );
     }
 }
+
+#[test]
+fn the_schematic_explains_startup_levels_and_actual_pulse_durations() {
+    for (board, lines) in [
+        (
+            "mb3",
+            [
+                "PA15 High",
+                "PC10 High",
+                "control after I2C",
+                "recovery low 1001 ms",
+            ],
+        ),
+        (
+            "mb5",
+            [
+                "PA15 Low",
+                "PB8 Low",
+                "control before I2C",
+                "recovery low 1101 ms",
+            ],
+        ),
+    ] {
+        let text = successful(inspect(board, &["--explain"]));
+        for expected in lines {
+            assert_shows(&text, board, expected);
+        }
+    }
+}

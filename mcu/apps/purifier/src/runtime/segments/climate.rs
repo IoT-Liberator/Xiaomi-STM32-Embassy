@@ -76,12 +76,9 @@ impl Sensor {
             }
             Phase::Receive(FRAME_LEN) if flags & STOP != 0 => {
                 write(base + 0x1c, STOP);
-                controller.environment(
-                    conversion
-                        .decode(&self.frame)
-                        .ok()
-                        .map(|r| (r.temp_decic / 10, (r.rh_permille / 10) as u8)),
-                );
+                controller.environment(conversion.decode(&self.frame).ok().map(|r| {
+                    purifier_profiles::numeric::factory_climate(r.temp_decic, r.rh_permille)
+                }));
                 self.phase = Phase::Start;
                 self.next = now + 1000;
             }

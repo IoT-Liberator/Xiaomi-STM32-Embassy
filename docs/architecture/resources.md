@@ -9,7 +9,17 @@ The [buffered adapter](../../mcu/boards/purifier-boards/src/board/pinout.rs)
 binds typed HAL handles to the plan. The
 [cooperative adapter](../../mcu/apps/purifier/src/runtime/segments/registers.rs)
 uses the [resolved register settings](../../mcu/products/purifier/segment_resources.rs)
-directly.
+directly. The [radio buffer measurements](radio-buffers.md) explain the
+transport budget for each direction.
+
+One [board declaration](../../mcu/boards/board.rs) describes an assembly or
+a set of revisions sharing the same wiring. A touch interrupt belongs with
+its controller on the I²C bus. The particle control pad states when it can
+change level and how long recovery must hold it low. At millisecond precision
+the driver adds one tick to guarantee that minimum. Indicator groups specify
+a carrier and counter resolution once. The timer channels name their physical
+roles, which select [brightness fields](../../mcu/boards/purifier/indicators.rs).
+Inactive channels still reserve their pads.
 
 ```mermaid
 flowchart LR
@@ -79,6 +89,14 @@ From `mcu/`, run either example.
 cargo xtask inspect --product mb3 --explain
 cargo xtask inspect --product rmb1 --explain
 ```
+
+The [gated motor driver](../../mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs)
+keeps the PWM channel disabled during setup. The HAL needs a nonzero rate
+to initialize its 16-bit period. The driver derives it from the timer clock.
+The first allowed RPM sets the prescaler, reload and compare registers.
+An update event latches all three before the channel can drive the pin.
+The [startup test](../../sim/cortexsim/tests/startup/resource_registers.rs)
+observes these writes and the simulated fan across a fault and reset.
 
 On 3H, the motor waveform uses PA1 on TIM5 channel 2. TIM4 TRGO feeds
 TIM5 ITR2 to cut off the waveform independently of interrupt service.

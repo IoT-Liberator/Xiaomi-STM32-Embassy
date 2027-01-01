@@ -387,7 +387,7 @@ impl Product {
                 wire.controls.favorite_level_max = active.favorite_level_max;
                 wire
             }
-            Protocol::Numeric(numeric::Session::Buffered(p)) => p.bind(self.motor),
+            Protocol::Numeric(numeric::Session::Buffered(p)) => p.bind(self),
             Protocol::Numeric(numeric::Session::Factory(p)) => {
                 // Shared control consumes this declaration. The timed Factory
                 // session owns UART, reporting and Factory-only operations.
@@ -398,7 +398,7 @@ impl Product {
                     poll_ms: p.poll_ms,
                     radio_info: numeric::RadioInfo::Clock,
                 }
-                .bind(self.motor)
+                .bind(self)
             }
         };
         let panel = self.panel();

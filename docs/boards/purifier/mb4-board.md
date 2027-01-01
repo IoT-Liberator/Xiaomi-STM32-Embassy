@@ -1,6 +1,6 @@
 # Xiaomi 3C pin map (mb4)
 
-[3C product](../../products/purifier/mb4.md) · [Board declaration](../../../mcu/boards/purifier/mb4_board.rs) · [Processor profiles](../../processors/README.md)
+[3C product](../../products/purifier/mb4.md) · [Board declaration](../../../mcu/boards/purifier/three_c.rs) · [Processor profiles](../../processors/README.md)
 
 [Documentation](../../README.md) · [3C mb4a](mb4a-board.md) · [4 Lite rmb1](rmb1-board.md)
 
@@ -21,9 +21,8 @@ See the [clock tree](../../architecture/clock-tree.md#stm32f030).
 ## Routes
 
 The [shared schematic](../../../mcu/boards/purifier/three_c.rs) declares
-the physical buses used by both revisions. The
-[mb4 declaration](../../../mcu/boards/purifier/mb4_board.rs) selects its
-key order. The panel link is driven by GPIO.
+the physical buses and the two key layouts. The `MB4_BOARD` revision
+selects PB14 as its primary key. The panel link is driven by GPIO.
 
 UART directions are relative to the MCU. Both links use 8N1. I²C addresses
 are seven-bit values.

@@ -1,6 +1,6 @@
 # Mi Air Purifier 3C · `mb4a`
 
-[All purifiers](README.md) · [Product declaration](../../../mcu/products/purifier/mb4a/mod.rs) · [Board declaration](../../../mcu/boards/purifier/mb4a_board.rs) · [Pin map](../../boards/purifier/mb4a-board.md)
+[All purifiers](README.md) · [Product declaration](../../../mcu/products/purifier/mb4a/mod.rs) · [Board declaration](../../../mcu/boards/purifier/three_c.rs) · [Pin map](../../boards/purifier/mb4a-board.md)
 
 | Identity | Selection |
 | --- | --- |

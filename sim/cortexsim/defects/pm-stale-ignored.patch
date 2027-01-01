@@ -5,11 +5,11 @@ Fails: interchangeable_sensor::{board}::auto_uses_only_the_current_h44_index: PM
 
 --- a/mcu/crates/purifier-runtime/src/fresh_readings.rs
 +++ b/mcu/crates/purifier-runtime/src/fresh_readings.rs
-@@ -61,7 +61,7 @@
+@@ -65,7 +65,7 @@
          let pm = if input.pm_held {
              reading.map(|(_, value)| value)
          } else {
--            self.tracker.current(Instant::from_millis(now_ms))
+-            self.tracker.current(now)
 +            self.tracker.current(Instant::from_millis(0))
          };
  

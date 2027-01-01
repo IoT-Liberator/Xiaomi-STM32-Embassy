@@ -224,14 +224,14 @@ impl Appliance {
     }
 
     #[cfg(any(feature = "board", test))]
-    pub(crate) fn factory_filter_use(&self) -> Option<u32> {
+    pub(crate) fn factory_filter_use(&self) -> Option<(u32, Lifetime)> {
         let filter = &self.io.filter;
         (filter.known()
             && !filter
                 .mirror
                 .as_ref()
                 .is_some_and(|record| record.interrupted))
-        .then(|| filter.use_s())
+        .then(|| (filter.use_s(), filter.account.lifetime()))
     }
 
     /// Apply a local filter reset, even on an erased but recognised EEPROM.

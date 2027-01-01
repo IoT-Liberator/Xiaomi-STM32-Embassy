@@ -96,18 +96,13 @@ fn check_startup_and_fan(mut s: Sim) {
         }
     }
     s.run(550);
-    let (psc, arr, ccr) = match id {
-        "meb1" => (71, 8509, 4255),
-        "mb5" => (71, 8927, 4463),
-        "vb4" => (576, 1023, 511),
-        _ => (960, 1189, 594),
-    };
-    let t = s.timer();
-    let compare = if id == "vb4" { 0x3C } else { 0x38 };
-    assert_eq!(
-        (s.reg(t + 0x28), s.reg(t + 0x2C), s.reg(t + compare)),
-        (psc, arr, ccr)
-    );
+    for (offset, value) in crate::harness::profile::minimum_drive(id) {
+        assert_eq!(
+            s.reg(s.timer() + offset),
+            value,
+            "{id} motor timer +{offset:#x}"
+        );
+    }
     s.motor(true);
     assert_eq!(
         s.saved(crate::harness::profile::expected(id).power_bytes.start),

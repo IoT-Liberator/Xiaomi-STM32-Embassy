@@ -1,6 +1,6 @@
 //! Physical assemblies. A provisional name identifies a wiring map while
-//! the actual PCB marking remains unknown. HAL routing names the bus instances
-//! and pins together; segment assemblies use the register adapter's numeric pins.
+//! the actual PCB marking remains unknown. The same schematic vocabulary feeds
+//! the typed peripheral adapter and the numeric register adapter.
 //! See mcu/boards/purifier-boards/src/lib.rs for the drivers bound to these pins.
 use crate::boot::ResetCircuit;
 use crate::{
@@ -17,10 +17,17 @@ pub mod indicators;
 const MEGAHERTZ: u32 = 1_000_000;
 
 #[macro_use]
+#[path = "../board.rs"]
+mod declaration;
+
+#[macro_use]
 mod schematic;
 
 #[macro_use]
 mod connections;
+
+#[macro_use]
+mod segment_schematic;
 
 // The segment adapter binds numeric instances directly. Derive the
 // inspection and timing description from those same physical routes.
@@ -267,8 +274,6 @@ pub struct Schematic {
     pub motor_active_low: bool,
     /// Feedback edge selected by the interface circuit.
     pub feedback: crate::motor::Edge,
-    /// Initial frequency with drive disabled.
-    pub initial_hz: u32,
     /// Motor pad slew.
     pub slew: &'static str,
     /// One-pulse cutoff timer.
@@ -279,14 +284,14 @@ pub struct Schematic {
     pub dispatch: processors::resources::SoftwareVector,
     /// Interrupt executor.
     pub executor: processors::resources::SoftwareVector,
-    /// Radio receive ring size in bytes.
-    pub radio_buffer: usize,
     /// Buzzer waveform route.
     pub tone: processors::resources::TimerChannel,
     /// Door sense resistor.
     pub contact_pull: &'static str,
     /// Primary key resistor.
     pub key_pull: &'static str,
+    /// Pull resistors on the remaining GPIO keys in wiring order.
+    pub auxiliary_pulls: &'static [&'static str],
     /// Loader handoff resets peripheral blocks around this held line.
     pub handoff_high: Option<&'static str>,
     /// Latched high during setup.
@@ -297,6 +302,8 @@ pub struct Schematic {
     pub untouched: &'static [&'static str],
     /// Reserved diagnostic controller.
     pub diagnostic_instance: Option<u8>,
+    /// Initial outputs with a declared startup level, in pin and signal order.
+    pub initial_levels: &'static [(&'static str, &'static str)],
     /// Wait for both I²C controllers before driving the particle control.
     pub sensor_after_i2c: bool,
     /// Drive RFID reset before preparing the display pins.
@@ -453,24 +460,36 @@ pub enum ParticleControl {
     Fixed,
     /// Only a low recovery pulse was demonstrated.
     RecoveryOnly {
-        /// Recovery pulse duration in milliseconds.
-        low_ms: u16,
+        /// Required minimum recovery pulse duration in milliseconds.
+        minimum_low_ms: u16,
     },
     /// The line follows the acquisition schedule. A recovery pulse is optional.
     Scheduled {
-        /// Low pulse duration when recovery has also been demonstrated.
-        recovery_low_ms: Option<u16>,
+        /// Minimum low pulse duration when recovery has also been demonstrated.
+        minimum_low_ms: Option<u16>,
     },
 }
 
 impl ParticleControl {
     /// Duration of the supported low pulse, including tick rounding.
     pub const fn recovery_ms(self) -> Option<u16> {
-        match self {
-            Self::Fixed => None,
-            Self::RecoveryOnly { low_ms } => Some(low_ms),
-            Self::Scheduled { recovery_low_ms } => recovery_low_ms,
-        }
+        // The falling edge may be almost one millisecond after its integer
+        // timestamp. Wait one more tick to guarantee the specified minimum.
+        let minimum = match self {
+            Self::Fixed => return None,
+            Self::RecoveryOnly { minimum_low_ms } => minimum_low_ms,
+            Self::Scheduled {
+                minimum_low_ms: Some(ms),
+            } => ms,
+            Self::Scheduled {
+                minimum_low_ms: None,
+            } => return None,
+        };
+        Some(
+            minimum
+                .checked_add(1)
+                .expect("particle recovery pulse too long"),
+        )
     }
 }
 
@@ -660,16 +679,12 @@ mod ac_m15_sc_b01;
 pub use ac_m15_sc_b01::AC_M15_SC_B01;
 #[cfg(any(full_catalogue, feature = "wiring-za1"))]
 mod za1_board;
+#[cfg(any(full_catalogue, feature = "wiring-mb4"))]
+pub use three_c::MB4_BOARD;
+#[cfg(any(full_catalogue, feature = "wiring-mb4a"))]
+pub use three_c::MB4A_BOARD;
 #[cfg(any(full_catalogue, feature = "wiring-za1"))]
 pub use za1_board::ZA1_BOARD;
-#[cfg(any(full_catalogue, feature = "wiring-mb4"))]
-mod mb4_board;
-#[cfg(any(full_catalogue, feature = "wiring-mb4"))]
-pub use mb4_board::MB4_BOARD;
-#[cfg(any(full_catalogue, feature = "wiring-mb4a"))]
-mod mb4a_board;
-#[cfg(any(full_catalogue, feature = "wiring-mb4a"))]
-pub use mb4a_board::MB4A_BOARD;
 #[cfg(any(full_catalogue, feature = "wiring-rmb1"))]
 mod rmb1_board;
 #[cfg(any(full_catalogue, feature = "wiring-rmb1"))]

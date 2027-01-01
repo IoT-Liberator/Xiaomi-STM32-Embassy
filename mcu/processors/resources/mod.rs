@@ -174,6 +174,48 @@ impl ResourceResolver {
     }
 }
 
+/// PWM, capture, cutoff and timebase all require timer identifiers.
+pub const fn timer_instance(name: &str) -> u8 {
+    match name.as_bytes() {
+        [b'T', b'I', b'M', digits @ ..] => number(digits),
+        _ => panic!("expected a TIM peripheral"),
+    }
+}
+
+/// A serial connection can select an asynchronous port or a USART.
+pub const fn uart_instance(name: &str) -> u8 {
+    match name.as_bytes() {
+        [b'U', b'A', b'R', b'T', digits @ ..] | [b'U', b'S', b'A', b'R', b'T', digits @ ..] => {
+            number(digits)
+        }
+        _ => panic!("expected a UART or USART controller"),
+    }
+}
+
+/// Decode a physical I²C controller.
+pub const fn i2c_instance(name: &str) -> u8 {
+    match name.as_bytes() {
+        [b'I', b'2', b'C', digits @ ..] => number(digits),
+        _ => panic!("expected an I2C controller"),
+    }
+}
+
+/// Decode a physical SPI controller.
+pub const fn spi_instance(name: &str) -> u8 {
+    match name.as_bytes() {
+        [b'S', b'P', b'I', digits @ ..] => number(digits),
+        _ => panic!("expected an SPI controller"),
+    }
+}
+
+const fn number(digits: &[u8]) -> u8 {
+    match digits {
+        [digit @ b'1'..=b'9'] => *digit - b'0',
+        [tens @ b'1'..=b'9', units @ b'0'..=b'9'] => 10 * (*tens - b'0') + (*units - b'0'),
+        _ => panic!("wiring peripheral identifier must end in an instance from 1 to 99"),
+    }
+}
+
 /// Decode a GPIO pad token from a typed board declaration.
 pub const fn gpio(name: &str) -> (u8, u8) {
     let text = name.as_bytes();

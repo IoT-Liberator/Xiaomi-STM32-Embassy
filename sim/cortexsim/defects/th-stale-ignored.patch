@@ -8,12 +8,11 @@ Fails: {board}::a_silent_climate_sensor_raises_and_clears_the_fault: stale clima
 
 --- a/mcu/crates/purifier-runtime/src/fresh_readings.rs
 +++ b/mcu/crates/purifier-runtime/src/fresh_readings.rs
-@@ -55,7 +55,7 @@
-         if let Some((at_ms, value)) = climate {
-             self.th_tracker.update(Instant::from_millis(at_ms), value);
+@@ -71,6 +71,6 @@
+         Readings {
+             pm,
+-            th: th.and_then(|tracker| tracker.current(now)),
++            th: th.and_then(|tracker| tracker.current(Instant::from_millis(0))),
+             pm_fault: self.tracker.silent(now),
+             th_fault: th.is_some_and(|tracker| tracker.silent(now)),
          }
--        let th = self.th_tracker.current(Instant::from_millis(now_ms));
-+        let th = self.th_tracker.current(Instant::from_millis(0));
-         // The schedule may mask silence for the radio. Once the hold ends,
-         // report freshness and silence immediately from the last real frame.
-         let pm = if input.pm_held {

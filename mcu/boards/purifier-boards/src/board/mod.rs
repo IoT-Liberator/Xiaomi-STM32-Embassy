@@ -52,7 +52,7 @@ pub(crate) const ACTIVE_CONTACTS: purifier_profiles::boards::Contacts =
 // physical assembly file, not a second list of products.
 #[cfg(feature = "hal")]
 pub(crate) mod wiring {
-    use super::pinout::{bind_schematic, board_catalogue, pinout};
+    use super::pinout::{bind_schematic, board, connect};
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../purifier/",

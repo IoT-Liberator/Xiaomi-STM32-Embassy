@@ -85,6 +85,33 @@ fn pm25_ranges_follow_the_current_format_and_host_view() {
 }
 
 #[test]
+fn indexed_slot_days_domain_follows_the_product_rating() {
+    use purifier_profiles::{
+        Product,
+        catalogue::{Protocol, mb3},
+        numeric::{NumericProperties, PropertyLayout, RadioInfo, Session},
+    };
+    static RADIO: NumericProperties = NumericProperties {
+        properties: PropertyLayout::Indexed,
+        radio_id: "example.airpurifier.indexed",
+        ble: (1, 2),
+        poll_ms: 200,
+        radio_info: RadioInfo::Country,
+    };
+    let mut view = DeviceState::default();
+    view.model_state.filter_days = Some(0);
+    for (model, days) in [(Model::Mb3, 145), (Model::Meb1, 341), (Model::Rmb1, 291)] {
+        let product = Product {
+            protocol: Protocol::Numeric(Session::Buffered(&RADIO)),
+            filter_lifetime: model.product().filter_lifetime,
+            ..mb3::PRODUCT
+        };
+        let wire = product.control(Model::Mb3.expect_buffered()).wire;
+        assert_eq!(range(&wire, &view, (4, 4), 0), domain(0, days, 0));
+    }
+}
+
+#[test]
 fn climate_reports_scaled_temperature_and_never_advertises_writes() {
     let mut view = DeviceState {
         temp_deci: Some(-1),

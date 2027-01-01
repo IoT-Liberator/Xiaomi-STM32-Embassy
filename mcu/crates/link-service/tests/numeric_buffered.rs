@@ -17,7 +17,7 @@ static DIRECT: Product = Product {
         poll_ms: 140,
         radio_info: RadioInfo::Clock,
     }
-    .bind(MB3.speeds),
+    .bind(MB3.model.product()),
     ..MB3
 };
 static INDEXED: Product = Product {
@@ -28,7 +28,7 @@ static INDEXED: Product = Product {
         poll_ms: 200,
         radio_info: RadioInfo::Country,
     }
-    .bind(MB3.speeds),
+    .bind(MB3.model.product()),
     ..MB3
 };
 

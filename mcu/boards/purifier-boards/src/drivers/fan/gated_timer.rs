@@ -19,8 +19,6 @@ pub(crate) struct Fan {
 }
 
 pub(crate) fn new(timer: Peri<'static, FanTimer>, pin: Peri<'static, FanPin>) -> FanOutput {
-    // The timer starts with the channel disabled. The first drive request
-    // replaces the startup divider before enabling the output.
     let config = embassy_stm32::timer::simple_pwm::PwmPinConfig {
         #[cfg(stm32f4)]
         pull: embassy_stm32::gpio::Pull::None,
@@ -36,13 +34,19 @@ pub(crate) fn new(timer: Peri<'static, FanTimer>, pin: Peri<'static, FanPin>) ->
         PwmPin::<_, _, embassy_stm32::gpio::AfioRemapBool<false>>::new_with_config(pin, config);
 
     let (ch2, ch3) = crate::board::wiring::fan_channels(pin);
+    // SimplePwm starts the counter with the channel disabled. Choose a
+    // nonzero rate whose period fits the HAL's 16-bit range even without
+    // prescaling. Only clock_start latches a divider for an actual RPM.
+    const MIN_HZ: u32 = crate::clocks::CLOCKS.timer.div_ceil(u16::MAX as u32);
+    // A power of two lets the HAL convert the kernel rate to ticks by shifting.
+    const SETUP_RATE: Hertz = Hertz(MIN_HZ.next_power_of_two());
     let pwm = SimplePwm::new(
         timer,
         None,
         ch2,
         ch3,
         None,
-        Hertz(crate::board::wiring::FAN_START_HZ),
+        SETUP_RATE,
         CountingMode::EdgeAlignedUp,
     );
     TIMER

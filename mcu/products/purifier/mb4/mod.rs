@@ -1,4 +1,4 @@
-//! Mi Air Purifier 3C. Wiring and clock selection in boards/purifier/mb4_board.rs.
+//! Mi Air Purifier 3C. Wiring and clock selection in boards/purifier/three_c.rs.
 //! See mcu/loaders/purifier.rs for the native transfer and memory regions.
 use super::*;
 /// Both 3C revisions use the same calibration.

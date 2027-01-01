@@ -8,7 +8,13 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-mod ca4;
+#[macro_use]
+#[path = "../board.rs"]
+mod declaration;
+#[macro_use]
+#[path = "../stm32f0-wiring/probe.rs"]
+mod probe;
+
 pub use ca4::CA4_BOARD;
 pub use stm32f0_wiring::UartTiming;
 use stm32f0_wiring::{Clocks, I2cBus, Pin, UartPins};
@@ -55,6 +61,43 @@ pub struct Board {
     pub audible_pwm: Pin,
 }
 
+macro_rules! components {
+    (id: $id:expr, processor: $processor:expr, clocks: $clocks:expr,
+        radio: $uart:expr, auxiliary: $aux:expr, i2c: [$first:expr, $second:expr]
+        panel {
+            gpio lsb_first { clock: $clock:ident, data: $data:ident, strobe: $strobe:ident unknown }
+        }
+        inputs {
+            auxiliary_interrupt: $irq:ident association_unknown,
+            counted_pulses: $pulses:ident,
+        }
+        outputs {
+            sequenced: [$($pin:ident),+],
+            toggled: $toggled:ident,
+            audible_pwm: $tone:ident,
+        }
+    ) => {{
+        let (climate_and_eeprom, auxiliary_i2c) = $crate::probe::split_buses($first, $second);
+        $crate::Board {
+            id: $id, processor: $processor, clocks: $clocks,
+            radio_uart: $uart, auxiliary_uart: $aux,
+            climate_and_eeprom, auxiliary_i2c,
+            auxiliary_interrupt: stm32f0_wiring::Pin::named(stringify!($irq)),
+            display: $crate::DisplayPins {
+                clock: stm32f0_wiring::Pin::named(stringify!($clock)),
+                data: stm32f0_wiring::Pin::named(stringify!($data)),
+                strobe: stm32f0_wiring::Pin::named(stringify!($strobe)),
+            },
+            sequenced_outputs: [$(stm32f0_wiring::Pin::named(stringify!($pin))),+],
+            toggled_output: stm32f0_wiring::Pin::named(stringify!($toggled)),
+            pulse_input: stm32f0_wiring::Pin::named(stringify!($pulses)),
+            audible_pwm: stm32f0_wiring::Pin::named(stringify!($tone)),
+        }
+    }};
+}
+
+mod ca4;
+
 impl Board {
     /// Expected radio divider under the compatible STM32F0 clock model.
     pub const fn radio_timing(&self) -> UartTiming {
@@ -70,6 +113,27 @@ impl Board {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn passive_signal_groups_preserve_the_observed_pins() {
+        use Pin::{Pa, Pb, Pc};
+        let board = CA4_BOARD;
+        assert_eq!(board.climate_and_eeprom.peripheral, None);
+        assert_eq!(board.auxiliary_i2c.peripheral, None);
+        assert_eq!(board.auxiliary_interrupt, Pc(13));
+        assert_eq!(
+            board.display,
+            DisplayPins {
+                clock: Pa(0),
+                data: Pa(1),
+                strobe: Pc(14)
+            }
+        );
+        assert_eq!(board.sequenced_outputs, [Pb(12), Pb(13), Pb(14), Pb(15)]);
+        assert_eq!(board.toggled_output, Pa(8));
+        assert_eq!(board.pulse_input, Pa(11));
+        assert_eq!(board.audible_pwm, Pb(5));
+    }
 
     #[test]
     fn usart1_and_usart2_have_distinct_pins_and_rates() {

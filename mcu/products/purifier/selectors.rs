@@ -117,6 +117,8 @@ macro_rules! assemblies {
             $(#[cfg(any(full_catalogue,feature=$feature))] #[doc=$feature] $name,)*
         }
         impl Hardware {
+            $(#[cfg(any(full_catalogue,feature=$feature))]
+              pub(crate) const $module: Self = Self::$name;)*
             /// Components of the physical assembly.
             pub const fn board(self)->&'static Board {
                 match self { $(#[cfg(any(full_catalogue,feature=$feature))] Self::$name=> &crate::boards::$module,)* }

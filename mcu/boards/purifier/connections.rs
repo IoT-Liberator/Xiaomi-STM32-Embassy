@@ -2,17 +2,57 @@
 //! The corresponding typed adapter consumes the same declaration in
 //! purifier-boards/src/board/pinout.rs.
 #[allow(unused_macros)]
-macro_rules! board_catalogue {
-    ($($item:item)*) => { $($item)* };
+macro_rules! oscillator {
+    (InferredCrystal($mhz:literal)) => {
+        Oscillator::Crystal($mhz * MEGAHERTZ)
+    };
+    (Internal) => {
+        Oscillator::Internal
+    };
+}
+
+#[allow(unused_macros)]
+macro_rules! apply_rtc {
+    (Enabled, $clocks:ident) => {
+        $clocks.with_rtc()
+    };
+    (Disabled, $clocks:ident) => {
+        $clocks
+    };
+}
+
+#[allow(unused_macros)]
+macro_rules! particle_control {
+    (recovery_only minimum_low_ms $ms:literal) => {
+        ParticleControl::RecoveryOnly {
+            minimum_low_ms: $ms,
+        }
+    };
+    (scheduled minimum_low_ms $ms:literal) => {
+        ParticleControl::Scheduled {
+            minimum_low_ms: Some($ms),
+        }
+    };
+    (scheduled) => {
+        ParticleControl::Scheduled {
+            minimum_low_ms: None,
+        }
+    };
 }
 
 #[allow(unused_macros)]
 macro_rules! bind_schematic {
     (
-        motor: $timer:ident, $pwm:ident, $channel:tt, $polarity:ident, $edge:ident, $fan_slew:ident, $start_hz:literal,
+        identity {
+            $(#[$doc:meta])* pub const $symbol:ident;
+            $key:literal, $id:literal, $revision:ident $(($rev:literal))?,
+            $family:ident::$chip:ident, $marking:ident $(($part:literal))?,
+            $source:ident $(($mhz:literal))?, $frequency:literal, $rtc:ident, $reset:ident, $retention:ident
+        }
+        motor: $timer:ident, $pwm:ident, $channel:tt, $polarity:ident, $edge:ident, $fan_slew:ident,
         $(
             spi {
-                $spi:ident (sck: $sck:ident, mosi: $mosi:ident) pads $pads:path;
+                $spi:ident (sck: $sck:ident, mosi: $mosi:ident) pads $pads:ident;
                 display $panel:ident { cs: $cs:ident active_low, dc: $dc:ident command_low, reset: $display_reset:ident active_low, geometry: ($width:literal, $height:literal), sequence: $sequence:ident, reset_ms: ($reset_low:literal, $settle:literal) } $(pulls { cs: $pull_cs:ident, sck: $pull_sck:ident })?
                 transfer DmaTx
             }
@@ -21,7 +61,7 @@ macro_rules! bind_schematic {
             $(@reserved $diag:ident (tx: $dtx:ident, rx: $drx:ident) diagnostic $idle:ident,)?
             $uart:ident (tx: $radio_tx:ident, rx: $radio_rx:ident) radio pads $radio_pads:ident,
             $pm:ident (tx: $pm_tx:ident, rx: $pm_rx:ident) particle_sensor pads $pm_pads:ident {
-                control: $sensor:ident initial $sensor_start:ident $sensor_order:ident,
+                control: $sensor:ident initial $sensor_start:ident $sensor_order:ident $operation:ident $(minimum_low_ms $minimum:literal)?,
                 $(auxiliary: $sensor_aux:ident initial $aux_start:ident,)?
             },
             $($gestures:ident (tx: $gestures_tx:ident, rx: $gestures_rx:ident) $gesture_device:ident pads $gesture_pads:ident,)?
@@ -30,21 +70,21 @@ macro_rules! bind_schematic {
             $($controller:ident (scl: $scl:ident, sda: $sda:ident) $mode:ident slew $slew:ident internal_pullups $pullups:literal [
                 $($device:ident at $address:literal $({
                     $(reset: $rfid_reset:ident initial $rfid_start:ident probe $rfid_probe:ident $reset_order:ident)?
-                    $(interrupt: $touch_key:ident)?
+                    $(interrupt: $touch_key:ident $sense:ident no_pull)?
                     $(conversion: $conversion:ident)?
                 })?),+ $(,)?
             ]),+ $(,)?
         }
         indicators {
-            $($led_timer:ident (carrier_hz: $led_rate:literal, resolution: $led_resolution:ident($led_steps:literal), duty: $led_duty:ident)
-                [$($led_role:ident : $led_pad:ident => $led_channel:literal, $led_state:ident $($led_lamp:literal)?;)+]
-            )+
+            $((carrier_hz: $led_rate:literal, resolution: $led_resolution:ident($led_steps:literal), duty: $led_duty:ident) {
+                $($led_timer:ident { $($led_role:ident : $led_pad:ident channel $led_channel:literal,)+ })+
+            })+
         }
         buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal, $circuit:ident,
         levels: $door_level:ident $(, $lid_level:ident)?; pull $pull:ident, rail [$($rail_level:ident)?],
-        key_line: $key_line:ident, pull $key_pull:ident,
+        key_line: [$($key_line:ident, $key_pull:ident, $secondpull:ident $(, $thirdpull:ident)?)?],
         deadline: $deadline:ident, timebase: $timebase:ident,
-        motor_executor: $executor:ident, motor_tick: $tick:ident, buffer: $buf:literal,
+        motor_executor: $executor:ident, motor_tick: $tick:ident,
         controlled { $($role:ident: $pad:ident => $signal:ident,)* }
         reserved {
             debug: [$($swdio:ident, $swclk:ident $(, $swo:ident)?)?],
@@ -53,27 +93,41 @@ macro_rules! bind_schematic {
         }
         inputs_and_outputs { $($name:ident: $pin:ident,)+ }
     ) => {
-        pub(super) mod routes {
-            const fn instance(peripheral: &str) -> u8 {
-                let digits = match peripheral.as_bytes() {
-                    [b'T', b'I', b'M', rest @ ..]
-                    | [b'S', b'P', b'I', rest @ ..]
-                    | [b'I', b'2', b'C', rest @ ..]
-                    | [b'U', b'A', b'R', b'T', rest @ ..]
-                    | [b'U', b'S', b'A', b'R', b'T', rest @ ..] => rest,
-                    _ => panic!("unsupported peripheral in the HAL wiring declaration"),
-                };
-                match digits {
-                    [digit @ b'1'..=b'9'] => *digit - b'0',
-                    [tens @ b'1'..=b'9', units @ b'0'..=b'9'] => 10 * (*tens - b'0') + (*units - b'0'),
-                    _ => panic!("wiring peripheral identifier must end in an instance from 1 to 99"),
-                }
+        $(#[$doc])*
+        pub const $symbol: super::Board = {
+            use super::*;
+            use processors::$family::$chip as CHIP;
+            let source = oscillator!($source $(($mhz))?);
+            let base_clocks = CHIP.clocks.resolve(source, $frequency * MEGAHERTZ);
+            Board {
+                key: $key, id: $id,
+                revision: Evidence::$revision $(($rev))?,
+                marking: Evidence::$marking $(($part))?,
+                routing: Routing::Hal(crate::Hardware::$symbol, &routes::SCHEMATIC),
+                contacts: routes::CONTACTS,
+                buzzer: routes::BUZZER,
+                stages: routes::STAGES,
+                indicators: routes::INDICATORS,
+                motor_timer: routes::MOTOR_TIMER,
+                processor: &CHIP,
+                clocks: apply_rtc!($rtc, base_clocks),
+                buses: routes::BUSES,
+                reservations: Reservations::NONE.with_retention(crate::memory::Retention::$retention),
+                reset: ResetCircuit::$reset,
+                particle_control: particle_control!($operation $(minimum_low_ms $minimum)?),
             }
+        };
+        mod routes {
+            use processors::resources::{timer_instance, i2c_instance, uart_instance};
 
-            const _: () = assert!(instance("TIM12") == 12);
             pub const SCHEMATIC: super::super::Schematic = super::super::Schematic {
                 components: HAL,
                 definition: file!(),
+                initial_levels: &[
+                    (stringify!($sensor), stringify!($sensor_start)),
+                    $((stringify!($sensor_aux), stringify!($aux_start)),)?
+                    $($($($((stringify!($rfid_reset), stringify!($rfid_start)),)?)?)+)+
+                ],
                 sensor_after_i2c: matches!(super::super::SensorStart::$sensor_order, super::super::SensorStart::AfterI2c),
                 reader_before_display: matches!(<[super::super::ReaderStart]>::first(&[
                     $($($($(super::super::ReaderStart::$reset_order,)?)?)+)+
@@ -85,7 +139,7 @@ macro_rules! bind_schematic {
                 fan: stringify!($pwm),
                 buzzer: stringify!($tone_pin),
                 i2c: &[$(super::super::I2cConnection {
-                    instance: instance(stringify!($controller)),
+                    instance: i2c_instance(stringify!($controller)),
                     scl: stringify!($scl),
                     sda: stringify!($sda),
                     mode: stringify!($mode),
@@ -144,21 +198,20 @@ macro_rules! bind_schematic {
                 motor_output: processors::resources::TimerChannel {timer: MOTOR_TIMER, channel: $channel},
                 motor_active_low: matches!(super::super::Polarity::$polarity, super::super::Polarity::ActiveLow),
                 feedback: crate::motor::Edge::$edge,
-                initial_hz: $start_hz,
                 slew: stringify!($fan_slew),
-                deadline: instance(stringify!($deadline)),
-                timebase: instance(stringify!($timebase)),
+                deadline: timer_instance(stringify!($deadline)),
+                timebase: timer_instance(stringify!($timebase)),
                 dispatch: super::super::vector(stringify!($tick)),
                 executor: super::super::vector(stringify!($executor)),
-                radio_buffer: $buf,
-                tone: processors::resources::TimerChannel {timer: instance(stringify!($tone_timer)), channel: $tone_channel},
+                tone: processors::resources::TimerChannel {timer: timer_instance(stringify!($tone_timer)), channel: $tone_channel},
                 contact_pull: stringify!($pull),
-                key_pull: stringify!($key_pull),
+                auxiliary_pulls: &[$(stringify!($secondpull), $(stringify!($thirdpull),)?)?],
+                key_pull: match &[$(stringify!($key_pull))?] as &[&str] { [pull] => pull, _ => "None" },
                 handoff_high: <[&str]>::first(&[$(stringify!($handoff))?]).copied(),
                 hold_high: &[$(stringify!($held)),*],
                 pulled_high: <[&str]>::first(&[$(stringify!($pulled))?]).copied(),
                 untouched: &[$(stringify!($untouched)),*],
-                diagnostic_instance: <[u8]>::first(&[$(instance(stringify!($diag)))?]).copied(),
+                diagnostic_instance: <[u8]>::first(&[$(uart_instance(stringify!($diag)))?]).copied(),
                 pins: &[
                     $(("diagnostic_tx", stringify!($dtx)), ("diagnostic_rx", stringify!($drx)),)?
                     $(
@@ -182,33 +235,42 @@ macro_rules! bind_schematic {
                     )?
                     $((stringify!($role), stringify!($pad))),*
                 ],
-                key_line: super::super::KeyLine::$key_line,
-                touch_irq: super::super::KeyLine::$key_line.rearm_after_read(),
-                gestures: <[u8]>::first(&[$(instance(stringify!($gestures)))?]).copied(),
+                key_line: KEY_LINE,
+                touch_irq: KEY_LINE.rearm_after_read(),
+                gestures: <[u8]>::first(&[$(uart_instance(stringify!($gestures)))?]).copied(),
             };
 
-            const RADIO: u8 = instance(stringify!($uart));
-            const PARTICLES: u8 = instance(stringify!($pm));
-            $(const GESTURES: u8 = instance(stringify!($gestures));)?
+            const RADIO: u8 = uart_instance(stringify!($uart));
+            const PARTICLES: u8 = uart_instance(stringify!($pm));
+            $(const GESTURES: u8 = uart_instance(stringify!($gestures));)?
             pub const INDICATORS: &[super::super::indicators::Bank] =
-                super::super::indicators::banks!(
-                    $($led_timer (carrier_hz: $led_rate, resolution: $led_resolution($led_steps), duty: $led_duty)
-                        [$($led_role : $led_pad => $led_channel, $led_state $($led_lamp)?;)+]
-                    )+
-                );
+                &[$($(
+                    super::super::indicators::Bank {
+                        timer: timer_instance(stringify!($led_timer)),
+                        carrier_hz: $led_rate,
+                        resolution: processors::resources::PwmResolution::$led_resolution($led_steps),
+                        duty: super::super::indicators::Duty::$led_duty,
+                        outputs: &[$(super::super::indicators::Output {
+                            role: stringify!($led_role),
+                            pin: stringify!($led_pad),
+                            channel: $led_channel,
+                            lamp: super::super::indicators::lamp(stringify!($led_role)),
+                        },)+],
+                    },
+                )+)+];
             pub const CONTACTS: super::super::Contacts = super::super::Contacts {
                 door: super::super::OpenLevel::$door_level,
                 lid: <[super::super::OpenLevel]>::first(&[$(super::super::OpenLevel::$lid_level)?]).copied(),
             };
             pub const BUZZER: super::super::Buzzer = super::super::Buzzer::$circuit;
             pub const STAGES: super::super::Stages = super::super::stages(&[$(stringify!($role)),*]);
-            pub const MOTOR_TIMER: u8 = instance(stringify!($timer));
+            pub const MOTOR_TIMER: u8 = timer_instance(stringify!($timer));
             pub const BUSES: bus_config::Buses = bus_config::Buses {
                 spi: <[bus_config::SpiPort]>::first(&[$(
                     bus_config::SpiPort::new(
-                        instance(stringify!($spi)),
+                        processors::resources::spi_instance(stringify!($spi)),
                         crate::devices::$panel,
-                        $pads,
+                        processors::$family::$pads,
                     ),
                 )?]).copied(),
                 serial: &[
@@ -218,7 +280,7 @@ macro_rules! bind_schematic {
                 ],
                 i2c: &[
                     $(bus_config::I2cBus::$mode(
-                        instance(stringify!($controller)),
+                        i2c_instance(stringify!($controller)),
                         &[$(crate::devices::bind_i2c(crate::devices::$device, $address)),+],
                     )),+
                 ],
@@ -241,6 +303,26 @@ macro_rules! bind_schematic {
             }
 
             const LID_PIN: bool = has_role(&[$(stringify!($name)),+], b"lid");
+
+            const KEY_LINE: super::super::KeyLine = match &[
+                $(super::super::KeyLine::$key_line,)?
+                $($($($(match stringify!($sense).as_bytes() {
+                    b"rising" => {
+                        assert!(crate::devices::$device.role.matches(crate::devices::TOUCH.role),
+                            "rising IRQ requires the dedicated touch controller");
+                        super::super::KeyLine::DedicatedRising
+                    }
+                    b"falling" => {
+                        assert!(crate::devices::$device.role.matches(crate::devices::CKS05T.role),
+                            "falling IRQ requires the CKS05T controller");
+                        super::super::KeyLine::SharedFalling
+                    }
+                    _ => panic!("unsupported touch interrupt edge"),
+                },)?)?)+)+
+            ] as &[super::super::KeyLine] {
+                [line] => *line,
+                _ => panic!("provide exactly one primary key or touch interrupt"),
+            };
 
             const ATTACHED_KEY: &[&str] = &[
                 $($($($(stringify!($touch_key),)?)?)+)+
@@ -284,15 +366,15 @@ macro_rules! bind_schematic {
                 reader_probe: <[crate::sensors::RfidProbe]>::first(&[
                     $($($($(crate::sensors::RfidProbe::$rfid_probe,)?)?)+)+
                 ]).copied(),
-                display: <[u8]>::first(&[$(instance(stringify!($spi)))?]).copied(),
+                display: <[u8]>::first(&[$(processors::resources::spi_instance(stringify!($spi)))?]).copied(),
                 lid: LID_PIN,
                 gpio: key_gpio_count(&[$(stringify!($name)),+])
                     + (!ATTACHED_KEY.is_empty()) as u8,
                 rear: has_role(&[$(stringify!($name)),+], b"rear_button"),
-                touch_irq: super::super::KeyLine::$key_line.rearm_after_read(),
-                shared_touch_reader: matches!(super::super::KeyLine::$key_line, super::super::KeyLine::SharedFalling),
-                i2c: &[$(instance(stringify!($controller))),+],
-                gestures: <[u8]>::first(&[$(instance(stringify!($gestures)))?]).copied(),
+                touch_irq: KEY_LINE.rearm_after_read(),
+                shared_touch_reader: matches!(KEY_LINE, super::super::KeyLine::SharedFalling),
+                i2c: &[$(i2c_instance(stringify!($controller))),+],
+                gestures: <[u8]>::first(&[$(uart_instance(stringify!($gestures)))?]).copied(),
             };
         }
     };

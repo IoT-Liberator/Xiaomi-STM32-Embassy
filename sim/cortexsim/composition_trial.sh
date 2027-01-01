@@ -14,6 +14,25 @@ mkdir -p "$trial/sim"
 rsync -a --exclude=target --exclude='.evidence*' --exclude='*.pem' "$root/mcu" "$trial/"
 rsync -a --exclude=target --exclude='.evidence*' --exclude='*.pem' "$root/sim/cortexsim" "$trial/sim/"
 cd "$trial/mcu"
+
+# A change of SCL to another legal pad must preserve every other setting.
+lite=boards/purifier/rmb1_board.rs
+cp "$lite" "$trial/lite.rs"
+cargo xtask --offline --locked --product rmb1 inspect --explain > "$trial/lite.txt"
+sed 's/scl: PB8, sda: PB9/scl: PB6, sda: PB9/' "$trial/lite.rs" > "$lite"
+cargo xtask --offline --locked --product rmb1 inspect --explain > "$trial/alternate-pad.txt"
+grep -Fq 'SCL PB6 SDA PB9' "$trial/alternate-pad.txt"
+sed 's/SCL PB6 SDA PB9/SCL PB8 SDA PB9/' "$trial/alternate-pad.txt" | cmp "$trial/lite.txt" -
+
+# The same instance number on a different peripheral cannot drive a UART.
+sed 's/USART2 (/TIM2 (/' "$trial/lite.rs" > "$lite"
+if cargo xtask --offline --locked --product rmb1 inspect > "$trial/wrong-controller.log" 2>&1; then
+    echo 'TIM2 was accepted in place of USART2' >&2
+    exit 1
+fi
+grep -Fm1 'expected a UART or USART controller' "$trial/wrong-controller.log"
+cp "$trial/lite.rs" "$lite"
+
 registry=products/purifier/registry.rs
 product=products/purifier/synth/mod.rs
 if grep -q 'Synth => synth,' "$registry"; then

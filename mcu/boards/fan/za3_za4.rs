@@ -1,48 +1,34 @@
-//! Standing Fan 2 and 2S share the observed USART1, I²C2 and timer routes.
-//! The indicator bus and any climate sensor remain unidentified.
-use super::{Board, Components, I2cBus, Pin, TIM3_CH3, TIM14_CH1, TimerChannel, UartPins, wiring};
-use appliance::Evidence::Unknown;
-use stm32f0_wiring::I2cRole::Eeprom;
-
-const OUTPUTS: &[TimerChannel] = &[
-    TIM3_CH3,
-    TIM14_CH1,
-    TimerChannel {
-        pin: Pin::Pb(8),
-        alternate_function: 2,
-        timer: 16,
-        channel: 1,
-    },
-    TimerChannel {
-        pin: Pin::Pb(9),
-        alternate_function: 2,
-        timer: 17,
-        channel: 1,
-    },
-];
-
-const PARTS: Components = Components {
-    // Radio, 8N1 with stock DMA.
-    radio_uart: UartPins {
-        instance: 1,
-        tx: Pin::Pb(6),
-        rx: Pin::Pb(7),
-        alternate_function: 0,
-        baud: 115_200,
-    },
-    radio_uart_dma: true,
-    // I²C2 AF1. Pull-ups and supported bus rates are unqualified.
-    main_i2c: I2cBus {
-        scl: Pin::Pb(10),
-        sda: Pin::Pb(11),
-        peripheral: Some((2, 1)),
-        targets: &[Eeprom.at(0x50)],
-    },
-    display_i2c: Unknown,
-    timer_outputs: OUTPUTS,
-};
-
-/// Standing Fan 2. Only the EEPROM address is known on I²C2.
-pub const ZA3_BOARD: Board = wiring("provisional-za3", &PARTS);
-/// Standing Fan 2S. Both MCU versions have matching pinmux observations.
-pub const ZA4_BOARD: Board = wiring("provisional-za4", &PARTS);
+//! The shared observations establish neither a common PCB nor identical fitted parts.
+board! {
+    revisions {
+        /// Smartmi Standing Fan 2.
+        pub const ZA3_BOARD;
+        id: "provisional-za3", revision: Unknown,
+        /// Smartmi Standing Fan 2S.
+        pub const ZA4_BOARD;
+        id: "provisional-za4", revision: Unknown,
+    }
+    processor: Inferred(STM32F0) {
+        marking: Unknown, oscillator: Internal, frequency: 48 MHz,
+    }
+    serial {
+        USART1 (tx: PB6, rx: PB7) radio pads Unknown transfer DmaObserved,
+    }
+    i2c {
+        I2C2 (scl: PB10, sda: PB11) unknown [ EEPROM at 0x50 ],
+    }
+    panel { Unknown }
+    inputs {
+        analog: PA5 on ADC1 channel 5,
+        capture: PA3 on TIM15 channel 2 observed_af 0,
+    }
+    outputs {
+        oscillation: [PA9, PA10, PA11, PA12],
+        unidentified: [
+            PB0 on TIM3 channel 3 observed_af 1,
+            PA7 on TIM14 channel 1 observed_af 4,
+            PB8 on TIM16 channel 1 observed_af 2,
+            PB9 on TIM17 channel 1 observed_af 2,
+        ],
+    }
+}

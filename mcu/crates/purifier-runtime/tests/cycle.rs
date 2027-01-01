@@ -14,11 +14,7 @@ fn setup() -> (BufferedInputs, Controller, HostLink) {
             .calibrated_speeds([390, 770, 1300, 1600, 1900, 2150]),
     );
     (
-        BufferedInputs::new(
-            0,
-            purifier_core::freshness::PM_STALE_MS,
-            purifier_core::freshness::TH_STALE_MS,
-        ),
+        BufferedInputs::new(0, Model::Mb3.product().board),
         ctl,
         HostLink::new(Identity::default(), 0, Model::Mb3.expect_buffered()),
     )
@@ -151,11 +147,7 @@ fn each_model_sleeps_at_its_own_speed_and_the_coarse_index_expires_alone() {
         let mut ctl =
             Controller::for_profile(initial, product.speeds, purifier_core::BRIGHTNESS_MAX)
                 .unwrap();
-        let mut cycle = BufferedInputs::new(
-            0,
-            purifier_core::freshness::PM_STALE_MS,
-            purifier_core::freshness::TH_STALE_MS,
-        );
+        let mut cycle = BufferedInputs::new(0, product.model.product().board);
         assert!(
             cycle
                 .step(Inputs::default(), None, &mut ctl, &mut link)
@@ -287,11 +279,7 @@ fn auto_uses_fresh_pm_during_warmup_then_uses_the_mean_and_recovers_after_silenc
     )
     .unwrap();
     let mut link = HostLink::new(Identity::default(), 0, MEB1.model);
-    let mut cycle = BufferedInputs::new(
-        0,
-        purifier_core::freshness::PM_STALE_MS,
-        purifier_core::freshness::TH_STALE_MS,
-    );
+    let mut cycle = BufferedInputs::new(0, MEB1.model.product().board);
     let reading = |now, pm| Inputs {
         pm: Some((now, pm)),
         ..ready(now)
@@ -372,11 +360,7 @@ fn a_new_fine_only_frame_drops_the_coarse_floor_immediately() {
     )
     .unwrap();
     let mut link = HostLink::new(Identity::default(), 0, VB4.model);
-    let mut cycle = BufferedInputs::new(
-        0,
-        purifier_core::freshness::PM_STALE_MS,
-        purifier_core::freshness::TH_STALE_MS,
-    );
+    let mut cycle = BufferedInputs::new(0, VB4.model.product().board);
     let reading = |now, pm| Inputs {
         pm: Some((now, pm)),
         ..ready(now)
@@ -435,11 +419,7 @@ fn the_same_fine_measurement_has_the_same_indicator_on_every_oled_product() {
             let mut ctl =
                 Controller::for_profile(settings, product.speeds, purifier_core::BRIGHTNESS_MAX)
                     .unwrap();
-            let mut cycle = BufferedInputs::new(
-                0,
-                purifier_core::freshness::PM_STALE_MS,
-                purifier_core::freshness::TH_STALE_MS,
-            );
+            let mut cycle = BufferedInputs::new(0, product.model.product().board);
             let mut link = HostLink::new(Identity::default(), 0, product.model);
             let mut input = ready(1);
             input.pm = Some((1, pm));

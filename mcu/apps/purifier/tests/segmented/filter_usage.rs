@@ -59,6 +59,27 @@ fn the_same_filter_keeps_its_rating_when_the_radio_changes_units() {
 }
 
 #[test]
+fn indexed_factory_counts_days_from_the_polled_products_filter_rating() {
+    static DAYS: BoardProfile = BoardProfile {
+        protocol: &purifier_profiles::numeric::RMB1,
+        ..MB4
+    };
+    for (hours, elapsed, left) in [(0, 0, 145), (1750, 72, 73), (3500, 145, 0), (6000, 250, 0)] {
+        let mut unit = Appliance::with_segments(&DAYS);
+        unit.restore_filter(hours * 3600);
+        assert_eq!(unit.read_numeric(4, 3), Ok(Int(elapsed)));
+        assert_eq!(unit.read_numeric(4, 4), Ok(Int(left)));
+        if hours >= 3500 {
+            assert_eq!(unit.read_numeric(4, 1), Ok(Int(0)));
+        }
+    }
+    for board in [&MB4, &MB4A] {
+        let unit = Appliance::with_segments(board);
+        assert_eq!(unit.read_numeric(4, 4), Err(miot_session::code::BAD_VALUE));
+    }
+}
+
+#[test]
 fn the_two_filter_domains_keep_their_own_rounding_and_units() {
     for profile in [&MB4, &MB4A] {
         for (minutes, life, hours) in [

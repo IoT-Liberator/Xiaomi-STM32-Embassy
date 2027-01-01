@@ -52,6 +52,8 @@
 >
 > Allocate internal resources automatically wherever the choice preserves the physical and timing contracts. Declare a validated constraint at the component that requires it. Keep the physical owner, the active electrical function and the HAL binding separate. Resolve one exclusive static plan before any peripheral is claimed. Two simultaneous claims conflict even when they have the same owner.
 
+Write one `board!` declaration per assembly, sharing a schematic between revisions that differ only in selected connections. Use the same physical vocabulary for each family. Name outputs by role, group channels with a common electrical contract and derive their indexes. Transport buffer sizes belong to the transport. A timer setup value used only while its output is disabled belongs to the driver.
+
 ## Physical and virtual assemblies
 
 > **CortexSim models components. Ambassador describes assemblies.**

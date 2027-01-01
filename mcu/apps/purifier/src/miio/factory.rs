@@ -7,11 +7,12 @@ use crate::{
 use link_service::{FactoryProperties, Snapshot};
 use miio_device::{PropertyWrite, WireValue, WrittenValue, range};
 use miot_session::{Frame, Link, Properties, Reports, Value, code, session::Endpoint};
+use purifier_core::filter::Lifetime;
 
 #[derive(Clone, Copy)]
 struct Factory {
     configuration: &'static Configuration,
-    filter_use: Option<u32>,
+    filter: Option<(u32, Lifetime)>,
     reset_requested: bool,
     refuses_power: bool,
 }
@@ -20,22 +21,28 @@ impl Projection for Factory {
     const FACTORY: bool = true;
 
     fn configuration(&self) -> Configuration {
-        *self.configuration
+        let mut config = *self.configuration;
+        if let Some((_, lifetime)) = self.filter {
+            config.filter_lifetime = lifetime;
+        }
+        config
     }
     fn filter_seconds(&self) -> Option<u32> {
-        self.filter_use
+        self.filter.map(|(seconds, _)| seconds)
     }
 
     fn reset_filter(&mut self) {
-        self.filter_use = Some(0);
-        self.reset_requested = true;
+        if let Some((seconds, _)) = &mut self.filter {
+            *seconds = 0;
+            self.reset_requested = true;
+        }
     }
 
     fn refuses_power(&self) -> bool {
         self.refuses_power
     }
     fn can_reset_filter(&self) -> bool {
-        self.filter_use.is_some()
+        self.filter.is_some()
     }
 }
 
@@ -137,7 +144,7 @@ impl FactoryHal {
         let wire = Numeric::initial(
             Factory {
                 configuration: config,
-                filter_use: None,
+                filter: None,
                 reset_requested: false,
                 refuses_power: false,
             },
@@ -278,19 +285,23 @@ impl FactoryHal {
             .filter(|sample| sample.fresh(now))
             .map(|sample| (sample.at_ms, sample.sample.pm25));
         unit.io.sensors.particles = snapshot.particles;
-        unit.io.sensors.climate = snapshot.temp.zip(snapshot.rh.map(|rh| (rh / 10) as u8));
+        unit.io.sensors.climate = snapshot
+            .temp
+            .zip(snapshot.rh)
+            .map(|(temp, rh)| purifier_profiles::numeric::factory_climate(temp, rh));
         if let Some((at, _)) = app.io.climate {
             unit.io.sensors.last_climate_ms = at;
         }
         unit.io.telemetry.rpm = snapshot.motor.map_or(0, |motor| motor.rpm);
-        let use_s = app.standalone_filter_use().or_else(|| {
-            if inputs.current_tag_readable && !inputs.doors_open {
-                app.factory_filter_use()
-            } else {
-                None
-            }
-        });
-        unit.io.binding.filter_use = use_s;
+        // The tag account may have restored a lifetime from EEPROM after
+        // UART startup. Capture that rating with its authorized counter.
+        unit.io.binding.filter = if let Some(seconds) = app.standalone_filter_use() {
+            Some((seconds, self.wire.binding.configuration.filter_lifetime))
+        } else if inputs.current_tag_readable && !inputs.doors_open {
+            app.factory_filter_use()
+        } else {
+            None
+        };
         // Power may have changed through the local keys or boot restore.
         if self.previous_power != unit.settings().power {
             unit.schedule_power_report(unit.settings().power);
@@ -347,6 +358,76 @@ mod tests {
         for &(s, p) in fields {
             assert_eq!(wire.read_numeric(s, p), Err(code::FAILED), "{s}:{p}");
         }
+    }
+
+    #[test]
+    fn indexed_factory_projects_whole_climate_units_with_the_advertised_precision() {
+        let mut app = appliance();
+        let mut bridge = FactoryHal::configured(&app, &INDEXED);
+        for (now, temp, rh, degrees, percent) in [
+            (0, 235, 478, 23, 47),
+            (1, -158, 999, -15, 99),
+            (2, -9, 0, 0, 0),
+        ] {
+            app.climate(
+                now,
+                product_inputs::Reading {
+                    temp_decic: temp,
+                    rh_permille: rh,
+                },
+            );
+            let snapshot = app.control(now, 0, Default::default()).snapshot;
+            assert_eq!(snapshot.temp.zip(snapshot.rh), Some((temp, rh)));
+            bridge.set_snapshot(snapshot);
+            let wire = bridge.project(now, &app, CLOSED);
+            for (piid, value, min, max) in [(7, degrees, -45, 129), (1, percent, 0, 100)] {
+                assert_eq!(wire.read_numeric(3, piid), Ok(Value::Int(value)));
+                assert_eq!(wire.report_value(3, piid), Ok(Value::Int(value)));
+                assert_eq!(
+                    wire.domain(range::Query {
+                        siid: 3,
+                        piid,
+                        op: 0
+                    }),
+                    Ok(range::Domain {
+                        min,
+                        max,
+                        step: 1,
+                        decimals: 0
+                    })
+                );
+            }
+        }
+        bridge.set_snapshot(app.control(5002, 0, Default::default()).snapshot);
+        let expired = bridge.project(5002, &app, CLOSED);
+        expect_unavailable(&expired, &[address::TEMPERATURE, address::HUMIDITY]);
+        for piid in [1, 7] {
+            assert_eq!(
+                expired.domain(range::Query {
+                    siid: 3,
+                    piid,
+                    op: 0
+                }),
+                Err(code::FAILED)
+            );
+        }
+    }
+
+    #[test]
+    fn indexed_factory_counts_days_from_the_buffered_products_filter_rating() {
+        let mut app = appliance();
+        let bridge = FactoryHal::configured(&app, &INDEXED);
+        app.tag_read(OLD, 3500 * 3600);
+        let wire = bridge.project(0, &app, CLOSED);
+        assert_eq!(wire.read_numeric(4, 1), Ok(Value::Int(0)));
+        assert_eq!(wire.read_numeric(4, 3), Ok(Value::Int(145)));
+        assert_eq!(wire.read_numeric(4, 4), Ok(Value::Int(0)));
+
+        app.set_filter_max(6000);
+        let wire = bridge.project(1, &app, CLOSED);
+        assert_eq!(wire.read_numeric(4, 1), Ok(Value::Int(41)));
+        assert_eq!(wire.read_numeric(4, 3), Ok(Value::Int(145)));
+        assert_eq!(wire.read_numeric(4, 4), Ok(Value::Int(105)));
     }
 
     #[test]
@@ -639,6 +720,8 @@ mod tests {
     #[test]
     fn indexed_factory_projects_only_the_readable_tag_in_the_closed_epoch() {
         let mut app = appliance();
+        // Exercise the 291-day rating with a tag and a mirrored counter.
+        app.io.filter = crate::filter::TagAccount::new(INDEXED.filter_lifetime);
         let bridge = FactoryHal::configured(&app, &INDEXED);
         let fields = [
             address::FILTER_LIFE,

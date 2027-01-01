@@ -51,7 +51,7 @@ Browse the [product declarations](mcu/products/). Follow the
 [3H product](mcu/products/purifier/mb3/mod.rs) to its [AC-M6-B01 wiring](mcu/boards/purifier/ac_m6_b01.rs)
 or the [Elite product](mcu/products/purifier/meb1/mod.rs) to its [board wiring](mcu/boards/purifier/meb1_board.rs).
 The [3C schematic](mcu/boards/purifier/three_c.rs) has two key layouts,
-[mb4](mcu/boards/purifier/mb4_board.rs) and [mb4a](mcu/boards/purifier/mb4a_board.rs).
+[mb4](mcu/products/purifier/mb4/mod.rs) and [mb4a](mcu/products/purifier/mb4a/mod.rs).
 The [4 Lite](mcu/boards/purifier/rmb1_board.rs) has its own three-wire panel. The
 [resource resolver](mcu/products/purifier/resources.rs) assigns pins, timers, DMA and interrupts.
 The [board adapter](mcu/boards/purifier-boards/src/lib.rs) turns wiring,

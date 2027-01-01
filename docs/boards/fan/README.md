@@ -3,7 +3,7 @@
 [Standing Fan 2](../../products/fan/za3.md) · [Standing Fan 2S](../../products/fan/za4.md) · [Standing Fan 3](../../products/fan/za5.md) · [Panel evidence](../smartmi.md#control-panels) · [Simulation limits](../smartmi.md#simulation-and-device-limits)
 
 The [board library](../../../mcu/boards/fan/README.md) provides
-[shared routes](../../../mcu/boards/fan/lib.rs) for three provisional maps. Compare [ZA3 and ZA4](../../../mcu/boards/fan/za3_za4.rs) with
+[fan bindings](../../../mcu/boards/fan/lib.rs) for three provisional maps. Compare [ZA3 and ZA4](../../../mcu/boards/fan/za3_za4.rs) with
 [ZA5](../../../mcu/boards/fan/za5.rs). PCB revisions and fitted processor
 markings remain unknown. TX and RX are relative to the MCU.
 

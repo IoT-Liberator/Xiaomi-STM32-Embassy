@@ -1,16 +1,13 @@
 //! Exercise source ownership through the control cycle and motor ramp.
 use external_air::{Channel, Observation, Sources, Value};
 use link_service::{HostLink, Identity};
-use purifier_core::{
-    Controller, Mode, Settings,
-    freshness::{PM_STALE_MS, TH_STALE_MS},
-};
+use purifier_core::{Controller, Mode, Settings};
 const MB5: purifier_profiles::wire::Product =
     *purifier_profiles::wire::product(purifier_profiles::Model::Mb5.expect_buffered());
 use purifier_runtime::{BufferedInputs, Inputs};
 
 fn setup() -> (BufferedInputs, Controller, HostLink) {
-    let cycle = BufferedInputs::new(0, PM_STALE_MS, TH_STALE_MS);
+    let cycle = BufferedInputs::new(0, MB5.model.product().board);
     let ctl = Controller::for_profile(
         Settings {
             power: true,

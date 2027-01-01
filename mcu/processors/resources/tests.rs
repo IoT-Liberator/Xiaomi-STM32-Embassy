@@ -2,6 +2,45 @@ use super::*;
 use crate::{gd32f30x::GD32F30X_RC, stm32f030::STM32F030C8, stm32f412::STM32F412RE};
 use bus_config::Oscillator;
 
+#[test]
+fn schematic_tokens_preserve_the_controller_number() {
+    assert_eq!(timer_instance("TIM12"), 12);
+    assert_eq!(uart_instance("USART1"), 1);
+    assert_eq!(uart_instance("UART4"), 4);
+    assert_eq!(i2c_instance("I2C2"), 2);
+    assert_eq!(spi_instance("SPI3"), 3);
+}
+
+#[test]
+#[should_panic(expected = "instance from 1 to 99")]
+fn zero_is_not_a_controller_number() {
+    uart_instance("USART0");
+}
+
+#[test]
+#[should_panic(expected = "expected a UART or USART controller")]
+fn a_timer_cannot_replace_the_radio_port() {
+    uart_instance("TIM2");
+}
+
+#[test]
+#[should_panic(expected = "expected an I2C controller")]
+fn spi_cannot_claim_an_i2c_bus_of_the_same_number() {
+    i2c_instance("SPI2");
+}
+
+#[test]
+#[should_panic(expected = "expected an SPI controller")]
+fn uart_cannot_claim_the_display_bus() {
+    spi_instance("UART2");
+}
+
+#[test]
+#[should_panic(expected = "expected a TIM peripheral")]
+fn serial_cannot_provide_a_motor_timer() {
+    timer_instance("USART2");
+}
+
 fn resolver(chip: Processor, frequency: u32) -> ResourceResolver {
     ResourceResolver::new(chip, chip.clocks.resolve(Oscillator::Internal, frequency))
 }

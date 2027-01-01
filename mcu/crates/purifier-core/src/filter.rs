@@ -143,6 +143,12 @@ impl Lifetime {
         }
     }
 
+    /// Full days of capacity before any wear is charged.
+    #[must_use]
+    pub const fn whole_days(self) -> u16 {
+        self.hours / 24
+    }
+
     /// Convert already weighted seconds to the percentage shown to the user.
     /// The two floor conventions count whole hours. The nearest convention
     /// counts whole minutes. Even 65,535 hours times 60 times 100 fits u32.
@@ -245,6 +251,12 @@ impl FilterAccount {
     #[must_use]
     pub const fn max_hours(&self) -> u16 {
         self.lifetime.hours
+    }
+
+    /// Active capacity and rounding, including a restored lifetime setting.
+    #[must_use]
+    pub const fn lifetime(&self) -> Lifetime {
+        self.lifetime
     }
 
     #[allow(clippy::cast_possible_truncation)] // The comparison excludes values above u16.

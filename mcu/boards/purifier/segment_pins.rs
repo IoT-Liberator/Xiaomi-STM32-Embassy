@@ -63,24 +63,6 @@ pub struct ParticleConnection {
     pub control: Option<Pin>,
 }
 
-impl ParticleConnection {
-    /// UART sensor with a control line driven high before UART startup.
-    pub const fn control_high_at_startup(uart: UartPins, control: Pin) -> Self {
-        Self {
-            uart,
-            control: Some(control),
-        }
-    }
-
-    /// UART sensor without a confirmed control line.
-    pub const fn uart_only(uart: UartPins) -> Self {
-        Self {
-            uart,
-            control: None,
-        }
-    }
-}
-
 /// Filter contact with an internal pull-up.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DoorContact {
@@ -112,11 +94,6 @@ impl MotorConnection {
     pub const fn rising_feedback_no_pull(drive: TimerOutput, feedback: Pin) -> Self {
         Self { drive, feedback }
     }
-}
-
-/// Two active-low keys with internal pull-ups, in application order.
-pub const fn active_low_keys_with_pullups(keys: [Pin; 2]) -> [Pin; 2] {
-    keys
 }
 
 /// GPIO electrical configuration of a hardware I²C connection.
@@ -154,33 +131,16 @@ impl StandardI2c {
         scl: Pin,
         sda: Pin,
         devices: &'static [bus_config::I2cDevice],
+        measurement: Option<crate::sensors::Sht4xConversion>,
     ) -> Self {
         Self {
             instance,
             scl,
             sda,
-            pin_mux: stm32f0_wiring::I2cPinMux::alternate(instance, scl, sda),
+            pin_mux: stm32f0_wiring::I2cPinMux::resolve(instance, scl, sda),
             pads: I2cPads::OpenDrainWithInternalPullUps,
             devices,
-            measurement: None,
-        }
-    }
-
-    /// Standard-mode open-drain bus whose observed route needs no AFR writes.
-    pub const fn pulled_up_fixed_pads(
-        instance: u8,
-        scl: Pin,
-        sda: Pin,
-        devices: &'static [bus_config::I2cDevice],
-    ) -> Self {
-        Self {
-            instance,
-            scl,
-            sda,
-            pin_mux: stm32f0_wiring::I2cPinMux::Fixed,
-            pads: I2cPads::OpenDrainWithInternalPullUps,
-            devices,
-            measurement: None,
+            measurement,
         }
     }
 

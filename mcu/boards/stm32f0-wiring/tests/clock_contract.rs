@@ -6,6 +6,27 @@ use stm32f0_wiring::{
 };
 
 #[test]
+fn schematic_routes_preserve_the_selected_gpio_and_fixed_mux() {
+    use stm32f0_wiring::I2cPinMux;
+    for (token, pin) in [
+        ("PA9", Pin::Pa(9)),
+        ("PB10", Pin::Pb(10)),
+        ("PC13", Pin::Pc(13)),
+        ("PF7", Pin::Pf(7)),
+    ] {
+        assert_eq!(Pin::named(token), pin);
+    }
+    assert_eq!(
+        I2cPinMux::resolve(2, Pin::Pf(6), Pin::Pf(7)),
+        I2cPinMux::Fixed
+    );
+    assert_eq!(
+        I2cPinMux::resolve(2, Pin::Pb(10), Pin::Pb(11)),
+        I2cPinMux::Alternate(1)
+    );
+}
+
+#[test]
 fn one_clock_change_derives_each_peripheral_without_moving_time_contracts() {
     const RADIO: UartPins = UartPins {
         instance: 1,

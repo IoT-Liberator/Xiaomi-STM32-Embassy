@@ -11,7 +11,7 @@ use crate::{Appliance, Numeric};
 use Value::{Bool, Int};
 use miio_device::{EXTENSION_SERVICE, EXTENSION_VERSION, PEER_LOST_MS, Service91Identity};
 use miot_session::{Fields, Identity, Properties, ReportPlan, Value, code};
-use purifier_profiles::numeric::{INDEXED_FILTER_DAYS, PropertyLayout, address};
+use purifier_profiles::numeric::{PropertyLayout, address};
 use purifier_profiles::storage::Preference;
 
 const fn display_property(id: (u16, u16)) -> bool {
@@ -100,7 +100,9 @@ impl<B: Projection> Properties for Appliance<Numeric<B>> {
             )),
             address::FILTER_HOURS => Int(self.filter_elapsed(indexed)?),
             address::FILTER_DAYS if indexed => {
-                Int((i32::from(INDEXED_FILTER_DAYS) - self.filter_elapsed(true)?).max(0))
+                // Factory subtracts whole elapsed days from whole rated days.
+                let rated = i32::from(self.io.filter_lifetime().whole_days());
+                Int((rated - self.filter_elapsed(true)?).max(0))
             }
             address::BUZZER => Bool(settings.buzzer),
             address::DISPLAY_ENABLE if !indexed => Bool(self.io.panel.display_enabled),

@@ -143,6 +143,12 @@ impl<const EVERY: u32> Accounting<EVERY> {
         self.account.stored_use()
     }
 
+    /// Active capacity and rounding for projections using different wire units.
+    #[must_use]
+    pub const fn lifetime(&self) -> Lifetime {
+        self.account.lifetime()
+    }
+
     /// Visible filter life.
     #[must_use]
     pub const fn life(&self) -> FilterLife {

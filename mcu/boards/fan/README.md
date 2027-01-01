@@ -1,9 +1,12 @@
 # Smartmi fan boards
 
-The board declarations give the USART1 and I²C2 connections. The [common wiring](lib.rs) supplies the capture timer and the remaining shared observations.
-[Standing Fan 2 and 2S](za3_za4.rs) use the same observed connections under
-separate provisional board names. [Standing Fan 3](za5.rs) has an additional
-display bus and SHT3x probes. The [products](../../products/fan/mod.rs)
+Each `board!` declaration shows the observed UART, I²C, ADC, oscillation,
+timer outputs and capture input. [Standing Fan 2 and 2S](za3_za4.rs)
+share the observed wiring under separate provisional board names.
+[Standing Fan 3](za5.rs) has an additional display bus and SHT3x probes.
+The [shared probe adapter](../stm32f0-wiring/probe.rs) derives UART and I²C
+muxes from the selected pins. The [fan adapter](lib.rs) preserves the
+observed timer muxes for independent checks. The [products](../../products/fan/mod.rs)
 select these maps independently of the radio version. The board library
 supplies no device image or HAL initialization.
 

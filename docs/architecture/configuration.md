@@ -38,7 +38,10 @@ flowchart TD
 
 ## Read the electrical schematic
 
-The board declaration groups each physical bus with its controller, pins,
+Start with the [`board!` declaration](../../mcu/boards/board.rs). A single
+assembly begins with its identity and processor. The `revisions` form groups
+variants that share wiring. Only their differences appear above the common
+connections. A board groups each physical bus with its controller, pins,
 electrical constraints and attachments. It places each selected I²C address,
 SPI chip-select and device control line next to the relevant attachment.
 See [3H](../../mcu/boards/purifier/ac_m6_b01.rs) and
@@ -50,8 +53,10 @@ panel links use GPIO. The [fan](../boards/fan/README.md) and
 [humidifier](../boards/humidifier/ca4.md) declarations record
 observed connections and keep unidentified peers explicit.
 
-The OLED schematic supplies typed board bindings and portable electrical
-connections. The [resource plan](resources.md) distinguishes physical
+The same pin and signal names feed [typed peripheral bindings](../../mcu/boards/purifier/connections.rs),
+[cooperative register bindings](../../mcu/boards/purifier/segment_schematic.rs)
+and [partial hardware descriptions](../../mcu/boards/stm32f0-wiring/probe.rs).
+Each adapter accepts the connections it can implement. The [resource plan](resources.md) distinguishes physical
 ownership, the selected electrical function and the adapter binding. [Drivers](../../mcu/crates/drivers/timing.rs) describe
 device constraints and supported addresses. The attachment selects the
 seven-bit address. The [I²C resolver](../../mcu/crates/bus-config/src/i2c.rs)

@@ -4,6 +4,7 @@ use anyhow::{Context, Result};
 use purifier_profiles::{
     Product,
     boards::{Routing, Schematic, segment_pins::SegmentPins},
+    protocol::{BUFFERED_RADIO_RX_BYTES, BUFFERED_RADIO_TX_BYTES},
     resources::{Buffered, DEFAULT, DISPATCH, EXECUTOR, INPUT, Resources},
     segment_resources::{SegmentResources, WATCHDOG_MS},
 };
@@ -86,7 +87,7 @@ fn describe_buffered(
         }
     };
     println!(
-        "  Motor         {} TIM{}.CH{} {}, active {}, {} slew, initial {} Hz",
+        "  Motor         {} TIM{}.CH{} {}, active {}, {} slew, initially disabled",
         wiring.fan,
         r.motor.timer.timer,
         r.motor.timer.channel,
@@ -97,7 +98,6 @@ fn describe_buffered(
             "high"
         },
         wiring.slew,
-        wiring.initial_hz,
     );
     println!(
         "  Cutoff        TIM{}.TRGO -> TIM{}.ITR{}, IRQ {} P0",
@@ -132,7 +132,12 @@ fn describe_buffered(
         "  Dispatch      {dispatch}, IRQ {} P{DISPATCH}; executor {executor}, IRQ {} P{EXECUTOR}",
         r.dispatch.0, r.executor.0,
     );
-    println!("  Radio buffers {} B per direction", wiring.radio_buffer);
+    println!("  Radio buffers RX {BUFFERED_RADIO_RX_BYTES} B, TX {BUFFERED_RADIO_TX_BYTES} B");
+    if explain {
+        println!(
+            "                Each ring holds a full MIIO line including CR. TX accepts whole writes."
+        );
+    }
     for (index, uart) in wiring.serial.iter().enumerate() {
         let irq = r.serial_irqs[index].context("missing buffered UART interrupt binding")?;
         println!("  Serial IRQ    {} IRQ {} P{INPUT}", uart.controller, irq.0);
@@ -162,6 +167,27 @@ fn describe_buffered(
         );
     }
 
+    for (pad, level) in wiring.initial_levels {
+        println!("  Initial level {pad} {level}");
+    }
+    let order = if wiring.sensor_after_i2c {
+        "after I2C"
+    } else {
+        "before I2C"
+    };
+    let control = product.board.particle_control;
+    println!("  Particles     control {order}, {control:?}");
+    if let Some(ms) = control.recovery_ms() {
+        println!("                recovery low {ms} ms including timestamp compensation");
+    }
+    if wiring.pin("rfid_rst").is_some() {
+        let when = if wiring.reader_before_display {
+            "before display"
+        } else {
+            "after display pins"
+        };
+        println!("  Reader        reset {when}");
+    }
     if let Some((width, height)) = wiring.display_geometry {
         println!("  OLED geometry {width} x {height}");
     }
@@ -189,6 +215,9 @@ fn describe_buffered(
         wiring.key_line,
         wiring.key_pull
     );
+    for (name, pull) in ["secondary", "tertiary"].iter().zip(wiring.auxiliary_pulls) {
+        println!("                {name} active low, pull {pull}");
+    }
     for &(role, pin) in wiring.pins.iter().chain(wiring.reserved_pads) {
         println!("  Pad           {pin:<4} {role}");
     }

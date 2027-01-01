@@ -73,9 +73,9 @@ pub fn init() -> Ports {
     let lid = None;
     let key = Line::new_blocking(p.key, p.key_irq, wiring::KEY_PULL, wiring::KEY_EDGE);
     #[cfg(wired = "key2")]
-    let key2 = embassy_stm32::gpio::Input::new(p.key2, wiring::KEY_PULL);
+    let key2 = embassy_stm32::gpio::Input::new(p.key2, wiring::SECONDARY_PULL);
     #[cfg(wired = "key3")]
-    let key3 = embassy_stm32::gpio::Input::new(p.key3, wiring::KEY_PULL);
+    let key3 = embassy_stm32::gpio::Input::new(p.key3, wiring::TERTIARY_PULL);
 
     let [first_i2c, second_i2c] = wiring::configure_i2c(p.i2c);
     #[cfg(sensor_after_i2c)]
@@ -100,10 +100,11 @@ pub fn init() -> Ports {
     let rfid_rst = reader();
     let oled = wiring::enable_display(prepared_display);
 
-    const HOST: usize = wiring::HOST_BUFFER;
+    use purifier_profiles::protocol::{
+        BUFFERED_RADIO_RX_BYTES as RX, BUFFERED_RADIO_TX_BYTES as TX,
+    };
     const PM_TX: usize = 64;
-    let (mi_tx, mi_rx) =
-        cortex_m::singleton!(: ([u8;HOST],[u8;HOST]) = ([0;HOST],[0;HOST])).unwrap();
+    let (mi_tx, mi_rx) = cortex_m::singleton!(: ([u8;TX],[u8;RX]) = ([0;TX],[0;RX])).unwrap();
     let (pm_tx, pm_rx) =
         cortex_m::singleton!(: ([u8;PM_TX],[u8;128]) = ([0;PM_TX],[0;128])).unwrap();
     let host_config = serial_config(&p.miio);

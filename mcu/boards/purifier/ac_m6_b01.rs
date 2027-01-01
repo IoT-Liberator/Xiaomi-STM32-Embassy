@@ -1,25 +1,28 @@
-// Mi Air Purifier 3H · AC-M6-B01.
-// The 16 MHz crystal is inferred from the original clock setup.
-// `cargo xtask inspect --product mb3` reports the resolved SPI2 rate,
-// divider and limiting constraint for this SSD1327. See the worked example
-// in docs/architecture/clock-tree.md for the panel voltage assumption.
-// Pulse length includes one extra millisecond for timestamp truncation.
-
-pinout! {
+// The SSD1327 rate follows the pad and device limits.
+// See cargo xtask inspect --product mb3 --explain and docs/architecture/clock-tree.md.
+board! {
+    /// Mi Air Purifier 3H assembly and bus topology.
+    pub const AC_M6_B01;
+    key: "ac-m6-b01", id: "AC-M6-B01", revision: Confirmed("REV 3-XR"),
+    processor: stm32f412::STM32F412RE {
+        marking: Confirmed("STM32F412RET6"),
+        oscillator: InferredCrystal(16 MHz), frequency: 56 MHz,
+        rtc: Enabled, reset: POWER_AND_BROWNOUT, retention: StartupSram,
+    }
     motor {
-        drive: PA1 on TIM5 channel 2 ActiveHigh slew VeryHigh start_hz 1000,
+        drive: PA1 on TIM5 channel 2 ActiveHigh slew VeryHigh,
         feedback: PA0 Rising no_pull,
         cutoff: hardware_gate on TIM4,
     }
     spi {
-        SPI2 (sck: PB13, mosi: PB15) pads processors::stm32f412::SPI_VERY_HIGH;
+        SPI2 (sck: PB13, mosi: PB15) pads SPI_VERY_HIGH;
         display SSD1327 { cs: PB12 active_low, dc: PB14 command_low, reset: PC6 active_low, geometry: (128, 96), sequence: Clear, reset_ms: (1, 10) }
         transfer DmaTx
     }
     serial {
-        USART1 (tx: PA9, rx: PA10) radio pads Hal,
-        USART6 (tx: PA11, rx: PA12) particle_sensor pads Hal {
-            control: PA15 initial High AfterI2c,
+        USART1 (tx: PA9, rx: PA10) radio pads Standard,
+        USART6 (tx: PA11, rx: PA12) particle_sensor pads Standard {
+            control: PA15 initial High AfterI2c recovery_only minimum_low_ms 1000,
             // Possible auxiliary connection. Keep the line high.
             auxiliary: PC10 initial High,
         },
@@ -33,26 +36,21 @@ pinout! {
             RFID at 0x28 { reset: PB8 initial High probe Clrc663 BeforeDisplay },
         ],
         I2C3 (scl: PA8, sda: PC9) standard slew Medium internal_pullups true [
-            TOUCH at 0x10 { interrupt: PC7 },
+            TOUCH at 0x10 { interrupt: PC7 rising no_pull },
         ],
     }
     interlocks {
         door: PB4 open High pull None,
     }
     buttons {
-        primary: DedicatedRising pull None,
-        rear: PC12 active_low no_pull,
+        rear: PC12 ActiveLow pull None,
     }
     indicators initial Off {
-        TIM13 (carrier_hz: 10_000, resolution: Prefer(700), duty: Reload) [
-            green: PA6 => 1, lamp 0;
-        ]
-        TIM14 (carrier_hz: 10_000, resolution: Prefer(700), duty: Reload) [
-            orange: PA7 => 1, lamp 1;
-        ]
-        TIM3 (carrier_hz: 10_000, resolution: Prefer(700), duty: Reload) [
-            red: PB0 => 3, lamp 2;
-        ]
+        (carrier_hz: 10_000, resolution: Prefer(700), duty: Reload) {
+            TIM13 { green: PA6 channel 1, }
+            TIM14 { orange: PA7 channel 1, }
+            TIM3 { red: PB0 channel 3, }
+        }
     }
     buzzer {
         output: PC8 on TIM8 channel 3 Gate initial Silent,
@@ -66,40 +64,5 @@ pinout! {
     execution {
         timebase: TIM2,
         software_vectors: { dispatch: SDIO, executor: SPI4 },
-        radio_buffer_bytes: 1024,
     }
-}
-
-board_catalogue! {
-    use super::*;
-    // SPI2 takes APB1 from mcu/crates/bus-config/src/clock.rs. SpiPort::resolve
-    // in spi.rs divides it to satisfy both the SSD1327 limits in crates/drivers/timing.rs
-    // and the pad limit in processors/stm32f412/mod.rs. The HAL applies the result
-    // in purifier-boards/src/board/pinout.rs (display_config).
-    use processors::stm32f412::STM32F412RE as CHIP;
-
-    const SYSTEM_CLOCK_HZ: u32 = 56 * MEGAHERTZ;
-    /// Mi Air Purifier 3H assembly and bus topology.
-    pub const AC_M6_B01: Board = Board {
-        key: "ac-m6-b01",
-        id: "AC-M6-B01",
-        revision: Evidence::Confirmed("REV 3-XR"),
-        marking: Evidence::Confirmed("STM32F412RET6"),
-        routing: Routing::Hal(crate::Hardware::AcM6B01, &routes::SCHEMATIC),
-        contacts: routes::CONTACTS,
-        buzzer: routes::BUZZER,
-        stages: routes::STAGES,
-        indicators: routes::INDICATORS,
-        motor_timer: routes::MOTOR_TIMER,
-        processor: &CHIP,
-        clocks: CHIP
-            .clocks
-            .resolve(Oscillator::Crystal(16 * MEGAHERTZ), SYSTEM_CLOCK_HZ)
-            .with_rtc(),
-        buses: routes::BUSES,
-        reservations: Reservations::NONE.with_retention(crate::memory::Retention::StartupSram),
-        reset: ResetCircuit::POWER_AND_BROWNOUT,
-
-        particle_control: ParticleControl::RecoveryOnly { low_ms: 1001 },
-    };
 }

@@ -220,3 +220,49 @@ impl Appliance {
         effect
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use link_service::{fault, fault_mask};
+    use purifier_profiles::{
+        Board, Model,
+        boards::AC_M6_B01,
+        devices::{EEPROM, RFID},
+    };
+    use purifier_runtime::BufferedInputs;
+
+    #[test]
+    fn a_silent_climate_sensor_faults_at_five_seconds_only_when_fitted() {
+        const NO_CLIMATE: Board = {
+            let mut board = AC_M6_B01;
+            board.buses.i2c = const {
+                &[
+                    {
+                        let mut bus = AC_M6_B01.buses.i2c[0];
+                        bus.devices = &[EEPROM, RFID];
+                        bus
+                    },
+                    AC_M6_B01.buses.i2c[1],
+                ]
+            };
+            board
+        };
+        for (board, fitted) in [(&AC_M6_B01, true), (&NO_CLIMATE, false)] {
+            assert_eq!(board.climate_sensor().is_some(), fitted);
+            let mut app = Appliance::new(Model::Mb3.expect_buffered(), Default::default(), 0);
+            app.io.buffered = BufferedInputs::new(0, board);
+            for now in [4999, 5000, 5001] {
+                let snapshot = app.control(now, 0, Default::default()).snapshot;
+                let expected = fitted && now >= 5000;
+                assert_eq!(snapshot.temp.zip(snapshot.rh), None);
+                assert_eq!(
+                    fault_mask(&snapshot) & fault::TH_SENSOR != 0,
+                    expected,
+                    "fitted={fitted}, age={now}"
+                );
+                assert_eq!(snapshot.th_fault, expected);
+            }
+        }
+    }
+}

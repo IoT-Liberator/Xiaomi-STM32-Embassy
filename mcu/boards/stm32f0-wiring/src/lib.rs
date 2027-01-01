@@ -6,6 +6,7 @@
 
 use bus_config::Oscillator;
 pub use bus_config::{Clocks, Uart as UartTiming, Watchdog};
+pub use processors::resources::{i2c_instance, timer_instance, uart_instance};
 
 /// Bytes owned by the circular DMA receiver on the radio UART.
 pub const RADIO_DMA_BYTES: u32 = 32;
@@ -27,6 +28,17 @@ pub enum Pin {
 }
 
 impl Pin {
+    /// Decode the same schematic pin tokens as the typed HAL bindings.
+    pub const fn named(name: &str) -> Self {
+        match processors::resources::gpio(name) {
+            (0, n) => Self::Pa(n),
+            (1, n) => Self::Pb(n),
+            (2, n) => Self::Pc(n),
+            (5, n) => Self::Pf(n),
+            _ => panic!("unsupported STM32F0 GPIO port"),
+        }
+    }
+
     /// GPIO port index and pad used by both the resolver and register adapter.
     pub const fn port_pad(self) -> (u8, u8) {
         match self {
@@ -157,6 +169,19 @@ pub enum I2cPinMux {
 }
 
 impl I2cPinMux {
+    /// Select the physical route, including the fixed I²C2 pads without AFR.
+    pub const fn resolve(instance: u8, scl: Pin, sda: Pin) -> Self {
+        if Self::fixed(instance, scl, sda) {
+            Self::Fixed
+        } else {
+            Self::alternate(instance, scl, sda)
+        }
+    }
+
+    const fn fixed(instance: u8, scl: Pin, sda: Pin) -> bool {
+        matches!((instance, scl, sda), (2, Pin::Pf(6), Pin::Pf(7)))
+    }
+
     /// Programmable route for these pads on the selected I²C controller.
     pub const fn alternate(instance: u8, scl: Pin, sda: Pin) -> Self {
         let Some(af) = i2c_alternate(instance, scl, sda) else {
@@ -177,10 +202,9 @@ const fn i2c_alternate(instance: u8, scl: Pin, sda: Pin) -> Option<u8> {
 }
 
 const fn check_i2c_pins(instance: u8, scl: Pin, sda: Pin, pin_mux: I2cPinMux) {
-    use Pin::Pf;
     match pin_mux {
         I2cPinMux::Fixed => assert!(
-            matches!((instance, scl, sda), (2, Pf(6), Pf(7))),
+            I2cPinMux::fixed(instance, scl, sda),
             "fixed STM32F030 route requires I2C2 on PF6/PF7"
         ),
         I2cPinMux::Alternate(af) => assert!(

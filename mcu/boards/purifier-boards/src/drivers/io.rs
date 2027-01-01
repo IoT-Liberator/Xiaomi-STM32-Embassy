@@ -98,7 +98,7 @@ pub(crate) fn pin<P: hal::gpio::Pin>(
 #[allow(dead_code)]
 pub(crate) enum SerialPads {
     #[cfg(stm32f4)]
-    Hal,
+    Standard,
     #[cfg(stm32f4)]
     VeryHighBoth,
     #[cfg(not(stm32f4))]

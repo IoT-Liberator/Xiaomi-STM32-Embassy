@@ -1,6 +1,6 @@
 # Xiaomi 3C pin map (mb4a)
 
-[3C product](../../products/purifier/mb4a.md) · [Board declaration](../../../mcu/boards/purifier/mb4a_board.rs) · [Processor profiles](../../processors/README.md)
+[3C product](../../products/purifier/mb4a.md) · [Board declaration](../../../mcu/boards/purifier/three_c.rs) · [Processor profiles](../../processors/README.md)
 
 [Documentation](../../README.md) · [3C mb4](mb4-board.md) · [4 Lite rmb1](rmb1-board.md)
 
@@ -21,8 +21,7 @@ See the [clock tree](../../architecture/clock-tree.md#stm32f030).
 
 The [shared schematic](../../../mcu/boards/purifier/three_c.rs) declares routes for
 the radio, particles, fan, filter contact, panel, buzzer, EEPROM and auxiliary
-outputs. The [mb4a declaration](../../../mcu/boards/purifier/mb4a_board.rs)
-selects its key order. Key gestures differ from mb4.
+outputs. The `MB4A_BOARD` revision selects PB13 as its primary key. Key gestures differ from mb4.
 
 | Function | Pin | Observed behaviour |
 | --- | --- | --- |

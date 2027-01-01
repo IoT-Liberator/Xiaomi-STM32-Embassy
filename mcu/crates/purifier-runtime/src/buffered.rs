@@ -5,11 +5,11 @@
 use crate::Inputs;
 use crate::fresh_readings::{Readings, Sensors};
 use crate::{Cycle, Demand};
-use core::num::NonZeroU32;
 use drv_pms::CoarseIndex;
 use external_air::Channel;
 use link_service::HostLink;
 use purifier_core::demand_ramp::CurveOutput;
+use purifier_core::freshness::PM_STALE_MS;
 use purifier_core::profile::{AirSample, Rpm};
 use purifier_core::{Controller, CurveSet, Fresh, Instant, indicator};
 
@@ -66,12 +66,12 @@ pub struct Effects {
 }
 
 impl BufferedInputs {
-    /// Both particulate channels use the particulate sensor's expiry interval.
+    /// Start tracking silence only for the sensors fitted to this board.
     #[must_use]
-    pub fn new(now_ms: u64, pm_stale_ms: NonZeroU32, th_stale_ms: NonZeroU32) -> Self {
+    pub fn new(now_ms: u64, board: &purifier_profiles::Board) -> Self {
         Self {
-            sensors: Sensors::new(pm_stale_ms, th_stale_ms),
-            coarse: Fresh::new(pm_stale_ms),
+            sensors: Sensors::new(board.climate_sensor().is_some()),
+            coarse: Fresh::new(PM_STALE_MS),
             cycle: Cycle::new(now_ms),
             motor_override: None,
             led_bands: indicator::Bands::new(indicator::LED_THRESHOLDS),

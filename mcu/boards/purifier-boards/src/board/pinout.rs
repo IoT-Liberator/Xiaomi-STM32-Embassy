@@ -6,7 +6,8 @@
 include!(concat!(env!("OUT_DIR"), "/bindings.rs"));
 pub(crate) use bind_schematic;
 include!("../../../purifier/schematic.rs");
-pub(crate) use pinout;
+include!("../../../board.rs");
+pub(crate) use {board, connect};
 
 // Early faults can precede timer initialization. Only touch a clocked timer.
 macro_rules! enabled {
@@ -72,13 +73,6 @@ const _: () = {
     assert!(display_bus_matches("SPI2", 2));
     assert!(!display_bus_matches("SPI1", 2));
 };
-
-// The catalogue instantiates Board from these items. This view only owns
-// the typed peripherals declared by the same schematic.
-macro_rules! board_catalogue {
-    ($($item:item)*) => {};
-}
-pub(crate) use board_catalogue;
 
 // Claim SPI and DMA only if a display is electrically attached. The two
 // setup phases preserve reset and reader ordering on current assemblies.
@@ -199,10 +193,11 @@ macro_rules! bind_board {
      display: [$($dma:ident, $dma_irq:ident)?];
      gate: $trigger:ident;
      priorities: $input_irq:ident, $dispatch_irq:ident, $executor_irq:ident;
-     motor: $timer:ident, $pwm:ident, $channel:tt, $polarity:ident, $edge:ident, $fan_slew:ident, $start_hz:literal,
+     identity $identity:tt
+     motor: $timer:ident, $pwm:ident, $channel:tt, $polarity:ident, $edge:ident, $fan_slew:ident,
      $(
          spi {
-             $spi:ident (sck: $sck:ident, mosi: $mosi:ident) pads $pads:path;
+             $spi:ident (sck: $sck:ident, mosi: $mosi:ident) pads $pads:ident;
              display $panel:ident { cs: $cs:ident active_low, dc: $dc:ident command_low, reset: $display_reset:ident active_low, geometry: ($width:literal, $height:literal), sequence: $sequence:ident, reset_ms: ($reset_low:literal, $settle:literal) } $(pulls { cs: $pull_cs:ident, sck: $pull_sck:ident })?
              transfer DmaTx
          }
@@ -211,7 +206,7 @@ macro_rules! bind_board {
          $(@reserved $diag:ident (tx: $dtx:ident, rx: $drx:ident) diagnostic $idle:ident,)?
          $uart:ident (tx: $radio_tx:ident, rx: $radio_rx:ident) radio pads $radio_pads:ident,
          $pm:ident (tx: $pm_tx:ident, rx: $pm_rx:ident) particle_sensor pads $pm_pads:ident {
-             control: $sensor:ident initial $sensor_start:ident $sensor_order:ident,
+             control: $sensor:ident initial $sensor_start:ident $sensor_order:ident $operation:ident $(minimum_low_ms $minimum:literal)?,
              $(auxiliary: $sensor_aux:ident initial $aux_start:ident,)?
          },
          $($gestures:ident (tx: $gestures_tx:ident, rx: $gestures_rx:ident) $gesture_device:ident pads $gesture_pads:ident,)?
@@ -220,21 +215,21 @@ macro_rules! bind_board {
          $($controller:ident (scl: $scl:ident, sda: $sda:ident) $mode:ident slew $slew:ident internal_pullups $pullups:literal [
              $($device:ident at $address:literal $({
                  $(reset: $rfid_reset:ident initial $rfid_start:ident probe $rfid_probe:ident $reset_order:ident)?
-                 $(interrupt: $touch_key:ident)?
+                 $(interrupt: $touch_key:ident $sense:ident no_pull)?
                  $(conversion: $conversion:ident)?
              })?),+ $(,)?
          ]),+ $(,)?
      }
      indicators {
-         $($led_timer:ident (carrier_hz: $led_rate:literal, resolution: $led_resolution:ident($led_steps:literal), duty: $led_duty:ident)
-             [$($led_role:ident : $led_pad:ident => $led_channel:literal, $led_state:ident $($led_lamp:literal)?;)+]
-         )+
-     }
-     buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal, $circuit:ident,
+            $((carrier_hz: $led_rate:literal, resolution: $led_resolution:ident($led_steps:literal), duty: $led_duty:ident) {
+                $($led_timer:ident { $($led_role:ident : $led_pad:ident channel $led_channel:literal,)+ })+
+            })+
+        }
+        buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal, $circuit:ident,
         levels: $door_level:ident $(, $lid_level:ident)?; pull $pull:ident, rail [$($rail_level:ident)?],
-        key_line: $key_line:ident, pull $key_pull:ident,
+        key_line: [$($key_line:ident, $key_pull:ident, $secondpull:ident $(, $thirdpull:ident)?)?],
         deadline: $deadline:ident, timebase: $timebase:ident,
-        motor_executor: $executor:ident, motor_tick: $tick:ident, buffer: $buf:literal,
+        motor_executor: $executor:ident, motor_tick: $tick:ident,
         controlled { $($role:ident: $pad:ident => $signal:ident,)* }
         reserved {
             debug: [$($debug:ident),*],
@@ -252,10 +247,12 @@ macro_rules! bind_board {
         pub use crate::resources::keys::Scanned as KeyInputs;
 
         pub(crate) const CONTACT_PULL: embassy_stm32::gpio::Pull = embassy_stm32::gpio::Pull::$pull;
-        pub(crate) const KEY_PULL: embassy_stm32::gpio::Pull = embassy_stm32::gpio::Pull::$key_pull;
+        pub(crate) const KEY_PULL: embassy_stm32::gpio::Pull = match &[$(embassy_stm32::gpio::Pull::$key_pull)?] as &[embassy_stm32::gpio::Pull] {
+            [pull] => *pull, _ => embassy_stm32::gpio::Pull::None,
+        };
+        $(pub(crate) const SECONDARY_PULL: embassy_stm32::gpio::Pull = embassy_stm32::gpio::Pull::$secondpull;
+          $(pub(crate) const TERTIARY_PULL: embassy_stm32::gpio::Pull = embassy_stm32::gpio::Pull::$thirdpull;)?)?
         $(pub(crate) const RAIL_START: embassy_stm32::gpio::Level = embassy_stm32::gpio::Level::$rail_level;)?
-        pub(crate) const HOST_BUFFER: usize = $buf;
-        pub(crate) const FAN_START_HZ: u32 = $start_hz;
         pub(crate) const FAN_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::$fan_slew;
         pub(crate) const FAN_ACTIVE_LOW: bool = super::ACTIVE_TARGET.product().board.schematic().unwrap().motor_active_low;
         pub(crate) const FEEDBACK: purifier_profiles::motor::Edge = super::ACTIVE_TARGET.product().board.schematic().unwrap().feedback;
@@ -271,7 +268,7 @@ macro_rules! bind_board {
                 #[cfg(not(fixed_buzzer_gate))] stringify!($tone_pin),
                 $(stringify!($pad),)* $(stringify!($handoff),)? $(stringify!($held),)* $(stringify!($pulled),)?
             ])];
-        pub(crate) const KEY_LINE: crate::KeyLine = crate::KeyLine::$key_line;
+        pub(crate) const KEY_LINE: crate::KeyLine = super::ACTIVE_TARGET.product().board.schematic().unwrap().key_line;
         pub(crate) const KEY_EDGE: embassy_stm32::exti::TriggerEdge = if KEY_LINE.asserted(true) {
             embassy_stm32::exti::TriggerEdge::Rising
         } else {
@@ -389,7 +386,7 @@ macro_rules! bind_board {
         }
 
         crate::drivers::lights::bind_indicators! {
-            $($led_timer [$($led_role : $led_pad => $led_channel, $led_state $($led_lamp)?;)+])+
+            $($($led_timer [$($led_role : $led_pad => $led_channel;)+])+)+
         }
 
         pub(crate) struct Pins {
@@ -474,7 +471,7 @@ macro_rules! bind_board {
                 let (diagnostic_tx, diagnostic_rx) = super::idle::$idle::<peripherals::$diag, _>(p.$dtx, p.$drx);
             )?
             Pins {
-                indicators: ($(( p.$led_timer, $(p.$led_pad,)+ ),)+),
+                indicators: ($($(( p.$led_timer, $(p.$led_pad,)+ ),)+)+),
                 #[cfg(fixed_buzzer_gate)]
                 buzzer_timer: p.$tone_timer,
                 #[cfg(fixed_buzzer_gate)]

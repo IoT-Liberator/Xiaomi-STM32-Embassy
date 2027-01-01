@@ -297,3 +297,94 @@ fn direct_period_width_depends_on_both_the_processor_and_the_wired_timer() {
     };
     assert!(other_processor.supports_direct_32bit_period());
 }
+
+#[test]
+fn the_sensor_control_pad_owns_its_minimum_pulse_and_startup_order() {
+    for (board, recovery_ms, after_i2c) in [
+        (AC_M6_B01, Some(1001), true),
+        (MEB1_BOARD, None, false),
+        (MB5_BOARD, Some(1101), false),
+        (AC_M15_SC_B01, Some(1101), false),
+        (ZA1_BOARD, None, false),
+    ] {
+        let routes = board.schematic().unwrap();
+        assert_eq!(routes.sensor_after_i2c, after_i2c, "{}", board.key);
+        assert_eq!(
+            board.particle_control.recovery_ms(),
+            recovery_ms,
+            "{}",
+            board.key
+        );
+    }
+    for board in [MB4_BOARD, MB4A_BOARD, RMB1_BOARD] {
+        assert_eq!(board.particle_control, ParticleControl::Fixed);
+        assert_eq!(board.particle_control.recovery_ms(), None);
+    }
+}
+
+#[test]
+fn the_primary_interrupt_and_gpio_resistors_follow_the_fitted_inputs() {
+    for (board, pin, line, pull, other) in [
+        (AC_M6_B01, "PC7", KeyLine::DedicatedRising, "None", &[][..]),
+        (MEB1_BOARD, "PA10", KeyLine::SharedFalling, "None", &[]),
+        (MB5_BOARD, "PB10", KeyLine::ActiveLow, "Up", &["Up", "Up"]),
+        (
+            AC_M15_SC_B01,
+            "PB7",
+            KeyLine::ActiveLow,
+            "Up",
+            &["Up", "Up"],
+        ),
+        (ZA1_BOARD, "PC7", KeyLine::ActiveHigh, "None", &["None"]),
+    ] {
+        let wiring = board.schematic().unwrap();
+        assert_eq!(wiring.pin("key"), Some(pin), "{}", board.key);
+        assert_eq!(wiring.key_line, line);
+        assert_eq!(wiring.key_pull, pull);
+        assert_eq!(wiring.auxiliary_pulls, other);
+    }
+}
+
+#[test]
+fn fitted_indicator_roles_preserve_the_brightness_and_disabled_channels() {
+    extern crate std;
+    fn lamps(board: Board) -> std::vec::Vec<(&'static str, Option<usize>)> {
+        board
+            .indicators
+            .iter()
+            .flat_map(|bank| bank.outputs)
+            .map(|output| (output.pin, output.lamp))
+            .collect()
+    }
+    assert_eq!(
+        lamps(AC_M6_B01),
+        [("PA6", Some(0)), ("PA7", Some(1)), ("PB0", Some(2))]
+    );
+    assert_eq!(
+        lamps(MEB1_BOARD),
+        [
+            ("PA9", Some(0)),
+            ("PC7", Some(1)),
+            ("PC8", Some(2)),
+            ("PA15", Some(3)),
+            ("PB10", Some(4))
+        ]
+    );
+    assert_eq!(
+        lamps(MB5_BOARD),
+        [("PA6", Some(0)), ("PA7", None), ("PB0", Some(1))]
+    );
+    assert_eq!(
+        lamps(AC_M15_SC_B01),
+        [("PA9", None), ("PA10", Some(0)), ("PA11", Some(1))]
+    );
+    assert_eq!(
+        lamps(ZA1_BOARD),
+        [
+            ("PA6", Some(0)),
+            ("PA7", Some(1)),
+            ("PB0", Some(2)),
+            ("PB1", Some(3))
+        ]
+    );
+}

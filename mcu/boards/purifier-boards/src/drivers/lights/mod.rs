@@ -55,29 +55,8 @@ macro_rules! enable_main_output {
 }
 pub(crate) use enable_main_output;
 
-macro_rules! configure_channel {
-    ($timer:expr, $channel:expr, inactive) => {
-        $timer.ccer().modify(|w| w.set_cce($channel, false));
-    };
-    ($timer:expr, $channel:expr, lamp $lamp:literal) => {
-        $timer.ccr($channel).write(|w| w.put(0));
-        crate::drivers::lights::channel!($timer, $channel, modify);
-    };
-}
-pub(crate) use configure_channel;
-
-macro_rules! apply_channel {
-    ($timer:expr, $channel:expr, $full:expr, $lamps:expr, inactive) => {};
-    ($timer:expr, $channel:expr, $full:expr, $lamps:expr, lamp $lamp:literal) => {
-        $timer.ccr($channel).write(|w| {
-            w.put($full * u32::from($lamps[$lamp].min(100)) / 100);
-        });
-    };
-}
-pub(crate) use apply_channel;
-
 macro_rules! bind_indicators {
-    ($($timer:ident [$($role:ident : $pin:ident => $channel:literal, $state:ident $($lamp:literal)?;)+])+) => {
+    ($($timer:ident [$($role:ident : $pin:ident => $channel:literal;)+])+) => {
         pub(crate) type IndicatorPins = ($(
             (Peri<'static, peripherals::$timer>, $(Peri<'static, peripherals::$pin>,)+),
         )+);
@@ -88,13 +67,13 @@ macro_rules! bind_indicators {
         pub(crate) fn configure_indicators(pins: IndicatorPins) -> IndicatorPads {
             use crate::drivers::lights;
             use crate::drivers::lights::Word;
-            use purifier_profiles::boards::indicators::instance;
+            use processors::resources::timer_instance;
             use embassy_stm32::rcc;
             #[allow(non_snake_case)]
             let ($(($timer, $($role,)+),)+) = pins;
             ($({
                 const BANK: purifier_profiles::boards::indicators::Timer = crate::board::RESOURCES
-                    .indicators.timer(instance(stringify!($timer))).expect("resolved indicator PWM bank");
+                    .indicators.timer(timer_instance(stringify!($timer))).expect("resolved indicator PWM bank");
                 critical_section::with(rcc::enable_with_cs::<peripherals::$timer>);
                 let _owned_timer = $timer;
                 let timer = pac::$timer;
@@ -102,7 +81,14 @@ macro_rules! bind_indicators {
                 timer.dier().write(|_| {});
                 timer.psc().write_value(BANK.period.prescaler);
                 timer.arr().write(|w| w.put(BANK.period.steps - 1));
-                $(lights::configure_channel!(timer, $channel - 1, $state $($lamp)?);)+
+                $(
+                    if const { purifier_profiles::boards::indicators::lamp(stringify!($role)).is_some() } {
+                        timer.ccr($channel - 1).write(|w| w.put(0));
+                        lights::channel!(timer, $channel - 1, modify);
+                    } else {
+                        timer.ccer().modify(|w| w.set_cce($channel - 1, false));
+                    }
+                )+
                 lights::enable_main_output!($timer, timer);
                 timer.egr().write(|w| w.set_ug(true));
                 timer.cr1().modify(|w| w.set_cen(true));
@@ -112,14 +98,19 @@ macro_rules! bind_indicators {
         }
 
         pub(crate) fn apply_indicators(lamps: [u8; purifier_profiles::boards::indicators::LAMPS]) {
-            use crate::drivers::lights;
             use crate::drivers::lights::Word;
-            use purifier_profiles::boards::indicators::instance;
+            use processors::resources::timer_instance;
             $({
                 const BANK: purifier_profiles::boards::indicators::Timer = crate::board::RESOURCES
-                    .indicators.timer(instance(stringify!($timer))).expect("resolved indicator PWM bank");
+                    .indicators.timer(timer_instance(stringify!($timer))).expect("resolved indicator PWM bank");
                 const FULL: u32 = BANK.duty.full_scale(BANK.period.steps);
-                $(lights::apply_channel!(pac::$timer, $channel - 1, FULL, lamps, $state $($lamp)?);)+
+                $(
+                    if let Some(slot) = const { purifier_profiles::boards::indicators::lamp(stringify!($role)) } {
+                        pac::$timer.ccr($channel - 1).write(|w| {
+                            w.put(FULL * u32::from(lamps[slot].min(100)) / 100);
+                        });
+                    }
+                )+
             })+
         }
     };

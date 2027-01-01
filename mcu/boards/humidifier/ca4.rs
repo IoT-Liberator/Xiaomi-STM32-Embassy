@@ -1,60 +1,33 @@
-//! Evaporative Humidifier 2. Signals are MCU-relative.
-use super::{Board, DisplayPins, I2cBus, Pin, UartPins};
-use stm32f0_wiring::{
-    I2cRole::{Eeprom, HdcProbe, Sht3xProbe, Unidentified},
-    internal_clock,
-};
-
-/// Provisional board map. The actuator drive, interlocks and display controller
-/// remain unqualified.
-pub const CA4_BOARD: Board = Board {
-    id: "provisional-ca4",
-    processor: "STM32F0-compatible Cortex-M0 (inferred)",
-    clocks: internal_clock(48_000_000),
-    // Radio, 8N1.
-    radio_uart: UartPins {
-        instance: 1,
-        tx: Pin::Pa(9),
-        rx: Pin::Pa(10),
-        alternate_function: 1,
-        baud: 115_200,
+//! Evaporative Humidifier 2. Sensor addresses describe observed transactions.
+board! {
+    /// Smartmi Evaporative Humidifier 2. Actuator loads and interlocks unqualified.
+    pub const CA4_BOARD;
+    id: "provisional-ca4", revision: Unknown,
+    processor: Inferred(STM32F0) {
+        marking: Unknown, oscillator: Internal, frequency: 48 MHz,
     }
-    .checked(),
-    // 8N1 with RX DMA. Attached peer unknown.
-    auxiliary_uart: UartPins {
-        instance: 2,
-        tx: Pin::Pa(2),
-        rx: Pin::Pa(3),
-        alternate_function: 1,
-        baud: 9_600,
+    serial {
+        USART1 (tx: PA9, rx: PA10) radio pads Unknown,
+        USART2 (tx: PA2, rx: PA3) unidentified pads Unknown baud 9_600 transfer DmaRx,
     }
-    .checked(),
-    // Software I²C. Pull-ups and limits unknown.
-    climate_and_eeprom: I2cBus {
-        scl: Pin::Pb(10),
-        sda: Pin::Pb(11),
-        peripheral: None,
-        targets: &[Eeprom.at(0x50), HdcProbe.at(0x40), Sht3xProbe.at(0x44)],
+    i2c {
+        gpio (scl: PB10, sda: PB11) unknown [
+            EEPROM at 0x50,
+            HDC_PROBE at 0x40,
+            SHT3X_PROBE at 0x44,
+        ],
+        gpio (scl: PB8, sda: PB9) unknown [ UNIDENTIFIED at 0x10 ],
     }
-    .checked(),
-    // Software I²C. Pull-ups and limits unknown.
-    auxiliary_i2c: I2cBus {
-        scl: Pin::Pb(8),
-        sda: Pin::Pb(9),
-        peripheral: None,
-        targets: &[Unidentified.at(0x10)],
+    panel {
+        gpio lsb_first { clock: PA0, data: PA1, strobe: PC14 unknown }
     }
-    .checked(),
-    // EXTI is configured on this path. Its connection to 0x10 is unconfirmed.
-    auxiliary_interrupt: Pin::Pc(13),
-    // Separate LSB-first serial link. Controller and electrical limits unknown.
-    display: DisplayPins {
-        clock: Pin::Pa(0),
-        data: Pin::Pa(1),
-        strobe: Pin::Pc(14),
-    },
-    sequenced_outputs: [Pin::Pb(12), Pin::Pb(13), Pin::Pb(14), Pin::Pb(15)],
-    toggled_output: Pin::Pa(8),
-    pulse_input: Pin::Pa(11),
-    audible_pwm: Pin::Pb(5),
-};
+    inputs {
+        auxiliary_interrupt: PC13 association_unknown,
+        counted_pulses: PA11,
+    }
+    outputs {
+        sequenced: [PB12, PB13, PB14, PB15],
+        toggled: PA8,
+        audible_pwm: PB5,
+    }
+}

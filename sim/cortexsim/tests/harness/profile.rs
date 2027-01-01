@@ -293,6 +293,26 @@ pub mod hz {
     pub const MANUAL: [u32; 3] = [192, 400, 475];
 }
 
+/// PSC, ARR and the active channel's CCR for the minimum speed in clean air.
+/// Offsets are relative to the motor timer. Include the alternate timer clock trials.
+pub fn minimum_drive(id: &str) -> [(u32, u32); 3] {
+    const CCR2: u32 = 0x38;
+    const CCR3: u32 = 0x3c;
+    let (prescaler, reload, compare) = match id {
+        "mb3" => {
+            let kernel = firmware_scenarios::clock_trial::selected().mhz * 1_000_000;
+            let ticks = (kernel + hz::LOWEST / 2) / hz::LOWEST;
+            (0, ticks - 1, (CCR2, ticks / 2))
+        }
+        "meb1" => (71, 8509, (CCR2, 4255)),
+        "mb5" => (71, 8927, (CCR2, 4463)),
+        "vb4" => (576, 1023, (CCR3, 511)),
+        "za1" => (960, 1189, (CCR2, 594)),
+        _ => panic!("missing minimum motor speed fixture for {id}"),
+    };
+    [(0x28, prescaler), (0x2c, reload), compare]
+}
+
 /// The page with the loader's mark and the first word of the application.
 pub fn page_mark(id: &str) -> (u32, u32) {
     match id {

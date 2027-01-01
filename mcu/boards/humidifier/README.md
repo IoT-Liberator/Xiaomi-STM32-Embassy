@@ -4,7 +4,11 @@ See the [Smartmi board comparison](../../../docs/boards/humidifier/ca4.md)
 for the pin map, revision differences and scenario evidence.
 
 The [provisional board map](ca4.rs) records observations from
-the CA4 0017 application. The [product](../../products/humidifier/ca4/mod.rs)
+the CA4 0017 application in one `board!` declaration.
+The [shared probe adapter](../stm32f0-wiring/probe.rs) derives USART
+muxes from the pins and identifies the EEPROM bus by its transactions.
+The [humidifier adapter](lib.rs) binds the observed GPIO groups.
+The [product](../../products/humidifier/ca4/mod.rs)
 owns the radio identity and operating limits.
 The image starts at 0x08002000, configures SYSCLK nominally at 48 MHz and
 sets up a Cortex-M0 peripheral layout consistent with STM32F0. The bootloader

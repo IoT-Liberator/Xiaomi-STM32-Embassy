@@ -51,8 +51,8 @@ shows where the original firmware starts in the private startup test.
 | [4 · `mb5`](products/purifier/mb5.md) | [provisional mb5](boards/purifier/mb5-board.md) | [Product](../mcu/products/purifier/mb5/mod.rs) · [Board](../mcu/boards/purifier/mb5_board.rs) | Application at `0x08008000` |
 | [4 Pro · `vb4`](products/purifier/vb4.md) | [AC-M15-SC_B01 · revision 1.5](boards/purifier/ac-m15-sc-b01.md) | [Product](../mcu/products/purifier/vb4/mod.rs) · [Board](../mcu/boards/purifier/ac_m15_sc_b01.rs) | Application at `0x08008000` |
 | [Smartmi · `za1`](products/purifier/za1.md) | [provisional za1](boards/purifier/za1-board.md) | [Product](../mcu/products/purifier/za1/mod.rs) · [Board](../mcu/boards/purifier/za1_board.rs) | Application at `0x08002000` |
-| [3C · `mb4`](products/purifier/mb4.md) | [provisional mb4](boards/purifier/mb4-board.md) | [Product](../mcu/products/purifier/mb4/mod.rs) · [Board](../mcu/boards/purifier/mb4_board.rs) | Application at `0x08002000` |
-| [3C · `mb4a`](products/purifier/mb4a.md) | [provisional mb4a](boards/purifier/mb4a-board.md) | [Product](../mcu/products/purifier/mb4a/mod.rs) · [Board](../mcu/boards/purifier/mb4a_board.rs) | Application at `0x08002000` |
+| [3C · `mb4`](products/purifier/mb4.md) | [provisional mb4](boards/purifier/mb4-board.md) | [Product](../mcu/products/purifier/mb4/mod.rs) · [Board](../mcu/boards/purifier/three_c.rs) | Application at `0x08002000` |
+| [3C · `mb4a`](products/purifier/mb4a.md) | [provisional mb4a](boards/purifier/mb4a-board.md) | [Product](../mcu/products/purifier/mb4a/mod.rs) · [Board](../mcu/boards/purifier/three_c.rs) | Application at `0x08002000` |
 | [4 Lite · `rmb1`](products/purifier/rmb1.md) | [provisional rmb1](boards/purifier/rmb1-board.md) | [Product](../mcu/products/purifier/rmb1/mod.rs) · [Board](../mcu/boards/purifier/rmb1_board.rs) | Application at `0x08002000` |
 
 Both 3C revisions and 4 Lite boot from the packed application vectors in

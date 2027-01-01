@@ -78,8 +78,12 @@ const INDEXED: Bindings = &[
     (address::UNITS, ModelSpecific(ModelProperty::Units)),
 ];
 
-/// Maximum reported days of filter life on the indexed numeric wire.
-pub const INDEXED_FILTER_DAYS: u16 = 291;
+/// Factory GETs and reports use whole °C and percent RH. In particular,
+/// a negative temperature is truncated toward zero on either UART adapter.
+#[must_use]
+pub const fn factory_climate(temp_decic: i16, rh_permille: u16) -> (i16, u8) {
+    (temp_decic / 10, (rh_permille / 10) as u8)
+}
 
 /// Polling and report delays common to the direct RPM protocol.
 pub mod direct {
@@ -182,14 +186,10 @@ pub struct NumericProperties {
 }
 
 impl NumericProperties {
-    /// Resolve property bindings and Favorite validation against the fitted
-    /// appliance's speed table. Availability follows its actual sensors,
-    /// filter and presentation.
+    /// Resolve Favorite validation and the maximum filter days against the
+    /// appliance's speed table and installed filter rating.
     #[must_use]
-    pub const fn bind(
-        self,
-        speeds: &'static purifier_core::profile::SpeedProfile,
-    ) -> miio_device::profile::Profile {
+    pub const fn bind(self, product: &crate::Product) -> miio_device::profile::Profile {
         use miio_device::profile::{
             Dialect, FaultEncoding, Notifications, Profile, ReportStyle, Startup, ranges::Controls,
         };
@@ -207,7 +207,7 @@ impl NumericProperties {
             PropertyLayout::Indexed => (
                 INDEXED,
                 None,
-                Some(INDEXED_FILTER_DAYS),
+                Some(product.filter_lifetime.whole_days()),
                 [Some((2, 1)), Some((9, 1)), None, None],
             ),
         };
@@ -226,7 +226,7 @@ impl NumericProperties {
             unreported: &[],
             controls: Controls {
                 manual_levels: None,
-                favorite_level_max: speeds.favorite_rpm.len().saturating_sub(1) as u8,
+                favorite_level_max: product.motor.favorite_rpm.len().saturating_sub(1) as u8,
                 favorite_rpm,
                 brightness_max: purifier_core::BRIGHTNESS_MAX,
             },
@@ -272,8 +272,8 @@ mod tests {
 
     #[test]
     fn buffered_schedule_binds_only_its_declared_property_contract() {
-        let speeds = crate::catalogue::mb3::PRODUCT.motor;
-        let direct = NUMERIC.bind(speeds);
+        let product = &crate::catalogue::mb3::PRODUCT;
+        let direct = NUMERIC.bind(product);
         assert_eq!(Session::Buffered(&NUMERIC).radio_id(), direct.model);
         assert!(matches!(
             direct.startup,
@@ -299,14 +299,14 @@ mod tests {
             properties: PropertyLayout::Indexed,
             ..NUMERIC
         }
-        .bind(speeds);
+        .bind(product);
         assert!(indexed.field(address::FAVORITE_LEVEL).is_some());
         assert_eq!(indexed.field(address::FAVORITE_RPM), None);
         assert_eq!(indexed.field(address::INDEXED_COUNTDOWN), None);
         assert_eq!(indexed.controls.favorite_rpm, None);
         assert_eq!(
             usize::from(indexed.controls.favorite_level_max) + 1,
-            speeds.favorite_rpm.len()
+            product.motor.favorite_rpm.len()
         );
     }
 }

@@ -186,56 +186,19 @@ pub const fn resolve(
     Ok(resolved)
 }
 
-/// Timer identifiers are written with their peripheral names in schematics.
-pub const fn instance(name: &str) -> u8 {
-    match name.as_bytes() {
-        [b'T', b'I', b'M', digit @ b'1'..=b'9'] => *digit - b'0',
-        [b'T', b'I', b'M', tens @ b'1'..=b'9', units @ b'0'..=b'9'] => {
-            10 * (*tens - b'0') + (*units - b'0')
-        }
-        _ => panic!("expected timer peripheral identifier"),
+/// Electrical roles select fields in the panel update. Some boards expose a
+/// calibrated mix without evidence for the colour of each individual die.
+pub const fn lamp(role: &str) -> Option<usize> {
+    match role.as_bytes() {
+        b"green" | b"air_primary" => Some(0),
+        b"orange" | b"air_secondary" => Some(1),
+        b"red" | b"air_tertiary" => Some(2),
+        b"key_primary" => Some(3),
+        b"key_secondary" => Some(4),
+        b"inactive" => None,
+        _ => panic!("unknown indicator role"),
     }
 }
-
-/// Turn the role, controller and channel tokens in a board declaration
-/// into the static routes consumed by the resource resolver.
-#[allow(unused_macros)] // The segment declarations can omit PWM indicators.
-macro_rules! banks {
-    ($($timer:ident (carrier_hz: $carrier:literal, resolution: $resolution:ident($steps:literal), duty: $duty:ident)
-        [$($role:ident : $pin:ident => $channel:literal, $state:ident $($lamp:literal)?;)+]
-     )+) => {
-        &[$(
-            super::super::indicators::Bank {
-                timer: super::super::indicators::instance(stringify!($timer)),
-                carrier_hz: $carrier,
-                resolution: processors::resources::PwmResolution::$resolution($steps),
-                duty: super::super::indicators::Duty::$duty,
-                outputs: &[$(
-                    super::super::indicators::Output {
-                        role: stringify!($role),
-                        pin: stringify!($pin),
-                        channel: $channel,
-                        lamp: super::super::indicators::lamp!($state $($lamp)?),
-                    },
-                )+],
-            },
-        )+]
-    };
-}
-#[allow(unused_imports)]
-pub(super) use banks;
-
-#[allow(unused_macros)] // The segment declarations can omit PWM indicators.
-macro_rules! lamp {
-    (lamp $lamp:literal) => {
-        Some($lamp)
-    };
-    (inactive) => {
-        None
-    };
-}
-#[allow(unused_imports)]
-pub(super) use lamp;
 
 #[cfg(test)]
 mod tests {
