@@ -23,7 +23,7 @@ fn ports(p: &Product) -> &'static Ports {
         PRODUCTS
             .iter()
             .map(|product| {
-                let uarts = product
+                let mut uarts: Vec<_> = product
                     .chip
                     .periphs
                     .iter()
@@ -34,6 +34,9 @@ fn ports(p: &Product) -> &'static Ports {
                         _ => None,
                     })
                     .collect();
+                // Protocol 1 enumerates by port number. A chip's memory map
+                // can put the APB1 registers before USART1 on APB2.
+                uarts.sort_unstable_by_key(|&(port, _)| port);
                 let mut inputs = vec![
                     "door_open",
                     "fan_stalled",
@@ -71,18 +74,6 @@ fn ports(p: &Product) -> &'static Ports {
         .iter()
         .position(|q| q.id == p.id)
         .expect("registered assembly")]
-}
-
-pub fn reference_stimuli(p: &Product) -> ProductOptions {
-    // Preserve the initial stimuli of the protocol-1 reference runs.
-    // These describe the test bench, not the installed sensor or wiring.
-    match p.id {
-        "mb3" => ProductOptions {
-            fan: crate::devices::fan::FanParams::divided_feedback(),
-            ..ProductOptions::streaming()
-        },
-        _ => ProductOptions::default(),
-    }
 }
 
 pub fn open_product(p: &'static Product, s: Setup) -> Result<Box<dyn CosimBoard>, String> {

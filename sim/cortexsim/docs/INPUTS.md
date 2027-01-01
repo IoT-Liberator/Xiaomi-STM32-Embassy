@@ -36,7 +36,7 @@ The old upstream `PEMU_APP3H_*_ELF`, `PEMU_<ID>_ELF` and `PEMU_<ID>_TRANSFER` pr
 the UART probe from the pinned CortexSim checkout and passes its ELF via
 `CORTEXSIM_COSIM_PROBE`. The [tests](../tests/cosim_server.rs) start this
 repository's server by default. Set `CORTEXSIM_COSIM` for comparison against a
-protocol-1 reference. The sidecar check always runs on the built binary.
+protocol-1 reference. The board list check always runs on the built binary.
 
 Tests that drive the companion updater also require the boot and application stand-ins, a signed development package, its verification public point and a compatible external `update-host` executable. The [co-simulation test contract](../tests/cosim_update/README.md) lists the exact inputs and scope. The stand-ins and server do not supply the companion executable or a signing identity.
 

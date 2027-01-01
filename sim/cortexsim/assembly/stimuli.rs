@@ -31,6 +31,21 @@ pub struct ProductOptions {
     pub filter_tag: bool,
 }
 
+/// Protocol 1 comparison fixtures for each registered selector. The 3H
+/// reference supplies a streaming sensor and divided tachometer feedback.
+/// Keep these external stimuli separate from the board's physical calibration.
+pub fn reference_stimuli(p: &super::Product) -> ProductOptions {
+    // Preserve the initial stimuli of the protocol-1 reference runs.
+    // These describe the test bench, not the installed sensor or wiring.
+    match p.id {
+        "mb3" => ProductOptions {
+            fan: FanParams::divided_feedback(),
+            ..ProductOptions::streaming()
+        },
+        _ => ProductOptions::default(),
+    }
+}
+
 impl ProductOptions {
     /// Fixture with a live H42 stream and no simulated boot ROM.
     pub fn streaming() -> Self {

@@ -3,9 +3,8 @@
 mod diagnostics;
 use cortexsim_core::mcu::Stop;
 use firmware_scenarios::{
-    assembly::{AfterReset, Product, ProductBoard},
+    assembly::{reference_stimuli, AfterReset, Product, ProductBoard},
     devices::fan::FanParams,
-    runner::reference_stimuli,
 };
 use std::time::Instant;
 

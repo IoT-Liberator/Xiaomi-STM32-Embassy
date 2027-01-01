@@ -68,4 +68,6 @@ To build another purifier from existing parts, add its declaration and one
 The [signed package verifier](mcu/xtask/src/package.rs) extracts the image
 specified by the [native loader contract](mcu/loaders/purifier.rs).
 
+[Virtual boards](sim/cortexsim/assembly/) · [ESP32 co-simulation](sim/cortexsim/run-paired.sh) · [Fault injection](sim/cortexsim/defects/) · [Independent wiring checks](sim/cortexsim/wiring_reference.rs)
+
 [Apache 2.0](LICENSE) · [Inter font license](mcu/crates/ui/assets/LICENSE-OFL-copyright.txt) · [Display assets](docs/apps/purifier/oled.md)

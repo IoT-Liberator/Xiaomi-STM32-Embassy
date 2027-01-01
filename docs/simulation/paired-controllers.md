@@ -75,9 +75,28 @@ also need a companion sender, stand-ins and a signed development package.
 
 ## Run the paired tests
 
+For a companion checkout that supports the assembly registry, run this
+from the STM32 repository root. Supply the ESP32 checkout, the CortexSim
+checkout from the lockfile and the firmware fixture checkout at the
+companion's `mcu-revision.txt`. The latter supplies the stand-ins.
+
+```sh
+sim/cortexsim/run-paired.sh ../Xiaomi-ESP32-Matter ../CortexSim ../stm32-fixtures
+```
+
+The [launcher](../../sim/cortexsim/run-paired.sh) selects this checkout for
+the application and assemblies. It passes both full revisions to the ESP32
+host launcher. That launcher builds the test sender and calls
+[build-server.sh](../../sim/cortexsim/build-server.sh) with its own output
+directory. For the 3H, the `mb3` entry in `release/boards.json` reports
+`link_uart=1` and `pm_uart=6`. The companion creates a temporary signing
+key for the simulation. No production key or real radio is involved.
+
+### Running from the companion checkout
+
 The [companion repository](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
-owns its own `sim/cortexsim/` launch scripts, `sim/e2e/`, the ESP32 application, host build, ESP32 image fixtures
-and launchers. It records the tested MCU revision in
+owns its `sim/cortexsim/` and `sim/e2e/` launchers, the ESP32 application,
+host build and ESP32 image fixtures. It records the tested MCU revision in
 [`mcu-revision.txt`](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/main/mcu-revision.txt).
 Compare that revision with the MCU checkout before interpreting results.
 See [local setup](../validation/README.md#esp32-sender-and-esp-emu) for the

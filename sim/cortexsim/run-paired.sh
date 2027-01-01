@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Launch the companion's 3H host update scenarios against this MCU application
+# and board server. The third checkout supplies the pinned loader stand-ins.
+# Usage: sim/cortexsim/run-paired.sh ESP32_ROOT CORTEXSIM_ROOT STANDIN_ROOT [-k downgrade]
+# The radio launcher builds its own temporary test package. No device is used.
+set -euo pipefail
+
+if [[ $# -lt 3 ]]; then
+    echo "Usage: $0 ESP32_ROOT CORTEXSIM_ROOT STANDIN_ROOT [test options]" >&2
+    exit 2
+fi
+radio=$(cd "$1" && pwd -P)
+export CORTEXSIM_ROOT MCU_ROOT AMBASSADOR_ROOT MCU_APP_ROOT
+CORTEXSIM_ROOT=$(cd "$2" && pwd -P)
+MCU_ROOT=$(cd "$3" && pwd -P)
+shift 3
+AMBASSADOR_ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
+MCU_APP_ROOT=$AMBASSADOR_ROOT
+export CORTEXSIM_REVISION AMBASSADOR_REVISION
+CORTEXSIM_REVISION=$(git -C "$CORTEXSIM_ROOT" rev-parse HEAD)
+AMBASSADOR_REVISION=$(git -C "$AMBASSADOR_ROOT" rev-parse HEAD)
+cd "$radio"
+exec ./sim/cortexsim/run.sh "$@"

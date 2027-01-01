@@ -26,7 +26,7 @@ pub use display::Display;
 use particle_device::ParticleDevice;
 use std::cell::RefCell;
 use std::rc::Rc;
-pub use stimuli::ProductOptions;
+pub use stimuli::{reference_stimuli, ProductOptions};
 pub use topology::*;
 
 /// UID of the default tag: NXP maker code, the rest synthetic.

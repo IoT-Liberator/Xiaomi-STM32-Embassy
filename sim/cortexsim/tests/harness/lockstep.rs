@@ -2,12 +2,12 @@
 //! Adapted from CortexSim 72932f29, tests/products.rs. See CortexSim-LICENSE.
 use cortexsim_core::mcu::Stop;
 use firmware_scenarios::{
-    assembly::{AfterReset, Product},
+    assembly::{reference_stimuli, AfterReset, Product},
     cosim::Setup,
     devices::fan::FanParams,
     elf::Elf,
     miio::MiioHost,
-    runner::{open_with_stimuli, reference_stimuli},
+    runner::open_with_stimuli,
 };
 
 pub fn exercise(

@@ -4,6 +4,7 @@
 use cortexsim_core::cpu::Memory;
 pub mod assembly;
 pub mod clock_trial;
+/// Appliance models in components/ alongside the reusable CortexSim devices.
 #[path = "components/mod.rs"]
 pub mod devices;
 #[path = "hosts/miio.rs"]

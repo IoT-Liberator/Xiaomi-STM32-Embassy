@@ -49,6 +49,14 @@ fn the_sidecar_describes_the_server_and_every_board_opens() {
         let opened: Value = serde_json::from_str(&peer.ask(&cmd.to_string())).unwrap();
         assert_eq!(opened["ok"], true, "{opened}");
         assert_eq!(opened["link_uart"], meta["link_uart"]);
+        let ports = opened["uarts"].as_array().unwrap();
+        assert!(
+            ports
+                .windows(2)
+                .all(|p| p[0].as_u64().unwrap() < p[1].as_u64().unwrap()),
+            "protocol 1 lists UARTs in port order: {meta} {ports:?}"
+        );
+        assert!(ports.contains(&meta["pm_uart"]));
         let run: Value = serde_json::from_str(&peer.ask(r#"{"op":"run","ms":1}"#)).unwrap();
         assert_eq!(run["ok"], true);
         assert_eq!(run["now_ns"], 1_000_000);

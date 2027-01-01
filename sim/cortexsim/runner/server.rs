@@ -1,4 +1,9 @@
 //! Protocol 1 over stdio, with one entry per registered virtual assembly.
+//!
+//! From the STM32 checkout, build with sim/cortexsim/build-server.sh OUT.
+//! OUT/release/boards.json gives numeric link_uart and pm_uart (1 and 6 on mb3).
+//! For a paired ESP32 sender, use sim/cortexsim/run-paired.sh as described
+//! in docs/simulation/paired-controllers.md. The companion owns the radio clock.
 use cortexsim_host::cosim::{serve_command_line, BoardEntry, CosimBoard, Setup};
 use firmware_scenarios::{
     assembly::{metadata_json, Product, MB5A, PRODUCTS},
