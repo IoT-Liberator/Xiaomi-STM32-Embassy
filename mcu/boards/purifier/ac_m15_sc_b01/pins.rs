@@ -7,19 +7,17 @@ use super::{
     idle::{self, af, latch},
     pinout::pinout,
 };
-use embassy_stm32::{exti::TriggerEdge, gpio::Pull};
+use embassy_stm32::gpio::Pull;
 
 pub(crate) const RAIL_START: super::Level = High;
 pub(crate) const SENSOR_START: super::Level = super::Level::Low;
 pub(crate) const RFID_RESET_START: super::Level = super::Level::Low;
 pub(crate) const CONTACT_PULL: Pull = Pull::Up;
 pub(crate) const KEY_PULL: Pull = Pull::Up;
-pub(crate) const KEY_EDGE: TriggerEdge = TriggerEdge::Falling;
 
 pub(crate) use super::idle::PC13 as IONIZER;
 
 pub use crate::resources::keys::Scanned as KeyInputs;
-pub(crate) const KEY_LINE: crate::KeyLine = crate::KeyLine::ActiveLow;
 pub(crate) const HOST_BUFFER: usize = 512;
 pub(crate) const FAN_START_HZ: u32 = 225;
 pub(crate) const FAN_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::Low;

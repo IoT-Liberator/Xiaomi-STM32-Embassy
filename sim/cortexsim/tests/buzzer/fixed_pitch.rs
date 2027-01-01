@@ -4,13 +4,13 @@ use crate::harness::{
     image::{slot_with_clean_air, slot_with_host},
     peripherals::key_events_between,
     profile::hz,
-    sim::{MiioLink, SlotSim},
+    sim::{MiioLink, Sim},
 };
 
 const BOOT_EXTRA_MS: u64 = 4000;
 
 /// A 100 ms back press, sampled every 5 ms from the press.
-fn press_back_and_sample(s: &mut SlotSim) -> Vec<bool> {
+fn press_back_and_sample(s: &mut Sim) -> Vec<bool> {
     s.button(true);
     let mut v = s.sample_buzzer(100, 5);
     s.button(false);
@@ -18,7 +18,7 @@ fn press_back_and_sample(s: &mut SlotSim) -> Vec<bool> {
     v
 }
 
-fn silent(s: &mut SlotSim, ms: u64, step: u64, msg: &str) {
+fn silent(s: &mut Sim, ms: u64, step: u64, msg: &str) {
     let t0 = s.b.now_ps();
     let v = s.sample_buzzer(ms, step);
     if v.contains(&true) {

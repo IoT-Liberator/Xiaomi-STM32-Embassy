@@ -13,16 +13,15 @@ crate::scenarios! { [meb1, mb5, vb4, za1] {
 
 mod transfer {
     //! Disable timer interrupt generation while leaving other IRQs enabled.
-    use crate::harness::unit::{MiioLink, Transfer, Unit};
+    use crate::harness::unit::{MiioLink, Unit};
 
     /// TIM3 supervises TIM4 on 4 Pro. Elsewhere TIM4 supervises TIM3
     /// on Elite or TIM2 on 4 and Smartmi. In each case CC1 requests
     /// the next pass and the update event is the independent deadline.
     fn lose_tick(keep_deadline: bool) {
         let mut u = Unit::running();
-        let Transfer(sim) = &u.board else {
-            unreachable!()
-        };
+        assert_ne!(u.id, "mb3");
+        let sim = &u.board;
         let fan = sim.timer();
         let deadline = if u.id == "vb4" {
             0x4000_0400

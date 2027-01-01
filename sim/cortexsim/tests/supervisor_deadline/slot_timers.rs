@@ -4,9 +4,9 @@
 
 use crate::harness::deadline_timer::{tim5_enabled_at, timer_enabled, Deadline, TIM4, TIM5};
 use crate::harness::faults::*;
-use crate::harness::sim::{MiioLink, SlotSim};
+use crate::harness::sim::{MiioLink, Sim};
 
-fn running_fan_with_an_armed_deadline(s: &mut SlotSim, d: &mut Deadline) {
+fn running_fan_with_an_armed_deadline(s: &mut Sim, d: &mut Deadline) {
     start_healthy_fan(s, "fan did not start");
     s.run(1000);
     wait_for_fault_healthy_mark(s);
@@ -25,7 +25,7 @@ fn running_fan_with_an_armed_deadline(s: &mut SlotSim, d: &mut Deadline) {
 }
 
 /// The fan clock has no transitions later than 20 ms after the last feed.
-fn clock_stopped_within_the_deadline_of_the_last_feed(s: &SlotSim, d: &mut Deadline) {
+fn clock_stopped_within_the_deadline_of_the_last_feed(s: &Sim, d: &mut Deadline) {
     let stopped = s.b.fan.borrow().last_stop_us as i64;
     let st = d.stats(s);
     let fed = st.last_feed_us as i64;
@@ -43,11 +43,11 @@ fn clock_stopped_within_the_deadline_of_the_last_feed(s: &SlotSim, d: &mut Deadl
 /// Steps 1 ms at a time until TIM4 has cleared CR1.CEN. Until then the
 /// fan clock must run; within 1 ms after it the clock must have stopped
 /// at a time that agrees with the observation.
-fn wait_for_timer_expiry(s: &mut SlotSim, max_ms: u64, failure: &str) {
+fn wait_for_timer_expiry(s: &mut Sim, max_ms: u64, failure: &str) {
     wait_with(s, max_ms, failure, |s| s.run(1));
 }
 
-fn wait_with(s: &mut SlotSim, max_ms: u64, failure: &str, mut tick: impl FnMut(&mut SlotSim)) {
+fn wait_with(s: &mut Sim, max_ms: u64, failure: &str, mut tick: impl FnMut(&mut Sim)) {
     let mut counting = true;
     for _ in 0..max_ms {
         counting = s.read32(TIM4) & 1 != 0;

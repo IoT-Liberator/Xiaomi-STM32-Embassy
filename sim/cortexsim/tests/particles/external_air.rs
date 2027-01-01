@@ -7,7 +7,7 @@ use crate::{
     dialogue::{Appliance, Session},
     harness::{
         miio::reported_properties,
-        unit::{both, MiioLink, Unit},
+        unit::{MiioLink, Unit},
     },
     particle_uart::{checksum, measurement, Peer, Stack},
 };
@@ -27,12 +27,13 @@ impl Companion {
     /// UART replies. A finite stream lets the local sensor fail during Auto.
     fn boot(seconds: u64) -> (Self, Stack) {
         let mut u = Unit::silent(Default::default());
-        let stack = both!(u, b => {
+        let stack = {
+            let b = &mut u.board.b;
             let start = b.elf.symbol("_stack_end").unwrap();
             let top = b.elf.symbol("_stack_start").unwrap();
             Stack::mark(&mut b.mcu, start, top)
-        });
-        let peer = both!(u, b => Peer::replace(&mut b.devices, &b.pms, &[]));
+        };
+        let peer = Peer::replace(&mut u.board.b.devices, &u.board.b.pms, &[]);
         for second in 1..=seconds {
             peer.send(second * SECOND_PS, &measurement(0x43, 0x80, 12));
         }
@@ -438,9 +439,9 @@ pub fn full_registry_under_capture_and_contact_load() {
     } else {
         0x4000_0824
     };
-    let sys = both!(c.board, b => b.mcu.sys.clone());
+    let sys = c.board.board.b.mcu.sys.clone();
     sys.watch_writes(Some((counter, counter + 4)));
-    let (start, cycles) = both!(c.board, b => (b.mcu.ns(), b.mcu.stats));
+    let (start, cycles) = (c.board.board.b.mcu.ns(), c.board.board.b.mcu.stats);
     for id in 1..=8 {
         c.register(id, 0x3f, "Birou cu senzor extern 1");
         c.observe(
@@ -471,7 +472,7 @@ pub fn full_registry_under_capture_and_contact_load() {
     let capture = bridge::status(&mut c.board, 1, 2);
     assert_eq!(bridge::word(&capture, 7), 0);
     assert!(bridge::word(&capture, 11) > 0);
-    let (end, after) = both!(c.board, b => (b.mcu.ns(), b.mcu.stats));
+    let (end, after) = (c.board.board.b.mcu.ns(), c.board.board.b.mcu.stats);
     crate::particle_uart::report_cycles(c.board.id, "cooperation", cycles, after);
     let mut feeds = vec![start];
     feeds.extend(
@@ -499,7 +500,7 @@ pub fn full_registry_under_capture_and_contact_load() {
     eprintln!("Cooperative Auto {}: contact gate by 1 ms", c.board.id);
     assert_eq!(c.board.resets(), 0);
     let id = c.board.id;
-    both!(c.board, b => stack.report(id, &b.mcu));
+    stack.report(id, &c.board.board.b.mcu);
 }
 
 pub fn local_fault_and_update_override_cooperation() {
@@ -517,10 +518,11 @@ pub fn local_fault_and_update_override_cooperation() {
     c.board.host().queue.push_back("down update_fw".into());
     c.board.run(if c.board.id == "meb1" { 8000 } else { 3000 });
     assert_eq!(c.board.clock(), 0);
-    both!(c.board,b => {
+    {
+        let b = &mut c.board.board.b;
         assert_eq!(b.reset_log.len(), 1);
         assert_eq!(b.reset_log[0].1, "SYSRESETREQ");
-    });
+    };
 }
 
 pub fn carbon_policy_survives_session_replacement() {

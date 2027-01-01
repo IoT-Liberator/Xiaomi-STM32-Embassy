@@ -3,10 +3,10 @@
 
 use crate::harness::{
     image::slot_with_host,
-    sim::{Machine, MiioLink, SlotSim},
+    sim::{MiioLink, Sim},
 };
 
-fn wait_for_air(s: &mut SlotSim, value: u32, limit: u64, failure: &str) {
+fn wait_for_air(s: &mut Sim, value: u32, limit: u64, failure: &str) {
     match s.wait_value(3, 6, &value.to_string(), limit, 200) {
         Ok(t) => eprintln!("3:6 = {value} after {t} ms"),
         Err(e) => panic!("{failure}: {e}"),
@@ -17,7 +17,7 @@ fn near(clock: u32, expected: u32) -> bool {
     clock > 0 && clock.abs_diff(expected) <= 1
 }
 
-fn clock_stays(s: &mut SlotSim, expected: u32, duration: u64, failure: &str) {
+fn clock_stays(s: &mut Sim, expected: u32, duration: u64, failure: &str) {
     let mut t = 0;
     while t < duration {
         s.run(50);
@@ -32,7 +32,7 @@ fn clock_stays(s: &mut SlotSim, expected: u32, duration: u64, failure: &str) {
     }
 }
 
-fn wait_for_clock_near(s: &mut SlotSim, expected: u32, max_ms: u64, failure: &str) -> u64 {
+fn wait_for_clock_near(s: &mut Sim, expected: u32, max_ms: u64, failure: &str) -> u64 {
     let mut t = 0;
     while t < max_ms {
         s.run(10);
@@ -44,7 +44,7 @@ fn wait_for_clock_near(s: &mut SlotSim, expected: u32, max_ms: u64, failure: &st
     panic!("{failure} (clock {})", s.clock());
 }
 
-fn wait_for_mask_bit(s: &mut SlotSim, bit: u32, expected: u32, limit: u64, failure: &str) {
+fn wait_for_mask_bit(s: &mut Sim, bit: u32, expected: u32, limit: u64, failure: &str) {
     let t0 = s.now_ms();
     while s.now_ms() - t0 < limit {
         let m: u32 = s.get(91, 3).parse().unwrap();
@@ -186,7 +186,7 @@ pub fn an_open_door_stops_the_fan_under_a_flood_of_sensor_frames() {
     );
     s.b.pms.borrow_mut().period_ms = 32;
     let pressed = s.now_us();
-    s.b.set_door(true);
+    s.b.set_guard(true);
     s.run(50);
     assert_eq!(s.clock(), 0, "door did not stop clock within 50 ms");
     let elapsed = s.b.fan.borrow().last_stop_us - pressed;
@@ -220,8 +220,8 @@ struct RecoveryLine {
     pulses_ps: Vec<u64>,
 }
 
-impl cortexsim_purifier::devices::Device for RecoveryLine {
-    fn pin(&mut self, io: &cortexsim_purifier::devices::Io, e: &cortexsim_core::f4::PinEvent) {
+impl firmware_scenarios::devices::Device for RecoveryLine {
+    fn pin(&mut self, io: &firmware_scenarios::devices::Io, e: &cortexsim_core::f4::PinEvent) {
         if (e.port, e.pin) == (0, 15) {
             if !e.level {
                 self.falling_ps = Some(io.ps(e.cycle));
@@ -277,7 +277,7 @@ pub fn a_header_0x43_sensor_is_identified_and_streams_again() {
     );
     // With the coefficient read (1.15) the value is reported with it
     // divided out: 300 * 100 / 115 = 260 (docs/drivers/sensors/particles.md).
-    s.b.pms.borrow_mut().pm25 = 300;
+    s.b.set_pm25(300);
     s.wait_value(3, 6, "260", 2500, 200)
         .expect("readings did not resume");
 }
@@ -287,8 +287,8 @@ pub fn a_header_0x43_sensor_is_identified_and_streams_again() {
 /// identified too.
 pub fn a_sensor_swapped_while_running_is_noticed() {
     let mut s = slot_with_host();
-    let swap = |s: &SlotSim, header: u8| s.b.pms.borrow_mut().header = header;
-    let serial_bit = |s: &mut SlotSim| s.get(91, 2).parse::<u32>().unwrap() >> 4 & 1;
+    let swap = |s: &Sim, header: u8| s.b.pms.borrow_mut().header = header;
+    let serial_bit = |s: &mut Sim| s.get(91, 2).parse::<u32>().unwrap() >> 4 & 1;
     swap(&s, 0x43);
     s.b.set_pm25(300);
     s.establish();

@@ -6,37 +6,37 @@ use super::deadline_timer::Deadline;
 use super::{
     image::slot_without_host,
     profile::{hz, FIRST_START_MS},
-    sim::{MiioLink, SlotSim},
+    sim::{MiioLink, Sim},
 };
 
 pub const DEMAND_HZ: u32 = hz::LOWEST;
 pub const RECORD: u32 = 0x2003_FFF0;
 
-pub fn prepare_fault() -> (SlotSim, Deadline) {
+pub fn prepare_fault() -> (Sim, Deadline) {
     let s = slot_without_host();
     let d = Deadline::watch(&s);
     (s, d)
 }
 
 /// The record of failed starts.
-pub fn record(s: &SlotSim) -> u32 {
+pub fn record(s: &Sim) -> u32 {
     s.read32(RECORD)
 }
 
-pub fn wait_for_fan_start(s: &mut SlotSim, failure: &str) {
+pub fn wait_for_fan_start(s: &mut Sim, failure: &str) {
     // The first start waits for the EEPROM read-out.
     if let Err(e) = s.wait_for_clock(DEMAND_HZ, FIRST_START_MS) {
         panic!("{failure}: {e}");
     }
 }
 
-pub fn start_healthy_fan(s: &mut SlotSim, failure: &str) {
+pub fn start_healthy_fan(s: &mut Sim, failure: &str) {
     wait_for_fan_start(s, failure);
     s.run(300);
 }
 
 /// Wait for the supervisor to qualify the boot with the radio still absent.
-pub fn wait_for_fault_healthy_mark(s: &mut SlotSim) {
+pub fn wait_for_fault_healthy_mark(s: &mut Sim) {
     for _ in (0..5000).step_by(50) {
         if record(s) == 0xB07A_00FF {
             return;
@@ -74,7 +74,7 @@ const STRAY: u32 = 85;
 
 /// Run until the processor executes at this level: 0 the main program, else
 /// the number of the exception.
-fn run_to(s: &mut SlotSim, level: u32) {
+fn run_to(s: &mut Sim, level: u32) {
     for _ in 0..200_000 {
         let cpu = &s.b.mcu.cpu;
         if cpu.ipsr & 0x1FF == level && cpu.regs.primask == 0 && cpu.regs.basepri == 0 {
@@ -88,7 +88,7 @@ fn run_to(s: &mut SlotSim, level: u32) {
 
 /// Redirect execution at the injection instant. The replacement code starts
 /// outside the abandoned Thumb IT block and must run unconditionally.
-fn go_to(s: &mut SlotSim, address: u32) {
+fn go_to(s: &mut Sim, address: u32) {
     let cpu = &mut s.b.mcu.cpu;
     cpu.it_cond = 0;
     cpu.it_mask = 0;
@@ -100,7 +100,7 @@ fn go_to(s: &mut SlotSim, address: u32) {
 }
 
 /// Fail like `None.expect(text)` there.
-fn panic_with(s: &mut SlotSim, text: &str) {
+fn panic_with(s: &mut Sim, text: &str) {
     let expect =
         s.b.elf
             .symbols
@@ -126,7 +126,7 @@ fn panic_with(s: &mut SlotSim, text: &str) {
     go_to(s, expect);
 }
 
-pub fn inject_fault(s: &mut SlotSim, fault: Fault) {
+pub fn inject_fault(s: &mut Sim, fault: Fault) {
     let supervisor = matches!(fault, Fault::SupervisorPanic | Fault::SupervisorStall);
     run_to(s, if supervisor { MOTOR_TASKS } else { 0 });
     // `b .` and an undefined instruction.
@@ -151,20 +151,20 @@ pub fn inject_fault(s: &mut SlotSim, fault: Fault) {
     }
 }
 
-pub fn wait_for_stop(s: &mut SlotSim, msg: &str) {
+pub fn wait_for_stop(s: &mut Sim, msg: &str) {
     if let Err(e) = s.wait_for_clock(0, 50) {
         panic!("{msg}: {e}");
     }
 }
 
-pub fn clock_stays_stopped(s: &mut SlotSim) {
+pub fn clock_stays_stopped(s: &mut Sim) {
     for _ in 0..50 {
         s.run(100);
         assert_eq!(s.clock(), 0, "clock restarted after fault");
     }
 }
 
-pub fn fault_log_should_contain(s: &SlotSim, expected: &[&str]) {
+pub fn fault_log_should_contain(s: &Sim, expected: &[&str]) {
     for t in expected {
         assert!(s.log_contains(t), "missing expected log {t}: {:?}", s.log());
     }
@@ -173,7 +173,7 @@ pub fn fault_log_should_contain(s: &SlotSim, expected: &[&str]) {
 /// Advance one millisecond, observing the exception mask at the store of
 /// the first fault cause. Reset clears BASEPRI before a host can sample it.
 /// Resume each write watch without changing the instruction stream or time.
-pub fn watch_stop_note(s: &mut SlotSim, basepri: &mut Option<u32>) {
+pub fn watch_stop_note(s: &mut Sim, basepri: &mut Option<u32>) {
     use cortexsim_core::mcu::Stop;
     const NOTE: u32 = RECORD + 8;
     let sys = s.b.mcu.sys.clone();

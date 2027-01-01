@@ -9,8 +9,8 @@ mod mailbox;
 use cortexsim_core::chip::STM32F412RE;
 use cortexsim_core::cpu::Memory;
 use cortexsim_core::mcu::{Mcu, Stop};
-use cortexsim_purifier::{elf::Elf, product::Product};
 use firmware_scenarios::FlashSnapshot;
+use firmware_scenarios::{assembly::Product, elf::Elf};
 use mailbox::*;
 
 const RAM: u32 = 0x2000_0000;

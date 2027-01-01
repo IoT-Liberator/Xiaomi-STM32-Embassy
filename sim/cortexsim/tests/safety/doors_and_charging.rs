@@ -2,7 +2,7 @@
 
 use crate::harness::{
     image::{transfer_with_manual_particles, transfer_with_tag},
-    sim::{MiioLink, TransferSim},
+    sim::{MiioLink, Sim},
 };
 
 /// Ionizer, plasma and UV go off within a millisecond of an opening door.
@@ -11,7 +11,7 @@ pub fn stops_charging_at_an_open_door() {
     let mut s = transfer_with_manual_particles(id);
     let pins = crate::harness::profile::expected(id).air_treatment_pins;
     assert!(!pins.is_empty());
-    let on = |s: &TransferSim| pins.iter().filter(|p| s.level(**p)).count();
+    let on = |s: &Sim| pins.iter().filter(|p| s.level(**p)).count();
     s.establish();
     // At different moments of the main loop, which would be too late in most of them.
     for shift in 0..8 {
@@ -30,10 +30,10 @@ pub fn stays_off_after_an_open_door() {
     let id = crate::harness::image::reference_board_id();
     let rail = if id == "vb4" { (1, 5) } else { (2, 3) };
     let mut s = transfer_with_tag(id, |_| {});
-    let level = |s: &TransferSim| s.level(rail);
+    let level = |s: &Sim| s.level(rail);
     s.establish();
     for (lid, event) in [(false, 3), (true, 4)] {
-        let set = |s: &mut TransferSim, open| {
+        let set = |s: &mut Sim, open| {
             if lid {
                 s.b.set_lid(open)
             } else {

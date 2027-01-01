@@ -1,7 +1,7 @@
 //! Real candidate I²C transfers against the simulated EEPROM, using only
 //! synthetic records. The untouched bytes include unknown records and stored power.
 use super::{ask, indexed, particle_uart::Stack, power_on, press, reply, run, start, ProductBoard};
-use cortexsim_purifier::board::AfterReset;
+use firmware_scenarios::assembly::AfterReset;
 use firmware_scenarios::FlashSnapshot;
 
 #[test]

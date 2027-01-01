@@ -83,3 +83,25 @@ fn the_log_identifies_the_running_firmware() {
         s.log()
     );
 }
+
+/// Run independently opened copies of the same application. Compare the
+/// timestamped UART and pin trace, not just the final MIIO values.
+#[test]
+fn boot_and_poll_has_a_repeatable_pin_and_uart_trace() {
+    fn run() -> (firmware_scenarios::assembly::Trace, Vec<String>) {
+        let mut s = harness::image::slot_with_host();
+        s.run(5000);
+        let host = &s.b.host;
+        assert_eq!(
+            host.first("model ").map(|line| line.1.as_str()),
+            Some("model zhimi.airpurifier.mb3"),
+        );
+        assert!(host.first("mcu_version ").is_some());
+        assert!(host.first("get_down").expect("no get_down poll").0 <= 4000);
+        assert!(host.polls >= 5, "only {} polls answered", host.polls);
+        // The current image exports the diagnostic greeting through RTT.
+        assert!(s.log_contains("purifier hello"), "no RTT startup greeting");
+        (s.b.trace, s.log())
+    }
+    assert_eq!(run(), run(), "two identical boots diverged");
+}

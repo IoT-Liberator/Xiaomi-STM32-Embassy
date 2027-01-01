@@ -1,0 +1,104 @@
+use super::*;
+use crate::{
+    assembly::{ProductBoard, ProductOptions},
+    elf::{Elf, Segment},
+};
+use purifier_profiles::BufferedModel;
+
+const SOURCE: &purifier_profiles::Product = BufferedModel::Mb3.product();
+static HEADLESS: purifier_profiles::Product = purifier_profiles::Product {
+    identity: {
+        let mut identity = SOURCE.identity;
+        identity.id = "fixture-headless";
+        identity
+    },
+    ui: Ui::None,
+    ..*SOURCE
+};
+static HEADLESS_OUTPUTS: Outputs = Outputs::new(&HEADLESS);
+static VIRTUAL: Product = resolve(&HEADLESS, &HEADLESS_OUTPUTS);
+
+#[test]
+fn buffered_product_can_reuse_a_board_and_omit_the_panel() {
+    assert_eq!(VIRTUAL.id, "fixture-headless");
+    let reused = VIRTUAL.board.unwrap();
+    let original = MB3.board.unwrap();
+    assert_eq!(
+        (reused.key, reused.id, reused.revision),
+        (original.key, original.id, original.revision)
+    );
+    assert_eq!(VIRTUAL.i2c, MB3.i2c);
+    assert!(matches!(VIRTUAL.panel, Panel::None));
+    assert!(VIRTUAL.oled_bus.is_none());
+    assert_eq!(VIRTUAL.uart_pins, MB3.uart_pins);
+    assert_eq!(VIRTUAL.keys, MB3.keys);
+    assert_eq!(VIRTUAL.indicators, MB3.indicators);
+    assert!(Product::by_id(VIRTUAL.id).is_none());
+    let mut board = running(&VIRTUAL);
+    assert!(board.dedicated_touch.is_some());
+    board.set_key(0, true);
+    assert_eq!(board.run_ms(2), cortexsim_core::mcu::Stop::Reached);
+}
+
+fn running(product: &'static Product) -> ProductBoard {
+    let start = product.vectors;
+    let entry = start + 8;
+    let vectors = [0x2000_1000u32, entry | 1];
+    let mut data = vectors
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect::<Vec<_>>();
+    data.extend_from_slice(&0xe7feu16.to_le_bytes()); // Loop at the reset target.
+    let elf = Elf {
+        entry,
+        segments: vec![Segment { paddr: start, data }],
+        symbols: Vec::new(),
+        markers: Vec::new(),
+    };
+    ProductBoard::from_image(product, elf, start, ProductOptions::streaming())
+        .expect("virtual appliance")
+}
+
+#[test]
+fn primary_key_polarity_follows_the_board_not_the_gesture_profile() {
+    const BASE: &purifier_profiles::Product = BufferedModel::Mb5.product();
+    static BOARD: PhysicalBoard = PhysicalBoard {
+        host_routing: Some(HostRouting {
+            key_line: KeyLine::ActiveHigh,
+            ..BASE.board.host_routing.unwrap()
+        }),
+        ..*BASE.board
+    };
+    static CANDIDATE: purifier_profiles::Product = purifier_profiles::Product {
+        board: &BOARD,
+        ..*BASE
+    };
+    static OUTPUTS: Outputs = Outputs::new(&CANDIDATE);
+    static VIRTUAL: Product = resolve(&CANDIDATE, &OUTPUTS);
+
+    assert_eq!(
+        MB5.keys,
+        &[((1, 10), false), ((1, 11), false), ((2, 12), false)]
+    );
+    assert_eq!(
+        VIRTUAL.keys,
+        &[((1, 10), true), ((1, 11), false), ((2, 12), false)]
+    );
+    let mut machine = running(&VIRTUAL);
+    let sys = machine.mcu.sys.clone();
+    assert!(!sys.p.f4.level(1, 10), "high-active key starts released");
+    assert!(
+        sys.p.f4.level(1, 11),
+        "low-active neighbour starts released"
+    );
+    machine.set_key(0, true);
+    assert_eq!(machine.run_ms(2), cortexsim_core::mcu::Stop::Reached);
+    assert!(sys.p.f4.level(1, 10), "active key drives high");
+    assert!(sys.p.f4.level(1, 11), "neighbour stays released");
+    machine.set_key(0, false);
+    assert_eq!(machine.run_ms(2), cortexsim_core::mcu::Stop::Reached);
+    assert!(
+        !sys.p.f4.level(1, 10),
+        "release restores the inactive level"
+    );
+}

@@ -54,7 +54,7 @@ fn no_probe(id: &str) {
 
 profile_tests!(fahrenheit_overflow, rmb1);
 fn fahrenheit_overflow(id: &str) {
-    use cortexsim_purifier::product::Display;
+    use firmware_scenarios::assembly::Display;
     let mut b = start(id);
     b.sht4x.as_ref().unwrap().borrow_mut().temp_deci_c = 405;
     run(&mut b, 3000);

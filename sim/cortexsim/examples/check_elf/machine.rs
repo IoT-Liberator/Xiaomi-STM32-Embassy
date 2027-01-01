@@ -7,7 +7,7 @@ use super::{
     profile::{Profile, I1, I2},
 };
 use cortexsim_core::{cpu::Memory, mcu::Mcu, peripherals::Peripheral, system::System};
-use cortexsim_purifier::elf::Elf;
+use firmware_scenarios::elf::Elf;
 use std::{cell::RefCell, collections::HashMap, fs, path::Path, rc::Rc};
 
 const MMIO: u32 = 0x40000000;

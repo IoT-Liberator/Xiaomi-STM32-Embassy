@@ -2,7 +2,7 @@
 //! A control pass may sleep until the next event. The motor cannot wait for it.
 mod harness;
 use cortexsim_core::mcu::Stop;
-use harness::unit::{both, MiioLink, Slot, Transfer, Unit};
+use harness::unit::{MiioLink, Unit};
 
 // CONTROL is written only by runtime/control.rs. The PM task can also
 // write INPUT on 3H, so INPUT is not a control-loop timestamp.
@@ -45,7 +45,7 @@ fn gaps(what: &str, steps: bool) -> f64 {
         (false, _) => 0x4000_6C1C,
     };
 
-    let sys = both!(u, b => b.mcu.sys.clone());
+    let sys = u.board.b.mcu.sys.clone();
     if what.starts_with("no storage") {
         sys.p
             .f4
@@ -55,10 +55,7 @@ fn gaps(what: &str, steps: bool) -> f64 {
             .for_each(Vec::clear);
     }
     if what == "no tag" {
-        match &mut u.board {
-            Slot(s) => s.b.rfid.borrow_mut().tag = None,
-            Transfer(s) => s.b.rfid.as_ref().unwrap().borrow_mut().tag = None,
-        }
+        u.board.b.rfid.as_ref().unwrap().borrow_mut().tag = None;
     }
     if what != "start" && !what.starts_with("no ") {
         u.run(8000);
@@ -93,9 +90,8 @@ fn gaps(what: &str, steps: bool) -> f64 {
                 .push_back(format!("down set_properties {s} {p} {v}"));
         }
         if in_ram {
-            let Slot(slot) = &mut u.board else {
-                unreachable!()
-            };
+            assert_eq!(u.id, "mb3");
+            let slot = &mut u.board;
             let end = slot.b.mcu.ns() + 100_000_000;
             loop {
                 match slot.b.run_until_ns(end) {
@@ -124,6 +120,6 @@ fn gaps(what: &str, steps: bool) -> f64 {
     assert_eq!(u.resets(), 0, "{} {what}: a reset", u.id);
     assert!(times.len() > 100, "{what}: only {} writes", times.len());
     // A task that stops writing near the end must not shorten its worst gap.
-    times.push(both!(u, b => b.mcu.ns()) as f64 / 1e6);
+    times.push(u.board.b.mcu.ns() as f64 / 1e6);
     times.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max)
 }

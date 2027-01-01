@@ -2,13 +2,14 @@
 //! Elite signals changes on PA10 and reports four pads in one status byte.
 use crate::harness::{
     profile::hz,
-    unit::{both, MiioLink, Slot, Transfer, Unit},
+    unit::{MiioLink, Unit},
 };
 
 fn reads(u: &mut Unit) -> u64 {
-    match &mut u.board {
-        Slot(s) => s.b.touch.borrow().status_reads,
-        Transfer(s) => s.b.touch.as_ref().unwrap().borrow().status_reads,
+    if let Some(touch) = &u.board.b.dedicated_touch {
+        touch.borrow().status_reads
+    } else {
+        u.board.b.touch.as_ref().unwrap().borrow().status_reads
     }
 }
 
@@ -18,22 +19,19 @@ pub fn the_touch_interrupt_leaves_pending_motor_and_door_edges_armed() {
     const EXTI_IMR: u32 = 0x4001_3c00;
     const EXTI_PR: u32 = EXTI_IMR + 0x14;
     let mut u = Unit::startup();
-    let (motor_lines, motor_irqs) = match &mut u.board {
-        Slot(s) => {
-            s.b.pms.borrow_mut().pm25 = 0;
-            s.establish();
-            s.wait_for_clock(hz::LOWEST, 4000).unwrap();
-            (1 | (1 << 4), (1 << 6) | (1 << 10))
-        }
-        Transfer(_) => {
-            u.establish();
-            u.on();
-            ((1 << 4) | (1 << 5), (1 << 10) | (1 << 23))
-        }
+    let (motor_lines, motor_irqs) = if u.id == "mb3" {
+        u.board.b.pms.borrow_mut().pm25 = 0;
+        u.board.establish();
+        u.board.wait_for_clock(hz::LOWEST, 4000).unwrap();
+        (1 | (1 << 4), (1 << 6) | (1 << 10))
+    } else {
+        u.establish();
+        u.on();
+        ((1 << 4) | (1 << 5), (1 << 10) | (1 << 23))
     };
     u.run(1000);
     assert!(u.clock() > 0);
-    let sys = both!(u, b => b.mcu.sys.clone());
+    let sys = u.board.b.mcu.sys.clone();
     let lines = |reg| sys.p.probe_read(&sys, reg, 4) & motor_lines;
     sys.p.probe_write(&sys, 0xe000_e180, 4, motor_irqs);
     u.run(25);
@@ -41,9 +39,10 @@ pub fn the_touch_interrupt_leaves_pending_motor_and_door_edges_armed() {
     u.run(1);
     assert_eq!(lines(EXTI_PR), motor_lines);
     let before = reads(&mut u);
-    match &mut u.board {
-        Slot(s) => s.touch(true),
-        Transfer(s) => s.b.set_touch(2),
+    if u.board.b.dedicated_touch.is_some() {
+        u.board.b.set_pad(true);
+    } else {
+        u.board.b.set_touch(2);
     }
     u.run(25);
     assert!(reads(&mut u) > before, "touch not serviced");

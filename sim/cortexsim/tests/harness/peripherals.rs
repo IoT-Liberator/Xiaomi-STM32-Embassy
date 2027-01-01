@@ -2,12 +2,12 @@
 //! Register access and time advancement live in sim.rs.
 use super::{
     endless_loop,
-    sim::{MiioLink, SlotSim, TransferSim},
+    sim::{MiioLink, Sim},
 };
 use cortexsim_core::cpu::Memory;
 use cortexsim_core::peripherals::nvic::irq::HARD_FAULT;
 
-impl TransferSim {
+impl Sim {
     /// Enter the HardFault exception at the fault point. Replacing only the PC
     /// would leave the interrupted instruction's IT state and stack selection active.
     pub fn fault(&mut self) {
@@ -51,9 +51,7 @@ impl TransferSim {
     pub fn hang(&mut self) {
         self.b.mcu.cpu.regs.r[15] = endless_loop(&mut self.b.mcu.mem);
     }
-}
 
-impl SlotSim {
     pub fn episodes(&self) -> u64 {
         self.b.fan.borrow().run_episodes
     }
@@ -147,10 +145,10 @@ impl SlotSim {
         key_events_between(before, self.key_counts())
     }
     pub fn touch(&mut self, on: bool) {
-        self.b.set_touch(on);
+        self.b.set_pad(on);
     }
     pub fn button(&mut self, pressed: bool) {
-        self.b.set_button(pressed);
+        self.b.set_key(0, pressed);
     }
 
     // Outputs ----------------------------------------------------------------

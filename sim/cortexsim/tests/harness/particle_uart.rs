@@ -3,7 +3,7 @@
 //! Scripts decide separately whether the module hears TX, answers, and
 //! resumes measurements after Wake or a qualified pin pulse.
 use cortexsim_core::f4::PinEvent;
-use cortexsim_purifier::devices::{Device, Io, Pms, UartFeed};
+use firmware_scenarios::devices::{Device, Io, Pms, UartFeed};
 use std::{cell::RefCell, rc::Rc};
 
 type Shared<T> = Rc<RefCell<T>>;

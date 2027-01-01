@@ -4,10 +4,10 @@
 use crate::harness::{crc32, image};
 use crate::harness::{
     image::transfer_with_tag,
-    sim::{MiioLink, TransferSim},
+    sim::{MiioLink, Sim},
 };
-use cortexsim_purifier::board::AfterReset;
-use cortexsim_purifier::cosim::cut_power;
+use firmware_scenarios::assembly::AfterReset;
+use firmware_scenarios::cosim::cut_power;
 
 const AREA: u32 = 0x0804_0000;
 const MARK: u32 = 0x0800_4000;
@@ -19,7 +19,7 @@ const NAK: u8 = 0x15;
 const CAN: u8 = 0x18;
 
 struct Unit {
-    sim: TransferSim,
+    sim: Sim,
     /// Bytes of the link that a scenario has seen.
     seen: usize,
 }
@@ -62,10 +62,10 @@ impl Unit {
     fn new() -> Self {
         Self::start(Self::board())
     }
-    fn board() -> TransferSim {
+    fn board() -> Sim {
         transfer_with_tag("meb1", |o| o.after_reset = AfterReset::Boot)
     }
-    fn start(sim: TransferSim) -> Self {
+    fn start(sim: Sim) -> Self {
         let mut u = Unit { sim, seen: 0 };
         // Left there by an earlier update.
         for (i, word) in [0xAAAA_AAAAu32, 1, 2].into_iter().enumerate() {

@@ -1,8 +1,8 @@
-//! Run only through composition_trial.sh. Use the independent AC-M6-B01
-//! simulator, not the registered product catalogue, to choose the board.
+//! Run only through composition_trial.sh. Attach the synthetic product
+//! to AC-M6-B01. The fixture fixes the expected addresses and values.
 use cortexsim_core::{cpu::Memory, mcu::Stop};
-use cortexsim_purifier::{
-    board::{Board, Options},
+use firmware_scenarios::{
+    assembly::{ProductBoard, ProductOptions, MB3},
     devices::fan::FanParams,
     elf::{Elf, Segment},
 };
@@ -21,19 +21,19 @@ const AQI_SUM: usize = 0x024C;
 const AQI_SAMPLES: usize = 0x0250;
 const MODEL: &str = "model example.airpurifier.synth";
 
-fn vector_table(board: &Board) -> u32 {
+fn vector_table(board: &ProductBoard) -> u32 {
     let sys = &board.mcu.sys;
     sys.p.probe_read(sys, VTOR, 4)
 }
 
-fn run(board: &mut Board, ms: u64) {
+fn run(board: &mut ProductBoard, ms: u64) {
     assert_eq!(board.run_ms(ms), Stop::Reached);
     assert!(board.reset_log.is_empty(), "unexpected MCU reset");
     let errors = board.mcu.sys.strict.errors.borrow();
     assert!(errors.is_empty(), "unmodelled accesses: {errors:?}");
 }
 
-fn ask(board: &mut Board, command: &str) -> String {
+fn ask(board: &mut ProductBoard, command: &str) -> String {
     let first = board.host.lines.len();
     board.host.queue.push_back(format!("down {command}"));
     for _ in 0..100 {
@@ -46,19 +46,20 @@ fn ask(board: &mut Board, command: &str) -> String {
     panic!("no reply to {command:?}");
 }
 
-fn boot(image: &str, elf: &str, eeprom: Vec<u8>) -> Board {
+fn boot(image: &str, elf: &str, eeprom: Vec<u8>) -> ProductBoard {
     let mut image_metadata = Elf::parse(&fs::read(elf).expect("ELF input")).expect("ELF");
     image_metadata.segments = vec![Segment {
         paddr: SLOT,
         data: fs::read(image).expect("native slot image"),
     }];
-    let mut board = Board::from_image(
+    let mut board = ProductBoard::from_image(
+        &MB3,
         image_metadata,
         EARLY_VTOR,
-        Options {
+        ProductOptions {
             eeprom: Some(eeprom),
-            fan: FanParams::bench_3h(),
-            ..Options::default()
+            fan: FanParams::direct_feedback(),
+            ..ProductOptions::streaming()
         },
     )
     .expect("AC-M6-B01 simulator");
@@ -73,7 +74,7 @@ fn boot(image: &str, elf: &str, eeprom: Vec<u8>) -> Board {
 }
 
 /// The raw record writer must still operate when the radio has no V17 cache.
-fn check_running_window(board: &mut Board) {
+fn check_running_window(board: &mut ProductBoard) {
     run(board, 310_000);
     let eeprom = board.ee.borrow();
     let word =
@@ -189,14 +190,14 @@ fn main() {
     assert_eq!(ask(&mut board, "set_properties 91 21 0"), "result 91 21 0");
 
     // A long independent touch is the existing local power gesture.
-    board.set_touch(true);
+    board.set_pad(true);
     run(&mut board, 3_150);
-    board.set_touch(false);
+    board.set_pad(false);
     run(&mut board, 250);
     assert_eq!(ask(&mut board, "get_properties 2 1"), "result 2 1 0 false");
     assert_eq!(board.fan.borrow().clock_hz(), 0);
 
-    let oled = board.oled.borrow();
+    let oled = board.oled().borrow();
     if has_oled {
         assert!(oled.cmd_bytes > 0 && oled.data_bytes >= 6_144);
     } else {

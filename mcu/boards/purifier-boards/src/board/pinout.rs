@@ -95,6 +95,16 @@ const _: () = {
     assert!(!display_bus_matches("SPI1", 2));
 };
 
+// A labelled reserved pad is consumed here, and the same declaration
+// exposes the role to host tools without another wiring table.
+macro_rules! reserved_pads {
+    ($p:ident, ()) => { () };
+    ($p:ident, [$($(@ $role:ident : $pad:ident =>)? $init:expr),* $(,)?]) => {
+        [$({ $(let $role = $p.$pad;)? $init }),*]
+    };
+}
+pub(crate) use reserved_pads;
+
 macro_rules! pinout {
     (
      fan: $timer:ident, $pwm:ident, $channel:tt, $trigger:ident,
@@ -103,7 +113,8 @@ macro_rules! pinout {
      i2c { $($bus:ident: $controller:ident),+ }
      hal {
          buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal,
-         reserve($p:ident, $tone:ident) $reserved:expr,
+         reserve($p:ident, $tone:ident) $reserved:tt,
+         key_line: $key_line:ident,
          edges { tach: $tach:ident, contact: $contact:ident, key: $key:ident $(, lid: $lid:ident)? }
          deadline: $deadline:ident, timebase: $timebase:ident,
          motor_executor: $executor:ident, motor_tick: $tick:ident, $(touch_irq: $touch_irq:ident,)?
@@ -112,6 +123,13 @@ macro_rules! pinout {
     ) => {
         use embassy_stm32::{Peri, interrupt, pac, peripherals};
         use embassy_stm32::interrupt::{Priority, typelevel::Interrupt as _};
+
+        pub(crate) const KEY_LINE: crate::KeyLine = crate::KeyLine::$key_line;
+        pub(crate) const KEY_EDGE: embassy_stm32::exti::TriggerEdge = if KEY_LINE.asserted(true) {
+            embassy_stm32::exti::TriggerEdge::Rising
+        } else {
+            embassy_stm32::exti::TriggerEdge::Falling
+        };
 
         embassy_stm32::bind_interrupts!(pub(crate) struct UartIrqs {
             $uart => embassy_stm32::usart::BufferedInterruptHandler<peripherals::$uart>;
@@ -230,7 +248,7 @@ macro_rules! pinout {
                 buzzer_timer: $p.$tone_timer,
                 #[cfg(fixed_buzzer_gate)]
                 buzzer: $tone,
-                reserved: $reserved,
+                reserved: super::pinout::reserved_pads!($p, $reserved),
                 fan_pwm: $p.$pwm,
                 tach_irq: $p.$tach,
                 contact_irq: $p.$contact,

@@ -90,30 +90,4 @@ impl BoardProfile {
     }
 }
 
-/// Role of the primary OLED key interrupt. A dedicated controller is
-/// acknowledged by its reader. Scanned panels latch a pulse until sampled.
-#[derive(Clone, Copy, Eq, PartialEq, Debug)]
-pub enum KeyLine {
-    /// Controller with its own bus. Rear button sampling is independent.
-    DedicatedInterrupt,
-    /// Active-low interrupt serviced on the shared climate bus.
-    SharedInterrupt,
-    /// Active-low GPIO button.
-    ActiveLow,
-    /// Active-high GPIO button.
-    ActiveHigh,
-}
-
-impl KeyLine {
-    /// Whether an interrupt must be masked until a task rearms it.
-    #[must_use]
-    pub const fn rearm_after_read(self) -> bool {
-        matches!(self, Self::DedicatedInterrupt)
-    }
-
-    /// Level or interrupt assertion between edges.
-    #[must_use]
-    pub const fn asserted(self, high: bool) -> bool {
-        high == matches!(self, Self::ActiveHigh | Self::DedicatedInterrupt)
-    }
-}
+pub use purifier_profiles::boards::KeyLine;

@@ -1,6 +1,6 @@
 //! Flash inputs. Keep the synthetic vectors and reference CRC independent
 //! of the application packer. All offsets are physical flash addresses.
-use cortexsim_purifier::elf::Elf;
+use firmware_scenarios::elf::Elf;
 use std::{
     env, fs,
     path::{Path, PathBuf},

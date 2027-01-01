@@ -1,14 +1,14 @@
 //! Rows of model_expectations.md: what a key does, sounds and reports.
 
-use crate::harness::unit::{MiioLink, Setup, Slot, Transfer, Unit};
+use crate::harness::unit::{MiioLink, Setup, Unit};
 
 impl Unit {
     /// The power key, or the button of the 3H, goes down or up.
     fn key(&mut self, down: bool) {
-        match &mut self.board {
-            Slot(s) => s.b.set_button(down),
-            Transfer(s) if s.b.touch.is_some() => s.b.set_touch(u8::from(down)),
-            Transfer(s) => s.b.set_key(0, down),
+        if self.board.b.touch.is_some() {
+            self.board.b.set_touch(u8::from(down));
+        } else {
+            self.board.b.set_key(0, down);
         }
     }
     /// Press it for 200 ms: whether that gives a sound.

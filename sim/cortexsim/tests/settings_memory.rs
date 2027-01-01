@@ -7,18 +7,18 @@
 
 mod harness;
 use harness::{
-    image::{POWER_WORD, slot_with_host, store_word},
+    image::{slot_with_host, store_word, POWER_WORD},
     miio::reported_properties,
-    sim::{MiioLink, SlotSim},
+    sim::{MiioLink, Sim},
 };
 
-fn nv_should_not_be_written(s: &SlotSim) {
+fn nv_should_not_be_written(s: &Sim) {
     assert_eq!(s.b.ee.borrow().data_writes, 0, "the EEPROM was written");
     assert_eq!(s.b.ee.borrow().write_cycles, 0, "a write cycle started");
 }
 
 /// Run until the log has `text`; the time it was found (ms).
-fn wait_log(s: &mut SlotSim, text: &str, limit: u64) -> Option<u64> {
+fn wait_log(s: &mut Sim, text: &str, limit: u64) -> Option<u64> {
     let t0 = s.now_ms();
     while s.now_ms() - t0 < limit {
         s.run(100);
@@ -29,7 +29,7 @@ fn wait_log(s: &mut SlotSim, text: &str, limit: u64) -> Option<u64> {
     None
 }
 
-fn digest(s: &SlotSim) -> String {
+fn digest(s: &Sim) -> String {
     format!("{:08x}", s.b.ee.borrow().digest())
 }
 
@@ -189,7 +189,7 @@ fn an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_stay
     nv_should_not_be_written(&s);
 }
 
-fn slow_start_with_saved_off() -> SlotSim {
+fn slow_start_with_saved_off() -> Sim {
     let mut s = slot_with_host();
     {
         let mut e = s.b.ee.borrow_mut();
@@ -272,7 +272,7 @@ fn an_early_on_command_starts_the_motor_only_after_read_out() {
 /// As the original firmware does: off, in Auto.
 #[test]
 fn a_unit_without_usable_settings_starts_off() {
-    type Damage = (&'static str, fn(&mut SlotSim));
+    type Damage = (&'static str, fn(&mut Sim));
     let damage: [Damage; 3] = [
         ("erased", |s| s.b.ee.borrow_mut().blank()),
         ("no value for on or off", |s| {
@@ -328,9 +328,9 @@ fn a_unit_with_an_unreadable_settings_memory_can_be_switched_on() {
 fn a_fitted_filter_tag_is_recorded_in_the_eeprom() {
     let mut s = slot_with_host();
     let uid = [0x04, 0x31, 0x41, 0x59, 0x26, 0x53, 0x58];
-    s.b.rfid.borrow_mut().tag = Some(cortexsim_purifier::devices::Ntag::new(
+    s.b.rfid.as_ref().unwrap().borrow_mut().tag = Some(firmware_scenarios::devices::Ntag::new(
         uid,
-        cortexsim_purifier::devices::Password::Any,
+        firmware_scenarios::devices::Password::Any,
     ));
     s.establish();
     s.run(4000);

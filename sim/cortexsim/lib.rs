@@ -2,7 +2,14 @@
 //! and loader tests in ../stock-bootloader/ share a pinned CortexSim revision.
 
 use cortexsim_core::cpu::Memory;
+pub mod assembly;
 pub mod clock_trial;
+#[path = "components/mod.rs"]
+pub mod devices;
+#[path = "hosts/miio.rs"]
+pub mod miio;
+pub mod runner;
+pub use cortexsim_purifier::{cosim, defmt, elf};
 
 /// Inspect the first response to the pending command. The simulator's results
 /// collection omits errors, which must not be hidden by a later success.

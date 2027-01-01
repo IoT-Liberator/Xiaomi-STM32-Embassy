@@ -32,6 +32,7 @@ crate::scenarios! { [mb3] {
     oled_frames::a_window_without_a_code_marks_the_main_screen,
     oled_frames::identify_beeps_once_and_blinks_the_dark_panel,
     oled_frames::a_malformed_pairing_code_is_refused,
+    panel_and_lights::the_air_band_selects_one_pwm_lamp_and_follows_brightness,
 } }
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
@@ -58,16 +59,17 @@ crate::scenarios! { [meb1, mb5, vb4, za1] {
 /// read by the companion for Matter. Exercise the same frame on every OLED.
 #[test]
 fn h44_bar_tracks_the_index_while_pm10_stays_numeric() {
-    use harness::unit::{both, MiioLink, Setup, Unit};
+    use harness::unit::{MiioLink, Setup, Unit};
     let mut u = Unit::silent(Setup::default());
-    both!(u, b => b.pms.borrow_mut().period_ms = 0);
+    u.board.b.pms.borrow_mut().period_ms = 0;
     u.run(3500);
     u.on();
     for (selector, index, lit) in [(1, "39", 3), (0, "8", 1)] {
-        both!(u, b => {
+        {
+            let b = &mut u.board.b;
             let mut p = b.pms.borrow_mut();
             (p.header, p.pm25, p.pm10, p.words[0], p.words[9]) = (0x44, 20, 80, 8, selector);
-        });
+        };
         u.send_particle_frame();
         u.run(500);
         assert_eq!(u.get(91, 11), "80");

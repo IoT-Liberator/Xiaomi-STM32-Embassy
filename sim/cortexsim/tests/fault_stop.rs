@@ -19,7 +19,7 @@ crate::scenarios! { [meb1, mb5, vb4, za1] {
 
 mod transfer {
     //! Four transfer images share this application path and use backup registers.
-    use crate::harness::unit::{MiioLink, Transfer, Unit};
+    use crate::harness::unit::{MiioLink, Unit};
 
     use crate::harness::run_ends::End;
 
@@ -80,9 +80,8 @@ mod transfer {
             assert_eq!(u.failed_starts(), Some(attempts), "wrong injection phase");
             assert!(u.clock() > 0, "motor was not running");
             assert_eq!(u.resets(), 0);
-            let Transfer(sim) = &u.board else {
-                unreachable!()
-            };
+            assert_ne!(u.id, "mb3");
+            let sim = &u.board;
             let fan = sim.timer();
             let sys = sim.b.mcu.sys.clone();
             // The reset would also stop the timer. Require a software

@@ -40,7 +40,7 @@ mod plasma {
     } }
 }
 
-use harness::unit::{both, MiioLink, Unit};
+use harness::unit::{MiioLink, Unit};
 
 #[test]
 fn the_motor_preempts_a_hung_main_task_until_the_watchdog_resets_the_unit() {
@@ -62,7 +62,7 @@ fn the_motor_executor_is_preempted_if_it_stalls() {
     let at = u.endless_loop();
     let level = 16 + u.expected().motor_irq;
     u.go_to_from(level, at);
-    assert_eq!(both!(u, b => b.mcu.cpu.ipsr) & 0x1ff, level);
+    assert_eq!(u.board.b.mcu.cpu.ipsr & 0x1ff, level);
     u.run(30);
     assert_eq!(u.resets(), 1, "deadline did not preempt the motor task");
     assert_eq!(u.clock(), 0);

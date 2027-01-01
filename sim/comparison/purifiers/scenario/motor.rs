@@ -1,11 +1,10 @@
 //! Extend the UART trace after all factory readbacks. Both images
 //! receive the same writes, load and key presses. Compare the timer signal
 //! separately from feedback. The inertia in the model is not a bench fit.
-use super::{write_property, Experiment, Machine};
+use super::{write_property, Experiment};
 use crate::profiles::MotorSweep;
-use cortexsim_purifier::product::ProductBoard;
 
-impl Experiment<'_, ProductBoard> {
+impl Experiment<'_> {
     fn set(&mut self, s: u32, p: u32, value: &str) -> Result<(), &'static str> {
         let (_, reply) = self.request(write_property(s, p, value))?;
         if reply != format!("result {s} {p} 0") {

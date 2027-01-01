@@ -1,7 +1,7 @@
 //! Exercise the real key pins, emitted digit frames and buzzer waveforms.
 //! The simulator exposes the panel RAM, not the application's display model.
 use super::{ask, boot, indexed, keys, power_on, press, run, start, Keys, ProductBoard};
-use cortexsim_purifier::product::Display;
+use firmware_scenarios::assembly::Display;
 
 fn frame(b: &ProductBoard) -> [u8; 14] {
     let Display::Digits(panel) = &b.display else {

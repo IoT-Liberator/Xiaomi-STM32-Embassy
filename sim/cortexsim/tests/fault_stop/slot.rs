@@ -4,18 +4,18 @@
 
 use crate::harness::deadline_timer::{tim5_enabled_at, Deadline};
 use crate::harness::faults::*;
-use crate::harness::sim::{MiioLink, SlotSim};
+use crate::harness::sim::{MiioLink, Sim};
 
 /// After the reset the core is halted with RAM kept: select the slot's table, restore
 /// what the loader leaves behind and resume the core at the loader's end.
-fn enter_through_the_stand_in_loader(s: &mut SlotSim) {
+fn enter_through_the_stand_in_loader(s: &mut Sim) {
     s.preset_stock_handoff();
     s.write32(0xE000_ED08, 0x0800_C200);
     s.install_loader_epilogue();
     s.b.mcu.halted = false;
 }
 
-fn fault_reset_should_not_have_been_requested(s: &SlotSim, msg: &str) {
+fn fault_reset_should_not_have_been_requested(s: &Sim, msg: &str) {
     assert_eq!(s.read32(0xE000_ED08), 0x0800_C400, "{msg}");
     assert!(!s.reset_requested(), "{msg} (reset log)");
 }
@@ -24,7 +24,7 @@ fn fault_reset_should_not_have_been_requested(s: &SlotSim, msg: &str) {
 /// loses the clock within 20 ms anyway. The fault handler must not rely
 /// on that: it disables the timer itself, before the gate acts and before a
 /// reset, which would clear the timer too.
-fn handler_stopped_the_timer(s: &SlotSim, d: &mut Deadline) {
+fn handler_stopped_the_timer(s: &Sim, d: &mut Deadline) {
     let gate_stops = d.stats(s).gate_stops;
     assert!(
         !tim5_enabled_at(&d.log, u64::MAX),
@@ -294,11 +294,11 @@ fn a_fault_behind_an_open_door_does_not_restart_the_fan() {
     wait_for_fault_healthy_mark(&mut s);
     // Without a valid record it halts, so that what the handler did can be seen.
     s.write32(RECORD, 0x1234_5678);
-    s.b.set_door(true);
+    s.b.set_guard(true);
     wait_for_stop(&mut s, "door did not stop clock");
     inject_fault(&mut s, Fault::Panic);
     s.run(50);
-    s.b.set_door(false);
+    s.b.set_guard(false);
     clock_stays_stopped(&mut s);
     fault_log_should_contain(&s, &["fault: panic"]);
     fault_reset_should_not_have_been_requested(&s, "reset requested without a valid record");

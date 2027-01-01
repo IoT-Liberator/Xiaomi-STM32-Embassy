@@ -21,6 +21,8 @@ pub const MB5_BOARD: Board = Board {
     revision: Evidence::Unknown,
     marking: Evidence::Unknown,
     routing: Routing::Hal(crate::Hardware::Mb5Board),
+    #[cfg(not(target_arch = "arm"))]
+    host_routing: Some(routes::HOST),
     buzzer: Buzzer::Sequenced,
     stages: Stages::Ionizer,
     indicator_channels: (2, 0),

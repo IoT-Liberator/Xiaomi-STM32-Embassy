@@ -1,16 +1,16 @@
 //! The start of the board and its first exchange with the host, its readings and settings, the
 //! saved power, the way into an update, and what it tells about itself.
 
-use cortexsim_purifier::board::AfterReset;
-use cortexsim_purifier::product::Display;
+use firmware_scenarios::assembly::AfterReset;
+use firmware_scenarios::assembly::Display;
 
 use crate::harness::{crc32, image};
 use crate::harness::{
     image::{transfer_with, transfer_with_manual_particles, transfer_with_tag},
-    sim::{MiioLink, TransferSim},
+    sim::{MiioLink, Sim},
 };
 
-impl TransferSim {
+impl Sim {
     /// An H44 frame, 20 PM2.5, 80 in the third
     /// word, the index in the fourth and a flag in the last.
     fn particles(&mut self, flag: u16, index: u16) {
@@ -380,7 +380,7 @@ pub fn describes_its_program() {
 pub fn answers_band_country_timer_and_areas() {
     let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |o| o.after_reset = AfterReset::Boot);
-    let page = |s: &TransferSim, v: [u8; 4]| {
+    let page = |s: &Sim, v: [u8; 4]| {
         s.b.rfid
             .as_ref()
             .unwrap()

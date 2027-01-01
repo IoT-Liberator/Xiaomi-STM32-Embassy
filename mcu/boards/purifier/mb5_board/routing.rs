@@ -8,15 +8,16 @@ pinout! {
         reserve(p, tone_pin) [
             af(p.PA2),
             idle::rx(p.PA3), // USART2
-            af(p.PA6),
-            af(p.PA7),
-            af(p.PB0),
+            @air_light_1: PA6 => af(air_light_1),
+            @air_light_2: PA7 => af(air_light_2),
+            @air_light_3: PB0 => af(air_light_3),
             af(tone_pin),
             latch(p.PA5, High),
             latch(p.PA11, High),
             latch(p.PC7, High),
-            IONIZER.claim(p.PC13),
+            @ionizer: PC13 => IONIZER.claim(ionizer),
         ],
+        key_line: ActiveLow,
         edges { tach: EXTI0, contact: EXTI4, key: EXTI10, lid: EXTI2 }
         deadline: TIM4, timebase: TIM5,
         motor_executor: SPI3, motor_tick: SDIO,

@@ -3,7 +3,7 @@
 use crate::harness::golden;
 use crate::harness::{
     image::{transfer_with_manual_particles, transfer_with_tag},
-    sim::{MiioLink, TransferSim},
+    sim::{MiioLink, Sim},
 };
 
 /// Two keys held for eight seconds: our companion never gets `restore`, which it
@@ -25,11 +25,11 @@ pub fn sends_our_companion_no_restore_when_two_keys_are_held() {
 /// network, ours is asked for a pairing window instead.
 pub fn resets_the_network_of_an_original_host() {
     let id = crate::harness::image::reference_board_id();
-    let hold = |s: &mut TransferSim, ms: u64| {
+    let hold = |s: &mut Sim, ms: u64| {
         s.press_and_release(s.panel().rear, ms);
         s.run(1500);
     };
-    let restores = |s: &TransferSim| s.b.host.lines_since("restore", 0).len();
+    let restores = |s: &Sim| s.b.host.lines_since("restore", 0).len();
     let mut s = transfer_with_tag(id, |_| {});
     s.wait_line("get_down", 4000, 0).unwrap();
     s.run(5000);
@@ -74,7 +74,7 @@ pub fn shows_the_pictures_of_the_model() {
     s.set(2, 1, "true");
     // Past the boot logo and the filter.
     s.run(8000);
-    let shown = |s: &TransferSim, name: &str| {
+    let shown = |s: &Sim, name: &str| {
         let (_, golden) = golden(&format!("{model}_{name}"));
         let diff =
             s.b.display
@@ -101,7 +101,7 @@ pub fn shows_the_pictures_of_the_model() {
 pub fn shows_the_air_in_two_lights() {
     let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
-    let duty = |s: &TransferSim| {
+    let duty = |s: &Sim| {
         let d: Vec<u32> =
             s.b.indicators
                 .iter()
@@ -146,7 +146,7 @@ pub fn shows_the_air_in_two_lights() {
 pub fn shows_the_air_and_lights_its_keys() {
     let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
-    let duty = |s: &TransferSim| -> Vec<u32> {
+    let duty = |s: &Sim| -> Vec<u32> {
         s.b.indicators
             .iter()
             .map(|i| (i.borrow().duty() * 100.0).round() as u32)
@@ -249,14 +249,14 @@ pub fn restarts_a_stalled_fan_only_from_the_panel() {
     confirm_restart(&mut s);
 }
 
-fn confirm_restart(s: &mut TransferSim) {
+fn confirm_restart(s: &mut Sim) {
     s.b.fan.borrow_mut().stalled = false;
     s.set(2, 1, "false");
     s.set(2, 1, "true");
     s.run(1500);
     assert_eq!(s.clock(), 0, "a host power cycle cleared the motor fault");
     let panel = s.panel();
-    let press = |s: &mut TransferSim, key, duration| {
+    let press = |s: &mut Sim, key, duration| {
         s.press_and_release(key, duration);
         s.run(500);
     };
@@ -303,7 +303,7 @@ pub fn a_local_power_cycle_clears_the_motor_latch() {
         "missing motor fault"
     );
     s.b.fan.borrow_mut().stalled = false;
-    let power = |s: &mut TransferSim, duration| {
+    let power = |s: &mut Sim, duration| {
         s.press_and_release(1, duration);
         s.run(500);
     };
@@ -320,4 +320,50 @@ pub fn a_local_power_cycle_clears_the_motor_latch() {
         "local power cycle did not clear the fault"
     );
     assert!(s.clock() > 0);
+}
+
+/// The 3H has one PWM lamp per band. Read the actual pin waveforms, using
+/// independent duty and timing expectations from the reference scenario.
+pub fn the_air_band_selects_one_pwm_lamp_and_follows_brightness() {
+    let mut s = crate::harness::image::slot_with_host();
+    {
+        let mut sensor = s.b.pms.borrow_mut();
+        sensor.header = 0x43;
+        sensor.pm25 = 10;
+    }
+    s.establish();
+
+    fn wait_lamps(s: &mut crate::harness::sim::Sim, expected: [u32; 3], timeout_ms: u64) {
+        let mut measured = [0; 3];
+        for _ in 0..timeout_ms / 100 {
+            s.run(100);
+            measured = std::array::from_fn(|index| {
+                (s.b.indicators[index].borrow().duty() * 100.0).round() as u32
+            });
+            if measured == expected {
+                return;
+            }
+        }
+        panic!("lamps at {measured:?} percent after {timeout_ms} ms, expected {expected:?}");
+    }
+
+    wait_lamps(&mut s, [10, 0, 0], 4000);
+    assert!(
+        s.b.indicators[0].borrow().toggling(),
+        "green is held at a level"
+    );
+    // The local lamps use the shared bands. On this curve orange includes
+    // 90 µg/m³, while the former 3H-specific band included 130 µg/m³.
+    s.b.pms.borrow_mut().pm25 = 90;
+    wait_lamps(&mut s, [0, 10, 0], 90_000);
+    s.b.pms.borrow_mut().pm25 = 300;
+    wait_lamps(&mut s, [0, 0, 10], 90_000);
+    s.change(6, 1, "1");
+    wait_lamps(&mut s, [0, 0, 3], 4000);
+    s.change(6, 1, "2");
+    wait_lamps(&mut s, [0, 0, 0], 4000);
+    s.change(6, 1, "0");
+    wait_lamps(&mut s, [0, 0, 10], 4000);
+    s.change(2, 2, "false");
+    wait_lamps(&mut s, [0, 0, 0], 4000);
 }

@@ -6,14 +6,10 @@
 use super::{
     log::Log,
     profile::{hz, FIRST_START_MS},
-    sim::{MiioLink, Sim, SlotSim, TransferSim},
+    sim::{MiioLink, Sim},
 };
-use cortexsim_purifier::product::{Product, ProductBoard, ProductOptions};
-use cortexsim_purifier::{
-    board::{Board, Options},
-    devices::fan::FanParams,
-    elf::{Elf, Segment},
-};
+use firmware_scenarios::assembly::{Product, ProductBoard, ProductOptions, MB3};
+use firmware_scenarios::{devices::fan::FanParams, elf::Elf};
 
 fn read(var: &str) -> Option<Vec<u8>> {
     std::env::var(var)
@@ -64,16 +60,15 @@ pub fn elf(reference_board: &str) -> Vec<u8> {
     read("SIM_ELF").expect("SIM_ELF is not set")
 }
 
-/// CortexSim decodes a product transfer before loading its code.
-fn board(p: &'static Product, o: ProductOptions) -> ProductBoard {
-    let elf = elf(p.id);
+/// Load the verified native bytes. Deliberate mutations run from their own ELF.
+fn board(p: &'static Product, elf: &[u8], o: ProductOptions) -> ProductBoard {
     let Some(file) = file() else {
-        return ProductBoard::new(p, &elf, o).expect("board");
+        return ProductBoard::new(p, elf, o).expect("board");
     };
     let mut b = ProductBoard::from_transfer(p, &file, o).expect("board");
     // Execute the packed bytes. The paired ELF also carries absolute
     // linker markers such as the two bounds of the simulated stack.
-    let metadata = Elf::parse(&elf).expect("ELF");
+    let metadata = Elf::parse(elf).expect("ELF");
     b.elf.symbols = metadata.symbols;
     b.elf.markers = metadata.markers;
     b
@@ -81,11 +76,11 @@ fn board(p: &'static Product, o: ProductOptions) -> ProductBoard {
 
 /// With a blank EEPROM (including the stock marker on the 4 and 4 Pro),
 /// the particle sensor sends only what the scenario injects.
-pub fn transfer_with_manual_particles(id: &str) -> TransferSim {
+pub fn transfer_with_manual_particles(id: &str) -> Sim {
     transfer_with(id, |o| o.pms_period_ms = 0)
 }
 
-pub fn transfer_with(id: &str, f: impl FnOnce(&mut ProductOptions)) -> TransferSim {
+pub fn transfer_with(id: &str, f: impl FnOnce(&mut ProductOptions)) -> Sim {
     let p = Product::by_id(id).unwrap();
     // The sensor sleeps until the firmware raises its line, as on a unit.
     let mut o = ProductOptions {
@@ -95,13 +90,13 @@ pub fn transfer_with(id: &str, f: impl FnOnce(&mut ProductOptions)) -> TransferS
     f(&mut o);
     Sim {
         log: None,
-        b: board(p, o),
+        b: board(p, &elf(p.id), o),
         id: p.id,
     }
 }
 
 /// With a filter tag.
-pub fn transfer_with_tag(id: &str, f: impl FnOnce(&mut ProductOptions)) -> TransferSim {
+pub fn transfer_with_tag(id: &str, f: impl FnOnce(&mut ProductOptions)) -> Sim {
     transfer_with(id, |o| {
         o.filter_tag = true;
         f(o);
@@ -109,19 +104,19 @@ pub fn transfer_with_tag(id: &str, f: impl FnOnce(&mut ProductOptions)) -> Trans
 }
 
 /// No host on the MIIO link. Clean air keeps the Auto demand constant.
-pub fn slot_without_host() -> SlotSim {
+pub fn slot_without_host() -> Sim {
     let s = slot_with(|o| o.host_step_ms = 0);
     s.b.pms.borrow_mut().pm25 = 0;
     s
 }
 
 /// The MIIO host answers every 20 ms.
-pub fn slot_with_host() -> SlotSim {
+pub fn slot_with_host() -> Sim {
     slot_with(|_| {})
 }
 
 /// A constant minimum Auto speed for scenarios that exercise controls other than air quality.
-pub fn slot_with_clean_air() -> SlotSim {
+pub fn slot_with_clean_air() -> Sim {
     let s = slot_with_host();
     s.b.pms.borrow_mut().pm25 = 0;
     s
@@ -129,7 +124,7 @@ pub fn slot_with_clean_air() -> SlotSim {
 
 /// The link can come up before the saved ON has been read. Wait for
 /// actual fan drive before testing gestures or events that require power.
-pub fn running_slot() -> SlotSim {
+pub fn running_slot() -> Sim {
     let mut s = slot_with_clean_air();
     s.establish();
     s.wait_for_clock(hz::LOWEST, FIRST_START_MS)
@@ -138,20 +133,16 @@ pub fn running_slot() -> SlotSim {
 }
 
 /// Its settings memory is that of a unit that was on, unless the scenario brings its own.
-pub fn slot_with(f: impl FnOnce(&mut Options)) -> SlotSim {
+pub fn slot_with(f: impl FnOnce(&mut ProductOptions)) -> Sim {
     let symbols = elf("mb3");
-    let mut o = Options {
-        fan: FanParams::bench_3h(),
-        ..Options::default()
+    let mut o = ProductOptions {
+        fan: FanParams::direct_feedback(),
+        ..ProductOptions::streaming()
     };
     f(&mut o);
-    let mut elf = Elf::parse(&symbols).expect("ELF");
-    if let Some(data) = file() {
-        elf.segments = vec![Segment { paddr: SLOT, data }];
-    }
-    let log = Log::from_elf(&symbols, &elf);
     let used = o.eeprom.is_none();
-    let b = Board::from_image(elf, SLOT + 0x200, o).expect("board");
+    let b = board(&MB3, &symbols, o);
+    let log = Log::from_elf(&symbols, &b.elf);
     if used {
         store_word(&b, POWER_WORD, 1);
     }
@@ -165,11 +156,8 @@ pub fn slot_with(f: impl FnOnce(&mut Options)) -> SlotSim {
 /// Where the settings memory keeps on or off.
 pub const POWER_WORD: usize = 0x01E0;
 
-pub fn store_word(b: &Board, at: usize, value: u32) {
+pub fn store_word(b: &ProductBoard, at: usize, value: u32) {
     for (i, byte) in value.to_le_bytes().into_iter().enumerate() {
         b.ee.borrow_mut().poke(at + i, byte);
     }
 }
-
-/// Where the packed file goes, header first.
-const SLOT: u32 = 0x0800_C000;

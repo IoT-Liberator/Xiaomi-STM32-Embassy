@@ -19,6 +19,8 @@ pub const MEB1_BOARD: Board = Board {
     revision: Evidence::Unknown,
     marking: Evidence::Unknown,
     routing: Routing::Hal(crate::Hardware::Meb1Board),
+    #[cfg(not(target_arch = "arm"))]
+    host_routing: Some(routes::HOST),
     buzzer: Buzzer::Chime,
     stages: Stages::PlasmaAndUv,
     indicator_channels: (3, 2),

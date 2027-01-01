@@ -2,7 +2,7 @@
 //! (docs/protocols/service-91/README.md), but for its curves.
 
 use crate::harness::is_version;
-use crate::harness::unit::{both, MiioLink, Setup, Unit};
+use crate::harness::unit::{MiioLink, Setup, Unit};
 
 impl Unit {
     /// Whether the display ever shows something else than now within `ms`.
@@ -66,7 +66,7 @@ pub fn model_line() -> bool {
     u.set(power.0, power.1, "false");
     all &= answers(&mut u);
     u.on();
-    both!(u, b => b.fan.borrow_mut().stalled = true);
+    u.board.b.fan.borrow_mut().stalled = true;
     u.run(48_000);
     assert_ne!(
         u.get(91, 3).parse::<u32>().unwrap() & 3,
@@ -117,10 +117,10 @@ pub fn sensor_fault() -> bool {
     u.on();
     let bit = |u: &mut Unit| u.get(91, 3).parse::<u32>().unwrap() & 4;
     assert_eq!(bit(&mut u), 0);
-    both!(u, b => b.pms.borrow_mut().enabled = false);
+    u.board.b.pms.borrow_mut().enabled = false;
     u.run(20_000);
     let raised = bit(&mut u) == 4;
-    both!(u, b => b.pms.borrow_mut().enabled = true);
+    u.board.b.pms.borrow_mut().enabled = true;
     u.run(3000);
     raised && bit(&mut u) == 0
 }
@@ -182,7 +182,7 @@ pub fn fan_of_the_particle_sensor() -> bool {
         sensor: Some(0x42),
         ..Default::default()
     });
-    both!(u, b => b.pms.borrow_mut().words[0] = 640);
+    u.board.b.pms.borrow_mut().words[0] = 640;
     u.run(3500);
     u.on();
     u.get(91, 12) == "640"
@@ -210,7 +210,7 @@ pub fn kind_of_particle_sensor() -> bool {
 /// `91:15` can be read independently of the factory property table.
 pub fn fresh_h44_index() -> bool {
     let mut u = Unit::silent(Setup::default());
-    both!(u, b => b.pms.borrow_mut().words[0] = 37);
+    u.board.b.pms.borrow_mut().words[0] = 37;
     u.run(3500);
     u.on();
     u.get(91, 15) == "37"

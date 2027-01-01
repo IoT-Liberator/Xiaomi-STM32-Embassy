@@ -1,14 +1,15 @@
 //! The boards that give way to their loader for an update: all but the Elite, which takes the
 //! file itself. A stop on the way there is no stop of the application (`../restart.rs`).
 
-use crate::harness::unit::{both, MiioLink, Slot, Transfer, Unit};
+use crate::harness::unit::{MiioLink, Unit};
 
 /// Both loader paths mask interrupts and record HAND_OVER before erasing
 /// flash. Measuring the later reset would include the erase time.
 fn handing_over(u: &Unit) -> bool {
-    let reason = match &u.board {
-        Slot(s) => s.read32(0x2003_FFF8) >> 12 & 7,
-        Transfer(s) => s.reg(0x4000_6C20),
+    let reason = if u.id == "mb3" {
+        u.board.read32(0x2003_FFF8) >> 12 & 7
+    } else {
+        u.board.reg(0x4000_6C20)
     };
     reason == 5
 }
@@ -17,7 +18,7 @@ fn handing_over(u: &Unit) -> bool {
 /// No further reply can wake the control task. The rotor may still turn.
 fn request_update() -> Unit {
     let mut u = Unit::running();
-    let fan = both!(u, b => b.fan.clone());
+    let fan = u.board.b.fan.clone();
     let before = fan.borrow().fg_pulses;
     u.run(100);
     assert!(fan.borrow().fg_pulses > before, "no feedback before update");
@@ -44,7 +45,7 @@ fn wait_for_handover(u: &mut Unit) {
         u.run(1);
     }
     assert!(handing_over(u), "no hand-over after the update");
-    assert_eq!(both!(u, b => b.mcu.cpu.regs.primask), 1);
+    assert_eq!(u.board.b.mcu.cpu.regs.primask, 1);
     assert_eq!(u.resets(), 0);
     assert_eq!(u.clock(), 0);
     assert_eq!(u.host().sent.len(), sent);
@@ -52,8 +53,12 @@ fn wait_for_handover(u: &mut Unit) {
 
 pub fn quiet_feedback_allows_handover_without_the_host() {
     let mut u = request_update();
-    both!(u, b => b.fan.borrow_mut().set_stalled(b.now_ps(), true));
-    let fan = both!(u, b => b.fan.clone());
+    u.board
+        .b
+        .fan
+        .borrow_mut()
+        .set_stalled(u.board.b.now_ps(), true);
+    let fan = u.board.b.fan.clone();
     let pulses = fan.borrow().fg_pulses;
     wait_for_handover(&mut u);
     assert_eq!(fan.borrow().fg_pulses, pulses);
@@ -77,7 +82,7 @@ pub fn quiet_feedback_allows_handover_without_the_host() {
 pub fn continuing_feedback_delays_handover_until_the_deadline() {
     let mut u = request_update();
     let requested = u.host().sent.last().unwrap().0;
-    let fan = both!(u, b => b.fan.clone());
+    let fan = u.board.b.fan.clone();
     // Confirm that the simulated rotor still supplies pulses in the last
     // 100 ms. The one-second limit starts at the request, before drive stop.
     while u.now_ms() < requested + 900 && !handing_over(&u) {
@@ -109,13 +114,14 @@ pub fn a_stop_during_the_hand_over_does_not_count() {
         u.run(16_000);
         assert_eq!(u.resets(), n);
     }
-    both!(u, b => b.host.queue.push_back("down update_fw".into()));
+    u.board.b.host.queue.push_back("down update_fw".into());
     let mut under_way = false;
     for _ in 0..400_000 {
-        both!(u, b => {
+        {
+            let b = &mut u.board.b;
             let next = b.mcu.ns() + 20_000;
             b.run_until_ns(next);
-        });
+        };
         if handing_over(&u) {
             under_way = true;
             break;
@@ -124,7 +130,7 @@ pub fn a_stop_during_the_hand_over_does_not_count() {
     assert!(under_way, "{}: no hand-over", u.id);
     assert_eq!(u.clock(), 0, "the fan stops first");
     let at = u.endless_loop();
-    both!(u, b => b.mcu.cpu.regs.r[15] = at);
+    u.board.b.mcu.cpu.regs.r[15] = at;
     u.run(16_000);
     assert_eq!(u.resets(), 3);
     assert!(u.clock() > 0, "{}: the hand-over counted", u.id);

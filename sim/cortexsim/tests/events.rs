@@ -2,10 +2,10 @@
 //! Event addresses come from independent MIIO fixtures.
 
 mod harness;
-use cortexsim_purifier::miio::EventAnswer;
+use firmware_scenarios::miio::EventAnswer;
 use harness::{
     image::{running_slot, slot_with_host},
-    unit::{both, Board, MiioLink, Unit},
+    unit::{MiioLink, Unit},
 };
 
 fn opening(u: &Unit) -> u32 {
@@ -43,7 +43,7 @@ fn running() -> Unit {
     if harness::image::reference_board_id() == "mb3" {
         return Unit {
             id: "mb3",
-            board: Board::Slot(Box::new(running_slot())),
+            board: running_slot(),
         };
     }
     let mut u = Unit::running();
@@ -55,7 +55,7 @@ fn start() -> Unit {
     if harness::image::reference_board_id() == "mb3" {
         return Unit {
             id: "mb3",
-            board: Board::Slot(Box::new(slot_with_host())),
+            board: slot_with_host(),
         };
     }
     Unit::startup()
@@ -152,7 +152,11 @@ fn stall_fault_reaches_the_fault_mask() {
     let mut s = running();
     s.run(300);
     let since = s.now_ms();
-    both!(s, b => b.fan.borrow_mut().set_stalled(b.now_ps(), true));
+    s.board
+        .b
+        .fan
+        .borrow_mut()
+        .set_stalled(s.board.b.now_ps(), true);
     // Three runs of 5 to 7 s, 10 s apart.
     s.run(48_000);
     let masks: Vec<u32> = s

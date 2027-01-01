@@ -2,7 +2,7 @@
 //! in one-pulse mode gates the fan clock of TIM5 through ITR2. A write watch on both timers
 //! and TIM4's TRGO history show the feeds, stray count writes and gate stops.
 
-use super::sim::SlotSim;
+use super::sim::Sim;
 
 pub const TIM4: u32 = 0x4000_0800;
 pub const TIM5: u32 = 0x4000_0C00;
@@ -22,7 +22,7 @@ pub struct DeadlineStats {
 }
 
 impl Deadline {
-    pub fn watch(s: &SlotSim) -> Self {
+    pub fn watch(s: &Sim) -> Self {
         s.b.mcu.sys.watch_writes(Some((TIM4, TIM5 + 0x400)));
         Deadline {
             log: vec![],
@@ -30,7 +30,7 @@ impl Deadline {
         }
     }
 
-    pub fn stats(&mut self, s: &SlotSim) -> DeadlineStats {
+    pub fn stats(&mut self, s: &Sim) -> DeadlineStats {
         let sys = &s.b.mcu.sys;
         self.log.extend(sys.take_watched_writes());
         let counting = |c: u64| sys.p.f4.trgo_at(4, c);
@@ -89,6 +89,6 @@ pub fn tim5_enabled_at(log: &[(u64, u32, u32)], c: u64) -> bool {
     cr1 & 1 != 0 && ccer & 0x10 != 0 && arr != 0
 }
 
-pub fn timer_enabled(s: &SlotSim) -> bool {
+pub fn timer_enabled(s: &Sim) -> bool {
     s.read32(TIM5) & 1 != 0 && s.read32(TIM5 + 0x20) & 0x10 != 0 && s.read32(TIM5 + 0x2C) != 0
 }

@@ -2,12 +2,12 @@
 //! CortexSim SGP30 returns its warm-up pair forever. Keep its transaction
 //! timing, address matching, command checks and CRC handling and vary only
 //! the two measurement payloads. An optional part here is a wiring hypothesis.
-use super::unit::{Transfer, Unit};
+use super::unit::Unit;
 use cortexsim_core::{
     f4::{F4Hub, I2cDevice},
     system::System,
 };
-use cortexsim_purifier::devices::{sht4x::words, Sgp30};
+use firmware_scenarios::devices::{sht4x::words, Sgp30};
 use std::{cell::RefCell, rc::Rc};
 
 pub struct Gas {
@@ -25,11 +25,9 @@ impl Gas {
     /// The standard simulation cycles raw ethanol once every 12 samples.
     /// Hold it steady when only a particle measurement should change Auto.
     pub fn steady_if_fitted(unit: &mut Unit) {
-        if let Transfer(s) = &unit.board {
-            if let Some(device) = &s.b.gas {
-                let features = device.borrow().features;
-                Self::attach(unit, features);
-            }
+        if let Some(device) = &unit.board.b.gas {
+            let features = device.borrow().features;
+            Self::attach(unit, features);
         }
     }
 

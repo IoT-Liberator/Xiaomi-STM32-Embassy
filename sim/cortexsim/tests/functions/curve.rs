@@ -1,15 +1,16 @@
 //! The default Auto and Sleep curves and parameter sets written by the host.
 
-use crate::harness::unit::{both, MiioLink, Setup, Unit};
+use crate::harness::unit::{MiioLink, Setup, Unit};
 
 impl Unit {
     /// The motor clock expressed in nominal RPM.
     fn demand(&mut self) -> i32 {
         let scale = crate::harness::profile::RPM_PER_HZ;
-        both!(self, b => {
+        {
+            let b = &mut self.board.b;
             let hz = f64::from(b.fan.borrow().clock_hz());
             (hz * f64::from(scale)).round() as i32
-        })
+        }
     }
     /// Whether the motor gets this speed. The simulator tells whole Hz.
     fn runs_at(&mut self, speed: i32) -> bool {
@@ -88,7 +89,7 @@ pub fn curve_with_its_gamma() -> bool {
 pub fn coarse_particles_hold_it_up() -> bool {
     // The simulated index of 100 is in the highest band, PM2.5 of 60 is not.
     let mut u = Unit::silent(Setup::default());
-    both!(u, b => b.pms.borrow_mut().words[0] = 100);
+    u.board.b.pms.borrow_mut().words[0] = 100;
     u.run(3500);
     u.on();
     u.run(50_000);

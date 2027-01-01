@@ -3,16 +3,13 @@
 
 use crate::harness::{
     golden,
-    unit::{Board, MiioLink, Unit},
+    unit::{MiioLink, Unit},
 };
 
 /// Read the simulated PWM pins, including the key lamps. The two-colour
 /// fixtures each monitor three pins with the warning channel in position 2.
 fn lamp_duties(u: &Unit) -> Vec<u8> {
-    let pins = match &u.board {
-        Board::Slot(s) => s.b.leds.as_slice(),
-        Board::Transfer(s) => s.b.indicators.as_slice(),
-    };
+    let pins = u.board.b.indicators.as_slice();
     pins.iter()
         .map(|pin| (pin.borrow().duty() * 100.0).round() as u8)
         .collect()

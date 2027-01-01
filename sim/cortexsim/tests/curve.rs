@@ -8,6 +8,8 @@ mod speeds;
 
 crate::scenarios! { [mb3] {
     speeds::auto_uses_fresh_samples_then_the_minute_mean,
+    speeds::auto_holds_the_motor_inside_the_dead_band,
+    speeds::auto_tracks_the_concentration_sequence,
     curve_settings::the_default_curve_is_offered_from_the_start,
     curve_settings::a_curve_write_is_applied_and_reported,
     curve_settings::host_parameters_expire_at_restart,

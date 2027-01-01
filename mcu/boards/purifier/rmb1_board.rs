@@ -14,6 +14,8 @@ pub const RMB1_BOARD: Board = Board {
     revision: Evidence::Unknown,
     marking: Evidence::Unknown,
     routing: Routing::Segment(&pins::PINS),
+    #[cfg(not(target_arch = "arm"))]
+    host_routing: None,
     buzzer: Buzzer::Gate,
     stages: Stages::None,
     indicator_channels: (0, 0),

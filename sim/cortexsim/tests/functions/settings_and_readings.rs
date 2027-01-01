@@ -1,13 +1,13 @@
 //! Rows of model_expectations.md: the settings the unit keeps and the readings it gives to every
 //! host, original or ours.
 
-use crate::harness::unit::{both, MiioLink, Setup, Unit};
+use crate::harness::unit::{MiioLink, Setup, Unit};
 
 /// Use of the filter on its tag, whichever way the board holds its reader.
 trait Tagged {
     fn seconds(&self) -> u32;
 }
-impl Tagged for std::rc::Rc<std::cell::RefCell<cortexsim_purifier::devices::Clrc663>> {
+impl Tagged for std::rc::Rc<std::cell::RefCell<firmware_scenarios::devices::Clrc663>> {
     fn seconds(&self) -> u32 {
         self.borrow()
             .tag
@@ -80,7 +80,7 @@ pub fn used_filter_hours() -> bool {
             return false;
         }
         // It is on the tag, in seconds, and the seconds since may be too.
-        let tag = both!(u, b => tag_use(&b.rfid));
+        let tag = tag_use(&u.board.b.rfid);
         assert!(
             tag >= h * 3600 && tag < h * 3600 + 60,
             "{h} h: the tag has {tag} s"

@@ -4,9 +4,9 @@
 use crate::harness::{
     image::{reference_board_id, transfer_with_tag},
     profile,
-    sim::{MiioLink, TransferSim},
+    sim::{MiioLink, Sim},
 };
-use cortexsim_purifier::board::AfterReset;
+use firmware_scenarios::assembly::AfterReset;
 
 type Notes = &'static [(u32, u32)];
 
@@ -81,7 +81,7 @@ fn expected(id: &str) -> Chimes {
 }
 
 /// The notes heard since `from` (ps): whole Hz and ms.
-fn heard(s: &TransferSim, from: u64) -> Vec<(u32, u32)> {
+fn heard(s: &Sim, from: u64) -> Vec<(u32, u32)> {
     let b = s.b.buzzer.borrow();
     let end = s.b.now_ps();
     // The same note again is only the simulator's bookkeeping.
@@ -111,7 +111,7 @@ fn heard(s: &TransferSim, from: u64) -> Vec<(u32, u32)> {
 }
 
 #[track_caller]
-fn expect(s: &mut TransferSim, command: Option<((u32, u32), &str)>, notes: Notes) {
+fn expect(s: &mut Sim, command: Option<((u32, u32), &str)>, notes: Notes) {
     let from = s.b.now_ps();
     if let Some(((service, property), value)) = command {
         s.change(service, property, value);
@@ -121,7 +121,7 @@ fn expect(s: &mut TransferSim, command: Option<((u32, u32), &str)>, notes: Notes
 }
 
 #[track_caller]
-fn compare(s: &TransferSim, from: u64, notes: Notes) {
+fn compare(s: &Sim, from: u64, notes: Notes) {
     let got = heard(s, from);
     assert_eq!(got.len(), notes.len(), "{got:?} expected {notes:?}");
     for (g, n) in got.iter().zip(notes) {

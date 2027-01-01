@@ -3,19 +3,19 @@
 
 use crate::harness::{
     run_ends::End,
-    unit::{both, Contact, MiioLink, Slot, Unit},
+    unit::{Contact, MiioLink, Unit},
 };
 
 // Read the actual EEPROM, independently of the application's layout decoder.
 fn saved_power(u: &mut Unit) -> u32 {
     let field = u.expected().power_bytes;
     let mut bytes = [0; 4];
-    both!(u, b => bytes[..field.len()].copy_from_slice(&b.ee.borrow().memory[field]));
+    bytes[..field.len()].copy_from_slice(&u.board.b.ee.borrow().memory[field]);
     u32::from_le_bytes(bytes)
 }
 
 fn starts(u: &mut Unit) -> u64 {
-    both!(u, b => b.fan.borrow().run_episodes)
+    u.board.b.fan.borrow().run_episodes
 }
 
 #[track_caller]
@@ -48,9 +48,9 @@ fn watchdog_preserves_the_contact_policy() {
         assert_eq!(saved_power(&mut u), 1, "{id}: test needs saved ON");
         u.run(16_000);
         assert_eq!(u.resets(), 1, "{id}: expected watchdog reset");
-        let why = both!(u, b => b.reset_log[0].1);
+        let why = u.board.b.reset_log[0].1;
         assert!(matches!(why, "IWDG" | "FWDGT"), "{id}: reset by {why}");
-        if matches!(u.board, Slot(_)) {
+        if u.id == "mb3" {
             let (s, p) = u.ids().power;
             assert_eq!(u.clock(), clock, "3H must resume after closure");
             assert_eq!(u.get(s, p), "true");

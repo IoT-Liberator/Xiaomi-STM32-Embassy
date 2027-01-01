@@ -237,12 +237,12 @@ A stop or inhibit always takes precedence.
 
 | Board | Auto demand | Flash of 56,316 B | Static RAM | Stack written / untouched | Drive cutoff | GET values |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 3C mb4 | Reuse | 54,776 B | 228 B | 7,512 / 452 B | 1,406 µs | 32/32 |
-| 3C mb4 | Recompute | 54,736 B | 228 B | 7,512 / 452 B¹ | 126 µs | 0/32 |
-| 3C mb4a | Reuse | 54,768 B | 228 B | 7,512 / 452 B | 1,393 µs | 32/32 |
-| 3C mb4a | Recompute | 54,728 B | 228 B | 7,512 / 452 B¹ | 104 µs | 0/32 |
-| 4 Lite rmb1 | Reuse | 55,580 B | 228 B | 7,352 / 612 B | 1,406 µs | 32/32 |
-| 4 Lite rmb1 | Recompute | 55,540 B | 228 B | 7,352 / 612 B¹ | 88 µs | 0/32 |
+| 3C mb4 | Reuse | 53,284 B | 228 B | 7,504 / 460 B | 1,415 µs | 32/32 |
+| 3C mb4 | Recompute | 53,236 B | 228 B | 7,504 / 460 B¹ | 55 µs | 0/32 |
+| 3C mb4a | Reuse | 53,356 B | 228 B | 7,496 / 468 B | 1,388 µs | 32/32 |
+| 3C mb4a | Recompute | 53,308 B | 228 B | 7,496 / 468 B¹ | 114 µs | 0/32 |
+| 4 Lite rmb1 | Reuse | 54,848 B | 228 B | 7,344 / 620 B | 1,395 µs | 32/32 |
+| 4 Lite rmb1 | Recompute | 54,800 B | 228 B | 7,352 / 612 B¹ | 72 µs | 0/32 |
 
 ¹ [Capacity under load](../../sim/cortexsim/tests/segmented/air.rs) fills all
 three source slots and exercises curve writes, range discovery, a 32-property
@@ -253,7 +253,7 @@ The successful runs checked all 48 vector words and the motor latch.
 The separate [UART flood test](../../sim/cortexsim/tests/segmented/motor.rs)
 injects particles every 40 ms, queues a 32-property GET and opens the guard
 for 2 ms. The normal builds returned all 32 values in 60 ms.
-Recomputing saved 40 flash bytes per board but the receiver restarted and
+Recomputing saved 48 flash bytes per board. The DMA receiver restarted once and
 lost the GET. The shorter cutoff times therefore reflect different completed
 work. Each time measures one simulated opening to drive cutoff. Rotor coast,
 worst-case interrupt nesting and physical timing require separate evidence.
@@ -261,7 +261,7 @@ Stack paint shows the deepest observed write. Recheck it on each linked image.
 
 ### Reproduce the comparison
 
-Use two source copies of `bd1fea39cfd57656cfb0d061dd00c937e2988db3`
+Use two source copies of `6fd4be96d8749ca448b0fef882e4239d08cc4276`
 outside a Git checkout. Apply the single invalidation above in the second
 copy. In each, run from `mcu/` with the locked dependencies. The release
 profile uses size optimization, fat LTO, one codegen unit and overflow

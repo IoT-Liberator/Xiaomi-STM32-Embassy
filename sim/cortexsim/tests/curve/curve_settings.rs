@@ -1,12 +1,12 @@
 //! Curve reporting and lifetime on all models, and the adjustable 3H speed table.
 
-use cortexsim_purifier::board::AfterReset;
+use firmware_scenarios::assembly::AfterReset;
 
 use crate::harness::{
     image::{slot_with, slot_with_clean_air, slot_with_host},
     profile::FIRST_START_MS,
-    sim::{MiioLink, SlotSim},
-    unit::{both, Unit},
+    sim::{MiioLink, Sim},
+    unit::Unit,
 };
 
 fn fields(s: &mut impl MiioLink) -> Vec<String> {
@@ -112,17 +112,18 @@ pub fn host_parameters_expire_at_restart() {
         assert_eq!(s.get(ids.mode.0, ids.mode.1), "1", "not in Sleep");
         // SCB.AIRCR: a reset that the firmware did not ask for.
         let resets = s.resets();
-        both!(s, b => {
+        {
+            let b = &mut s.board.b;
             let sys = &b.mcu.sys;
             sys.p.probe_write(sys, 0xE000_ED0C, 4, 0x05FA_0004);
-        });
+        };
         s.run(4000);
         assert_eq!(s.resets(), resets + 1);
         assert_eq!(s.get(91, 1), "1");
     }
 }
 
-fn seed_factory_speed_table(s: &SlotSim) {
+fn seed_factory_speed_table(s: &Sim) {
     // The six level speeds, slots 0x45 to 0x4A.
     for (i, rpm) in [390u32, 770, 1300, 1600, 1900, 2150]
         .into_iter()

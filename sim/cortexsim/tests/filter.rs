@@ -23,8 +23,14 @@ mod checkpoints {
 crate::scenarios! { [mb3] {
     filter_tag::closing_the_door_recovers_a_silent_reader,
     filter_tag::slot_reader_recovers_without_a_door_edge,
+    filter_tag::the_reader_reset_pin_is_released_before_bus_access,
+    filter_tag::a_rejected_tag_is_not_read_or_written,
+    filter_tag::without_a_tag_the_reader_reports_none,
+    filter_tag::closing_the_door_reads_the_tag_again,
+    filter_tag::startup_reads_the_tag_without_writing_it,
+
     wear::stored_filter_values_are_reported,
-    wear::an_erased_counter_takes_its_first_value_from_the_tag,
+    wear::a_counter_accepts_the_first_tag_when_its_use_is_greater,
     wear::an_erased_counter_without_a_tag_still_counts_machine_runtime,
     wear::a_new_tag_cannot_roll_back_a_valid_counter_without_a_saved_uid,
     wear::heavy_air_wears_at_twice_the_rate,

@@ -59,6 +59,12 @@ pub fn assert_startup(lines: &[(u64, String)]) {
         lines.iter().any(|(_, line)| line == &expected),
         "missing {expected}"
     );
+    assert!(
+        !lines
+            .iter()
+            .any(|(_, line)| { line.split_ascii_whitespace().any(|token| token == "mlink") }),
+        "unexpected mlink offer before MIIO polling"
+    );
     let reports = super::miio::reported_properties(lines);
     assert!(
         !reports.iter().any(|((service, _), _)| *service == 91),

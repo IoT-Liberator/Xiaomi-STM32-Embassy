@@ -1,0 +1,93 @@
+// Adapted from IoT-Liberator/CortexSim 72932f29. See CortexSim-LICENSE and CortexSim-NOTICE.
+//! Attach fitted responders before enabling the bus wires.
+use super::*;
+
+pub(super) struct Peripherals {
+    pub(super) ee: Rc<RefCell<Ee24>>,
+    pub(super) rfid: Option<Rc<RefCell<Clrc663>>>,
+    pub(super) sht3x: Option<Rc<RefCell<Sht3x>>>,
+    pub(super) sht4x: Option<Rc<RefCell<Sht4x>>>,
+    pub(super) gas: Option<Rc<RefCell<Sgp30>>>,
+    pub(super) dedicated_touch: Option<Rc<RefCell<Touch>>>,
+    pub(super) touch: Option<Rc<RefCell<TouchKeys>>>,
+}
+
+pub(super) fn attach(
+    p: &Product,
+    sys: &System,
+    opts: &ProductOptions,
+) -> Result<Peripherals, String> {
+    let chip = p.chip;
+    let hub = &sys.p.f4;
+    let mut memory = Ee24::new();
+    if let Some(m) = p.eeprom_marker {
+        memory.memory[0x20..0x20 + m.len()].copy_from_slice(m);
+    }
+    if let Some(img) = &opts.eeprom {
+        memory.load(img);
+    }
+    let ee = Rc::new(RefCell::new(memory));
+    let rfid = (opts.reader && p.reader_reset != NONE)
+        .then(|| Rc::new(RefCell::new(Clrc663::new(p.reader_reset))));
+    if let (Some(r), true) = (&rfid, opts.filter_tag) {
+        r.borrow_mut().tag = Some(Ntag::new(SYNTHETIC_TAG_UID, Password::Any));
+    }
+    let sht3x = (p.climate == Some(Climate::Sht3x)).then(|| Rc::new(RefCell::new(Sht3x::new())));
+    let sht4x = (p.climate == Some(Climate::Sht4x)).then(|| Rc::new(RefCell::new(Sht4x::new())));
+    let gas = p.gas.then(|| Rc::new(RefCell::new(Sgp30::new())));
+    let (dedicated_touch, touch) = match p.touch_device {
+        Some(TouchDevice::Dedicated { interrupt, .. }) => {
+            (Some(Rc::new(RefCell::new(Touch::new(interrupt)))), None)
+        }
+        Some(TouchDevice::SharedReader { interrupt, .. }) => {
+            (None, Some(Rc::new(RefCell::new(TouchKeys::new(interrupt)))))
+        }
+        None => (None, None),
+    };
+    {
+        use purifier_profiles::devices::{CKS05T, EEPROM, RFID, SGP30, SHT3X, SHT4X, TOUCH};
+        let mut buses = hub.i2c_devs.borrow_mut();
+        let mut attach = |kind, device| p.parts.attach(&mut buses[..], kind, device);
+        attach(EEPROM, ee.clone())?;
+        if let Some(reader) = &rfid {
+            attach(RFID, reader.clone())?;
+        }
+        if let Some(sensor) = &sht3x {
+            attach(SHT3X, sensor.clone())?;
+        }
+        if let Some(sensor) = &sht4x {
+            attach(SHT4X, sensor.clone())?;
+        }
+        if let Some(sensor) = &gas {
+            attach(SGP30, sensor.clone())?;
+        }
+        if let Some(keys) = &touch {
+            attach(CKS05T, keys.clone())?;
+        }
+        if let Some(controller) = &dedicated_touch {
+            attach(TOUCH, controller.clone())?;
+        }
+    }
+    // The F0 I²C model dispatches through the device list directly.
+    // The other controllers additionally sample the physical bus lines.
+    for (bus, scl, sda) in p.i2c_pins() {
+        let direct = chip.periphs.iter().any(|dev| {
+            matches!(dev.model,
+                cortexsim_core::chip::Model::F0(cortexsim_core::f0::Kind::I2c {index})
+                    if usize::from(index) == bus)
+        });
+        if !direct {
+            hub.i2c_wire(sys, bus, scl, sda);
+        }
+    }
+
+    Ok(Peripherals {
+        ee,
+        rfid,
+        sht3x,
+        sht4x,
+        gas,
+        dedicated_touch,
+        touch,
+    })
+}

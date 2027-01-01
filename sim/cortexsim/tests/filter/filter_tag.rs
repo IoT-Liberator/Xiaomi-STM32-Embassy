@@ -5,12 +5,12 @@ use std::rc::Rc;
 
 use cortexsim_core::f4::I2cDevice;
 use cortexsim_core::system::System;
-use cortexsim_purifier::devices::{Clrc663, Ntag, Password};
+use firmware_scenarios::devices::{Clrc663, Ntag, Password};
 
 use crate::harness::{
     image::{transfer_with, transfer_with_tag},
     profile::expected,
-    sim::{MiioLink, TransferSim},
+    sim::{MiioLink, Sim},
 };
 
 /// With or without a reader, reach the requested Favorite speed. The 4
@@ -238,7 +238,7 @@ pub fn describes_its_filter() {
 
 /// Start close to the next whole hour so the MIIO reading observes the
 /// weighted charge independently of the five-minute write-back timer.
-fn seeded_filter(pm25: u16, coarse: u16, used: u32) -> TransferSim {
+fn seeded_filter(pm25: u16, coarse: u16, used: u32) -> Sim {
     let id = crate::harness::image::reference_board_id();
     let s = transfer_with_tag(id, |_| {});
     {
@@ -454,7 +454,7 @@ pub fn resets_a_hanging_reader() {
         let reset = s.b.product.reader_reset;
         let used = || reader.borrow().tag.as_ref().unwrap().word(8);
         // Fine steps: the reset pulse takes 10 ms.
-        let watch = |s: &mut TransferSim, ms: u64| {
+        let watch = |s: &mut Sim, ms: u64| {
             for _ in 0..ms / 5 {
                 s.run(5);
                 if cured && s.level(reset) {
@@ -507,7 +507,7 @@ pub fn resets_a_hanging_reader() {
     }
 }
 
-fn hours(s: &mut TransferSim, expected: &str) {
+fn hours(s: &mut Sim, expected: &str) {
     let (service, field) = crate::harness::profile::expected(s.id).ids().hours;
     s.property(service, field, expected);
 }
@@ -536,7 +536,7 @@ fn quoted_uid(id: &str, uid: [u8; 7]) -> String {
     format!("\"{text}\"")
 }
 
-fn identity(s: &mut TransferSim, uid: [u8; 7]) {
+fn identity(s: &mut Sim, uid: [u8; 7]) {
     s.property(tag_service(s.id), 1, &quoted_uid(s.id, uid));
 }
 
@@ -654,7 +654,7 @@ pub fn reads_again_when_the_reader_answers() {
 /// other devices on I2C1 or allow writes through a stale tag identity.
 pub fn closing_the_door_recovers_a_silent_reader() {
     let mut s = crate::harness::image::slot_with(|o| o.filter_tag = true);
-    let (hangs, refused) = interrupt_reader(&s.b.mcu.sys, s.b.rfid.clone());
+    let (hangs, refused) = interrupt_reader(&s.b.mcu.sys, s.b.rfid.clone().unwrap());
     hangs.set(true);
     s.establish();
     s.run(crate::harness::profile::FIRST_START_MS);
@@ -666,10 +666,10 @@ pub fn closing_the_door_recovers_a_silent_reader() {
     );
     assert!(s.clock() > 0);
     assert_eq!(s.set(9, 2, "10"), -4002);
-    s.b.set_door(true);
+    s.b.set_guard(true);
     s.run(200);
     hangs.set(false);
-    s.b.set_door(false);
+    s.b.set_guard(false);
     s.run(2000);
     assert_eq!(s.set(9, 2, "10"), 0);
     s.run(2000);
@@ -679,7 +679,7 @@ pub fn closing_the_door_recovers_a_silent_reader() {
 /// A reader that returns after startup must recover without a door edge.
 pub fn slot_reader_recovers_without_a_door_edge() {
     let mut s = crate::harness::image::slot_with(|o| o.filter_tag = true);
-    let (silent, refused) = interrupt_reader(&s.b.mcu.sys, s.b.rfid.clone());
+    let (silent, refused) = interrupt_reader(&s.b.mcu.sys, s.b.rfid.clone().unwrap());
     silent.set(true);
     s.establish();
     s.run(crate::harness::profile::FIRST_START_MS);
@@ -692,5 +692,154 @@ pub fn slot_reader_recovers_without_a_door_edge() {
     assert_eq!(s.set(9, 2, "10"), 0, "reader recovery required a door edge");
     s.run(2000);
     s.property(9, 2, "10");
-    assert!(!s.b.rfid.borrow().field_on());
+    assert!(!s.b.rfid.as_ref().unwrap().borrow().field_on());
+}
+
+/// On the 3H the reader shares the storage bus. Verify the reset pin at
+/// both ends of startup as well as the actual reader transactions.
+pub fn the_reader_reset_pin_is_released_before_bus_access() {
+    let mut s = crate::harness::image::slot_with(|options| options.filter_tag = true);
+    s.run(5);
+    assert!(s.pin_out(1, 8), "PB8 was not driven high at startup");
+    s.establish();
+
+    for _ in 0..400 {
+        if s.log_contains("rfid: tag") {
+            assert!(!s.pin_out(1, 8), "PB8 was left high");
+            let reader = s.b.rfid.as_ref().unwrap().borrow();
+            assert_eq!(reader.nacked_starts, 0, "reader addressed during reset");
+            assert_eq!(reader.resets, 1, "expected one soft reset at startup");
+            return;
+        }
+        s.run(10);
+    }
+    panic!("reader did not report a tag within 4 s of the link handshake");
+}
+
+/// Authentication failure may lead to another scan. It must never give
+/// the firmware access to the rejected tag's protected pages.
+pub fn a_rejected_tag_is_not_read_or_written() {
+    let mut s = crate::harness::image::slot_with(|options| options.filter_tag = true);
+    let reader = s.b.rfid.clone().unwrap();
+    {
+        let mut reader = reader.borrow_mut();
+        let tag = reader.tag.as_mut().expect("synthetic tag");
+        tag.password = Password::Fixed([1, 2, 3, 4]);
+        tag.set_word(8, 777);
+    }
+    s.establish();
+
+    for _ in 0..400 {
+        if reader.borrow().tag.as_ref().unwrap().failed_auths != 0 {
+            assert_eq!(reader.borrow().tag.as_ref().unwrap().failed_auths, 1);
+            // Give the normal retry path a chance to run as well.
+            s.run(1000);
+            let r = reader.borrow();
+            let tag = r.tag.as_ref().unwrap();
+            assert_eq!(tag.reads, 0, "protected page read without authentication");
+            assert!(tag.writes.is_empty(), "rejected tag was written");
+            assert_eq!(tag.word(8), 777);
+            return;
+        }
+        s.run(10);
+    }
+    panic!("reader did not reject the synthetic tag within 4 s of the link handshake");
+}
+
+/// A reader without a tag still scans and publishes the 3H's empty page.
+pub fn without_a_tag_the_reader_reports_none() {
+    let mut s = crate::harness::image::slot_with(|options| options.filter_tag = false);
+    s.establish();
+
+    for _ in 0..400 {
+        if s.log_contains("rfid: no tag (1)") {
+            assert!(
+                s.b.rfid.as_ref().unwrap().borrow().transceives > 0,
+                "the reader did not scan"
+            );
+            s.property(14, 2, "\"0:0:0:0\"");
+            return;
+        }
+        s.run(10);
+    }
+    panic!("reader did not report an empty field within 4 s of the link handshake");
+}
+
+/// Closing the contact after 500 ms open must prompt another protected read
+/// of the same installed tag within 1 s.
+pub fn closing_the_door_reads_the_tag_again() {
+    let mut s = crate::harness::image::slot_with(|options| options.filter_tag = true);
+    s.establish();
+    for _ in 0..400 {
+        if s.log_contains("rfid: tag") {
+            break;
+        }
+        s.run(10);
+    }
+    let initial_reads =
+        s.b.rfid
+            .as_ref()
+            .unwrap()
+            .borrow()
+            .tag
+            .as_ref()
+            .unwrap()
+            .reads;
+    assert!(initial_reads > 0, "the initial tag was not read");
+
+    s.b.set_guard(true);
+    s.run(500);
+    let at_close =
+        s.b.rfid
+            .as_ref()
+            .unwrap()
+            .borrow()
+            .tag
+            .as_ref()
+            .unwrap()
+            .reads;
+    s.b.set_guard(false);
+    s.run(1000);
+    let after_close =
+        s.b.rfid
+            .as_ref()
+            .unwrap()
+            .borrow()
+            .tag
+            .as_ref()
+            .unwrap()
+            .reads;
+    assert!(
+        after_close > at_close,
+        "closing did not rescan the tag within 1 s"
+    );
+}
+
+/// Startup reads the synthetic tag's data pages without changing its usage.
+pub fn startup_reads_the_tag_without_writing_it() {
+    let mut s = crate::harness::image::slot_with(|options| options.filter_tag = true);
+    let mut tag = Ntag::new([0x04, 0x31, 0x41, 0x59, 0x26, 0x53, 0x58], Password::Any);
+    tag.set_word(8, 0);
+    tag.pages[4] = *b"TEST";
+    s.b.rfid.as_ref().unwrap().borrow_mut().tag = Some(tag);
+    s.establish();
+
+    for _ in 0..400 {
+        if s.log_contains("rfid: tag") {
+            break;
+        }
+        s.run(10);
+    }
+
+    {
+        let reader = s.b.rfid.as_ref().unwrap().borrow();
+        let tag = reader.tag.as_ref().unwrap();
+        assert_eq!(tag.auths, 1, "expected one authentication at startup");
+        assert_eq!(tag.reads, 2, "expected data and usage reads");
+        assert!(tag.writes.is_empty(), "a read changed the tag");
+        assert!(!reader.field_on(), "field left on after the read");
+        assert_eq!(reader.nacked_starts, 0, "reader addressed while in reset");
+    }
+    s.property(14, 1, "\"58:53:26:59:41:31:4\"");
+    s.property(14, 2, "\"54:45:53:54\"");
 }

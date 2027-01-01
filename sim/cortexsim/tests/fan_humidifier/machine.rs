@@ -9,7 +9,7 @@ use cortexsim_core::{
     f4::I2cRef,
     mcu::{Mcu, Stop},
 };
-use cortexsim_purifier::elf::Elf;
+use firmware_scenarios::elf::Elf;
 use std::{fs, path::Path, process::Command, sync::OnceLock};
 
 const MAILBOX: u32 = 0x2000_0100;

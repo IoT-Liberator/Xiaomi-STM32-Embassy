@@ -4,8 +4,8 @@
 use crate::harness;
 use crate::harness::{
     image::slot_with_host,
-    sim::{MiioLink, SlotSim},
-    unit::{both, Unit},
+    sim::{MiioLink, Sim},
+    unit::Unit,
 };
 
 /// A golden screen of the 3H.
@@ -24,13 +24,13 @@ fn frame_dir() -> std::path::PathBuf {
     d
 }
 
-fn frame(s: &SlotSim) -> Vec<u8> {
-    s.b.oled.borrow().ram_frame(96)
+fn frame(s: &Sim) -> Vec<u8> {
+    s.b.oled().borrow().ram_frame(96)
 }
 
-fn save(s: &SlotSim, name: &str) -> Vec<u8> {
+fn save(s: &Sim, name: &str) -> Vec<u8> {
     let f = frame(s);
-    let png = cortexsim_purifier::devices::ssd1327::png_gray8(128, 96, &f);
+    let png = firmware_scenarios::devices::ssd1327::png_gray8(128, 96, &f);
     let path = frame_dir().join(format!("display-{name}.png"));
     std::fs::write(&path, png).unwrap();
     eprintln!("frame {name}: {}", path.display());
@@ -62,15 +62,15 @@ fn region_should_match_golden(f: &[u8], name: &str, r: (usize, usize, usize, usi
     );
 }
 
-fn wait_for_oled(s: &mut SlotSim, on: bool, contrast: u8, failure: &str) {
+fn wait_for_oled(s: &mut Sim, on: bool, contrast: u8, failure: &str) {
     for _ in 0..50 {
         s.run(20);
-        let o = s.b.oled.borrow();
+        let o = s.b.oled().borrow();
         if o.on == on && (!on || o.contrast == contrast) {
             return;
         }
     }
-    let o = s.b.oled.borrow();
+    let o = s.b.oled().borrow();
     panic!("{failure} (on {}, contrast {:#x})", o.on, o.contrast);
 }
 
@@ -79,7 +79,7 @@ pub fn panel_starts_like_stock_and_shows_the_boot_screen() {
     s.run(300);
     assert!(s.pin_out(2, 6), "reset not released");
     {
-        let o = s.b.oled.borrow();
+        let o = s.b.oled().borrow();
         assert!(o.on, "panel not switched on");
         assert_eq!(o.contrast, 0x80, "bright contrast differs from stock");
         for (name, v, want) in [
@@ -115,17 +115,17 @@ pub fn panel_starts_like_stock_and_shows_the_boot_screen() {
     assert!(lit > 200, "main screen almost empty ({lit} lit pixels)");
     // The panel's own view (offset 0x60, 96 rows, remap 0x42) of the
     // boot frame, for review.
-    let panel = s.b.oled.borrow().panel_frame();
+    let panel = s.b.oled().borrow().panel_frame();
     std::fs::write(
         frame_dir().join("display-main-panel.png"),
-        cortexsim_purifier::devices::ssd1327::png_gray8(128, panel.len() / 128, &panel),
+        firmware_scenarios::devices::ssd1327::png_gray8(128, panel.len() / 128, &panel),
     )
     .unwrap();
 }
 
 /// Brightness commands act on the main screen. The 3400 ms boot animation
 /// always uses full brightness, even if the host has already changed it.
-fn main_screen() -> SlotSim {
+fn main_screen() -> Sim {
     let mut s = slot_with_host();
     s.establish();
     s.run(3800_u64.saturating_sub(s.now_ms()));
@@ -194,7 +194,7 @@ pub fn a_touch_leaves_the_panel_dark_while_powered_off() {
     for _ in 0..25 {
         s.run(20);
         assert!(
-            !s.b.oled.borrow().on,
+            !s.b.oled().borrow().on,
             "a touch lit the panel with the purifier off"
         );
     }
@@ -223,26 +223,30 @@ pub fn a_window_without_a_code_marks_the_main_screen() {
 }
 
 fn check_window(header: u8) {
-    use harness::unit::{Setup, Slot, Transfer, Unit};
+    use harness::unit::{Setup, Unit};
     let mut u = Unit::new(Setup {
         sensor: Some(header),
         ..Setup::default()
     });
     u.on();
-    if let Slot(s) = &mut u.board {
+    if u.id == "mb3" {
+        let s = &mut u.board;
         wait_for_oled(s, true, 0x80, "not bright at start");
     }
     let caps: u32 = u.get(91, 2).parse().unwrap();
     assert_ne!(caps & 32, 0, "capability bit 32 (window indicator) missing");
-    let picture = |u: &Unit, name| match &u.board {
-        Slot(s) => save(s, &format!("h{header:02x}-{name}")),
-        Transfer(_) => u.frame(),
+    let picture = |u: &Unit, name| {
+        if u.id == "mb3" {
+            save(&u.board, &format!("h{header:02x}-{name}"))
+        } else {
+            u.frame()
+        }
     };
     // The timer replaces a blank area or a secondary label, depending on the model.
     let (r, mark) = ((90, 0, 127, 15), (84, 73, 103, 95));
     let before = picture(&u, "plain");
     let ordinary = region(&before, r.0, r.1, r.2, r.3);
-    let gas_present = matches!(&u.board, Transfer(s) if s.b.gas.is_some());
+    let gas_present = u.board.b.gas.is_some();
     if header == 0x43 && !gas_present {
         assert!(ordinary.iter().all(|&p| p == 0), "a timer without a window");
     } else {
@@ -268,10 +272,8 @@ fn particles_only(header: u8) -> Unit {
         sensor: Some(header),
         ..Default::default()
     });
-    if let harness::unit::Transfer(s) = &u.board {
-        if let Some(gas) = &s.b.gas {
-            gas.borrow_mut().silent = true;
-        }
+    if let Some(gas) = &u.board.b.gas {
+        gas.borrow_mut().silent = true;
     }
     u
 }
@@ -280,11 +282,12 @@ fn particles_only(header: u8) -> Unit {
 /// label, and silence clears the fine-particle bar too.
 pub fn the_bar_tracks_fresh_pm10_and_falls_back_to_pm25() {
     let mut unit = particles_only(0x42);
-    both!(unit, board => {
+    {
+        let board = &mut unit.board.b;
         let mut particles = board.pms.borrow_mut();
         particles.pm25 = 30;
         particles.pm10 = 10;
-    });
+    };
     unit.run(3500);
     unit.on();
 
@@ -299,7 +302,7 @@ pub fn the_bar_tracks_fresh_pm10_and_falls_back_to_pm25() {
     );
     assert!(bottom(&low) > top(&low), "low PM10 lit the full bar");
 
-    both!(unit, board => board.pms.borrow_mut().pm10 = 200);
+    unit.board.b.pms.borrow_mut().pm10 = 200;
     unit.run(2500);
     let high = unit.frame();
     assert_eq!(label(&high), label(&low), "PM10 value changed the label");
@@ -311,7 +314,7 @@ pub fn the_bar_tracks_fresh_pm10_and_falls_back_to_pm25() {
     assert_eq!(top(&high), bottom(&high), "high PM10 did not fill the bar");
     assert!(top(&high) > top(&low));
 
-    both!(unit, board => board.pms.borrow_mut().header = 0x43);
+    unit.board.b.pms.borrow_mut().header = 0x43;
     // This simulated H43 stops on its first Cubic request and ignores E4.
     // Wait beyond both the wake grace and the last pre-request sample.
     unit.run(9500);
@@ -325,7 +328,7 @@ pub fn the_bar_tracks_fresh_pm10_and_falls_back_to_pm25() {
 
     // A real frame on the simulated UART is the condition for testing the
     // fine-particle fallback, including passive resumption after silence.
-    both!(unit, board => board.pms.borrow_mut().enabled = false);
+    unit.board.b.pms.borrow_mut().enabled = false;
     unit.send_particle_frame();
     unit.run(350);
     let fine = unit.frame();
@@ -352,15 +355,16 @@ pub fn the_bar_tracks_fresh_pm10_and_falls_back_to_pm25() {
 /// has its own label and scale. H43 returns the display to the fine reading.
 pub fn the_bar_distinguishes_the_coarse_index_from_pm10() {
     let mut u = particles_only(0x44);
-    both!(u, b => b.pms.borrow_mut().period_ms = 0);
+    u.board.b.pms.borrow_mut().period_ms = 0;
     u.run(3500);
     u.on();
 
     let page = |u: &mut Unit, header, index| {
-        both!(u, b => {
+        {
+            let b = &mut u.board.b;
             let mut sensor = b.pms.borrow_mut();
             (sensor.header, sensor.pm25, sensor.pm10, sensor.words[0]) = (header, 12, 10, index);
-        });
+        };
         u.send_particle_frame();
         u.run(300);
         let frame = u.frame();
@@ -444,9 +448,9 @@ fn turn_display_off(s: &mut Unit) {
 
 pub fn identify_beeps_once_and_blinks_the_dark_panel() {
     let mut s = lit_panel();
-    let buzzer = both!(s, b => b.buzzer.clone());
+    let buzzer = s.board.b.buzzer.clone();
     assert!(!buzzer.borrow().toggling(), "power-on tone still active");
-    let before_dim = both!(s, b => b.now_ps());
+    let before_dim = s.board.b.now_ps();
     turn_display_off(&mut s);
     let caps: u32 = s.get(91, 2).parse().unwrap();
     assert_ne!(caps & 64, 0, "capability bit 64 (identify) missing");
@@ -455,10 +459,7 @@ pub fn identify_beeps_once_and_blinks_the_dark_panel() {
 
     // Muting prevents new key tones. It does not silence a chime already
     // struck for brightness, whose carrier can still be active on the Elite.
-    let chime = match &s.board {
-        harness::unit::Slot(_) => None,
-        harness::unit::Transfer(sim) => sim.b.chime.clone(),
-    };
+    let chime = s.board.b.chime.clone();
     let expected_us = if chime.is_some() {
         997_000..=1_003_000
     } else {
@@ -470,7 +471,7 @@ pub fn identify_beeps_once_and_blinks_the_dark_panel() {
         }
         s.run(20);
     }
-    let start = both!(s, b => b.now_ps());
+    let start = s.board.b.now_ps();
     let duration_us = buzzer.borrow().toggling_ps(before_dim, start) / 1_000_000;
     assert!(
         expected_us.contains(&duration_us),
@@ -488,7 +489,7 @@ pub fn identify_beeps_once_and_blinks_the_dark_panel() {
     let (mut beep, mut panel) = (vec![], vec![]);
     for _ in 0..60 {
         s.run(20);
-        beep.push(both!(s, b => b.buzzer.borrow().toggling()));
+        beep.push(s.board.b.buzzer.borrow().toggling());
         panel.push(s.panel_lit());
     }
     let beeped = beep.iter().filter(|&&b| b).count();
@@ -511,7 +512,7 @@ pub fn identify_beeps_once_and_blinks_the_dark_panel() {
     assert!(panel.contains(&true), "identify left the panel dark");
     s.run(2000);
     wait_for_contrast(&mut s, None, "identify did not end");
-    let end = both!(s, b => b.now_ps());
+    let end = s.board.b.now_ps();
     let duration_us = buzzer.borrow().toggling_ps(start, end) / 1_000_000;
     assert!(
         expected_us.contains(&duration_us),
@@ -525,13 +526,13 @@ pub fn identify_beeps_once_and_blinks_the_dark_panel() {
         .count();
     assert_eq!(bursts, 1, "expected one uninterrupted Identify tone");
     assert!(!buzzer.borrow().toggling(), "Identify left a tone running");
-    let start = both!(s, b => b.now_ps());
+    let start = s.board.b.now_ps();
     s.change(91, 21, "60");
     s.run(300);
     s.change(91, 21, "0");
     wait_for_contrast(&mut s, None, "identify 0 did not stop");
     s.run(1200);
-    let end = both!(s, b => b.now_ps());
+    let end = s.board.b.now_ps();
     let duration_us = buzzer.borrow().toggling_ps(start, end) / 1_000_000;
     assert!(
         expected_us.contains(&duration_us),

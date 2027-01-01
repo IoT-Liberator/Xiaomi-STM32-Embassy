@@ -9,16 +9,22 @@ publish = false
 
 [lib]
 path = "lib.rs"
-test = false
+test = true
 doctest = false
 
 [dependencies]
 # Share the build inventory. Expected behavior comes from the scenarios and tests/functions/model_expectations.md.
 purifier-profiles = { path = "../../mcu/products/purifier" }
+processors = { path = "../../mcu/processors" }
+bus-config = { path = "../../mcu/crates/bus-config" }
 slot-image = { path = "../../mcu/crates/slot-image" }
 # One pinned revision for both.
 cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "72932f296ee5d24aa9073d542d4b685ed753e706" }
 cortexsim-purifier = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "72932f296ee5d24aa9073d542d4b685ed753e706" }
+
+[[bin]]
+name = "ambassador-run"
+path = "runner/cli.rs"
 
 [profile.release]
 opt-level = 3
@@ -28,6 +34,7 @@ debug = 1
 [workspace]
 
 [dev-dependencies]
+serde_json = "=1.0.157"
 # The register probe reads the linked port layout from DWARF.
 gimli = { version = "=0.34.0", default-features = false, features = ["read"] }
 object = { version = "=0.37.3", default-features = false, features = ["read_core", "elf", "std"] }

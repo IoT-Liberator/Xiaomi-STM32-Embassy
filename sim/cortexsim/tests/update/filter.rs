@@ -3,9 +3,9 @@
 
 use crate::harness::{
     profile::expected,
-    unit::{both, MiioLink, Slot, Transfer, Unit},
+    unit::{MiioLink, Unit},
 };
-use cortexsim_purifier::devices::Clrc663;
+use firmware_scenarios::devices::Clrc663;
 use std::{cell::RefCell, rc::Rc};
 
 pub(super) struct UsedFilter {
@@ -73,10 +73,7 @@ impl UsedFilter {
 pub fn filter_use_survives_update_handover() {
     let mut unit = Unit::fresh();
     let id = unit.id;
-    let reader = match &unit.board {
-        Slot(s) => s.b.rfid.clone(),
-        Transfer(s) => s.b.rfid.clone().unwrap(),
-    };
+    let reader = unit.board.b.rfid.clone().unwrap();
     let mut filter = UsedFilter::fit(id, reader);
     unit.run(8000);
     for (s, p, value) in unit.favorite_run() {
@@ -88,7 +85,7 @@ pub fn filter_use_survives_update_handover() {
     unit.host().queue.push_back("down update_fw".into());
     unit.run(3500);
     assert_eq!(unit.resets(), 1);
-    assert_eq!(both!(unit, b => b.reset_log[0].1), "SYSRESETREQ");
+    assert_eq!(unit.board.b.reset_log[0].1, "SYSRESETREQ");
     unit.run(8000);
     filter.check(&mut unit);
     assert_eq!(unit.resets(), 1);

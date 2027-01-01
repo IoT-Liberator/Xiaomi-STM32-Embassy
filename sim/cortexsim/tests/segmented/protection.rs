@@ -3,8 +3,8 @@
 use super::{ask, power_on, reply, run, start};
 use cortexsim_core::cpu::Memory;
 use cortexsim_core::mcu::Stop;
-use cortexsim_purifier::board::AfterReset;
-use cortexsim_purifier::product::ProductBoard;
+use firmware_scenarios::assembly::AfterReset;
+use firmware_scenarios::assembly::ProductBoard;
 
 enum Failure {
     Fault,

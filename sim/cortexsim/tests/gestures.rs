@@ -4,22 +4,22 @@
 mod harness;
 use harness::{
     image::{running_slot, slot_with_host, POWER_WORD},
-    sim::{MiioLink, SlotSim},
+    sim::{MiioLink, Sim},
 };
 
-fn touch(s: &mut SlotSim, ms: u64) {
+fn touch(s: &mut Sim, ms: u64) {
     s.touch(true);
     s.run(ms);
     s.touch(false);
 }
 
-fn back(s: &mut SlotSim, ms: u64) {
+fn back(s: &mut Sim, ms: u64) {
     s.button(true);
     s.run(ms);
     s.button(false);
 }
 
-fn both(s: &mut SlotSim, ms: u64) {
+fn both(s: &mut Sim, ms: u64) {
     s.touch(true);
     s.run(200);
     s.button(true);
@@ -28,7 +28,7 @@ fn both(s: &mut SlotSim, ms: u64) {
     s.touch(false);
 }
 
-fn should_become(s: &mut SlotSim, siid: u32, piid: u32, v: &str, failure: &str) {
+fn should_become(s: &mut Sim, siid: u32, piid: u32, v: &str, failure: &str) {
     if let Err(e) = s.wait_value(siid, piid, v, 1500, 100) {
         panic!("{failure}: {e}");
     }
@@ -36,14 +36,14 @@ fn should_become(s: &mut SlotSim, siid: u32, piid: u32, v: &str, failure: &str) 
 
 /// `siid piid` was not `value` in any report or read since `since`, nor
 /// after 600 ms more.
-fn never_was(s: &mut SlotSim, siid: u32, piid: u32, v: &str, since: u64, failure: &str) {
+fn never_was(s: &mut Sim, siid: u32, piid: u32, v: &str, since: u64, failure: &str) {
     s.run(600);
     s.get(siid, piid);
     let values = s.b.host.values_since(siid, piid, since);
     assert!(!values.iter().any(|x| x == v), "{failure}: {values:?}");
 }
 
-fn seed_filter_use(s: &mut SlotSim, used: u32) {
+fn seed_filter_use(s: &mut Sim, used: u32) {
     let mut ee = s.b.ee.borrow_mut();
     for (offset, value) in [(0x0244, used), (0x0298, 3500)] {
         for i in 0..4 {
@@ -172,7 +172,7 @@ fn the_back_button_held_five_seconds_behind_an_open_door_and_a_tap_reset_the_fil
     let mut s = slot_with_host();
     seed_filter_use(&mut s, 6_300_000);
     s.establish();
-    s.b.set_door(true);
+    s.b.set_guard(true);
     s.run(300);
     back(&mut s, 5300);
     s.run(500);
@@ -200,7 +200,7 @@ fn a_filter_reset_without_the_tap_does_nothing() {
     seed_filter_use(&mut s, 6_300_000);
     s.establish();
     let since = s.now_ms();
-    s.b.set_door(true);
+    s.b.set_guard(true);
     s.run(300);
     back(&mut s, 5300);
     never_was(

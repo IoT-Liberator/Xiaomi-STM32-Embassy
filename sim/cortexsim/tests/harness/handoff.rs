@@ -1,9 +1,9 @@
 //! Synthetic slot handoff. Apply the register state seen on the 3H
 //! and execute a minimal jump stub, without loading a manufacturer image.
 //! See docs/firmware/bootloaders.md, section 4.3.
-use super::sim::SlotSim;
+use super::sim::Sim;
 
-impl SlotSim {
+impl Sim {
     /// Interrupt lines 15, 57, 58 and 70 enabled plus the unused line 5, SysTick counting
     /// with its interrupt off, both USARTs enabled.
     pub fn preset_stock_handoff(&mut self) {

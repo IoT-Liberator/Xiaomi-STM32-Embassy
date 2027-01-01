@@ -2,7 +2,7 @@
 //! fixtures use 48 MHz HSI/PLL, Standard-mode I²C and 8N1 serial links.
 //! The segmented scenarios exercise the packed file and fault-stop paths.
 use cortexsim_core::mcu::Stop;
-use cortexsim_purifier::product::{Product, ProductBoard, ProductOptions};
+use firmware_scenarios::assembly::{Product, ProductBoard, ProductOptions};
 use std::path::Path;
 
 pub fn divisors(id: &str, path: &Path) {

@@ -2,7 +2,7 @@
 //! Elite reads a touch mask. The two other layouts expose switches.
 
 use super::{
-    sim::TransferSim,
+    sim::Sim,
     unit::{MiioLink, Unit},
 };
 
@@ -20,28 +20,27 @@ pub struct Panel {
 
 impl Unit {
     pub fn brightness_levels(&self) -> [&'static str; 3] {
-        match &self.board {
-            super::unit::Slot(_) => ["0", "1", "2"],
-            super::unit::Transfer(s) => s.panel().brightness,
+        if self.id == "mb3" {
+            ["0", "1", "2"]
+        } else {
+            self.board.panel().brightness
         }
     }
 
     pub fn contrasts(&self) -> [u8; 2] {
-        match &self.board {
-            super::unit::Slot(_) => [0x80, 0x10],
-            super::unit::Transfer(s) => s.panel().contrast,
+        if self.id == "mb3" {
+            [0x80, 0x10]
+        } else {
+            self.board.panel().contrast
         }
     }
 
     pub fn lit_contrast(&self) -> Option<u8> {
-        use cortexsim_purifier::product::Display;
-        self.panel_lit().then(|| match &self.board {
-            super::unit::Slot(s) => s.b.oled.borrow().contrast,
-            super::unit::Transfer(s) => match &s.b.display {
-                Display::Ssd1327(o) => o.borrow().contrast,
-                Display::Ssd1320(o) => o.borrow().contrast,
-                Display::Digits(_) => panic!("expected an OLED"),
-            },
+        use firmware_scenarios::assembly::Display;
+        self.panel_lit().then(|| match &self.board.b.display {
+            Display::Ssd1327(o) => o.borrow().contrast,
+            Display::Ssd1320(o) => o.borrow().contrast,
+            Display::Digits(_) | Display::None => panic!("expected an OLED"),
         })
     }
 
@@ -50,11 +49,11 @@ impl Unit {
     }
 
     pub fn press_mask(&mut self, mask: u8) {
-        self.transfer_sim().press_mask(mask);
+        self.board.press_mask(mask);
     }
 
     pub fn press_and_release(&mut self, mask: u8, ms: u64) {
-        self.transfer_sim().press_and_release(mask, ms);
+        self.board.press_and_release(mask, ms);
     }
 }
 
@@ -93,7 +92,7 @@ impl Panel {
     }
 }
 
-impl TransferSim {
+impl Sim {
     pub fn panel(&self) -> Panel {
         Panel::for_id(self.id)
     }

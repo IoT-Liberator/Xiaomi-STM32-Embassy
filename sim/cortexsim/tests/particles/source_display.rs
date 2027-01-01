@@ -6,7 +6,7 @@ use crate::{
     external_air::Companion,
     harness::{
         golden,
-        unit::{MiioLink, Slot, Transfer, Unit},
+        unit::{MiioLink, Unit},
     },
 };
 
@@ -168,10 +168,12 @@ pub fn source_pages_and_cancellation() {
 /// Elite, the front button on Smartmi and a distinct key on 4 and 4 Pro.
 fn mode_tap(u: &mut Unit) {
     for pressed in [true, false] {
-        match &mut u.board {
-            Slot(s) => s.b.set_touch(pressed),
-            Transfer(s) if s.b.touch.is_some() => s.b.set_touch(u8::from(pressed) << 1),
-            Transfer(s) => s.b.set_key(usize::from(u.id != "za1"), pressed),
+        if u.board.b.dedicated_touch.is_some() {
+            u.board.b.set_pad(pressed);
+        } else if u.board.b.touch.is_some() {
+            u.board.b.set_touch(u8::from(pressed) << 1);
+        } else {
+            u.board.b.set_key(usize::from(u.id != "za1"), pressed);
         }
         u.run(if pressed { 200 } else { 500 });
     }

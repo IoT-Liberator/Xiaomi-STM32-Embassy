@@ -1,7 +1,7 @@
 //! The five board profiles with an MIIO link and service 91.
 use crate::{
     dialogue::{Appliance, Session},
-    harness::unit::{both, MiioLink, Setup, Unit},
+    harness::unit::{MiioLink, Setup, Unit},
     particle_uart::Peer,
 };
 
@@ -10,7 +10,7 @@ impl Appliance for Unit {
         self.run(ms);
     }
     fn now_ps(&mut self) -> u64 {
-        both!(self, b => b.now_ps())
+        self.board.b.now_ps()
     }
     fn pm(&mut self) -> String {
         let (s, p) = self.ids().pm25;
@@ -35,7 +35,7 @@ impl Appliance for Unit {
 }
 
 pub fn attach(u: &mut Unit) -> Session<'_, Unit> {
-    let peer = both!(u, b => Peer::replace(&mut b.devices, &b.pms, &[]));
+    let peer = Peer::replace(&mut u.board.b.devices, &u.board.b.pms, &[]);
     let pulse_ms = u.particle_recovery_ms();
     Session {
         board: u,

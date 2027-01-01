@@ -4,21 +4,21 @@
 
 mod harness;
 
-use cortexsim_purifier::board::AfterReset;
-use cortexsim_purifier::product::ProductOptions;
+use firmware_scenarios::assembly::AfterReset;
+use firmware_scenarios::assembly::ProductOptions;
 use harness::{
     image::{reference_board_id, transfer_with_tag},
     profile,
-    sim::{MiioLink, TransferSim},
+    sim::{MiioLink, Sim},
 };
 
-fn start(f: impl FnOnce(&mut ProductOptions)) -> TransferSim {
+fn start(f: impl FnOnce(&mut ProductOptions)) -> Sim {
     transfer_with_tag(reference_board_id(), |o| {
         o.after_reset = AfterReset::Boot;
         f(o);
     })
 }
-fn plain() -> TransferSim {
+fn plain() -> Sim {
     start(|_| {})
 }
 
@@ -26,7 +26,7 @@ fn count(n: u8) -> u32 {
     0xB07A << 16 | u32::from(n) << 8 | u32::from(!n)
 }
 
-impl TransferSim {
+impl Sim {
     fn record(&self) -> u32 {
         let [high, low] = profile::attempt_registers(self.id).map(|at| self.reg(at));
         high << 16 | low

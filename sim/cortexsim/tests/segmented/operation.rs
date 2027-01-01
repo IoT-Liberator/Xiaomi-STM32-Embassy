@@ -85,7 +85,7 @@ fn ramp_and_recover(b: &mut ProductBoard, idle_hz: u32) {
 }
 
 fn display_readings(b: &mut ProductBoard) {
-    let cortexsim_purifier::product::Display::Digits(panel) = &b.display else {
+    let firmware_scenarios::assembly::Display::Digits(panel) = &b.display else {
         panic!("expected a segment display")
     };
     assert!(panel.borrow().on);
@@ -95,7 +95,7 @@ fn display_readings(b: &mut ProductBoard) {
         ask(b, "get_properties 3 1 3 7", "result 3 1 0 47 3 7 0 22");
         ask(b, "set_properties 14 1 2", "result 14 1 0");
         run(b, 150);
-        let cortexsim_purifier::product::Display::Digits(panel) = &b.display else {
+        let firmware_scenarios::assembly::Display::Digits(panel) = &b.display else {
             unreachable!()
         };
         assert_eq!([6, 4].map(|i| panel.borrow().ram[i] & 127), [7, 6], "71 °F");

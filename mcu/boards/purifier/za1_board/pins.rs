@@ -6,16 +6,14 @@ use super::{
     idle::{af, latch},
     pinout::pinout,
 };
-use embassy_stm32::{exti::TriggerEdge, gpio::Pull};
+use embassy_stm32::gpio::Pull;
 
 pub(crate) const SENSOR_START: super::Level = super::Level::Low;
 pub(crate) const RFID_RESET_START: super::Level = super::Level::Low;
 pub(crate) const CONTACT_PULL: Pull = Pull::None;
 pub(crate) const KEY_PULL: Pull = Pull::None;
-pub(crate) const KEY_EDGE: TriggerEdge = TriggerEdge::Rising;
 
 pub use crate::resources::keys::Scanned as KeyInputs;
-pub(crate) const KEY_LINE: crate::KeyLine = crate::KeyLine::ActiveHigh;
 pub(crate) const HOST_BUFFER: usize = 512;
 pub(crate) const FAN_START_HZ: u32 = 225;
 pub(crate) const FAN_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::Low;

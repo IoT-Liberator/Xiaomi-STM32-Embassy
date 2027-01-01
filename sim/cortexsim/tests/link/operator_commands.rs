@@ -1,7 +1,7 @@
 //! Exercise ordered MIIO batches and stale control requests on a running
 //! controller. The property map is independent of the application.
 
-use crate::harness::unit::{both, Contact, MiioLink, Unit};
+use crate::harness::unit::{Contact, MiioLink, Unit};
 
 fn generation(u: &mut Unit) -> u16 {
     u.get(91, 30)
@@ -49,7 +49,7 @@ pub fn a_local_mode_tap_invalidates_an_earlier_settings_request() {
 fn waiting_for_conditional_start() -> Unit {
     let mut u = Unit::silent(Default::default());
     let power = u.expected().power_bytes;
-    both!(u, b => b.ee.borrow_mut().memory[power].fill(0));
+    u.board.b.ee.borrow_mut().memory[power].fill(0);
     u.run(3500);
     u.establish();
     assert!(u.keeps(u.ids().power, "false"));
@@ -64,7 +64,7 @@ pub fn a_conditional_start_consumes_its_generation_exactly_once() {
     let request = |generation: u16, rev: u16| format!("\"0,{generation},0,{rev},1\"");
     assert_eq!(u.set(91, 32, &request(g, 5)), -4006, "wrong revision");
     assert_eq!(u.set(91, 32, &request(g.wrapping_sub(1), 6)), -4006);
-    assert_eq!(both!(u, b => b.fan.borrow().run_episodes), 0);
+    assert_eq!(u.board.b.fan.borrow().run_episodes, 0);
     u.change(91, 32, &request(g, 6));
     let next = g.wrapping_add(1);
     assert_eq!(generation(&mut u), next);
@@ -132,11 +132,11 @@ pub fn a_conditional_command_cannot_arm_a_start_through_an_open_contact() {
             assert_eq!(generation(&mut u), g, "refusal consumed a generation");
             u.run(800);
             assert_eq!(u.get(s, p), "false");
-            assert_eq!(both!(u, b => b.fan.borrow().run_episodes), 0);
+            assert_eq!(u.board.b.fan.borrow().run_episodes, 0);
         }
         contact.set(&mut u, false);
         u.run(1500);
-        assert_eq!(both!(u, b => b.fan.borrow().run_episodes), 0);
+        assert_eq!(u.board.b.fan.borrow().run_episodes, 0);
         assert_eq!(u.get(s, p), "false");
     }
     u.on();

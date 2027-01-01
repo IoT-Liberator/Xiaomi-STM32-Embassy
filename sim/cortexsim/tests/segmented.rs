@@ -4,7 +4,7 @@
 //! runner supplies an unsealed ELF from its isolated build tree.
 //! The MIoT parser in mcu/crates/miot-session/src/numeric.rs rejects update_fw.
 use cortexsim_core::mcu::Stop;
-use cortexsim_purifier::product::{Product, ProductBoard, ProductOptions};
+use firmware_scenarios::assembly::{Product, ProductBoard, ProductOptions};
 
 // 48 remapped vector words, 32 bytes of radio RX and one motor latch.
 const STACK_BASE: u32 = 0x2000_00e4;
@@ -24,6 +24,19 @@ macro_rules! profile_tests {
         }
     };
 }
+
+#[path = "harness/lockstep.rs"]
+mod lockstep;
+fn radio_lockstep(id: &str) {
+    lockstep::exercise(
+        id,
+        firmware_scenarios::segmented_model(id).unwrap(),
+        start(id).elf,
+        (2, 1),
+        (3, 4),
+    );
+}
+profile_tests!(radio_lockstep);
 
 #[path = "segmented/air.rs"]
 mod air;

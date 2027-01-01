@@ -6,7 +6,7 @@ use super::{
     profiles::{Address, BleOrder, ClockRequest, ContactOrder, ExtraNotifications, Preamble},
     Profile,
 };
-use cortexsim_purifier::miio::tokens;
+use firmware_scenarios::miio::tokens;
 
 pub(super) mod polls;
 pub(super) mod reports;
@@ -14,7 +14,7 @@ pub(super) mod timing;
 
 type Check = Result<(), &'static str>;
 
-// Board and ProductBoard pump the simulated radio every 20 ms.
+// All assemblies pump the simulated radio every 20 ms.
 const RADIO_STEP_MS: u64 = 20;
 
 /// Serial line offset and virtual clock at each stimulus.

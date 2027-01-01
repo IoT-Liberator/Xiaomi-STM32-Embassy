@@ -36,7 +36,7 @@ mod storage_recovery {
 }
 
 use harness::run_ends::End;
-use harness::unit::{both, MiioLink, Slot, Transfer, Unit};
+use harness::unit::{MiioLink, Unit};
 
 const ENDS: [End; 6] = [
     End::Fault,
@@ -88,16 +88,8 @@ fn the_unit_starts_again_twice_after_any_stop_and_stays_stopped_after_the_third(
 /// something had kept them alive.
 fn power_cycle(u: &mut Unit) {
     const POWER: u32 = 1 << 27 | 1 << 26;
-    match &mut u.board {
-        Slot(s) => {
-            let table = s.b.boot_vtor;
-            s.b.mcu.system_reset(POWER, Some(table));
-        }
-        Transfer(s) => {
-            let table = s.b.start;
-            s.b.mcu.system_reset(POWER, Some(table));
-        }
-    }
+    let table = u.board.b.start;
+    u.board.b.mcu.system_reset(POWER, Some(table));
 }
 
 /// Ten good minutes, and the count begins again.
@@ -121,7 +113,7 @@ fn the_unit_forgets_its_stops_after_ten_good_minutes() {
 fn a_hard_fault_in_a_critical_section_is_still_reported_as_a_fault() {
     let mut unit = Unit::running();
     let before = unit.resets();
-    both!(unit, board => board.mcu.cpu.regs.basepri = 0x10);
+    unit.board.b.mcu.cpu.regs.basepri = 0x10;
     unit.end(End::Fault);
     unit.run(1);
     assert_eq!(unit.clock(), 0, "{}: drive still active", unit.id);
@@ -186,9 +178,9 @@ fn service_91_tells_how_the_last_run_ended() {
 #[test]
 fn keeps_its_latched_motor_over_a_restart() {
     let mut u = Unit::running();
-    both!(u, b => b.fan.borrow_mut().stalled = true);
+    u.board.b.fan.borrow_mut().stalled = true;
     u.run(60_000);
-    both!(u, b => b.fan.borrow_mut().stalled = false);
+    u.board.b.fan.borrow_mut().stalled = false;
     assert_eq!(u.clock(), 0);
     u.hang();
     for _ in 0..200 {
@@ -211,12 +203,12 @@ mod mb3 {
         u.door(true);
         u.run(1500);
         assert_eq!(u.clock(), 0);
-        let before = both!(u, b => b.fan.borrow().run_episodes);
+        let before = u.board.b.fan.borrow().run_episodes;
         u.door(false);
         u.run(16_000);
         assert_eq!(u.resets(), 1);
         assert_eq!(
-            both!(u, b => b.fan.borrow().run_episodes),
+            u.board.b.fan.borrow().run_episodes,
             before,
             "stale ON after watchdog"
         );
@@ -230,9 +222,8 @@ mod mb3 {
     #[test]
     fn halts_its_watchdog_with_its_core() {
         let mut u = Unit::running();
-        let Slot(s) = &mut u.board else {
-            panic!("a scenario of the 3H")
-        };
+        assert_eq!(u.id, "mb3");
+        let s = &mut u.board;
         const FREEZE: u32 = 0xE004_2008;
         const TIM2_TIM4_IWDG: u32 = 1 | 1 << 2 | 1 << 12;
         let sys = s.b.mcu.sys.clone();
@@ -257,14 +248,15 @@ fn failed_starts_are_counted_with_a_clock_chosen_for_the_rtc() {
             (0x4002_101C, 0x4002_1020)
         };
         let choose = |u: &mut Unit| {
-            both!(u, b => {
+            {
+                let b = &mut u.board.b;
                 let sys = b.mcu.sys.clone();
                 for (at, bits) in [(enable, 0x1800_0000), (0x4000_7000, 0x100)] {
                     let now = sys.p.read(&sys, at, 4);
                     sys.p.write(&sys, at, 4, now | bits);
                 }
                 sys.p.write(&sys, control, 4, bdcr);
-            });
+            };
         };
         for failed in 1..=3 {
             choose(&mut u);

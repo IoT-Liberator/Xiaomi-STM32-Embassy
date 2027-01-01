@@ -1,21 +1,21 @@
 //! Verified settings reads on all OLED products. Give an unreadable
 //! controller a real saved ON image so falling back to OFF is observable.
 use super::factory_reset::cold_boot;
-use crate::harness::unit::{both, MiioLink, Setup, Slot, Transfer, Unit};
+use crate::harness::unit::{MiioLink, Setup, Unit};
 
 fn noisy_start() -> Unit {
-    let mut previous = Unit::running();
+    let previous = Unit::running();
     let mut u = Unit::silent(Setup {
         noisy_storage: true,
         ..Default::default()
     });
-    let ee = both!(u, b => b.ee.clone());
-    let saved = both!(previous, b => b.ee.borrow().memory.clone());
+    let ee = u.board.b.ee.clone();
+    let saved = previous.board.b.ee.borrow().memory.clone();
     ee.borrow_mut().memory = saved.clone();
     u.run(8000);
     assert_eq!(u.get(91, 3).parse::<u32>().unwrap() & 32, 32);
     assert_eq!(u.get(u.ids().power.0, u.ids().power.1), "false");
-    assert_eq!(both!(u, b => b.fan.borrow().run_episodes), 0);
+    assert_eq!(u.board.b.fan.borrow().run_episodes, 0);
     assert_eq!(ee.borrow().data_writes, 0);
     assert!(ee.borrow().memory == saved, "EEPROM bytes changed");
     u
@@ -34,13 +34,12 @@ pub fn unstable_reads_cannot_restore_an_unverified_power_request() {
 
 pub fn local_controls_and_contact_protection_survive_unreadable_storage() {
     let mut u = noisy_start();
-    match &mut u.board {
-        Slot(s) => {
-            s.b.set_touch(true);
-            s.run(3200);
-            s.b.set_touch(false);
-        }
-        Transfer(s) => s.press_and_release(1, 150),
+    if u.board.b.dedicated_touch.is_some() {
+        u.board.b.set_pad(true);
+        u.board.run(3200);
+        u.board.b.set_pad(false);
+    } else {
+        u.board.press_and_release(1, 150);
     }
     u.run(4000);
     assert!(u.clock() > 0);
@@ -50,7 +49,7 @@ pub fn local_controls_and_contact_protection_survive_unreadable_storage() {
     assert_eq!(u.clock(), 0);
     u.run(1000);
     assert_eq!(u.get(u.ids().power.0, u.ids().power.1), "false");
-    assert_eq!(both!(u, b => b.ee.borrow().data_writes), 0);
+    assert_eq!(u.board.b.ee.borrow().data_writes, 0);
     assert_eq!(u.resets(), 0);
 }
 

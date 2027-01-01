@@ -2,7 +2,7 @@
 //! simulated host can acknowledge, refuse or lose an event independently.
 
 use crate::harness::unit::{MiioLink, Unit};
-use cortexsim_purifier::miio::EventAnswer;
+use firmware_scenarios::miio::EventAnswer;
 
 fn commission(answer: EventAnswer) -> Vec<u64> {
     let mut u = Unit::new(Default::default());

@@ -2,12 +2,12 @@
 
 use std::{cell::RefCell, rc::Rc};
 
-use cortexsim_purifier::devices::Clrc663;
+use firmware_scenarios::devices::Clrc663;
 
 use super::filter_tag::interrupt_reader;
 use crate::harness::{
     miio::write_property,
-    unit::{both, MiioLink, Slot, Transfer, Unit},
+    unit::{MiioLink, Unit},
 };
 
 const USE_PAGE: u8 = 8;
@@ -23,10 +23,7 @@ struct Filter {
 impl Filter {
     fn start(used: u32) -> Self {
         let unit = Unit::fresh();
-        let reader = match &unit.board {
-            Slot(s) => s.b.rfid.clone(),
-            Transfer(s) => s.b.rfid.clone().unwrap(),
-        };
+        let reader = unit.board.b.rfid.clone().unwrap();
         let mut filter = Self { unit, reader };
         filter.seed_use(used);
         filter.unit.run(8000);
@@ -245,11 +242,11 @@ pub fn explicit_filter_reduction_survives_reader_reset() {
     let mut filter = Filter::start(USED_SECONDS);
     filter.stop_fan();
     let uid = filter.reader.borrow().tag.as_ref().unwrap().uid();
-    let (hangs, refused) =
-        both!(filter.unit, b => interrupt_reader(&b.mcu.sys, filter.reader.clone()));
-    let reset = match &filter.unit.board {
-        Slot(_) => (1, 8), // The 3H's CLRC663 reset is PB8.
-        Transfer(s) => s.b.product.reader_reset,
+    let (hangs, refused) = interrupt_reader(&filter.unit.board.b.mcu.sys, filter.reader.clone());
+    let reset = if filter.unit.id == "mb3" {
+        (1, 8) // The 3H's CLRC663 reset is PB8.
+    } else {
+        filter.unit.board.b.product.reader_reset
     };
     let reads_before = filter.reads();
     let (siid, piid) = filter.unit.expected().set_filter_hours;
@@ -265,7 +262,7 @@ pub fn explicit_filter_reduction_survives_reader_reset() {
     // first attempt must fail before reading or writing any tag data.
     for _ in 0..400 {
         filter.unit.run(5);
-        if refused.get() > 0 && both!(filter.unit, b => b.mcu.sys.p.f4.level(reset.0, reset.1)) {
+        if refused.get() > 0 && filter.unit.board.b.mcu.sys.p.f4.level(reset.0, reset.1) {
             assert_eq!(filter.reads(), reads_before);
             assert!(filter
                 .reader
@@ -312,8 +309,7 @@ pub fn reader_loss_requires_a_new_read_for_write_access() {
     let mut filter = Filter::start(0);
     filter.stop_fan();
     filter.unit.establish();
-    let (silent, refused) =
-        both!(filter.unit, b => interrupt_reader(&b.mcu.sys, filter.reader.clone()));
+    let (silent, refused) = interrupt_reader(&filter.unit.board.b.mcu.sys, filter.reader.clone());
     let (siid, piid) = filter.unit.expected().set_filter_hours;
     // The V17 fixture uses its default lifetime. Mapped SET accepts up to 10,000 h.
     let maximum = if filter.unit.id == "mb3" {

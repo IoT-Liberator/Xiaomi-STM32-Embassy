@@ -20,6 +20,8 @@ pub const AC_M15_SC_B01: Board = Board {
     revision: Evidence::Confirmed("1.5"),
     marking: Evidence::Confirmed("GD32F303RCT6"),
     routing: Routing::Hal(crate::Hardware::AcM15ScB01),
+    #[cfg(not(target_arch = "arm"))]
+    host_routing: Some(routes::HOST),
     buzzer: Buzzer::Sequenced,
     stages: Stages::Ionizer,
     indicator_channels: (2, 0),

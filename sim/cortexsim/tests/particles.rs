@@ -104,28 +104,30 @@ fn h42_range_and_length_follow_the_wire_contract() {
 /// transmitted frame in each phase so a sleeping sensor cannot pass the test.
 #[test]
 fn only_complete_frames_with_a_good_checksum_replace_the_reading() {
-    use harness::unit::{both, MiioLink, Setup, Unit};
+    use harness::unit::{MiioLink, Setup, Unit};
     let mut u = Unit::new(Setup::default());
     u.on();
     let (service, field) = u.ids().pm25;
     assert_eq!(u.get(service, field), "60");
-    let before = both!(u, b => {
+    let before = {
+        let b = &mut u.board.b;
         let mut p = b.pms.borrow_mut();
         p.corrupt_checksum = true;
         p.pm25 = 200;
         p.frames_sent
-    });
+    };
     u.run(2000);
-    assert!(both!(u,b => b.pms.borrow().frames_sent) > before);
+    assert!(u.board.b.pms.borrow().frames_sent > before);
     assert_eq!(u.get(service, field), "60", "accepted a bad checksum");
-    both!(u, b => {
+    {
+        let b = &mut u.board.b;
         let now = b.now_ps();
         let mut p = b.pms.borrow_mut();
         p.send_garbage(now, 7);
         p.send_truncated(now, 20);
         p.corrupt_checksum = false;
         p.pm25 = 120;
-    });
+    };
     u.run(3500);
     assert_eq!(u.get(service, field), "120", "failed to resynchronize");
     assert_eq!(u.resets(), 0);

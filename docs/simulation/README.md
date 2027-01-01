@@ -64,7 +64,10 @@ Motor motion, electrical timing and EEPROM behaviour require physical validation
 ## Board models
 
 [CortexSim](https://github.com/IoT-Liberator/CortexSim) runs the linked
-image on a model of the chip and wires board devices to its pins. Clock
+image on a chip model. The [virtual assembly](../../sim/cortexsim/assembly/mod.rs)
+connects devices using the [board declarations](../../mcu/boards/purifier/mod.rs).
+Independent [wiring expectations](../../sim/cortexsim/assembly/topology/tests.rs)
+catch differences in routes, pin assignments and polarity. Clock
 frequencies follow from the firmware's RCC writes, pins from its GPIO
 configuration, and interrupts from the EXTI and peripheral registers. The Rust
 application scenarios reject accesses to unmodelled registers or addresses.
@@ -81,7 +84,7 @@ application scenarios reject accesses to unmodelled registers or addresses.
 | [4 Lite rmb1](../boards/purifier/rmb1-board.md) | STM32F030C8 simulator model, 48 MHz | TIM14 CH1 | Refuses MCU updates |
 
 The [pin maps](../README.md) distinguish inferred assignments from hardware
-observations. The [4 Pro](../boards/purifier/ac-m15-sc-b01.md#verification) has also run on one unit. The Smartmi's exact chip is an assumption. The simulator's [board notes](https://github.com/IoT-Liberator/CortexSim/blob/main/docs/BOARDS.md)
+observations. The [4 Pro](../boards/purifier/ac-m15-sc-b01.md#verification) has also run on one unit. The Smartmi's exact chip is an assumption. The simulator's [board notes](../../sim/cortexsim/docs/BOARDS.md)
 list what is weak or unknown, and its [chip notes](https://github.com/IoT-Liberator/CortexSim/blob/main/docs/chips/STM32F412.md)
 list the registers and their gaps. Oscillator startup and PLL lock on
 silicon remain unmeasured.
@@ -159,7 +162,7 @@ for the program. The OLED harness also reads the matching ELF for symbols and lo
 
 ### 3H fan and deadline
 
-The [fan model](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/fan.rs) follows the output wave of TIM5 channel 2,
+The [fan model](../../sim/cortexsim/components/fan.rs) follows the output wave of TIM5 channel 2,
 including the gate that TIM4 closes for the [3H deadline](../apps/purifier/motor-deadlines.md).
 It records each start and stop. It turns with the inertia seen on a bench and
 gives one FG pulse per clock period. A stall suppresses the feedback. The
@@ -205,14 +208,14 @@ radio cannot supply this grant. See [the transport limits](../protocols/service-
 
 | Model | What it exercises | Limit |
 | --- | --- | --- |
-| [PMS](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/pms.rs) | Paced frames, selectable header, checksum corruption, silence and the [Cubic identity exchange](../drivers/sensors/particles.md#h43-identity-and-calibration) | The serial number is synthetic. |
-| [SHT3x](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/sht3x.rs) | Periodic measurements on 3H and Smartmi. [Both boards](../drivers/sensors/climate.md#verification) exercise CRC rejection, silence, expiry and restart. | Synthetic values |
-| [SHT4x](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/sht4x.rs), [gas sensor](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/sgp30.rs) | [CRC rejection and recovery](../../sim/cortexsim/tests/sensor_bus/climate.rs) on Elite, 4 and 4 Pro, and Smartmi [gas compensation and restart](../drivers/sensors/climate.md#smartmi-gas-compensation) | The fitted parts are inferred. Synthetic values |
-| [Reader](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/clrc663.rs) | [Reader](../drivers/storage/rfid.md) commands and a synthetic tag, off by default | Radio behaviour is not modelled. |
-| [EEPROM](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/ee24.rs) | 8192-byte store, page wrap, busy time after a write and injected read errors. [Layout](../apps/purifier/eeprom-layout.md) varies by model. | The write time is a datasheet value. |
-| [3H touch](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/touch.rs), [Elite touch](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/touch_keys.rs) | Scripted responses and interrupt lines | [Gesture tests](../apps/purifier/controls.md) use synthetic edges and durations. |
-| [3H OLED and the other SSD1327 panels](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/ssd1327.rs) | Command state and panel memory | Checks selected [reference frames](../../sim/golden/ui/) in display RAM. |
-| [Smartmi OLED](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/ssd1320.rs) | Command prefix and data by DMA1 channel 5 through SPI2 | Checks the [model images](../../sim/cortexsim/tests/display/panel_and_lights.rs) and pairing page in display RAM. |
+| [PMS](../../sim/cortexsim/components/mod.rs) | Paced frames, selectable header, checksum corruption, silence and the [Cubic identity exchange](../drivers/sensors/particles.md#h43-identity-and-calibration) | The serial number is synthetic. |
+| [SHT3x](../../sim/cortexsim/components/mod.rs) | Periodic measurements on 3H and Smartmi. [Both boards](../drivers/sensors/climate.md#verification) exercise CRC rejection, silence, expiry and restart. | Synthetic values |
+| [SHT4x](../../sim/cortexsim/components/mod.rs), [gas sensor](../../sim/cortexsim/components/mod.rs) | [CRC rejection and recovery](../../sim/cortexsim/tests/sensor_bus/climate.rs) on Elite, 4 and 4 Pro, and Smartmi [gas compensation and restart](../drivers/sensors/climate.md#smartmi-gas-compensation) | The fitted parts are inferred. Synthetic values |
+| [Reader](../../sim/cortexsim/components/mod.rs) | [Reader](../drivers/storage/rfid.md) commands and a synthetic tag, off by default | Radio behaviour is not modelled. |
+| [EEPROM](../../sim/cortexsim/components/mod.rs) | 8192-byte store, page wrap, busy time after a write and injected read errors. [Layout](../apps/purifier/eeprom-layout.md) varies by model. | The write time is a datasheet value. |
+| [3H touch](../../sim/cortexsim/components/touch.rs), [Elite touch](../../sim/cortexsim/components/touch_keys.rs) | Scripted responses and interrupt lines | [Gesture tests](../apps/purifier/controls.md) use synthetic edges and durations. |
+| [3H OLED and the other SSD1327 panels](../../sim/cortexsim/components/mod.rs) | Command state and panel memory | Checks selected [reference frames](../../sim/golden/ui/) in display RAM. |
+| [Smartmi OLED](../../sim/cortexsim/components/mod.rs) | Command prefix and data by DMA1 channel 5 through SPI2 | Checks the [model images](../../sim/cortexsim/tests/display/panel_and_lights.rs) and pairing page in display RAM. |
 
 The [display suite](../../sim/cortexsim/tests/display.rs) compares the full
 128 × 96 pairing image with a reference on all five boards. It checks the

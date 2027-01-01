@@ -1,6 +1,6 @@
 //! Collect RTT from a firmware image with a defmt log.
 use cortexsim_core::cpu::Memory;
-use cortexsim_purifier::{defmt::Table, elf::Elf};
+use firmware_scenarios::{defmt::Table, elf::Elf};
 
 /// The log as a debug probe reads it, from a ring buffer in RAM.
 pub struct Log {

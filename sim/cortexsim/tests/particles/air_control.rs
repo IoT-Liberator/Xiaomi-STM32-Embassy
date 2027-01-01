@@ -2,7 +2,7 @@
 
 use crate::harness::{
     gas::Gas,
-    unit::{both, MiioLink, Setup, Unit},
+    unit::{MiioLink, Setup, Unit},
 };
 
 fn powered(header: u8, raw: u16) -> Unit {
@@ -11,12 +11,13 @@ fn powered(header: u8, raw: u16) -> Unit {
         ..Default::default()
     });
     Gas::steady_if_fitted(&mut u);
-    both!(u, b => {
+    {
+        let b = &mut u.board.b;
         let mut p = b.pms.borrow_mut();
         p.pm25 = raw;
         p.words[0] = 0;
         p.words[9] = 0;
-    });
+    };
     u.run(3500);
     assert_eq!(u.get(91, 1), "1");
     u.on();
@@ -170,7 +171,7 @@ pub fn a_dark_panel_keeps_the_sensor_live_and_detects_a_lost_stream() {
     u.change(ids.light.0, ids.light.1, u.brightness_levels()[2]);
     u.run(5000);
     assert!(!u.panel_lit());
-    let sensor = both!(u, b => b.pms.clone());
+    let sensor = u.board.b.pms.clone();
     let before = sensor.borrow().frames_sent;
     u.run(10_000);
     assert!(

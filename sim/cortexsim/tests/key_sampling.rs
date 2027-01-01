@@ -39,10 +39,10 @@ fn a_touch_held_two_seconds_is_a_long_press() {
 fn the_status_register_is_read_only_when_the_controller_signals() {
     let mut s = slot_with_host();
     s.establish();
-    let before = s.b.touch.borrow().status_reads;
+    let before = s.b.dedicated_touch.as_ref().unwrap().borrow().status_reads;
     s.observe_keys(1000);
     assert_eq!(
-        s.b.touch.borrow().status_reads,
+        s.b.dedicated_touch.as_ref().unwrap().borrow().status_reads,
         before,
         "bus polled without a touch"
     );
@@ -96,7 +96,7 @@ fn contact_bounce_on_press_and_release_is_one_press() {
     s.establish();
     let t = s.b.now_ps();
     {
-        let mut b = s.b.button.borrow_mut();
+        let mut b = s.b.keys[0].borrow_mut();
         b.bounce(t, 5, 1000, true);
         b.bounce(t + 100_000_000_000, 5, 1000, false);
     }
@@ -205,7 +205,7 @@ fn the_contact_cuts_the_motor_during_a_slow_host_reply() {
         let frame = particles.frame();
         particles.send(now, &frame);
     }
-    s.b.set_door(true);
+    s.b.set_guard(true);
     let at = s.now_us();
     while s.clock() > 0 && s.now_us().saturating_sub(at) < 20_000 {
         s.run(1);
@@ -250,7 +250,7 @@ fn the_contact_cuts_the_motor_during_a_slow_host_reply() {
     eprintln!("contact cutoff {cutoff_us} µs, rear release recognition {key_us} µs");
 }
 
-fn wait_for_slow_reply(s: &mut harness::sim::SlotSim, from: usize) {
+fn wait_for_slow_reply(s: &mut harness::sim::Sim, from: usize) {
     // Confirm the long query was sent and the transmitter has filled its data register.
     for _ in 0..2000 {
         if s.host()

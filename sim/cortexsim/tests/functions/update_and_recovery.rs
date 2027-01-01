@@ -1,7 +1,7 @@
 //! Rows of model_expectations.md: the way into an update, and the way out of a blocked bus and
 //! a hang.
 
-use crate::harness::unit::{both, MiioLink, Setup, Slot, Unit};
+use crate::harness::unit::{MiioLink, Setup, Unit};
 
 impl Unit {
     /// The next transfer finds the fault: a changed setting for the memory, on the 3H the
@@ -15,8 +15,8 @@ impl Unit {
         };
         self.set(sound.0, sound.1, value);
         for on in [true, false] {
-            if let Slot(s) = &mut self.board {
-                s.touch(on);
+            if self.board.b.dedicated_touch.is_some() {
+                self.board.touch(on);
             }
             self.run(200);
         }
@@ -33,11 +33,12 @@ pub fn update_at_the_request_of_the_host() -> bool {
     // The Elite asks for the file first, which this host does not have.
     u.run(if u.id == "meb1" { 8000 } else { 3000 });
     // A watchdog reset must not masquerade as an intentional handoff.
-    both!(u, b => {
+    {
+        let b = &mut u.board.b;
         assert_eq!(b.reset_log.len(), 1);
         assert_eq!(b.reset_log[0].1, "SYSRESETREQ");
-        b.fan.borrow().clock_hz() == 0
-    })
+        b.clock() == 0
+    }
 }
 
 /// Free a blocked sensor bus, running and at the start.
@@ -48,7 +49,17 @@ pub fn free_a_blocked_sensor_bus() -> bool {
     // A device that holds the line, and a controller that never sees the bus free.
     for bus in u.buses() {
         for clocks in [1, 5, 9, 0] {
-            both!(u, b => if clocks == 0 { b.mcu.sys.p.f4.i2c_stick(*bus) } else { b.mcu.sys.p.f4.i2c_hold(&b.mcu.sys, *bus, clocks) });
+            if clocks == 0 {
+                u.board.b.mcu.sys.p.f4.i2c_stick(*bus)
+            } else {
+                u.board
+                    .b
+                    .mcu
+                    .sys
+                    .p
+                    .f4
+                    .i2c_hold(&u.board.b.mcu.sys, *bus, clocks)
+            };
             u.use_buses();
             u.run(7000);
             if u.blocked(*bus) || u.number(temperature).is_none() {
@@ -59,18 +70,19 @@ pub fn free_a_blocked_sensor_bus() -> bool {
     // Settings are written again.
     assert!(u.keeps(sound, "true"));
     u.run(3000);
-    let writes = both!(u, b => b.ee.borrow().data_writes);
+    let writes = u.board.b.ee.borrow().data_writes;
     assert!(u.keeps(sound, "false"));
     u.run(3000);
-    let written = both!(u, b => b.ee.borrow().data_writes) > writes;
+    let written = u.board.b.ee.borrow().data_writes > writes;
     // The next start finds the line held, and the settings all the same.
-    let stored = both!(u, b => b.ee.borrow().memory.clone());
+    let stored = u.board.b.ee.borrow().memory.clone();
     let mut again = Unit::silent(Setup::default());
     let bus = again.buses()[0];
-    both!(again, b => {
+    {
+        let b = &mut again.board.b;
         b.ee.borrow_mut().memory = stored;
         b.mcu.sys.p.f4.i2c_hold(&b.mcu.sys, bus, 6);
-    });
+    };
     again.run(12_000);
     let power = again.ids().power;
     written
@@ -84,7 +96,7 @@ pub fn start_again_after_a_hang() -> bool {
     let mut u = Unit::new(Setup::default());
     u.run(7000);
     let at = u.endless_loop();
-    both!(u, b => b.mcu.cpu.regs.r[15] = at);
-    both!(u, b => drop(b.run_ms(8000)));
+    u.board.b.mcu.cpu.regs.r[15] = at;
+    drop(u.board.b.run_ms(8000));
     u.resets() > 0
 }

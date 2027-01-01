@@ -6,14 +6,15 @@ pinout! {
     hal {
         buzzer: TIM8, PC8, 3,
         reserve(p, tone_pin) [
-            af(p.PA6),
-            af(p.PA7),
-            af(p.PB0),
-            af(p.PB1),
+            @air_light_1: PA6 => af(air_light_1),
+            @air_light_2: PA7 => af(air_light_2),
+            @air_light_3: PB0 => af(air_light_3),
+            @key_light_1: PB1 => af(key_light_1),
             af(tone_pin),
             latch(p.PC2, High),
             latch(p.PC12, High),
         ],
+        key_line: ActiveHigh,
         edges { tach: EXTI0, contact: EXTI4, key: EXTI7 }
         deadline: TIM4, timebase: TIM5,
         motor_executor: SPI3, motor_tick: SDIO,

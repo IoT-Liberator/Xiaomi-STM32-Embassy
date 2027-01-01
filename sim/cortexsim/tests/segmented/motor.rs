@@ -2,7 +2,7 @@
 //! the last complete integration window, not the command at the time of GET.
 use super::{ask, boot, indexed, power_on, press, reply, run, sleep_hz, start, ProductBoard};
 use cortexsim_core::f4::{Wave, WaveEvent};
-use cortexsim_purifier::devices::{Device, Io};
+use firmware_scenarios::devices::{Device, Io};
 use std::cell::RefCell;
 use std::rc::Rc;
 

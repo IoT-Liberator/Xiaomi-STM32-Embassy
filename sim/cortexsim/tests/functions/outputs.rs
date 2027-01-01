@@ -1,12 +1,12 @@
 //! Rows of model_expectations.md: what charges or lights the air, and the lights of the panel.
 
 use crate::harness::image::reference_board_id;
-use crate::harness::unit::{both, MiioLink, Setup, Slot, Transfer, Unit};
+use crate::harness::unit::{MiioLink, Setup, Unit};
 
 impl Unit {
     /// The pin is high.
     fn level(&mut self, pin: (u8, u8)) -> bool {
-        both!(self, b => b.mcu.sys.p.f4.level(pin.0, pin.1))
+        self.board.b.mcu.sys.p.f4.level(pin.0, pin.1)
     }
     /// Full brightness and none, as this model counts.
     fn brightness(&self) -> [&'static str; 2] {
@@ -18,22 +18,28 @@ impl Unit {
     }
     /// Duty of the channels that show the air.
     fn air_light(&self) -> Vec<f64> {
-        match &self.board {
-            Slot(s) => s.b.leds.iter().map(|l| l.borrow().duty()).collect(),
-            Transfer(s) => {
-                s.b.indicators
-                    .iter()
-                    .take(3)
-                    .map(|l| l.borrow().duty())
-                    .collect()
-            }
-        }
+        let indicators = &self.board.b.indicators;
+        let count = if self.id == "mb3" {
+            indicators.len()
+        } else {
+            3
+        };
+        indicators
+            .iter()
+            .take(count)
+            .map(|light| light.borrow().duty())
+            .collect()
     }
     /// Duty of the keys' light, where the board has one.
     fn key_light(&self) -> Option<f64> {
-        match &self.board {
-            Slot(_) => None,
-            Transfer(s) => s.b.indicators.get(3).map(|l| l.borrow().duty()),
+        if self.id == "mb3" {
+            None
+        } else {
+            self.board
+                .b
+                .indicators
+                .get(3)
+                .map(|light| light.borrow().duty())
         }
     }
     /// An output that charges the air: with the unit and its setting, and with
@@ -51,9 +57,9 @@ impl Unit {
         assert!(!u.level(pin), "on although switched off");
         u.run(3000);
         // Started with the unit on and the setting off: never a pulse.
-        let stored = both!(u, b => b.ee.borrow().memory.clone());
+        let stored = u.board.b.ee.borrow().memory.clone();
         let mut again = Self::silent(Setup::default());
-        both!(again, b => b.ee.borrow_mut().memory = stored);
+        again.board.b.ee.borrow_mut().memory = stored;
         for _ in 0..2000 {
             again.run(5);
             assert!(!again.level(pin), "a pulse although stored as off");
@@ -96,10 +102,10 @@ impl Unit {
         u.on();
         assert!(u.level(pin));
         // A motor that does not turn stops them, too.
-        both!(u, b => b.fan.borrow_mut().stalled = true);
+        u.board.b.fan.borrow_mut().stalled = true;
         u.run(60_000);
         assert!(!u.level(pin), "on with a stopped fan");
-        both!(u, b => b.fan.borrow_mut().stalled = false);
+        u.board.b.fan.borrow_mut().stalled = false;
         u.set(power.0, power.1, "false");
         u.on();
         assert!(!u.level(pin), "a host power cycle cleared the fault");
@@ -130,11 +136,11 @@ pub fn light_for_the_air_quality() -> bool {
     let light = u.ids().light;
     let bright = u.brightness()[0];
     assert!(u.keeps(light, bright));
-    both!(u, b => b.pms.borrow_mut().pm25 = 200);
+    u.board.b.pms.borrow_mut().pm25 = 200;
     u.on();
     u.run(8000);
     let bad = u.air_light();
-    both!(u, b => b.pms.borrow_mut().pm25 = 5);
+    u.board.b.pms.borrow_mut().pm25 = 5;
     u.run(8000);
     let good = u.air_light();
     let power = u.ids().power;

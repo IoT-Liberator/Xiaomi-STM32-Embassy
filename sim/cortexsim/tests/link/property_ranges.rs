@@ -1,6 +1,6 @@
 //! Ask the application for wire domains through the same UART the radio uses.
 //! The probe only reads metadata, even when it asks about SET.
-use crate::harness::unit::{both, MiioLink, Unit};
+use crate::harness::unit::{MiioLink, Unit};
 
 #[path = "../harness/particle_domains.rs"]
 mod particle_domains;
@@ -29,7 +29,7 @@ pub fn range_queries_follow_the_sensor_without_changing_settings() {
     // Independent wire expectations, including the clamp before the extended
     // slot PM limit, and the different factory conversion of a 0x42 frame.
     for header in [0x44, 0x42, 0x43] {
-        both!(unit, b => b.pms.borrow_mut().header = header);
+        unit.board.b.pms.borrow_mut().header = header;
         unit.run(5000);
         assert_eq!(unit.get(91, 14), format!(r#""H{header:02X}""#));
         let (min, max) = match (unit.id, header) {

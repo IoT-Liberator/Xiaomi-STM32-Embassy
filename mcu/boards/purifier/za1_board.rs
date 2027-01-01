@@ -19,6 +19,8 @@ pub const ZA1_BOARD: Board = Board {
     revision: Evidence::Unknown,
     marking: Evidence::Unknown,
     routing: Routing::Hal(crate::Hardware::Za1Board),
+    #[cfg(not(target_arch = "arm"))]
+    host_routing: Some(routes::HOST),
     buzzer: Buzzer::Sequenced,
     stages: Stages::None,
     indicator_channels: (3, 2),

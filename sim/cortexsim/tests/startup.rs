@@ -1,12 +1,25 @@
 //! Startup invariants common to every packed application. The slot-specific
 //! reset instructions and inherited peripheral state are in smoke.rs and handoff.rs.
 mod harness;
+#[path = "harness/lockstep.rs"]
+mod lockstep;
+
+/// Exercise exactly the ELF that accompanies this product's packed image.
+#[test]
+fn radio_lockstep_before_and_after_a_power_cut() {
+    let id = image::reference_board_id();
+    let model = profile::product(image::selected_model()).model_line;
+    let elf = firmware_scenarios::elf::Elf::parse(&image::elf(id)).unwrap();
+    let ids = profile::expected(id).ids();
+    lockstep::exercise(id, model, elf, ids.power, ids.pm25);
+}
+
 #[path = "startup/interrupts.rs"]
 mod interrupts;
 use cortexsim_core::cpu::Memory;
 use harness::{
     image, profile,
-    unit::{both, MiioLink, Unit},
+    unit::{MiioLink, Unit},
 };
 use purifier_profiles::Hardware;
 
@@ -30,17 +43,22 @@ fn application_selects_its_vectors_and_repeats_a_mismatched_read() {
     };
     let mut unit = Unit::startup();
     const VTOR: u32 = 0xe000_ed08;
-    both!(unit, b => {
-        assert_eq!(b.mcu.mem.read32(VTOR),entry,"initial table");
+    {
+        let b = &mut unit.board.b;
+        assert_eq!(b.mcu.mem.read32(VTOR), entry, "initial table");
         b.ee.borrow_mut().glitch_on_read = 2;
-    });
+    };
     unit.run(6000);
-    both!(unit, b => {
-        assert_eq!(b.mcu.mem.read32(VTOR),runtime,"runtime table");
+    {
+        let b = &mut unit.board.b;
+        assert_eq!(b.mcu.mem.read32(VTOR), runtime, "runtime table");
         // First pass, failure in the comparison pass, then two good passes.
         let reads = b.ee.borrow().reads;
-        assert!(reads >= 3 * settings_chunks(board) + 2, "only {reads} EEPROM reads");
-    });
+        assert!(
+            reads >= 3 * settings_chunks(board) + 2,
+            "only {reads} EEPROM reads"
+        );
+    };
     assert_eq!(unit.get(91, 1), "1");
     assert_eq!(
         unit.get(91, 3).parse::<u32>().unwrap() & 32,
@@ -87,7 +105,7 @@ fn restores_settings_after_the_eeprom_answers_late() {
     }
 
     let mut unit = Unit::startup();
-    let system = both!(unit, b => b.mcu.sys.clone());
+    let system = unit.board.b.mcu.sys.clone();
     let ready = Rc::new(Cell::new(false));
     let refused = Rc::new(Cell::new(0));
     {
@@ -125,7 +143,6 @@ fn restores_settings_after_the_eeprom_answers_late() {
 /// after more than a minute without any radio reply.
 #[test]
 fn local_auto_without_radio_replies() {
-    use harness::unit::{Slot, Transfer};
     let mut u = Unit::startup();
     // Interpolate 19/45 of the 55–100 µg/m³ span. Include timer divider
     // quantization in the expected clock measured at the motor pin.
@@ -136,31 +153,31 @@ fn local_auto_without_radio_replies() {
         Hardware::AcM15ScB01 => 321,
         Hardware::Za1Board => 402,
     };
-    if let Slot(s) = &mut u.board {
+    if u.id == "mb3" {
+        let s = &mut u.board;
         // The standard slot fixture restores power on. Start from a saved off state.
         s.b.ee.borrow_mut().poke(image::POWER_WORD, 0);
     }
-    both!(u, b => {
+    {
+        let b = &mut u.board.b;
         b.host.silent = true;
         let mut pms = b.pms.borrow_mut();
         pms.header = 0x44;
         pms.pm25 = 74;
-    });
+    };
     u.run(61_000);
     assert_eq!(u.resets(), 0, "silence triggered a reset");
     assert_eq!(u.failed_starts(), Some(0), "boot did not qualify");
     assert_eq!(u.clock(), 0);
     // The 3H toggles power on release after a long touch.
-    let hold_ms = if matches!(u.board, Slot(_)) {
-        3200
-    } else {
-        200
-    };
+    let hold_ms = if u.id == "mb3" { 3200 } else { 200 };
     for down in [true, false] {
-        match &mut u.board {
-            Slot(s) => s.b.set_touch(down),
-            Transfer(s) if s.b.touch.is_some() => s.b.set_touch(u8::from(down)),
-            Transfer(s) => s.b.set_key(0, down),
+        if u.board.b.dedicated_touch.is_some() {
+            u.board.b.set_pad(down);
+        } else if u.board.b.touch.is_some() {
+            u.board.b.set_touch(u8::from(down));
+        } else {
+            u.board.b.set_key(0, down);
         }
         u.run(if down { hold_ms } else { 22_000 });
     }

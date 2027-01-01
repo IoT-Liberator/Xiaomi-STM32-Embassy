@@ -3,7 +3,7 @@
 
 mod harness;
 
-use harness::unit::{both, MiioLink, Unit};
+use harness::unit::{MiioLink, Unit};
 
 /// While the main task is hung it cannot withdraw the speed posted before
 /// the opening. The motor executor must keep it off independently.
@@ -19,20 +19,20 @@ fn closing_a_contact_cannot_restart_a_hung_unit() {
     // A motor stop is immediate even on a board whose wire contract waits
     // for a sustained opening before cancelling the power request.
     u.run(open_confirmation_ms(id) - 20);
-    let runs = both!(u, b => b.fan.borrow().run_episodes);
+    let runs = u.board.b.fan.borrow().run_episodes;
     u.door(false);
     // Past the 50 ms close qualification and the 500 ms speed limiter.
     for elapsed in 1..=110 {
         u.run(10);
         assert_eq!(
-            both!(u, b => b.fan.borrow().run_episodes),
+            u.board.b.fan.borrow().run_episodes,
             runs,
             "{id}: restarted within {} ms",
             elapsed * 10
         );
         for &(port, pin) in charge {
             assert!(
-                !both!(u, b => b.mcu.sys.p.f4.level(port, pin)),
+                !u.board.b.mcu.sys.p.f4.level(port, pin),
                 "{id}: air treatment resumed"
             );
         }
@@ -85,7 +85,7 @@ fn route(id: &str) -> (u32, u32, u32, u32) {
 fn masked_interrupts_leave_only_the_gate_to_stop_the_clock() {
     let mut u = Unit::running();
     let (deadline, fan, channel, trigger) = route(u.id);
-    let sys = both!(u, b => b.mcu.sys.clone());
+    let sys = u.board.b.mcu.sys.clone();
     let read = |at| sys.p.probe_read(&sys, at, 4);
     assert_eq!(read(fan + 8) & 0x77, trigger, "fan timer is not gated");
     assert_eq!(read(deadline) & 9, 9);
@@ -104,7 +104,7 @@ fn masked_interrupts_leave_only_the_gate_to_stop_the_clock() {
     sys.watch_writes(Some((deadline + 0x24, deadline + 0x28)));
     u.run(50);
     u.hang();
-    both!(u, b => b.mcu.cpu.regs.primask = 1);
+    u.board.b.mcu.cpu.regs.primask = 1;
     u.run(21);
     assert_eq!(u.clock(), 0, "clock continued while interrupts were masked");
     assert_eq!(u.resets(), 0);
@@ -117,7 +117,7 @@ fn masked_interrupts_leave_only_the_gate_to_stop_the_clock() {
     );
     let last = sys.take_watched_writes().last().expect("motor feed").0;
     let feed_us = sys.p.f4.clocks.borrow().ns(last) / 1000;
-    let stop_us = both!(u, b => b.fan.borrow().last_stop_us);
+    let stop_us = u.board.b.fan.borrow().last_stop_us;
     assert!(
         (19_900..=20_100).contains(&(stop_us - feed_us)),
         "stop at {stop_us} us, last feed at {feed_us} us"
@@ -134,7 +134,7 @@ fn the_deadline_preempts_a_stalled_critical_section() {
     } else {
         60
     };
-    let sys = both!(u, b => b.mcu.sys.clone());
+    let sys = u.board.b.mcu.sys.clone();
     for line in 0..lines {
         let priorities = sys.p.probe_read(&sys, 0xE000_E400 + (line & !3), 4);
         let priority = priorities >> ((line % 4) * 8) & 0xFF;
@@ -146,7 +146,7 @@ fn the_deadline_preempts_a_stalled_critical_section() {
         );
     }
     u.hang();
-    both!(u, b => b.mcu.cpu.regs.basepri = 0x10);
+    u.board.b.mcu.cpu.regs.basepri = 0x10;
     u.run(30);
     assert_eq!(u.resets(), 1, "deadline did not preempt BASEPRI");
     assert_eq!(u.clock(), 0);

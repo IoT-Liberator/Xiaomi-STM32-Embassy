@@ -6,6 +6,7 @@ pinout! {
     hal {
         buzzer: TIM8, PC8, 3,
         reserve(p, tone_pin) (),
+        key_line: DedicatedInterrupt,
         edges { tach: EXTI0, contact: EXTI4, key: EXTI7 }
         deadline: TIM4, timebase: TIM2,
         motor_executor: SPI4, motor_tick: SDIO, touch_irq: EXTI9_5,

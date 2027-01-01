@@ -1,6 +1,6 @@
 //! A bad climate reading must never refresh the age of the last good one.
 //! The SHT3x measures periodically. The SHT4x takes one sample on request.
-use crate::harness::unit::{both, MiioLink, Setup, Slot, Transfer, Unit};
+use crate::harness::unit::{MiioLink, Setup, Unit};
 
 fn faults(u: &mut Unit) -> u32 {
     u.get(91, 3).parse().unwrap()
@@ -27,12 +27,9 @@ fn configure_sample(
             sensor.frames_read
         }};
     }
-    match &mut u.board {
-        Slot(s) => configure!(s.b.sht),
-        Transfer(s) => match &s.b.sht3x {
-            Some(device) => configure!(device),
-            None => configure!(s.b.sht4x.as_ref().unwrap()),
-        },
+    match &u.board.b.sht3x {
+        Some(device) => configure!(device),
+        None => configure!(u.board.b.sht4x.as_ref().unwrap()),
     }
 }
 
@@ -100,10 +97,7 @@ pub fn a_silent_climate_sensor_raises_and_clears_the_fault() {
 
 pub fn periodic_measurement_resumes_after_the_sensor_loses_its_mode() {
     let mut u = Unit::new(Setup::default());
-    let sensor = match &mut u.board {
-        Slot(slot) => slot.b.sht.clone(),
-        Transfer(transfer) => transfer.b.sht3x.clone().expect("periodic climate sensor"),
-    };
+    let sensor = u.board.b.sht3x.clone().expect("periodic climate sensor");
     let starts = sensor.borrow().start_commands;
     assert!(starts > 0);
     let before = readings(&mut u);
@@ -148,15 +142,21 @@ pub fn periodic_measurement_resumes_after_the_sensor_loses_its_mode() {
 pub fn a_blocked_second_bus_leaves_storage_working_and_recovers() {
     let mut u = Unit::silent(Setup::default());
     let bus = u.buses()[1];
-    both!(u, b => b.mcu.sys.p.f4.i2c_hold(&b.mcu.sys, bus, u32::MAX));
+    u.board
+        .b
+        .mcu
+        .sys
+        .p
+        .f4
+        .i2c_hold(&u.board.b.mcu.sys, bus, u32::MAX);
     u.run(8000);
     let sound = u.ids().sound;
     let original = u.get(sound.0, sound.1);
-    let writes = both!(u, b => b.ee.borrow().data_writes);
+    let writes = u.board.b.ee.borrow().data_writes;
     let wanted = if original == "true" { "false" } else { "true" };
     assert!(u.keeps(sound, wanted));
     u.run(3000);
-    assert!(both!(u, b => b.ee.borrow().data_writes) > writes);
+    assert!(u.board.b.ee.borrow().data_writes > writes);
     assert_eq!(faults(&mut u) & 32, 0, "storage fault on a separate bus");
     let temperature = u.ids().temperature;
     if u.id == "mb3" {
@@ -165,14 +165,15 @@ pub fn a_blocked_second_bus_leaves_storage_working_and_recovers() {
         assert_eq!(faults(&mut u) & 8, 8);
         assert!(u.number(temperature).is_none());
     }
-    both!(u, b => b.mcu.sys.p.f4.i2c_hold(&b.mcu.sys, bus, 0));
-    if let Slot(s) = &mut u.board {
-        let before = s.b.touch.borrow().status_reads;
+    u.board.b.mcu.sys.p.f4.i2c_hold(&u.board.b.mcu.sys, bus, 0);
+    if u.board.b.dedicated_touch.is_some() {
+        let s = &mut u.board;
+        let before = s.b.dedicated_touch.as_ref().unwrap().borrow().status_reads;
         s.touch(true);
         s.run(200);
         s.touch(false);
         s.run(500);
-        assert!(s.b.touch.borrow().status_reads > before);
+        assert!(s.b.dedicated_touch.as_ref().unwrap().borrow().status_reads > before);
     }
     u.run(8000);
     assert_eq!(faults(&mut u) & (8 | 32), 0);

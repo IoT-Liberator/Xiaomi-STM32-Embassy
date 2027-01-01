@@ -4,7 +4,8 @@ The [Smartmi fan and humidifier](firmware/fan_humidifier/README.md) use a separa
 The [function guide](../../docs/validation/functions.md) links the tests by appliance.
 
 All eight packed purifier applications run on [CortexSim](https://github.com/IoT-Liberator/CortexSim),
-a Cortex-M simulator with models of the boards. The scenarios are Rust
+which models the cores and peripherals. The [assemblies](assembly/topology/declarations.rs)
+connect those components using the same board declarations as firmware. The scenarios are Rust
 tests in virtual time, with synthetic peripherals and a MIIO peer. The
 [simulation guide](../../docs/simulation/README.md) explains what they can
 establish, and [CI coverage](../../docs/development/ci.md) what runs automatically.
@@ -46,6 +47,24 @@ checks the transfer and boots its payload. Options of the test program go after
 `--`, for example `-- --nocapture`. A scenario also fails when the firmware uses a register or an address that
 the simulator does not model.
 
+## Run one virtual appliance
+
+From this directory, choose a product explicitly. The same runner accepts a
+linked ELF or the native image produced by the [firmware build](../../docs/validation/README.md).
+An EEPROM image, if supplied, belongs to this run only.
+
+```sh
+cargo run --release --locked --bin ambassador-run -- \
+    --board mb3 ../../mcu/target/pack/mb3.bin --ms 5000 --ask 1500 'get_properties 91 1'
+```
+
+[Board wiring and limits](docs/BOARDS.md) covers the eight firmware targets
+and a ninth assembly, `mb5a`, for which there is no installation profile.
+[Inputs](docs/INPUTS.md) lists the optional probes. [Timing](docs/SCENARIO_TIMING.md)
+explains virtual time, clock changes and what the tests measure.
+[Co-simulation](tests/cosim_update/README.md) connects a separately built
+radio host to the synthetic loader, including interrupted transfers.
+
 ## Where to start
 
 The [suite list](../../mcu/xtask/src/sim.rs) selects by the fixture's
@@ -77,9 +96,11 @@ fixture. The runner checks that every selected case actually ran.
 
 The [runner](tests/harness/sim.rs) advances virtual time and checks register
 accesses on the OLED profiles. [Unit](tests/harness/unit.rs) exposes the common
-operations. The pinned [CortexSim](Cargo.toml) provides two board types with
-different image loaders. [Image setup](tests/harness/image.rs) loads a slot
-through `Board::from_image` or a transfer through `ProductBoard::from_transfer`.
+operations. [Image setup](tests/harness/image.rs) passes both slot and transfer
+files to [ProductBoard](assembly/mod.rs). Each loader checks its own native
+format before the simulator executes the bytes. A deliberate fault build
+runs from its ELF instead. The [topology tests](assembly/topology/tests.rs)
+keep the expected pins and UARTs independent of the product declarations.
 The [peripheral probes](tests/harness/peripherals.rs) expose hardware-specific
 operations and the [RTT reader](tests/harness/log.rs) collects firmware logs
 when available. A [shared peer](tests/harness/miio.rs) drives the host link.

@@ -1,7 +1,7 @@
 //! Contact events on the transfer products. Elite sends 9:4 for the lower door.
 //! Smartmi sends 9:2. The 4 and 4 Pro distinguish the lower door from the lid.
 use crate::harness::unit::{Contact, MiioLink, Unit};
-use cortexsim_purifier::miio::EventAnswer;
+use firmware_scenarios::miio::EventAnswer;
 
 fn opening(contact: Contact) -> Option<u32> {
     match (crate::harness::image::reference_board_id(), contact) {

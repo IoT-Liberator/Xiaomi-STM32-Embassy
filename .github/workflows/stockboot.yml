@@ -1,10 +1,10 @@
 name: Stock bootloader emulation
 on:
   pull_request:
-    paths: ['sim/stock-bootloader/**', 'sim/comparison/**', 'sim/cortexsim/Cargo.*', 'sim/cortexsim/tests/harness/**', 'sim/standin/**', 'docs/firmware/bootloaders.md', '.github/workflows/stockboot.yml']
+    paths: ['sim/stock-bootloader/**', 'sim/comparison/**', 'sim/cortexsim/**', 'sim/standin/**', 'docs/firmware/bootloaders.md', '.github/workflows/stockboot.yml']
   push:
     branches: [main]
-    paths: ['sim/stock-bootloader/**', 'sim/comparison/**', 'sim/cortexsim/Cargo.*', 'sim/cortexsim/tests/harness/**', 'sim/standin/**', '.github/workflows/stockboot.yml']
+    paths: ['sim/stock-bootloader/**', 'sim/comparison/**', 'sim/cortexsim/**', 'sim/standin/**', '.github/workflows/stockboot.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,6 +30,8 @@ jobs:
           cp ../../mcu/rust-toolchain.toml .
           rustup show active-toolchain || rustup toolchain install
           cargo build --release --locked
+      - name: Check virtual assemblies, component behavior and receiver transfers
+        run: cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --lib --test vb4_loader
       - name: Test the comparison rules without private inputs
         run: cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock
       - name: Exercise the stand-ins and loader model

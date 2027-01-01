@@ -3,7 +3,7 @@
 //! (`slot_flag.rs`), and the Elite takes a file itself (`receiver.rs`).
 
 use crate::harness::run_ends::End;
-use crate::harness::unit::{both, MiioLink, Slot, Transfer, Unit};
+use crate::harness::unit::{MiioLink, Unit};
 use cortexsim_core::cpu::Memory;
 
 use crate::harness::profile::page_mark;
@@ -23,10 +23,7 @@ pub fn the_unit_gives_way_to_its_loader_on_request_or_after_failed_starts() {
         let first = b.mcu.mem.read32(vectors);
         let flash = firmware_scenarios::FlashSnapshot::capture(&b.mcu);
         let mut writes = None;
-        let word = |u: &Unit, at: u32| match &u.board {
-            Transfer(s) => s.word(at),
-            Slot(_) => 0,
-        };
+        let word = |u: &Unit, at: u32| if u.id == "mb3" { 0 } else { u.board.word(at) };
         let expected = match how {
             _ if request => {
                 u.run(8000);
@@ -35,7 +32,14 @@ pub fn the_unit_gives_way_to_its_loader_on_request_or_after_failed_starts() {
                 u.run(2000);
                 assert!(u.clock() > 0);
                 writes = Some(u.transfer().ee.borrow().data_writes);
-                both!(u, b => b.host.queue.push_back(if how == "request" { "down update_fw" } else { "down update_fw auto" }.into()));
+                u.board.b.host.queue.push_back(
+                    if how == "request" {
+                        "down update_fw"
+                    } else {
+                        "down update_fw auto"
+                    }
+                    .into(),
+                );
                 1
             }
             "failed starts" => {

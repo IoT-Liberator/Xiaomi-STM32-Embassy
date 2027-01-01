@@ -4,14 +4,11 @@
 use crate::harness::{
     image::slot_with_host,
     profile::{hz, FIRST_START_MS},
-    sim::{MiioLink, SlotSim},
+    sim::{MiioLink, Sim},
 };
-use crate::harness::{
-    is_version,
-    unit::{both, Unit},
-};
+use crate::harness::{is_version, unit::Unit};
 
-fn assert_clock_stays_zero(s: &mut SlotSim, ms: u64) {
+fn assert_clock_stays_zero(s: &mut Sim, ms: u64) {
     for _ in (0..ms).step_by(10) {
         s.run(10);
         assert_eq!(s.clock(), 0, "the clock running with door open");
@@ -82,7 +79,7 @@ pub fn a_command_cannot_exceed_the_levels_the_rate_limit_or_the_door() {
         times.len()
     );
     assert!(max_changes <= 2, "rate limit exceeded");
-    s.b.set_door(true);
+    s.b.set_guard(true);
     s.wait_for_clock(0, 50)
         .expect("the clock did not reach expected value");
     s.b.host
@@ -127,9 +124,9 @@ pub fn host_loss_keeps_the_fan_running_and_the_interlock_alive() {
     u.host().silent = true;
     let since = u.now_ms();
     u.run(9000);
-    let before = both!(u, b => b.fan.borrow().fg_pulses);
+    let before = u.board.b.fan.borrow().fg_pulses;
     u.run(1000);
-    let after = both!(u, b => b.fan.borrow().fg_pulses);
+    let after = u.board.b.fan.borrow().fg_pulses;
     assert_eq!(u.clock(), clock, "the clock after host loss");
     assert!(after > before, "tach pulses stopped after host loss");
     assert!(u
@@ -155,11 +152,12 @@ fn send(u: &mut Unit, bytes: &[u8]) {
         "za1" => (2, 0x4000_4400),
         _ => (1, 0x4001_1000),
     };
-    both!(u, b => {
+    {
+        let b = &mut u.board.b;
         let sys = &b.mcu.sys;
         sys.p.f4.uart_rx.borrow_mut()[port].extend(bytes);
         sys.p.rx_byte(sys, base, 0);
-    });
+    };
 }
 
 /// Interrupt a running fan halfway through the same burst in both cases.
@@ -167,14 +165,14 @@ fn noisy_opening(u: &mut Unit, clock: u32, pulse: bool) {
     // Fixed noise fixture, MT19937 with seed 0x5133.
     let data = include_bytes!("../data/link-garbage-5133.bin");
     assert_eq!(data.len(), 3000);
-    both!(u, b => b.opts.host_step_ms = 0);
+    u.board.b.opts.host_step_ms = 0;
     let mut pressed = 0;
     let (chunks, rest) = data.as_chunks::<10>();
     assert!(rest.is_empty());
     for (i, chunk) in chunks.iter().enumerate() {
         if i == 150 {
             assert_eq!(u.clock(), clock, "stopped before the opening");
-            pressed = both!(u, b => b.mcu.ns() / 1000);
+            pressed = u.board.b.mcu.ns() / 1000;
             u.door(true);
         }
         if pulse && i == 200 {
@@ -184,7 +182,7 @@ fn noisy_opening(u: &mut Unit, clock: u32, pulse: bool) {
         send(u, chunk);
         u.run(1);
     }
-    let stopped = both!(u, b => b.fan.borrow().last_stop_us);
+    let stopped = u.board.b.fan.borrow().last_stop_us;
     assert!(
         (pressed..=pressed + 50_000).contains(&stopped),
         "reaction under link garbage exceeded 50 ms"
@@ -197,7 +195,7 @@ fn noisy_opening(u: &mut Unit, clock: u32, pulse: bool) {
     }
     // One CR ends whatever line the flood left open.
     send(u, b"\r");
-    both!(u, b => b.opts.host_step_ms = 20);
+    u.board.b.opts.host_step_ms = 20;
     u.establish();
 }
 

@@ -13,8 +13,16 @@ use processors::Processor;
 
 const MEGAHERTZ: u32 = 1_000_000;
 
-// Read the bus roles from the same pinout used by the peripheral adapter.
-// Only the adapter needs the rest of the pin and interrupt assignments.
+// Host inspection and the HAL consume the same routes. The optional
+// reservation label names a pad that the HAL initializes in place.
+#[allow(unused_macros)]
+macro_rules! host_reserved_pads {
+    (()) => { &[] };
+    ([$($(@ $role:ident : $pad:ident =>)? $init:expr),* $(,)?]) => {
+        &[$($( (stringify!($role), stringify!($pad)), )?)*]
+    };
+}
+
 #[allow(unused_macros)]
 macro_rules! pinout {
     (
@@ -24,7 +32,8 @@ macro_rules! pinout {
         i2c { $($bus:ident: $controller:ident),+ }
         hal {
             buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal,
-            reserve($p:ident, $tone:ident) $reserved:expr,
+            reserve($p:ident, $tone:ident) $reserved:tt,
+            key_line: $key_line:ident,
             edges { tach: $tach:ident, contact: $contact:ident, key: $key:ident $(, lid: $lid:ident)? }
             deadline: $deadline:ident, timebase: $timebase:ident,
             motor_executor: $executor:ident, motor_tick: $tick:ident, $(touch_irq: $touch_irq:ident,)?
@@ -49,6 +58,20 @@ macro_rules! pinout {
             }
 
             const _: () = assert!(instance("TIM12") == 12);
+            #[cfg(not(target_arch = "arm"))]
+            pub const HOST: super::super::HostRouting = super::super::HostRouting {
+                radio: RADIO,
+                particles: PARTICLES,
+                fan: stringify!($pwm),
+                buzzer: stringify!($tone_pin),
+                buses: &[$((stringify!($bus), instance(stringify!($controller)))),+],
+                pins: &[$((stringify!($name), stringify!($pin))),+],
+                reserved_pads: host_reserved_pads!($reserved),
+                key_line: super::super::KeyLine::$key_line,
+                touch_irq: <[&str]>::first(&[$(stringify!($touch_irq))?]).is_some(),
+                gestures: <[u8]>::first(&[$(instance(stringify!($gestures)))?]).copied(),
+            };
+
             pub const RADIO: u8 = instance(stringify!($uart));
             pub const PARTICLES: u8 = instance(stringify!($pm));
             $(pub const GESTURES: u8 = instance(stringify!($gestures));)?
@@ -86,7 +109,7 @@ macro_rules! pinout {
                 gpio: key_gpio_count(&[$(stringify!($name)),+]),
                 rear: has_role(&[$(stringify!($name)),+], b"rear_button"),
                 touch_irq: <[&str]>::first(&[$(stringify!($touch_irq))?]).is_some(),
-                shared_touch_reader: false,
+                shared_touch_reader: matches!(super::super::KeyLine::$key_line, super::super::KeyLine::SharedInterrupt),
                 touch_bus: key_bus(&[$((stringify!($bus), instance(stringify!($controller)))),+], b"touch"),
                 climate_bus: key_bus(&[$((stringify!($bus), instance(stringify!($controller)))),+], b"climate"),
                 gestures: <[u8]>::first(&[$(instance(stringify!($gestures)))?]).copied(),
@@ -173,6 +196,110 @@ pub enum Stages {
     PlasmaAndUv,
 }
 
+/// Role of the primary OLED key interrupt. A dedicated controller is
+/// acknowledged by its reader. Scanned panels latch a pulse until sampled.
+#[derive(Clone, Copy, Eq, PartialEq, Debug)]
+pub enum KeyLine {
+    /// Controller with its own bus. Rear button sampling is independent.
+    DedicatedInterrupt,
+    /// Active-low interrupt serviced on the shared climate bus.
+    SharedInterrupt,
+    /// Active-low GPIO button.
+    ActiveLow,
+    /// Active-high GPIO button.
+    ActiveHigh,
+}
+
+impl KeyLine {
+    /// Whether an interrupt must be masked until a task rearms it.
+    #[must_use]
+    pub const fn rearm_after_read(self) -> bool {
+        matches!(self, Self::DedicatedInterrupt)
+    }
+
+    /// Level or interrupt assertion between edges.
+    #[must_use]
+    pub const fn asserted(self, high: bool) -> bool {
+        high == matches!(self, Self::ActiveHigh | Self::DedicatedInterrupt)
+    }
+}
+
+/// Host-only inspection of the named pins in the HAL routing declaration.
+#[cfg(not(target_arch = "arm"))]
+#[derive(Clone, Copy, Debug)]
+pub struct HostRouting {
+    /// Radio link UART.
+    pub radio: u8,
+    /// Particle measurement UART.
+    pub particles: u8,
+    /// Output pad for the motor waveform.
+    pub fan: &'static str,
+    /// Output pad for the buzzer waveform.
+    pub buzzer: &'static str,
+    /// I²C controller instance by wiring role.
+    pub buses: &'static [(&'static str, u8)],
+    /// GPIO or peripheral identifier by wiring role.
+    pub pins: &'static [(&'static str, &'static str)],
+    /// Named GPIO pads reserved by the initial board setup.
+    pub reserved_pads: &'static [(&'static str, &'static str)],
+    /// Electrical assertion and purpose of the primary key or interrupt.
+    pub key_line: KeyLine,
+    /// An independent touch-controller interrupt is routed.
+    pub touch_irq: bool,
+    /// Serial gesture controller, if present.
+    pub gestures: Option<u8>,
+}
+
+#[cfg(not(target_arch = "arm"))]
+impl HostRouting {
+    /// Named wiring identifier, if the role is populated on this assembly.
+    pub const fn pin(self, role: &str) -> Option<&'static str> {
+        match Self::named_pad(self.pins, role) {
+            Some(pin) => Some(pin),
+            None => Self::named_pad(self.reserved_pads, role),
+        }
+    }
+
+    const fn named_pad(pads: &[(&str, &'static str)], role: &str) -> Option<&'static str> {
+        let mut i = 0;
+        while i < pads.len() {
+            if role_is(pads[i].0, role.as_bytes()) {
+                return Some(pads[i].1);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    /// I²C instance serving the named role.
+    pub const fn bus(self, role: &str) -> Option<u8> {
+        let mut i = 0;
+        while i < self.buses.len() {
+            if role_is(self.buses[i].0, role.as_bytes()) {
+                return Some(self.buses[i].1);
+            }
+            i += 1;
+        }
+        None
+    }
+}
+
+#[cfg(not(target_arch = "arm"))]
+impl Board {
+    /// The external oscillator selected by the physical board.
+    pub const fn crystal_hz(&self) -> u32 {
+        match self.clocks.oscillator {
+            Oscillator::Internal => 0,
+            Oscillator::Crystal(hz) => hz,
+        }
+    }
+
+    /// Whether a key controller shares the climate I²C bus.
+    pub const fn has_shared_touch_reader(&self) -> bool {
+        matches!(self.key_routes(), Some(routes) if routes.shared_touch_reader)
+    }
+}
+
 /// The same processor description can model more than one board.
 /// Markings and the compatible HAL are deliberately separate.
 pub struct Board {
@@ -186,6 +313,9 @@ pub struct Board {
     pub marking: Evidence<&'static str>,
     /// Physical route to the selected pin binding.
     pub routing: Routing,
+    /// Named HAL connections for host inspection. Segment routing is numeric.
+    #[cfg(not(target_arch = "arm"))]
+    pub host_routing: Option<HostRouting>,
     /// Output controller of the installed sounder.
     pub buzzer: Buzzer,
     /// Routed air-treatment outputs, even if a product does not enable them.
@@ -269,12 +399,7 @@ impl Board {
             #[cfg(any(full_catalogue, feature = "wiring-ac-m6-b01"))]
             crate::Hardware::AcM6B01 => Some(ac_m6_b01::routes::KEYS),
             #[cfg(any(full_catalogue, feature = "wiring-meb1"))]
-            crate::Hardware::Meb1Board => Some(KeyRoutes {
-                // Scanned selects its shared-I²C reader through this wiring's
-                // KEY_LINE. The other HAL bindings scan GPIO or dedicated touch.
-                shared_touch_reader: true,
-                ..meb1_board::routes::KEYS
-            }),
+            crate::Hardware::Meb1Board => Some(meb1_board::routes::KEYS),
             #[cfg(any(full_catalogue, feature = "wiring-mb5"))]
             crate::Hardware::Mb5Board => Some(mb5_board::routes::KEYS),
             #[cfg(any(full_catalogue, feature = "wiring-ac-m15-sc-b01"))]

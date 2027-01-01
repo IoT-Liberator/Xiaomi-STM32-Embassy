@@ -4,7 +4,7 @@ mod harness;
 use harness::{
     image::slot_without_host,
     profile::hz,
-    sim::{MiioLink, SlotSim},
+    sim::{MiioLink, Sim},
 };
 
 const DEMAND_HZ: u32 = hz::LOWEST;
@@ -13,7 +13,7 @@ const DEMAND_HZ: u32 = hz::LOWEST;
 const UNUSED_LINE: u32 = 0x0000_0020;
 const DMA_LINES: [u16; 4] = [15, 57, 58, 70];
 
-fn unused_line_should_be_disabled(s: &SlotSim) {
+fn unused_line_should_be_disabled(s: &Sim) {
     assert_eq!(
         s.read32(0xE000_E100) & UNUSED_LINE,
         0,
