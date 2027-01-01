@@ -71,6 +71,8 @@ fn begin(id: &str) -> Sim {
     // Historical transfer fixtures wire the particle sensor's control line
     // and begin with a synthetic tag in the field where a reader is fitted.
     let options = ProductOptions {
+        host_bare_country: firmware_scenarios::assembly::reference_stimuli(product)
+            .host_bare_country,
         pms_control: true,
         filter_tag: true,
         ..Default::default()
