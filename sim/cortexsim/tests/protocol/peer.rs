@@ -2,6 +2,21 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
+/// Protocol 1 identifies an assembly in the hello response. The reference
+/// server advertises the 3H under its earlier wire name.
+pub fn board_name<'a>(hello: &serde_json::Value, product: &'a str) -> &'a str {
+    assert_eq!(hello["protocol"], 1, "unsupported server protocol");
+    let boards = hello["boards"].as_array().expect("server board registry");
+    let offered = |id: &str| boards.iter().any(|entry| entry["name"] == id);
+    if offered(product) {
+        product
+    } else if product == "mb3" && offered("3h") {
+        "3h"
+    } else {
+        panic!("no assembly for {product} in server registry")
+    }
+}
+
 pub struct Peer {
     child: Child,
     input: Option<ChildStdin>,

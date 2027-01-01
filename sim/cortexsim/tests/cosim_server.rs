@@ -11,20 +11,26 @@ fn server() -> std::ffi::OsString {
     std::env::var_os("CORTEXSIM_COSIM").expect("path to the assembly server")
 }
 
-struct Session(Peer);
+struct Session {
+    peer: Peer,
+    board: &'static str,
+}
 
 impl Session {
-    fn open(product: &str, images: Value) -> (Self, Value) {
+    fn open(product: &'static str, images: Value) -> (Self, Value) {
         let path = server();
-        let mut s = Self(Peer::spawn(&mut Command::new(path), "assembly server"));
+        let mut s = Self {
+            peer: Peer::spawn(&mut Command::new(path), "assembly server"),
+            board: product,
+        };
         let hello = s.request(json!({"op":"hello"}));
-        assert_eq!(hello["protocol"], 1);
-        let opened = s.request(json!({"op":"open","board":product,"image":images}));
+        s.board = peer::board_name(&hello, product);
+        let opened = s.request(json!({"op":"open","board":s.board,"image":images}));
         (s, opened)
     }
 
     fn result(&mut self, command: Value) -> Value {
-        serde_json::from_str(&self.0.ask(&command.to_string()))
+        serde_json::from_str(&self.peer.ask(&command.to_string()))
             .expect("one JSON response per command")
     }
     fn request(&mut self, command: Value) -> Value {
@@ -69,7 +75,7 @@ fn filter_presence_controls_the_counter_and_preserves_its_contents() {
     assert!(s.values().get("filter_used_s").is_none());
     s.set("filter_tag", 1);
     assert_eq!(s.values()["filter_used_s"], 3600);
-    s.0.close();
+    s.peer.close();
 }
 
 #[test]
@@ -88,10 +94,10 @@ fn eeprom_survives_power_loss_and_has_the_observed_geometry() {
     assert_eq!(s.request(json!({"op":"eeprom_counts"}))["data_writes"], 0);
     s.rejected(json!({"op":"eeprom_read","addr":8192,"len":1}));
     s.rejected(json!({"op":"eeprom_write","addr":8191,"hex":"6162"}));
-    s.request(json!({"op":"open","board":"mb3","image":image,"eeprom":"00".repeat(8192)}));
+    s.request(json!({"op":"open","board":s.board,"image":image,"eeprom":"00".repeat(8192)}));
     assert_eq!(read(&mut s, 7, 1), "00");
-    s.rejected(json!({"op":"open","board":"mb3","image":image,"eeprom":"73686f7274"}));
-    s.0.close();
+    s.rejected(json!({"op":"open","board":s.board,"image":image,"eeprom":"73686f7274"}));
+    s.peer.close();
 }
 
 #[test]
@@ -113,7 +119,7 @@ fn contact_edges_reach_the_running_probe() {
         s.rejected(json!({"op":"set","name":name,"value":value}));
     }
     assert_eq!(s.values()["fan_rpm"], 0);
-    s.0.close();
+    s.peer.close();
 }
 
 #[test]
@@ -137,7 +143,7 @@ fn requests_are_deterministic_across_power_loss() {
         assert_eq!(replies[1]["now_ns"], 1000000);
         assert_eq!(replies[1]["uart"]["1"]["hex"], "43");
         assert_eq!(replies[1]["uart"]["1"]["ns"].as_array().unwrap().len(), 1);
-        s.0.close();
+        s.peer.close();
         replies
     };
     assert_eq!(run(), run());
@@ -175,7 +181,7 @@ fn a_line_that_is_no_request_gets_an_error_and_the_next_one_an_answer() {
         r#"{"id":4}"#,
         r#"{"id":5,"op":"fly"}"#,
         r#"{"id":"six","op":"run","ms":1}"#,
-        r#"{"id":7,"op":"open","board":"mb3","image":[],"imagee":1}"#,
+        r#"{"id":7,"op":"open","board":"vb4","image":[],"imagee":1}"#,
         "",
         r#"{"id":8,"op":"hello"}"#,
     ]);

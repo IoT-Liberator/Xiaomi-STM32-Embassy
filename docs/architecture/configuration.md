@@ -93,6 +93,17 @@ checks the four choices separately, including the native CRC, the match
 between ELF and transfer bytes, and observed replies in CortexSim.
 Synthetic identities stay outside the production and distribution lists.
 
+## Physical inputs and independent checks
+
+Both the motor interrupt and the register loop interpret a contact using
+its [declared open level](../../mcu/boards/purifier/mod.rs). The buffered
+[edge trigger](../../mcu/boards/purifier-boards/src/init.rs) and simulated
+[switch](../../sim/cortexsim/assembly/mod.rs) consume that same level.
+Changing one door input leaves the other lid, debounce times and restart
+policy intact. The [reference pins](../../sim/cortexsim/wiring_reference.rs)
+are recorded separately. They check the assembly before either side of a
+factory UART comparison runs.
+
 ## Adding a product
 
 1. Place the specification under [products](../../mcu/products/). Reuse a

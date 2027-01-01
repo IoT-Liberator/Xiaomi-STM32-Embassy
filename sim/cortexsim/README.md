@@ -105,6 +105,10 @@ The [peripheral probes](tests/harness/peripherals.rs) expose hardware-specific
 operations and the [RTT reader](tests/harness/log.rs) collects firmware logs
 when available. A [shared peer](tests/harness/miio.rs) drives the host link.
 
+The [scenario inventory](docs/migration/README.md) maps each test on the
+reference pin to its present owner, input and independent observation.
+It distinguishes missing firmware and historical expectations from current passes.
+
 ## Scenarios by subject
 
 | Topic | What the scenarios observe |

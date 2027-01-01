@@ -40,13 +40,7 @@ impl Cosim {
             trapped: false,
         };
         let hello = link.call("hello", json!({}));
-        assert_eq!(hello["protocol"], 1, "unsupported server protocol");
-        let boards = hello["boards"].as_array().expect("server board registry");
-        // R names the product mb3. The current pin still advertises 3h.
-        let board = ["mb3", "3h"]
-            .into_iter()
-            .find(|name| boards.iter().any(|entry| entry["name"] == *name))
-            .expect("server has neither the canonical mb3 nor legacy 3h selector");
+        let board = super::peer::board_name(&hello, "mb3");
         let opened = link.call(
             "open",
             json!({
