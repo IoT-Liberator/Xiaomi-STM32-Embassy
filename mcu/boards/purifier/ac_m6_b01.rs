@@ -6,7 +6,8 @@
 use super::*;
 // Device addresses and electrical limits live in mcu/crates/drivers/timing.rs.
 // See mcu/crates/bus-config/src/clock.rs for clock selection and spi.rs
-// for the display divider. GPIO and peripheral assignments are in pins.rs.
+// for the display divider. purifier-boards/src/drivers/io.rs applies it in
+// spi_config. GPIO and peripheral assignments are in pins.rs.
 use crate::devices::*;
 use bus_config::SpiPort;
 use bus_config::{I2cBus, UartPort};

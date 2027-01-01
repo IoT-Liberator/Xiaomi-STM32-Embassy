@@ -1,18 +1,24 @@
-//! Product selectors grouped by their typed input adapter. The build reads the same
-//! list as the firmware. Each entry names a variant, module, selector and file.
-//! Buffered and polled select the Model and PolledModel input bindings in selectors.rs.
-//! Each product declares its own execution strategy and display in mod.rs.
+//! Register a purifier here. Each row gives the variant, module, selector and file.
 //!
-//! Adding a product made of supported parts:
+//! Choose the group from the board's Routing in boards/purifier/mod.rs.
+//! - Hal: buffered peripheral handles (Model in selectors.rs).
+//! - Segment: polled peripheral registers (PolledModel).
+//! The product's mod.rs alone chooses Execution. A buffered board may run
+//! either schedule, as exercised by sim/cortexsim/configuration_trial.sh.
+//!
+//! Firmware registration for existing components:
 //! - Write <id>/mod.rs and add its row below. This is the entire build
 //!   registration. catalogue.rs and selectors.rs consume this same list.
 //! - xtask/src/board.rs resolves existing wiring and reset features.
 //!   The Cargo manifests describe dependencies, not product membership.
 //!   selection.rs passes the chosen identity through to the ARM build.
 //!   No application, driver or linker changes are needed for existing parts.
-//! - Register independent expectations under sim/cortexsim/tests/harness
-//!   and scenarios in xtask/src/sim.rs. For a real product, review the
-//!   .github/workflows/{rust,cortexsim}.yml matrices and ELF upload paths.
+//!
+//! Independent validation and distribution:
+//! - The simulator must be able to catch a wiring error in this catalogue.
+//!   Check sim/cortexsim/tests/harness/{profile,image}.rs for the expected
+//!   assembly and xtask/src/sim.rs for scenario coverage. For a real product,
+//!   review .github/workflows/{rust,cortexsim}.yml and their ELF upload paths.
 //!   xtask/src/artifacts.rs collects all registered development images.
 //! - Add OEM comparison inputs to sim/comparison/purifiers.txt only with
 //!   an authorized, pinned reference and independent expectations.

@@ -1,4 +1,6 @@
 //! Display transport on the SPI peripheral and DMA channel assigned by the board.
+//! For the bus rate follow clocks/timing.rs (divider) to drivers/io.rs
+//! (spi_config applies it to the selected SPI kernel clock).
 use crate::{board::wiring::DISPLAY_SPI, clocks::timing::SPI};
 use display_core::Interface;
 use embassy_stm32::{
