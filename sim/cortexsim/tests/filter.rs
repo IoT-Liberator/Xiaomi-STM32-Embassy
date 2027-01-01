@@ -28,6 +28,7 @@ crate::scenarios! { [mb3] {
     filter_tag::without_a_tag_the_reader_reports_none,
     filter_tag::closing_the_door_reads_the_tag_again,
     filter_tag::startup_reads_the_tag_without_writing_it,
+    filter_tag::startup_authenticates_the_fixed_example_on_the_first_try,
 
     wear::stored_filter_values_are_reported,
     wear::a_counter_accepts_the_first_tag_when_its_use_is_greater,

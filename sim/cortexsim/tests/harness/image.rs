@@ -95,6 +95,17 @@ pub fn transfer_with(id: &str, f: impl FnOnce(&mut ProductOptions)) -> Sim {
     }
 }
 
+/// Exercise the ELF loader explicitly, even when the paired native transfer
+/// is present. The product and symbols must belong to this scenario.
+pub fn transfer_elf(id: &str, options: ProductOptions) -> Sim {
+    let product = Product::by_id(id).expect("reference assembly");
+    Sim {
+        log: None,
+        b: ProductBoard::new(product, &elf(product.id), options).expect("ELF startup"),
+        id: product.id,
+    }
+}
+
 /// With a filter tag.
 pub fn transfer_with_tag(id: &str, f: impl FnOnce(&mut ProductOptions)) -> Sim {
     transfer_with(id, |o| {

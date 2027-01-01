@@ -108,8 +108,13 @@ pub fn command(
     if opts.offline {
         c.arg("--offline");
     }
-    // This crate has its own workspace and builds for the host.
-    c.env_remove("CARGO_TARGET_DIR")
+    // Only the fault runner may select an unsealed program. Clear both
+    // input paths before binding this run's product and artifacts.
+    let prefix = format!("PEMU_{}", board.id().to_uppercase());
+    c.env_remove("PEMU_DEFECT_TREE")
+        .env_remove(format!("{prefix}_ELF"))
+        .env_remove(format!("{prefix}_PACK"))
+        .env_remove("CARGO_TARGET_DIR")
         .env_remove("RUSTFLAGS")
         .env_remove("SIM_FILE")
         .env("RUST_BACKTRACE", "0")
@@ -118,11 +123,9 @@ pub fn command(
         .env("SIM_BUILD", crate::cargo::commit())
         .env("SIM_ELF", fs::canonicalize(elf)?);
     if let Some(file) = file {
-        c.env("SIM_FILE", fs::canonicalize(file)?);
-        c.env(
-            format!("PEMU_{}_PACK", board.id().to_uppercase()),
-            fs::canonicalize(file)?,
-        );
+        let native = fs::canonicalize(file)?;
+        c.env("SIM_FILE", &native)
+            .env(format!("{prefix}_PACK"), native);
     }
     for suite in suites {
         c.args(["--test", suite]);
@@ -221,6 +224,31 @@ mod tests {
     use super::*;
     const MB5: purifier_profiles::BufferedModel = purifier_profiles::Model::Mb5.expect_buffered();
     const VB4: purifier_profiles::BufferedModel = purifier_profiles::Model::Vb4.expect_buffered();
+
+    #[test]
+    fn native_scenario_cannot_inherit_a_fault_fixture() {
+        let board = "mb4a".parse().unwrap();
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let opts = CargoOpts {
+            offline: true,
+            locked: true,
+        };
+        let run = command(board, &file, Some(&file), &["segmented"], opts).unwrap();
+        for key in ["PEMU_DEFECT_TREE", "PEMU_MB4A_ELF"] {
+            assert_eq!(
+                run.get_envs().find(|(k, _)| *k == key).map(|(_, v)| v),
+                Some(None),
+                "{key} must be removed even when the parent process exports it"
+            );
+        }
+        let expected = fs::canonicalize(file).unwrap();
+        for key in ["SIM_FILE", "PEMU_MB4A_PACK"] {
+            assert!(
+                run.get_envs()
+                    .any(|(k, v)| k == key && v == Some(expected.as_os_str()))
+            );
+        }
+    }
 
     #[test]
     fn every_test_file_has_its_boards() {

@@ -438,9 +438,24 @@ fn raw_favorite_is_persisted_once_in_command_order() {
 
 #[test]
 fn a_preset_accepted_during_boot_owns_the_raw_favorite_word() {
+    const MODE: usize = 0x0040;
+    const CHILD_LOCK: usize = 0x01E8;
+    const AQI_GOOD: usize = 0x01F4;
     const FAVORITE_WORD: usize = 0x0218;
+    const UNKNOWN: usize = 0x0301;
     let mut s = slot_with_host();
-    store_word(&s.b, FAVORITE_WORD, 1001);
+    for (address, value) in [
+        (POWER_WORD, 0),
+        (MODE, 6), // Favorite
+        (CHILD_LOCK, 1),
+        (AQI_GOOD, 114),
+        (FAVORITE_WORD, 1001),
+    ] {
+        store_word(&s.b, address, value);
+    }
+    s.b.ee.borrow_mut().poke(UNKNOWN, 0x96);
+    let mut expected = s.b.ee.borrow().image();
+    expected[FAVORITE_WORD..FAVORITE_WORD + 4].copy_from_slice(&390u32.to_le_bytes());
     s.b.ee.borrow_mut().glitch_on_read = 100;
     s.establish();
     s.change(10, 10, "0");
@@ -448,11 +463,25 @@ fn a_preset_accepted_during_boot_owns_the_raw_favorite_word() {
         !s.log_contains("nv: recognised"),
         "request missed the boot read"
     );
+    assert!(s.b.ee.borrow().write_log.is_empty());
     s.run(5_000);
     assert!(s.log_contains("nv: recognised"));
-    assert_eq!(s.get(10, 7), "390");
+    const QUERY: &str = "down get_properties 2 2 2 5 7 1 13 6 10 7";
+    const RESTORED: &str = "result 2 2 0 false 2 5 0 2 7 1 0 true 13 6 0 114 10 7 0 390";
+    assert_eq!(s.ask(QUERY), RESTORED);
+    assert_eq!(s.episodes(), 0);
     assert_eq!(
         s.b.ee.borrow().write_log,
         vec![(FAVORITE_WORD, 390u32.to_le_bytes().to_vec())]
     );
+    let saved = s.b.ee.borrow().image();
+    assert_eq!(saved, expected, "another EEPROM byte changed");
+
+    let mut reboot = slot_with_host();
+    reboot.b.ee.borrow_mut().load(&saved);
+    reboot.establish();
+    assert!(wait_log(&mut reboot, "nv: recognised", 6_000).is_some());
+    assert_eq!(reboot.ask(QUERY), RESTORED);
+    assert_eq!(reboot.episodes(), 0);
+    nv_should_not_be_written(&reboot);
 }

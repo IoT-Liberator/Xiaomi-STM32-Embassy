@@ -22,9 +22,28 @@ impl Sim {
     }
 }
 
+fn elf_with_manual_particles() -> Sim {
+    image::transfer_elf(
+        image::reference_board_id(),
+        firmware_scenarios::assembly::ProductOptions {
+            pms_period_ms: 0,
+            pms_control: true,
+            ..Default::default()
+        },
+    )
+}
+
 pub fn starts_answers_the_host_and_drives_its_fan() {
-    let id = crate::harness::image::reference_board_id();
-    let mut s = transfer_with_manual_particles(id);
+    let id = image::reference_board_id();
+    check_startup_and_fan(transfer_with_manual_particles(id));
+}
+
+pub fn elf_starts_answers_the_host_and_drives_its_fan() {
+    check_startup_and_fan(elf_with_manual_particles());
+}
+
+fn check_startup_and_fan(mut s: Sim) {
+    let id = s.id;
     s.check_startup();
     s.establish();
     s.run(300);
@@ -131,8 +150,16 @@ pub fn starts_answers_the_host_and_drives_its_fan() {
 }
 
 pub fn reads_its_sensors_and_keeps_its_settings() {
-    let id = crate::harness::image::reference_board_id();
-    let mut s = transfer_with_manual_particles(id);
+    let id = image::reference_board_id();
+    check_sensors_and_settings(transfer_with_manual_particles(id));
+}
+
+pub fn elf_reads_its_sensors_and_keeps_its_settings() {
+    check_sensors_and_settings(elf_with_manual_particles());
+}
+
+fn check_sensors_and_settings(mut s: Sim) {
+    let id = s.id;
     s.establish();
     s.set(2, 1, "true");
     s.particles(0, 8);
@@ -259,8 +286,16 @@ pub fn restores_its_settings_and_preserves_a_foreign_image() {
 }
 
 pub fn starts_with_saved_power_and_stops_for_an_update() {
-    let id = crate::harness::image::reference_board_id();
-    let mut s = transfer_with_manual_particles(id);
+    let id = image::reference_board_id();
+    check_update_with_saved_power(transfer_with_manual_particles(id));
+}
+
+pub fn elf_starts_with_saved_power_and_stops_for_an_update() {
+    check_update_with_saved_power(elf_with_manual_particles());
+}
+
+fn check_update_with_saved_power(mut s: Sim) {
+    let id = s.id;
     for (i, at) in crate::harness::profile::expected(id)
         .power_bytes
         .enumerate()
@@ -313,21 +348,39 @@ pub fn runs_with_every_device_live() {
     s.establish();
     // A fixed mode exposes timer pauses independently of the Auto ramp.
     assert_eq!(s.set(2, if id == "za1" { 5 } else { 4 }, "2"), 0);
-    s.set(2, 1, "true");
-    s.run(15_000);
-    s.motor(true);
+    exercise_all_devices(&mut s);
     let f = s.b.fan.borrow();
-    // The HAL stops the timer for a microsecond to change its frequency:
-    // that is the only pause of the clock.
     assert!(
         f.run_episodes <= 2 && f.last_start_us < 3_000_000,
         "{} starts, the last at {} us",
         f.run_episodes,
         f.last_start_us
     );
+}
+
+/// Direct ELF startup with default mode and a free-running sensor.
+pub fn elf_starts_in_auto_with_every_device_live() {
+    let id = crate::harness::image::reference_board_id();
+    let mut s = image::transfer_elf(id, Default::default());
+    s.b.pms.borrow_mut().pm25 = 35;
+    s.establish();
+    exercise_all_devices(&mut s);
+    s.property(2, if id == "za1" { 5 } else { 4 }, "0");
+}
+
+fn exercise_all_devices(s: &mut Sim) {
+    let id = s.id;
+    assert_eq!(s.set(2, 1, "true"), 0);
+    s.run(15_000);
+    s.motor(true);
+    let f = s.b.fan.borrow();
+    // Auto programs the timer once per ramp step. Bound every interruption,
+    // including the ones before the final step.
+    assert!(f.first_start_us.expect("fan never started") < 3_000_000);
     assert!(
-        f.run_episodes == 1 || f.last_start_us.abs_diff(f.last_stop_us) <= 2,
-        "a pause of the fan clock"
+        f.longest_pause_us <= 2,
+        "fan timer paused for {} us",
+        f.longest_pause_us
     );
     let nominal = f64::from(f.clock_hz()) * 4.0;
     assert!(

@@ -46,6 +46,21 @@ while read -r profile revision region version digest extra || [[ -n $profile ]];
       fi
     done
   done
+  # Independent factory observations. Keep assertion output in the private directory.
+  suite="observations::companion::$profile::"
+  cases=3
+  if [[ $profile == mb3 ]]; then
+    suite="observations::mb3::"
+    cases=4
+  fi
+  if PEMU_COMPARE=1 cargo test --release --locked --manifest-path ../sim/cortexsim/Cargo.toml \
+    --test stock -- "$suite" --ignored --test-threads=1 > "$log" 2>&1 &&
+    grep -Eq "^test result: ok\\. $cases passed; 0 failed; 0 ignored;" "$log"; then
+    echo "$profile factory observations PASS cases=$cases"
+  else
+    echo "$profile factory observations failed"
+    failed=1
+  fi
   if [[ $profile == mb3 ]]; then
     if AP3H_STOCK_FLASH="$original" cargo test --release --locked --manifest-path ../sim/cortexsim/Cargo.toml \
       --test bootloader -- --include-ignored > "$log" 2>&1 &&

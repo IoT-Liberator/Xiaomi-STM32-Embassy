@@ -4,6 +4,7 @@
 mod exceptions;
 #[path = "../../cortexsim/tests/harness/mod.rs"]
 mod harness;
+mod observations;
 mod oracle;
 mod profiles;
 mod scenario;

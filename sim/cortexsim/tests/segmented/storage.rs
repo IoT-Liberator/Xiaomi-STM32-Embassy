@@ -178,13 +178,11 @@ fn boot_race(id: &str) {
         b.set_key(0, true);
         let mode_key = usize::from(id != "mb4");
         for count in 1..=10 {
-            let deadline = b.mcu.ns() + 10_000_000;
-            while b.ee.borrow().reads < count || b.mcu.cpu.it_n != 0 || b.mcu.cpu.ipsr != 0 {
-                let at = b.mcu.ns() + 5_000;
-                assert!(at < deadline, "no EEPROM read {count}");
-                assert_eq!(b.run_until_ns(at), super::Stop::Reached);
-            }
-            assert_eq!(b.ee.borrow().reads, count);
+            wait_for_read(&mut b, count);
+            assert!(
+                b.host.first("get_down").is_none(),
+                "{id}: host solicited a command before settings read {count}"
+            );
             assert_eq!(
                 b.fan.borrow().run_episodes,
                 0,
@@ -192,11 +190,8 @@ fn boot_race(id: &str) {
             );
             // Defer one foreground I²C visit per read, inside its 10 ms
             // deadline. The foreground visits between pauses sample the keys.
-            let saved = b.mcu.cpu.regs;
-            b.mcu.cpu.regs.r[15] = 0x0800_0101;
             let time_out_read = timeout && count == 7;
-            run(&mut b, if time_out_read { 12 } else { 8 });
-            b.mcu.cpu.regs = saved;
+            defer_foreground(&mut b, if time_out_read { 12 } else { 8 });
             if time_out_read {
                 break;
             }
@@ -213,6 +208,17 @@ fn boot_race(id: &str) {
             }
         }
         b.set_key(mode_key, false);
+        if !timeout && !indexed(id) {
+            let deadline = b.now_ms() + 3000;
+            while b.host.first("get_down").is_none() {
+                assert!(b.now_ms() < deadline, "{id}: host did not poll");
+                run(&mut b, 1);
+            }
+            assert!(
+                b.ee.borrow().reads >= read_count(id),
+                "{id}: first host poll preceded the full settings read"
+            );
+        }
         run(&mut b, 3000);
         let actual = reply(&mut b, "get_properties 2 1 2 4 6 1 8 1");
         if timeout {
@@ -254,12 +260,105 @@ fn boot_race(id: &str) {
             read_count(id) + u64::from(select_sleep)
         );
         assert_eq!(b.ee.borrow().write_cycles, u64::from(select_sleep));
-        assert_eq!(
-            b.ee.borrow().image(),
-            fixture(indexed(id)),
-            "changed unrelated bytes"
-        );
+        let saved = b.ee.borrow().image();
+        assert_eq!(saved, fixture(indexed(id)), "changed unrelated bytes");
+        let expected_write = if !select_sleep {
+            vec![]
+        } else if indexed(id) {
+            vec![(11, vec![1])]
+        } else {
+            vec![(160, vec![1, 33, 16])]
+        };
+        assert_eq!(b.ee.borrow().write_log, expected_write);
+
+        if select_sleep {
+            // Reboot with the exact bytes produced by the winning key.
+            // Keep the volatile power state off, but restore all preferences.
+            let mut reboot = check_restore(id, &saved, |_| {});
+            assert_eq!(
+                reply(&mut reboot, "get_properties 2 1 2 4 6 1 8 1"),
+                actual.replacen("2 1 0 true", "2 1 0 false", 1)
+            );
+            if indexed(id) {
+                ask(
+                    &mut reboot,
+                    "get_properties 9 11 13 2 14 1",
+                    "result 9 11 0 7 13 2 0 1 14 1 0 2",
+                );
+            } else {
+                ask(
+                    &mut reboot,
+                    "get_properties 9 3 7 2",
+                    "result 9 3 0 1641 7 2 0 6",
+                );
+            }
+            assert_eq!(reboot.ee.borrow().image(), saved);
+            assert!(reboot.ee.borrow().write_log.is_empty());
+        }
     }
+}
+
+// Observe the start of the requested EEPROM transaction at a point where
+// the foreground can be paused without leaving an IRQ or Thumb IT block.
+fn wait_for_read(b: &mut ProductBoard, count: u64) {
+    let deadline = b.mcu.ns() + 10_000_000;
+    while b.ee.borrow().reads < count || b.mcu.cpu.it_n != 0 || b.mcu.cpu.ipsr != 0 {
+        let at = b.mcu.ns() + 5_000;
+        assert!(at < deadline, "no EEPROM read {count}");
+        assert_eq!(b.run_until_ns(at), super::Stop::Reached);
+    }
+    assert_eq!(b.ee.borrow().reads, count);
+}
+
+fn defer_foreground(b: &mut ProductBoard, duration_ms: u64) {
+    let saved = b.mcu.cpu.regs;
+    b.mcu.cpu.regs.r[15] = 0x0800_0101;
+    run(b, duration_ms);
+    b.mcu.cpu.regs = saved;
+}
+
+#[test]
+fn rmb1_host_preference_during_restore() {
+    let id = "rmb1";
+    let mut b = start(id);
+    // Let the synthetic host observe the command result promptly while
+    // retaining normal UART delivery to the real MCU parser.
+    b.opts.host_step_ms = 1;
+    let mut expected = fixture(true);
+    b.ee.borrow_mut().load(&expected);
+    b.host.queue.push_back("down set_properties 14 1 1".into());
+    let mut accepted_early = false;
+    for count in 1..read_count(id) {
+        wait_for_read(&mut b, count);
+        assert!(b.ee.borrow().write_log.is_empty());
+        if let Some(answer) = firmware_scenarios::command_reply(&b.host.lines) {
+            assert_eq!(answer, "result 14 1 0");
+            accepted_early = true;
+            break;
+        }
+        defer_foreground(&mut b, 8);
+    }
+    assert!(
+        accepted_early,
+        "4 Lite SET missed the read phase: {:?}",
+        b.host.lines
+    );
+
+    expected[24] = 1;
+    run(&mut b, 3000);
+    let restored = |unit: &mut ProductBoard| {
+        ask(
+            unit,
+            "get_properties 2 1 2 4 6 1 8 1 9 11 13 2 14 1",
+            "result 2 1 0 false 2 4 0 1 6 1 0 false 8 1 0 true 9 11 0 7 13 2 0 1 14 1 0 1",
+        );
+        assert_eq!(unit.fan.borrow().run_episodes, 0);
+        assert_eq!(unit.ee.borrow().image(), expected);
+    };
+    restored(&mut b);
+    assert_eq!(b.ee.borrow().reads, read_count(id) + 1);
+    assert_eq!(b.ee.borrow().write_log, vec![(24, vec![1])]);
+    check_restore(id, &expected, restored);
 }
 
 fn with_image(id: &str, image: &[u8]) -> ProductBoard {

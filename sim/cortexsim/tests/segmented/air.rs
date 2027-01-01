@@ -19,10 +19,9 @@ fn rmb1() {
 
 fn running_image(b: &mut ProductBoard, id: &str) {
     // The defect runner supplies only a mutated ELF, with no sealed padding.
-    if std::env::var_os("PEMU_DEFECT_TREE").is_some() {
+    let super::FirmwareInput::Transfer(file) = super::firmware_input(id) else {
         return;
-    }
-    let file = std::env::var_os(format!("PEMU_{}_PACK", id.to_ascii_uppercase())).unwrap();
+    };
     let transfer = std::fs::read(file).unwrap();
     let program = &transfer[..transfer.len() - 6];
     let crc = firmware_scenarios::crc32(program);

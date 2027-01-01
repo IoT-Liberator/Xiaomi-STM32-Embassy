@@ -14,6 +14,21 @@ verified file for the complete [loader suite](../stock-bootloader/README.md#3h-l
 including interruption and recovery. The source region is recorded as
 local. The other seven purifier inputs are application transfers for the German channel.
 
+## Factory component observations
+
+The [reference-only tests](purifiers/observations.rs) run on the same
+verified input as the comparison. The four full-flash 3H tests cover
+loader startup, sensor DMA, watchdog and RTC, and filter access. Seven
+transfer profiles each exercise startup with attached devices, contacts
+and keys. The assemblies preserve the independent wiring expectations,
+known peripheral limitations and per-board stimulus timing. These checks
+describe factory behavior separately from the paired UART scenarios.
+
+The trusted runner prints one count per profile and discards private
+diagnostics. It requires the complete case count. Three further cases
+for the STM32F412 variant of the 4 (`mb5a`) are registered separately.
+They have no authorized input in the manifest and contribute no passes.
+
 ## Factory radio over UART
 
 [Public CI](../../.github/workflows/cortexsim.yml) builds each candidate and
@@ -91,6 +106,40 @@ The two histograms count gaps in milliseconds between polls in that phase.
 A busy gap contains at least one other output line. Gaps that straddle a
 boundary belong to neither histogram. These summaries expose differences
 in traffic without exporting serial payloads or changing the cadence oracle.
+
+#### Command polls across the full exchange
+
+A command poll (`get_down`) asks the radio for work. A property report
+publishes measurements or state. The tables count these separately.
+In the [measured firmware](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/commit/6fd4be96d8749ca448b0fef882e4239d08cc4276),
+all 16 comparisons matched the packet plans above. The total number of
+command polls differed in 15 of them.
+
+Each arrow goes from the factory result to the candidate. The first
+poll is measured from boot in the cloud run. The last six columns
+split the cloud poll count difference by phase, candidate minus factory.
+The phases use each image's own acknowledgements and may differ in length.
+
+| Profile | Offline polls | Cloud polls | First poll (ms) | Boot | On | Open | Closed | Restart | Off |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| mb3 | 203 → 215 | 189 → 215 | 1520 → 80 | +11 | +10 | +1 | 0 | +2 | +2 |
+| meb1 | 156 → 178 | 154 → 178 | 2540 → 180 | +13 | +4 | +7 | -1 | 0 | +1 |
+| mb5 | 256 → 263 | 257 → 263 | 1720 → 200 | +11 | -1 | -1 | -1 | -1 | -1 |
+| vb4 | 235 → 259 | 232 → 260 | 1860 → 200 | +17 | +8 | +1 | -1 | +4 | -1 |
+| za1 | 100 → 99 | 100 → 99 | 460 → 300 | +1 | -1 | 0 | -1 | 0 | 0 |
+| mb4 | 216 → 216 | 215 → 216 | 2360 → 2340 | +1 | +1 | -1 | 0 | 0 | 0 |
+| mb4a | 173 → 177 | 173 → 177 | 2380 → 2360 | +1 | +1 | 0 | 0 | +1 | +1 |
+| rmb1 | 157 → 167 | 163 → 165 | 60 → 60 | 0 | +1 | 0 | 0 | +2 | -1 |
+
+For 4 Pro online, 17 of the 28 additional polls occurred during startup.
+Another eight occurred in the ON window, where the first poll followed
+the acknowledgement by 220 ms on the candidate and 1,280 ms on the
+factory controller. The quiet interval was 140 ms on both. Both sent
+31 reports. For Elite offline the factory controller polled twice while
+the contact was open, 880 ms apart. The candidate polled eight times
+at 200 ms intervals. Delaying the first poll or blocking the link during
+a safety stop would delay commands. We keep the link responsive and
+record these differences separately from the report deadlines.
 
 #### What triggers repeated reports
 

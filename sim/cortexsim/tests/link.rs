@@ -49,10 +49,14 @@ crate::scenarios! { [meb1, mb5, vb4, za1] {
     host_commands::a_speed_burst_obeys_the_motor_change_interval,
     start_and_link::the_first_host_command_follows_verified_restore,
     start_and_link::starts_answers_the_host_and_drives_its_fan,
+    start_and_link::elf_starts_answers_the_host_and_drives_its_fan,
     start_and_link::reads_its_sensors_and_keeps_its_settings,
+    start_and_link::elf_reads_its_sensors_and_keeps_its_settings,
     start_and_link::restores_its_settings_and_preserves_a_foreign_image,
     start_and_link::starts_with_saved_power_and_stops_for_an_update,
+    start_and_link::elf_starts_with_saved_power_and_stops_for_an_update,
     start_and_link::runs_with_every_device_live,
+    start_and_link::elf_starts_in_auto_with_every_device_live,
     start_and_link::describes_its_program,
 } }
 

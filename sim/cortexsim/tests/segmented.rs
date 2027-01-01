@@ -166,22 +166,41 @@ fn rmb1() {
     operation::exercise("rmb1");
 }
 
+/// A direct test invocation must make the same unambiguous choice as xtask.
+enum FirmwareInput {
+    Transfer(std::ffi::OsString),
+    Mutation(std::ffi::OsString),
+}
+
+fn firmware_input(id: &str) -> FirmwareInput {
+    let prefix = format!("PEMU_{}", id.to_ascii_uppercase());
+    match (
+        std::env::var_os(format!("{prefix}_PACK")),
+        std::env::var_os(format!("{prefix}_ELF")),
+        std::env::var_os("PEMU_DEFECT_TREE"),
+    ) {
+        (Some(path), None, None) => FirmwareInput::Transfer(path),
+        (None, Some(path), Some(marker)) if marker == "1" => FirmwareInput::Mutation(path),
+        _ => panic!("{id} needs either a native transfer alone or a marked defect ELF"),
+    }
+}
+
 fn start(id: &str) -> ProductBoard {
     let product = Product::by_id(id).unwrap();
     let options = ProductOptions {
         pms_control: true,
         ..Default::default()
     };
-    let prefix = format!("PEMU_{}", id.to_ascii_uppercase());
-    let board = if let Some(path) = std::env::var_os(format!("{prefix}_ELF")) {
-        assert!(std::env::var_os("PEMU_DEFECT_TREE").is_some());
-        ProductBoard::new(product, &std::fs::read(path).unwrap(), options)
-    } else {
-        let path = std::env::var_os(format!("{prefix}_PACK")).expect("candidate transfer");
-        let transfer = std::fs::read(path).unwrap();
-        let target: purifier_profiles::Target = id.parse().unwrap();
-        assert_eq!(target.verify(&transfer).unwrap().len(), 56_316);
-        ProductBoard::from_transfer(product, &transfer, options)
+    let board = match firmware_input(id) {
+        FirmwareInput::Mutation(path) => {
+            ProductBoard::new(product, &std::fs::read(path).unwrap(), options)
+        }
+        FirmwareInput::Transfer(path) => {
+            let transfer = std::fs::read(path).unwrap();
+            let target: purifier_profiles::Target = id.parse().unwrap();
+            assert_eq!(target.verify(&transfer).unwrap().len(), 56_316);
+            ProductBoard::from_transfer(product, &transfer, options)
+        }
     }
     .expect("controller startup");
     board.mcu.sys.strict.on.set(true);
@@ -433,4 +452,100 @@ fn sensor_peer(b: &mut ProductBoard, id: &str) -> particle_uart::Peer {
         &[]
     };
     particle_uart::Peer::replace(&mut b.devices, &b.pms, unassigned)
+}
+
+#[path = "harness/delayed_radio.rs"]
+mod delayed_radio;
+
+profile_tests!(cold_boot_repeats_uart_and_pin_trace);
+fn cold_boot_repeats_uart_and_pin_trace(id: &str) {
+    let prefix = format!("PEMU_{}", id.to_ascii_uppercase());
+    assert!(std::env::var_os(format!("{prefix}_ELF")).is_none());
+    let boot = || {
+        let board = boot(id);
+        let identity = firmware_scenarios::segmented_model(id).unwrap();
+        assert_eq!(
+            board.host.first("model ").unwrap().1,
+            format!("model {identity}")
+        );
+        assert!(board.host.polls > 0);
+        assert!(board.trace.events > 0);
+        (board.trace, board.host.lines)
+    };
+    assert_eq!(boot(), boot(), "fresh candidate boots diverged");
+}
+
+profile_tests!(physical_taps_are_applied_once_during_a_delayed_radio_reply);
+fn physical_taps_are_applied_once_during_a_delayed_radio_reply(id: &str) {
+    let mut board = boot(id);
+    power_on(&mut board);
+    let key = usize::from(keys(id) != Keys::Combined);
+    ask(&mut board, "get_properties 2 4", "result 2 4 0 0");
+    ask(&mut board, "get_properties 91 1", "result 91 1 0 1");
+    let generation = |board: &mut ProductBoard| {
+        let line = reply(board, "get_properties 91 30");
+        delayed_radio::generation(line.strip_prefix("result 91 30 0 ").unwrap())
+    };
+    let mut revision = generation(&mut board);
+    let request =
+        "down get_properties 2 1 2 4 91 1 91 2 91 3 91 4 91 5 91 10 91 11 91 12 91 13 91 14 91 15";
+    for (offset, mode) in [(0, 1), (17, 2)] {
+        let reply = delayed_radio::SlowReply::start(&mut board, request, true);
+        run(&mut board, offset);
+        board.set_key(key, true);
+        run(&mut board, 100);
+        reply.assert_pending(&board);
+        board.set_key(key, false);
+        run(&mut board, 100);
+        reply.restore(&mut board);
+        run(&mut board, 1800);
+        let expected = format!("result 2 4 0 {mode}");
+        ask(&mut board, "get_properties 2 4", &expected);
+        run(&mut board, 300);
+        ask(&mut board, "get_properties 2 4", &expected);
+        let next = generation(&mut board);
+        assert_eq!(
+            next,
+            revision.wrapping_add(1),
+            "press applied more or less than once"
+        );
+        revision = next;
+    }
+    assert_eq!(board.fan.borrow().run_episodes, 1);
+    let reply = delayed_radio::SlowReply::start(&mut board, request, true);
+    assert!(board.fan.borrow().clock_hz() > 0);
+    board.set_guard(true);
+    run(&mut board, 20);
+    assert_eq!(
+        board.fan.borrow().clock_hz(),
+        0,
+        "contact did not stop the motor within 20 ms"
+    );
+    reply.assert_pending(&board);
+    reply.restore(&mut board);
+    run(&mut board, 300);
+    assert_eq!(
+        board.fan.borrow().clock_hz(),
+        0,
+        "contact stop was lost after the reply"
+    );
+}
+
+profile_tests!(power_key_held_at_boot_requires_a_new_press);
+fn power_key_held_at_boot_requires_a_new_press(id: &str) {
+    let mut board = start(id);
+    board.set_key(0, true);
+    run(&mut board, 5000);
+    board.set_key(0, false);
+    run(&mut board, 500);
+    ask(&mut board, "get_properties 2 1", "result 2 1 0 false");
+    assert_eq!(
+        board.fan.borrow().run_episodes,
+        0,
+        "held key started the fan"
+    );
+
+    press(&mut board, 0, 150);
+    ask(&mut board, "get_properties 2 1", "result 2 1 0 true");
+    assert_eq!(board.fan.borrow().run_episodes, 1, "fresh press was lost");
 }

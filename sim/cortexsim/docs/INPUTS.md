@@ -9,7 +9,7 @@ Environment inputs are local test and diagnostic configuration. The firmware and
 | `SIM_PRODUCT` | Exact product selector for the buffered test harness. The legacy fallback `SIM_BOARD` takes the same selector when `SIM_PRODUCT` is absent. |
 | `SIM_ELF`, `SIM_FILE` | Paired candidate ELF and optional native packed image. The ELF supplies symbols. Defect-only runs can execute the ELF directly where the scenario permits it. Use the same build for both files. |
 | `SIM_VERSION`, `SIM_BUILD` | Expected version and build identity for assertions that consume them. |
-| `PEMU_<ID>_PACK` | Native image for the segmented board scenario named by uppercase `<ID>`. In defect mode `PEMU_DEFECT_TREE` permits `PEMU_<ID>_ELF` instead. |
+| `PEMU_<ID>_PACK` | Native image for the segmented board scenario named by uppercase `<ID>`. The deliberate defect runner supplies only `PEMU_<ID>_ELF` with `PEMU_DEFECT_TREE=1`. Mixed inputs fail. The launcher clears inherited choices. |
 | `SIM_FRAME_DIR` | Optional output directory for frames from the display test. The default is under Cargo's test scratch directory. |
 | `SIM_MB3_CLOCK_MHZ` | Selects the independent 48, 56 or 96 MHz oracle for the 3H clock experiment. Defaults to 56. This variable does not change the firmware clock. |
 | `PARTICLE_PROBE_ELF` | Probe firmware built by the [particle diagnostic fixture script](../firmware/particle-diagnostics/test.sh). |

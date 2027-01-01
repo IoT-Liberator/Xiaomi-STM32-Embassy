@@ -291,3 +291,108 @@ mod transfer {
         assert_eq!(u.resets(), 0);
     }
 }
+
+#[path = "harness/delayed_radio.rs"]
+mod delayed_radio;
+
+/// Cold boot independent instances from the native candidate transfer.
+#[test]
+fn cold_boot_repeats_uart_and_pin_trace() {
+    image::file().expect("native candidate required");
+    let boot = || {
+        let mut unit = Unit::startup();
+        unit.run(5000);
+        let model = profile::product(image::selected_model()).model_line;
+        let board = &unit.board.b;
+        assert_eq!(
+            board.host.first("model ").unwrap().1,
+            format!("model {model}")
+        );
+        assert!(board.host.polls >= 5);
+        assert!(board.trace.events > 0);
+        assert!(board.reset_log.is_empty());
+        (board.trace, board.host.lines.clone())
+    };
+    assert_eq!(boot(), boot(), "fresh candidate boots diverged");
+}
+
+#[test]
+fn physical_taps_are_applied_once_during_a_delayed_radio_reply() {
+    let mut unit = Unit::startup();
+    unit.run(5000);
+    let ids = unit.ids();
+    let (setting, initial, expected) = match unit.id {
+        "mb3" => (ids.light, "0", ["1", "2"]),
+        // Smartmi powers off on a hold. Its short tap cycles modes while on.
+        "za1" => {
+            unit.on();
+            (ids.mode, "0", ["1", "2"])
+        }
+        _ => (ids.power, "false", ["true", "false"]),
+    };
+    let (service, property) = setting;
+    assert!(unit.keeps(setting, initial));
+    unit.run(300);
+    assert_eq!(unit.get(91, 1), "1");
+    let mut revision = delayed_radio::generation(&unit.get(91, 30));
+    let mut mb3_keys = (unit.id == "mb3").then(|| unit.board.key_counts());
+    let request = format!(
+        "down get_properties {service} {property} 91 1 91 2 91 3 91 4 91 5 91 10 91 11 91 12 91 13 91 14 91 15"
+    );
+    for (offset, value) in [0, 17].into_iter().zip(expected) {
+        let reply = delayed_radio::SlowReply::start(&mut unit.board.b, &request, false);
+        unit.run(offset);
+        let key = |board: &mut firmware_scenarios::assembly::ProductBoard, down| {
+            if board.touch.is_some() {
+                board.set_touch(u8::from(down));
+            } else {
+                board.set_key(0, down);
+            }
+        };
+        key(&mut unit.board.b, true);
+        unit.run(100);
+        reply.assert_pending(&unit.board.b);
+        key(&mut unit.board.b, false);
+        unit.run(100);
+        reply.restore(&mut unit.board.b);
+        unit.run(1800);
+        assert_eq!(unit.get(service, property), value);
+        unit.run(300);
+        assert_eq!(
+            unit.get(service, property),
+            value,
+            "effect repeated after release"
+        );
+        if let Some(previous) = mb3_keys.as_mut() {
+            let current = unit.board.key_counts();
+            assert_eq!(
+                harness::peripherals::key_events_between(*previous, current),
+                [(1, false)]
+            );
+            *previous = current;
+        } else {
+            let next = delayed_radio::generation(&unit.get(91, 30));
+            assert_eq!(
+                next,
+                revision.wrapping_add(1),
+                "press applied more or less than once"
+            );
+            revision = next;
+        }
+    }
+    unit.on();
+    let reply = delayed_radio::SlowReply::start(&mut unit.board.b, &request, false);
+    assert!(unit.clock() > 0);
+    unit.door(true);
+    unit.run(20);
+    assert_eq!(
+        unit.clock(),
+        0,
+        "contact did not stop the motor within 20 ms"
+    );
+    reply.assert_pending(&unit.board.b);
+    reply.restore(&mut unit.board.b);
+    unit.run(300);
+    assert_eq!(unit.clock(), 0, "contact stop was lost after the reply");
+    assert_eq!(unit.resets(), 0);
+}

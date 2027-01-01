@@ -317,6 +317,74 @@ fn contact_order(mut b: super::ProductBoard, online: bool) {
     assert_eq!(b.fan.borrow().run_episodes, 1);
 }
 
+profile_tests!(short_contacts);
+fn short_contacts(id: &str) {
+    use firmware_scenarios::miio::EventAnswer;
+
+    let off = "properties_changed 2 1 false";
+    let event = "event_occured 9 3";
+    for online in [false, true] {
+        let mut b = if online { cloud(id) } else { start(id) };
+        run(&mut b, 6100);
+        for offset in [0, 1, 3, 5] {
+            let episodes = b.fan.borrow().run_episodes;
+            power_on(&mut b);
+            run(&mut b, 850 + offset);
+            let start = b.host.lines.len();
+            b.host.event_answers.insert((9, 3), EventAnswer::None);
+            b.set_guard(true);
+            run(&mut b, 3);
+            b.set_guard(false);
+            run(&mut b, 17);
+            assert_eq!(
+                b.fan.borrow().clock_hz(),
+                0,
+                "offset {offset}, cloud {online}"
+            );
+            run(&mut b, 1000);
+
+            let mut notices = b.host.lines[start..]
+                .iter()
+                .filter_map(|(_, line)| (line == off || line == event).then_some(line.as_str()));
+            match (indexed(id), online) {
+                (true, false) => assert_eq!(notices.next(), None),
+                (true, true) => assert_eq!(notices.next(), Some(event)),
+                (false, _) => {
+                    assert_eq!(notices.next(), Some(off));
+                    assert_eq!(notices.next(), Some(event));
+                }
+            }
+
+            // Do not assume a retry count for numeric events. Restore normal replies
+            // and prove the link can read back the latched OFF with the contact closed.
+            b.host.event_answers.remove(&(9, 3));
+            run(&mut b, 1200);
+            ask(&mut b, "get_properties 2 1", "result 2 1 0 false");
+            assert_eq!(b.fan.borrow().run_episodes, episodes + 1);
+        }
+    }
+}
+
+profile_tests!(contact_open_at_startup);
+fn contact_open_at_startup(id: &str) {
+    for online in [false, true] {
+        let mut b = if online { cloud(id) } else { start(id) };
+        b.set_guard(true);
+        run(&mut b, 6100);
+        assert_eq!(b.fan.borrow().clock_hz(), 0);
+        assert!(!b
+            .host
+            .lines
+            .iter()
+            .any(|(_, line)| line == "event_occured 9 3"));
+        b.set_guard(false);
+        run(&mut b, 250);
+        assert_eq!(b.fan.borrow().run_episodes, 0);
+        power_on(&mut b);
+        assert_eq!(b.fan.borrow().run_episodes, 1);
+    }
+}
+
 profile_tests!(contact_during_update_request);
 fn contact_during_update_request(id: &str) {
     let mut b = boot(id);

@@ -817,8 +817,25 @@ pub fn closing_the_door_reads_the_tag_again() {
 
 /// Startup reads the synthetic tag's data pages without changing its usage.
 pub fn startup_reads_the_tag_without_writing_it() {
+    let mut s = check_startup_read(Ntag::new(
+        [0x04, 0x31, 0x41, 0x59, 0x26, 0x53, 0x58],
+        Password::Any,
+    ));
+    s.property(14, 1, "\"58:53:26:59:41:31:4\"");
+    s.property(14, 2, "\"54:45:53:54\"");
+}
+
+/// Synthetic fixture from CortexSim 72932f29 tests/rfid.rs and the
+/// reader driver's independent example. The first exchange must succeed.
+pub fn startup_authenticates_the_fixed_example_on_the_first_try() {
+    check_startup_read(Ntag::new(
+        [0x04, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66],
+        Password::Fixed([0xEC, 0x98, 0x05, 0xC8]),
+    ));
+}
+
+fn check_startup_read(mut tag: Ntag) -> Sim {
     let mut s = crate::harness::image::slot_with(|options| options.filter_tag = true);
-    let mut tag = Ntag::new([0x04, 0x31, 0x41, 0x59, 0x26, 0x53, 0x58], Password::Any);
     tag.set_word(8, 0);
     tag.pages[4] = *b"TEST";
     s.b.rfid.as_ref().unwrap().borrow_mut().tag = Some(tag);
@@ -835,11 +852,11 @@ pub fn startup_reads_the_tag_without_writing_it() {
         let reader = s.b.rfid.as_ref().unwrap().borrow();
         let tag = reader.tag.as_ref().unwrap();
         assert_eq!(tag.auths, 1, "expected one authentication at startup");
+        assert_eq!(tag.failed_auths, 0, "authentication failed");
         assert_eq!(tag.reads, 2, "expected data and usage reads");
         assert!(tag.writes.is_empty(), "a read changed the tag");
         assert!(!reader.field_on(), "field left on after the read");
         assert_eq!(reader.nacked_starts, 0, "reader addressed while in reset");
     }
-    s.property(14, 1, "\"58:53:26:59:41:31:4\"");
-    s.property(14, 2, "\"54:45:53:54\"");
+    s
 }

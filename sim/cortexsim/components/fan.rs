@@ -96,6 +96,9 @@ pub struct Fan {
     checkpoint: (u64, f64, f64),
     // Observations (microseconds of virtual time).
     pub run_episodes: u64,
+    pub first_start_us: Option<u64>,
+    /// Longest interval between stopping and resuming a running timer.
+    pub longest_pause_us: u64,
     pub fg_pulses: u64,
     pub last_start_us: u64,
     pub last_stop_us: u64,
@@ -133,6 +136,8 @@ impl Fan {
             fg_level: false,
             checkpoint: (0, 0.0, 0.0),
             run_episodes: 0,
+            first_start_us: None,
+            longest_pause_us: 0,
             fg_pulses: 0,
             last_start_us: 0,
             last_stop_us: 0,
@@ -278,6 +283,11 @@ impl Fan {
         self.rewind_to(now_ps);
         let us = now_ps / PS_PER_US;
         if self.clock_hz == 0.0 && hz != 0.0 {
+            if self.first_start_us.is_none() {
+                self.first_start_us = Some(us);
+            } else {
+                self.longest_pause_us = self.longest_pause_us.max(us - self.last_stop_us);
+            }
             self.run_episodes += 1;
             self.last_start_us = us;
             self.run_since_ps = Some(now_ps);
