@@ -59,6 +59,7 @@ pub fn demand(air: &mut Sources, product: &'static Product, now: u64) {
         set: Some(CurveSet::Auto),
         params: CurveParams::AUTO_DEFAULT,
         active: Some(Active {
+            response: purifier_core::curve::Response::Anchored,
             x: ctl.anchor_x(),
             y: ctl.curve_anchors(CurveSet::Auto).unwrap(),
         }),

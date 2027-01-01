@@ -100,6 +100,35 @@ younger than five seconds. With neither input the fine-particle target
 returns to the first anchor. The [curve](../../../mcu/crates/purifier-core/src/curve.rs)
 interpolates in nominal RPM on all profiles.
 
+### Custom response
+
+The Home and Away Custom profile uses one [quintic Bézier](../../../mcu/crates/purifier-core/src/curve/bezier.rs)
+for PM2.5. For `d = max(-10, offset)`, the control points have coordinates
+
+- `X = [0, 20+d, 35+d, 55+d, 100+d, 150+d]` in µg/m³
+- `Y = [0, 430, 680, 780, 930, 1230] / 1230` as fractions of the motor span
+
+For an interior concentration `p`, solve `Bezier5(X,t) = p` by bisection,
+then take `R = Bezier5(Y,t)^gamma`. The four inner points guide the shape.
+Use zero at the origin and one from the last point onwards. Apply the
+exponent once over the full response, including when it equals one.
+At 35 µg/m³ and zero offset, exponents 0.60, 1.00 and 1.50 give
+63.05%, 46.36% and 31.56% of the span, respectively.
+
+Use `minRPM + round_half_up((maxRPM - minRPM) * R)` on the receiving
+unit's calibrated Auto range, then apply the existing cap. The controller
+uses that same function for fresh peer observations and the local input.
+The gas and coarse floors, Sleep and motor ramp keep their own rules.
+
+The companion selects Custom with `91:31` selector 2 only when `91:2`
+advertises both 2 and 2048. The radio can advertise the supported Custom
+formula in endpoint 1, cluster `0xFFF2FC00`, attribute 54. A value of 1
+identifies the segmented mathematical response and 2 identifies Bézier.
+Unknown capability remains null. Neither value confirms profile activation.
+
+### Anchored response
+
+Auto presets, the boot curve and Sleep use the following rule.
 For a reading or mean between adjacent anchors, the position `t` is the fraction of
 the segment already covered. The target before capping is
 `y[i] + (y[i+1] - y[i]) * t^gamma`. At and beyond the last point the target
@@ -113,7 +142,7 @@ from a rounded floating-point reference on a 300–3000 RPM test span.
 
 | Parameter | Range | Effect |
 | --- | --- | --- |
-| `gamma_x100` | 60…200 | 100 gives a straight line. Above 100 the rise comes later within each segment. |
+| `gamma_x100` | 60…200 | 100 preserves the base response. Above 100 the rise comes later, within each anchored segment or across the whole Custom curve. |
 | `offset` | −20…40 µg/m³ | Moves anchors 1–5 together, leaving the origin fixed. The first shifted anchor stays at or above 10. `91:30` returns the value as written. |
 | `cap` | 0…5 | Highest speed: that of the chosen anchor. 5 allows the full range. The cap applies to every Auto input and the separate Sleep curve. |
 
@@ -175,7 +204,7 @@ field encoding. Read `91:1` to enable extension reports. In `91:2` the mask
 | Address | Quoted CSV payload or result | Applicability |
 | --- | --- | --- |
 | `91:30` | `power,mode,mode_gen,last_mode_cause,active,auto_rev,auto_gamma,auto_offset,auto_cap,sleep_rev,sleep_gamma,sleep_offset,sleep_cap,pm25_avg_x10,curve_target,ramp_cmd` | All |
-| `91:31` | `set,rev,gamma_x100,offset,cap` | All. Replace Auto (0) or Sleep (1) with a nonzero revision. |
+| `91:31` | `set,rev,gamma_x100,offset,cap` | All. Replace Auto (0 preset, 2 Custom) or Sleep (1) with a nonzero revision. |
 | `91:32` | `mode,expect_gen,require_set,require_rev,start` | All. Switch context or start with a matching mode, generation and set revision. |
 | `91:33` | `expect_gen,power,mode` | Shared conditional write, independent of curve activation. A dash omits a field. |
 

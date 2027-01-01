@@ -11,7 +11,7 @@ use purifier_boards::{MB4, MB4A, RMB1};
 impl Peer {
     fn negotiate(&mut self) {
         self.ask("get_properties 91 1", "91 1 0 1");
-        self.ask("get_properties 91 2 91 60", "91 2 0 834 91 60 0 2");
+        self.ask("get_properties 91 2 91 60", "91 2 0 3906 91 60 0 2");
         self.ask("get_properties 91 50", r#"91 50 0 "010318303c3f01""#);
     }
 }

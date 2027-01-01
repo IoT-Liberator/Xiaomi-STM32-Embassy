@@ -53,6 +53,9 @@ pub(crate) fn service91_value(siid: u16, piid: u16, ext: &Service91) -> Option<W
         60 if ext.capabilities & capabilities::EXTERNAL_AIR != 0 => {
             Some(WireValue::Num(AIR_POLICY))
         }
+        63 if ext.capabilities & capabilities::FILTER_CARBON != 0 => ext
+            .filter_has_carbon
+            .map(|value| WireValue::Num(value.into())),
         30 => ext.curve.map(WireValue::Csv),
         _ => None,
     }
@@ -199,6 +202,8 @@ pub struct Service91 {
     pub tvoc_ppb: Option<u16>,
     /// 91:17, response-equivalent estimate when only a local index is available.
     pub estimated_tvoc_ppb: Option<u16>,
+    /// 91:63, the live Auto policy for the installed filter.
+    pub filter_has_carbon: Option<bool>,
     /// 91:30, the curve state; `None` stands for an absent optional field (`-`).
     pub curve: Option<[Option<i32>; CURVE_FIELDS]>,
 }
@@ -236,6 +241,10 @@ pub mod capabilities {
     pub const EXTERNAL_AIR: u16 = 256;
     /// `range_get 91 62`, separate read and write domains for a property.
     pub const PROPERTY_RANGES: u16 = 512;
+    /// 91:63 readback for the private 91:57 activated-carbon setting.
+    pub const FILTER_CARBON: u16 = 1024;
+    /// 91:31 selector 2 applies the Custom quintic response to the Auto slot.
+    pub const CUSTOM_BEZIER: u16 = 2048;
 }
 
 /// The service 91 values a `properties_changed` carries, each `None` when it is not sent.
@@ -284,7 +293,7 @@ pub(crate) fn service91_merge(into: &mut Service91Report, sent: Service91Report)
 /// Whether a service 91 id is in `docs/protocols/service-91/README.md` §3.
 #[must_use]
 pub const fn service91_listed(piid: u16) -> bool {
-    matches!(piid, 1..=7 | 10..=17 | 20 | 21 | 30..=33 | 40..=46 | 50..=60)
+    matches!(piid, 1..=7 | 10..=17 | 20 | 21 | 30..=33 | 40..=46 | 50..=60 | 63)
 }
 
 /// Whether a service 91 id is writable.

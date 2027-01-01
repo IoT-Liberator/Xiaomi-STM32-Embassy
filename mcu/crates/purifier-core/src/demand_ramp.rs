@@ -74,6 +74,8 @@ impl Row {
 /// Curve data while the curve is active.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Active {
+    /// Shape of the selected PM2.5 response.
+    pub response: curve::Response,
     /// Anchor PM2.5 before the offset.
     pub x: [u16; ANCHORS],
     /// Anchor speeds.
@@ -132,6 +134,7 @@ pub struct CurveOutput {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Key {
     row: Row,
+    response: curve::Response,
     set: CurveSet,
     params: CurveParams,
     y: [u16; ANCHORS],
@@ -235,12 +238,13 @@ impl Layer {
             Row::SleepNoReading => y0,
             _ => inputs
                 .pm25_x10
-                .map_or(y0, |m| curve::command(x, y, inputs.params, m))
+                .map_or(y0, |m| active.response.rpm(x, y, inputs.params, m))
                 .max(floor)
                 .min(cap),
         };
         let key = Key {
             row,
+            response: active.response,
             set,
             params: inputs.params,
             y,

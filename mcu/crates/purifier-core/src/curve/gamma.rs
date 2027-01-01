@@ -38,7 +38,8 @@ const FACTORS: [u32; BITS as usize] = [
 ];
 
 /// Return (position / width)^(gamma / 100) in Q31. The enclosing interval
-/// guarantees position < width, width <= 655350 and gamma <= 200.
+/// guarantees 0 <= position < width and gamma <= 200. The smallest nonzero
+/// supported ratio exceeds 2^-31, including the first 0.1 µg/m³ input.
 #[allow(
     clippy::arithmetic_side_effects,
     reason = "The mantissa is below 2^32 before squaring and log2 magnitude is at most 31."

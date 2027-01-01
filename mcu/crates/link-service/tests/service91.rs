@@ -282,7 +282,8 @@ fn curve_writes_reach_the_controller_and_stale_ones_are_refused() {
     assert!(seen, "91:30 report missing");
     for (bad, code) in [
         ("0,0,120,5,4", -4005),
-        ("2,4,120,5,4", -4005),
+        ("2,4,120,5,6", -4005),
+        ("3,4,120,5,4", -4005),
         ("0,4,120,5", -4005),
         ("0,4,abc,5,4", -4005),
         ("0,4,120,200,4", -4005),
@@ -392,7 +393,7 @@ fn faults_and_particles_reach_service_91() {
     };
     assert_eq!(
         rig.ask("down get_properties 91 2 91 3 91 10 91 11 91 12 91 13 91 14"),
-        "result 91 2 0 623 91 3 0 10 91 10 0 4 91 11 0 20 91 12 0 620 91 13 -4004 91 14 0 \"H42\"\r"
+        "result 91 2 0 2671 91 3 0 10 91 10 0 4 91 11 0 20 91 12 0 620 91 13 -4004 91 14 0 \"H42\"\r"
     );
 }
 

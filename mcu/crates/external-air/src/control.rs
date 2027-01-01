@@ -99,7 +99,7 @@ impl<const N: usize> SourceSet<N> {
                 consider(
                     id,
                     Channel::Pm25,
-                    curve::command(x, active.y, inputs.params, pm),
+                    active.response.rpm(x, active.y, inputs.params, pm),
                     false,
                 );
             }

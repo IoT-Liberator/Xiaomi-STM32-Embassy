@@ -32,8 +32,7 @@ pub fn apply_curve_write(
             if !ready {
                 return code::UNKNOWN;
             }
-            let (Some(set), Ok(rev), Ok(gamma_x100), Ok(offset), Ok(cap)) = (
-                curve_set(set),
+            let (Ok(rev), Ok(gamma_x100), Ok(offset), Ok(cap)) = (
                 u16::try_from(rev),
                 u16::try_from(gamma),
                 i8::try_from(offset),
@@ -41,15 +40,20 @@ pub fn apply_curve_write(
             ) else {
                 return code::BAD_VALUE;
             };
-            ctl.set_curve(
-                set,
-                rev,
-                purifier_core::CurveParams {
-                    gamma_x100,
-                    offset,
-                    cap,
-                },
-            )
+            let params = purifier_core::CurveParams {
+                gamma_x100,
+                offset,
+                cap,
+            };
+            // Selector 2 chooses the response for the existing Auto slot.
+            // It is never a third operating mode or a 91:32 selector.
+            if set == 2 {
+                ctl.set_custom_auto(rev, params)
+            } else if let Some(set) = curve_set(set) {
+                ctl.set_curve(set, rev, params)
+            } else {
+                return code::BAD_VALUE;
+            }
         }
         (32, 5, [Some(mode), Some(expect), Some(set), Some(rev), Some(start)]) => {
             if !ready {

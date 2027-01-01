@@ -88,7 +88,9 @@ fn invalid_parameters(id: &str) {
         "0,1,59,0,5",
         "0,1,100,41,5",
         "0,1,100,0,6",
-        "2,1,100,0,5",
+        "2,1,201,0,5",
+        "2,0,100,0,5",
+        "3,1,100,0,5",
     ] {
         ask(
             &mut b,
@@ -298,4 +300,22 @@ fn local_change_invalidates_remote(id: &str) {
         Some(i32::from(generation.wrapping_add(1)))
     );
     assert_eq!(b.fan.borrow().run_episodes, 1);
+}
+
+profile_tests!(carbon_policy);
+fn carbon_policy(id: &str) {
+    let mut b = boot(id);
+    crate::auto_policy::carbon(|request| reply(&mut b, request.strip_prefix("down ").unwrap()));
+}
+
+profile_tests!(custom_response);
+fn custom_response(id: &str) {
+    let mut b = start(id);
+    b.pms.borrow_mut().pm25 = 35;
+    run(&mut b, 3500);
+    probe(&mut b);
+    power_on(&mut b);
+    crate::auto_policy::custom(reference(id).auto_rpm, |request| {
+        reply(&mut b, request.strip_prefix("down ").unwrap())
+    });
 }

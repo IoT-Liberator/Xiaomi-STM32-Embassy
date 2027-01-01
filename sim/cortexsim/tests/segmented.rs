@@ -27,6 +27,8 @@ macro_rules! profile_tests {
 
 #[path = "segmented/air.rs"]
 mod air;
+#[path = "harness/auto_policy.rs"]
+mod auto_policy;
 #[path = "segmented/climate.rs"]
 mod climate;
 #[path = "segmented/curve.rs"]

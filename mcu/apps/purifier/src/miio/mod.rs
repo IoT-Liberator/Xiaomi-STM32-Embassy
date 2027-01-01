@@ -59,6 +59,9 @@ impl Polling {
             if let Some(query) = miio_device::range::parse(command) {
                 return unit.range_reply(query);
             }
+            // Sample at dispatch, including for a batch. Keep the source
+            // history out of the copy used to stage ordinary property SETs.
+            unit.io.telemetry.filter_has_carbon = self.air.has_activated_carbon();
             id.respond(unit, line, command)
         })
     }

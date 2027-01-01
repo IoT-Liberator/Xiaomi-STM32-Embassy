@@ -9,6 +9,38 @@ secondary channel. Run the trace within 30 seconds. The [3C and 4 Lite
 scenarios](../../../sim/cortexsim/tests/segmented/air.rs) supply their own capacity
 and display expectations.
 
+## Activated carbon
+
+Read `91:1` then check bit 1024 of `91:2` and policy 2 at `91:60`.
+The setting describes the installed filter as declared by its owner.
+The controller does not infer it from RFID, usage or the presence of a VOC sensor.
+The [exchange vectors](activated-carbon.tsv) start with a fresh MCU. No external
+sensor registration is required. Append CR to each line.
+
+```text
+down air_set 91 53 "010000000100000000"
+result 91 53 0
+down air_set 91 57 "01000000020000000200"
+result 91 57 0
+down get_properties 91 63
+result 91 63 0 0
+```
+
+The last two command bytes are `02 00` for a particle-only filter and `02 01`
+for activated carbon. A private session and a new transaction are required.
+An ordinary SET of `91:63` returns `-4002`. Readback is numeric, unsolicited
+reports are unchanged and `91:58` retains its 12-byte transaction status.
+If an ACK is lost, resolve the transaction with `91:58` and read `91:63`
+again. Discard old responses on reconnect. An unavailable answer is unknown.
+The setting survives a session change and returns to 1 after an MCU reset.
+
+A companion can expose this on endpoint 1, cluster `0xFFF2FC00`, as nullable
+boolean attribute 53 and timed CASE Administer command 11 with one boolean
+at context tag 0. The command accepts a request for delivery. Only a fresh
+matching readback confirms the choice. Never expose the private UART write.
+Disabling gas demand leaves measurements, participation, filter hours and
+the PM response unchanged.
+
 ## Ownership and negotiation
 
 The ESP32 owns subscriptions, bindings, ACL checks, names and the mapping

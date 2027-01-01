@@ -164,7 +164,7 @@ fn private_commands_use_negotiated_verbs_and_panel_capabilities() {
             },
         );
         assert!(!host.app.link_mut().request_commissioning());
-        probe(|command| host.request(command), 995);
+        probe(|command| host.request(command), 4067);
         assert!(host.app.link_mut().request_commissioning());
         assert_eq!(host.get(6), "0 \"a5a5a5a5a5a5a5a5a5a5a5a5\"");
         assert_eq!(
@@ -186,7 +186,7 @@ fn private_commands_use_negotiated_verbs_and_panel_capabilities() {
         let mut host = Peer::new(board);
         host.unit.set_running_image(43776, 0x0012_abcd);
         host.particle = None;
-        probe(|command| host.request(command), 834);
+        probe(|command| host.request(command), 3906);
         host.ask("get_properties 91 6 91 7", "91 6 -4004 91 7 0 \"0,-,-\"");
         host.ask("set_properties 91 20 \"60\"", "91 20 -4003");
         for id in [40, 41, 42, 44, 46] {
@@ -223,6 +223,9 @@ fn curve_sync_needs_neither_a_probe_nor_a_source_session() {
         );
         assert_eq!(request("air_get 91 56"), "result 91 56 -4004\r");
         for (command, expected) in [
+            ("set_properties 91 31 \"2,100,100,0,5\"", "31 0"),
+            ("set_properties 91 32 \"0,0,2,100,0\"", "32 -4005"),
+            ("set_properties 91 31 \"3,101,100,0,5\"", "31 -4005"),
             ("set_properties 91 31 \"0,101,110,1,5\"", "31 0"),
             ("set_properties 91 31 \"1,202,100,0,1\"", "31 0"),
             ("set_properties 91 32 \"1,0,1,201,1\"", "32 -4006"),
@@ -292,8 +295,8 @@ fn particle_properties_and_domains_expire_on_the_closing_cr() {
                 (
                     Reading::new(Kind::H42, 0),
                     "get_properties 91 2 91 10 91 11 91 12 91 14",
-                    "91 2 0 846 91 10 0 0 91 11 0 0 91 12 0 0 91 14 0 \"H42\"",
-                    "91 2 0 834 91 10 -4004 91 11 -4004 91 12 -4004 91 14 0 \"H42\"",
+                    "91 2 0 3918 91 10 0 0 91 11 0 0 91 12 0 0 91 14 0 \"H42\"",
+                    "91 2 0 3906 91 10 -4004 91 11 -4004 91 12 -4004 91 14 0 \"H42\"",
                 ),
                 (
                     Reading::new(Kind::H43, 21),
@@ -404,5 +407,26 @@ fn idle_report_scheduling_respects_particle_expiry_without_rx() {
             assert_eq!(line.contains(" 91 10 0"), offset < 0, "T{offset:+} {line}");
             assert_eq!(line.contains(" 91 11 0"), offset < 0, "T{offset:+} {line}");
         }
+    }
+}
+
+#[test]
+fn activated_carbon_readback_is_independent_of_binding_and_participation() {
+    const TRACE: &str =
+        include_str!("../../../../../docs/protocols/service-91/activated-carbon.tsv");
+    let verify = |request: &mut dyn FnMut(&str) -> String| {
+        for line in TRACE.lines() {
+            let (query, expected) = line.split_once('\t').unwrap();
+            let command = query.strip_prefix("down ").unwrap();
+            assert_eq!(request(command), format!("{expected}\r"), "{command}");
+        }
+    };
+    for model in OLED {
+        let mut host = Radio::new(model);
+        verify(&mut |command| host.request(command));
+    }
+    for board in [&MB4, &MB4A, &RMB1] {
+        let mut host = Peer::new(board);
+        verify(&mut |command| host.request(command));
     }
 }

@@ -86,12 +86,13 @@ impl CurveRun {
             update_hold,
             set,
             params: set.map_or(CurveParams::AUTO_DEFAULT, |set| ctl.curve(set).params),
-            active: set
-                .and_then(|set| ctl.curve_anchors(set))
-                .map(|y| demand_ramp::Active {
+            active: set.and_then(|set| {
+                Some(demand_ramp::Active {
+                    response: ctl.response(set),
                     x: ctl.anchor_x(),
-                    y,
-                }),
+                    y: ctl.curve_anchors(set)?,
+                })
+            }),
             pm25_x10,
             fixed: ctl.fixed_demand().map_or(0, Rpm::get),
             floor: ctl.coarse_floor(air),

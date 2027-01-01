@@ -4,6 +4,8 @@
 //! temporary authorization on a simulation-only RAM probe.
 mod harness;
 
+#[path = "harness/auto_policy.rs"]
+mod auto_policy;
 #[path = "particles/dialogue.rs"]
 mod dialogue;
 #[path = "particles/oled.rs"]
@@ -170,6 +172,8 @@ mod cooperative_auto {
         external_air::independent_expiry_and_radio_reconnection,
         external_air::split_masses_share_only_their_overlapping_lifetimes,
         external_air::binding_tvoc_respects_filter_selection_and_expiry,
+        external_air::carbon_policy_survives_session_replacement,
+        external_air::custom_uses_the_peer_measurement_and_local_motor_range,
         external_air::peers_do_not_recirculate_the_disappearing_maximum,
         external_air::full_registry_under_capture_and_contact_load,
         external_air::local_fault_and_update_override_cooperation,

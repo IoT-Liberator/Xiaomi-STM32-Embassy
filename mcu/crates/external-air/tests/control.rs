@@ -35,8 +35,9 @@ fn step(ctl: &Controller, sources: &mut Sources, now_ms: u64) -> Inputs {
         off: false,
         update_hold: false,
         set: Some(CurveSet::Auto),
-        params: CurveParams::AUTO_DEFAULT,
+        params: ctl.curve(CurveSet::Auto).params,
         active: Some(Active {
+            response: ctl.response(CurveSet::Auto),
             x: ctl.anchor_x(),
             y: ctl.curve_anchors(CurveSet::Auto).unwrap(),
         }),
@@ -420,4 +421,42 @@ fn equal_requests_prefer_the_incumbent_then_local_then_slot_order() {
     step(&ctl, &mut s, 0);
     assert_eq!(s.effective(Pm25, 0).unwrap().id, 2);
     assert_eq!(s.dominant().unwrap().id, 1);
+}
+
+#[test]
+fn carbon_affects_gas_demand_only_and_survives_radio_session_loss() {
+    let (ctl, mut sources) = setup(catalogue::za1::PRODUCT.motor);
+    sources.local_gas(Some(400), Some(2000), 0);
+    assert!(sources.has_activated_carbon());
+    assert!(step(&ctl, &mut sources, 0).floor > 0);
+    sources.set_gas_filter(false);
+    sources.clear_external();
+    assert!(!sources.has_activated_carbon());
+    assert_eq!(step(&ctl, &mut sources, 1).floor, 0);
+    assert_eq!(sources.index(1), Some(400));
+    assert_eq!(sources.native_ppb(1), Some(2000));
+    sources.reset();
+    assert!(sources.has_activated_carbon());
+    assert_eq!(sources.native_ppb(2), None);
+}
+
+#[test]
+fn custom_projects_the_winning_measurement_once_and_leaves_sleep_anchored() {
+    use purifier_core::curve::Response;
+    let (mut ctl, mut sources) = setup(catalogue::meb1::PRODUCT.motor);
+    let params = CurveParams::AUTO_DEFAULT;
+    ctl.set_custom_auto(8, params).unwrap();
+    assert_eq!(ctl.response(CurveSet::Sleep), Response::Anchored);
+    read(&mut sources, 0, 1, 1, 500, [Some(35), None, None, None]);
+    let demand = step(&ctl, &mut sources, 0);
+    assert_eq!(sources.dominant().unwrap().rpm, 1040);
+    let mut ramp = Layer::new();
+    assert_eq!(ramp.step(&demand).curve_target, 1040);
+    assert!(ctl.set_custom_auto(0, params).is_err());
+    assert_eq!(ctl.curve(CurveSet::Auto).rev, 8);
+    assert_eq!(ctl.response(CurveSet::Auto), Response::Bezier);
+    ctl.set_curve(CurveSet::Auto, 9, params).unwrap();
+    let demand = step(&ctl, &mut sources, 1);
+    assert_eq!(sources.dominant().unwrap().rpm, 1150);
+    assert_eq!(ramp.step(&demand).curve_target, 1150);
 }

@@ -146,7 +146,7 @@ fn serial_reply_survives_sample_expiry_but_never_a_sensor_swap() {
                 numeric::reply("down get_properties 91 2 91 13 91 14", &mut unit, &id).unwrap();
             assert_eq!(
                 answer.as_bytes(),
-                b"result 91 2 0 850 91 13 0 \"0001000200030004abcd\" 91 14 0 \"H43\"\r"
+                b"result 91 2 0 3922 91 13 0 \"0001000200030004abcd\" 91 14 0 \"H43\"\r"
             );
             assert_eq!(
                 unit.read_numeric(3, 4),
@@ -157,6 +157,6 @@ fn serial_reply_survives_sample_expiry_but_never_a_sensor_swap() {
             inputs.sample_particles(&mut unit, 5001, Some(b));
         }
         assert_eq!(unit.read_numeric(91, 13), Err(-4004));
-        assert_eq!(unit.read_numeric(91, 2), Ok(Int(846)));
+        assert_eq!(unit.read_numeric(91, 2), Ok(Int(3918)));
     }
 }

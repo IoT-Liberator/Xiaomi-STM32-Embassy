@@ -29,13 +29,13 @@ impl HostLink {
             | capabilities::IDENTIFY
             | capabilities::PROPERTY_RANGES;
         if self.air.is_some() {
-            ext_caps |= capabilities::EXTERNAL_AIR;
+            ext_caps |= capabilities::EXTERNAL_AIR | capabilities::FILTER_CARBON;
         }
         if self.particles.is_some() {
             ext_caps |= capabilities::PARTICLE_DIAGNOSTICS;
         }
         if self.curve_ready {
-            ext_caps |= capabilities::CURVES;
+            ext_caps |= capabilities::CURVES | capabilities::CUSTOM_BEZIER;
         }
         ext_caps |= particles.capabilities();
         let faults = fault_mask(&snap);
@@ -52,6 +52,7 @@ impl HostLink {
             particles: particles.words(self.model_state.coarse),
             sensor_serial: particles.serial,
             sensor_kind: particles.kind,
+            filter_has_carbon: self.air.as_ref().map(|air| air.has_activated_carbon()),
             tvoc_ppb: self.air.as_ref().and_then(|air| air.native_ppb(now_ms)),
             estimated_tvoc_ppb: self.air.as_ref().and_then(|air| air.estimated_ppb(now_ms)),
             curve: snap.curve.map(|c| c.record.fields()),

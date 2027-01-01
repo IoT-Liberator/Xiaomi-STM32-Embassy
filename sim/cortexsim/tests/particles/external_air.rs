@@ -266,11 +266,14 @@ pub fn binding_tvoc_respects_filter_selection_and_expiry() {
     c.board.run(3000);
     assert!(c.board.clock() > before, "TVOC did not reach the motor");
     assert_ne!(c.board.get(91, 16), "2000", "exported a peer as local");
+    assert_eq!(c.board.get(91, 63), "1");
     c.set(57, &[2, 0]);
+    assert_eq!(c.board.get(91, 63), "0");
     c.winner(3, 3, 2000);
     c.demand(1, 0, 1);
     c.observe(3, 6, 6_000, 8, &[2000]);
     c.set(57, &[2, 1]);
+    assert_eq!(c.board.get(91, 63), "1");
     c.demand(3, 3, 5);
     c.board.run(6100);
     c.demand(1, 0, 1);
@@ -518,4 +521,18 @@ pub fn local_fault_and_update_override_cooperation() {
         assert_eq!(b.reset_log.len(), 1);
         assert_eq!(b.reset_log[0].1, "SYSRESETREQ");
     });
+}
+
+pub fn carbon_policy_survives_session_replacement() {
+    let (mut link, _) = Companion::boot(90);
+    crate::auto_policy::carbon(|request| link.board.ask(request));
+}
+
+pub fn custom_uses_the_peer_measurement_and_local_motor_range() {
+    let mut link = Companion::connected();
+    link.observe(1, 1, 60_000, 1, &[35]);
+    link.set(57, &[1]);
+    let rpm = link.board.anchors().1;
+    crate::auto_policy::custom(rpm, |request| link.board.ask(request));
+    assert_eq!(link.board.resets(), 0);
 }

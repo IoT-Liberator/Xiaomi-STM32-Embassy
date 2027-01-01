@@ -7,6 +7,7 @@ use purifier_core::{
     profile::{SpeedProfile, UnitSpeeds},
 };
 
+mod bezier;
 mod commands;
 mod demand_ramp;
 mod indicator;

@@ -10,6 +10,8 @@ use purifier_profiles::numeric::{address, direct, indexed};
 #[derive(Clone, Copy)]
 pub(crate) struct Telemetry {
     pub cloud: bool,
+    /// Read-only snapshot for an ordinary GET. Polling owns the source set.
+    pub filter_has_carbon: bool,
     pub country: i32,
     /// A replay can supply raw edges without booting the motor. On the MCU
     /// MotorLoop owns the sole meter, outside every cloned radio snapshot.
@@ -35,6 +37,7 @@ impl Telemetry {
     pub fn new(board: &BoardProfile) -> Self {
         Self {
             cloud: false,
+            filter_has_carbon: true,
             country: 0,
             #[cfg(not(target_os = "none"))]
             replay_meter: purifier_core::RpmMeter::new(board.pulses_per_rev),

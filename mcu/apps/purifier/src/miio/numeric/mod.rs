@@ -34,6 +34,8 @@ impl Properties for Appliance<Numeric> {
             (EXTENSION_SERVICE, 1) => Int(EXTENSION_VERSION.into()),
             (EXTENSION_SERVICE, 2) => Int(i32::from(
                 miio_device::capabilities::EXTERNAL_AIR
+                    | miio_device::capabilities::FILTER_CARBON
+                    | miio_device::capabilities::CUSTOM_BEZIER
                     | miio_device::capabilities::CURVES
                     | miio_device::capabilities::IDENTIFY
                     | miio_device::range::CAPABILITY
@@ -44,6 +46,7 @@ impl Properties for Appliance<Numeric> {
                 self.io.curve_epoch,
             ),
             (EXTENSION_SERVICE, 60) => Int(miio_device::AIR_POLICY.into()),
+            (EXTENSION_SERVICE, 63) => Int(self.io.telemetry.filter_has_carbon.into()),
             (EXTENSION_SERVICE, 3) => Int(self.faults().into()),
             (EXTENSION_SERVICE, 4) => {
                 let (len, crc) = self.io.image.ok_or(code::FAILED)?;

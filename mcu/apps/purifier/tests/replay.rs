@@ -420,7 +420,7 @@ fn every_oled_profile_reports_the_installed_particle_sensor() {
         assert_eq!(ext(&mut a, 3000, snap, 10), "0 0");
         assert_eq!(ext(&mut a, 4000, snap, 11), "0 80");
         assert_eq!(ext(&mut a, 5000, snap, 12), "-4004");
-        assert_eq!(ext(&mut a, 6000, snap, 2), "0 999");
+        assert_eq!(ext(&mut a, 6000, snap, 2), "0 4071");
         // Silent for good: the values go, the kind stays.
         let mut snap = snap;
         for s in 7..30 {

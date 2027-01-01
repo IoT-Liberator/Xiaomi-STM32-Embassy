@@ -1,6 +1,7 @@
 //! Continuous Auto and Sleep curves (`docs/apps/purifier/auto-curve.md`).
 //!
-//! The curve maps the one-minute PM2.5 mean to a motor command in nominal RPM. It passes
+//! The curve maps the one-minute PM2.5 mean to nominal RPM. Custom uses a single
+//! quintic Bézier with a global exponent. The anchored response passes
 //! through six Auto speed anchors at common PM2.5 concentrations from 0 to 150 µg/m³.
 //! Between two anchors
 //! `v = yᵢ + (yᵢ₊₁ − yᵢ)·t^γ`; past the last anchor `v = y₅`; a cap then limits `v` to the speed
@@ -8,6 +9,40 @@
 //!
 //! Auto uses the boot curve as soon as the unit has valid speed calibration. A host may
 //! customize the two parameter sets independently.
+
+mod bezier;
+
+/// How PM2.5 maps to RPM. Gas uses its own anchored response.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Response {
+    /// Factory presets, Sleep and the power-on curve.
+    #[default]
+    Anchored,
+    /// The shared Home and Away Custom profile.
+    Bezier,
+}
+
+impl Response {
+    /// Apply the selected shape to one PM2.5 value, using the same motor
+    /// range and cap for the local reading and every external source.
+    #[must_use]
+    pub fn rpm(
+        self,
+        x: [i16; ANCHORS],
+        y: [u16; ANCHORS],
+        params: CurveParams,
+        pm25_x10: u16,
+    ) -> u16 {
+        match self {
+            Self::Anchored => command(x, y, params, pm25_x10),
+            Self::Bezier => {
+                let [min, .., max] = y;
+                let fraction = bezier::response(x, pm25_x10, params.gamma_x100);
+                gamma::interpolate(min, max, fraction).min(cap_speed(y, params.cap))
+            }
+        }
+    }
+}
 
 /// Number of anchors.
 pub const ANCHORS: usize = 6;

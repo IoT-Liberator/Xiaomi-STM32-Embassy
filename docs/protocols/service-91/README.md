@@ -21,14 +21,14 @@ exercise both application adapters on every row.
 
 | Product | Board | Base mask | Slots | Image CRC source | Local gas | Panel |
 |---|---|---:|---:|---|---|---|
-| 3H | mb3 | 995 | 8 | Valid slot header | — | OLED |
-| Elite | meb1 | 995 | 8 | Application | Optional | OLED |
-| 4 | mb5 | 995 | 8 | Application | — | OLED |
-| 4 Pro | vb4 | 995 | 8 | Application | — | OLED |
-| Smartmi | za1 | 995 | 8 | Application | Index or native if supplied | OLED |
-| 3C | mb4 | 834 | 3 | Padded application | — | Segments |
-| 3C | mb4a | 834 | 3 | Padded application | — | Segments |
-| 4 Lite | rmb1 | 834 | 3 | Padded application | — | Segments |
+| 3H | mb3 | 4067 | 8 | Valid slot header | — | OLED |
+| Elite | meb1 | 4067 | 8 | Application | Optional | OLED |
+| 4 | mb5 | 4067 | 8 | Application | — | OLED |
+| 4 Pro | vb4 | 4067 | 8 | Application | — | OLED |
+| Smartmi | za1 | 4067 | 8 | Application | Index or native if supplied | OLED |
+| 3C | mb4 | 3906 | 3 | Padded application | — | Segments |
+| 3C | mb4a | 3906 | 3 | Padded application | — | Segments |
+| 4 Lite | rmb1 | 3906 | 3 | Padded application | — | Segments |
 
 **R** is GET, **W** is SET and **N** is a change notification after the probe.
 A missing reading returns `-4004`. Events and properties have separate
@@ -60,6 +60,7 @@ namespaces. A valid zero is a reading.
 | `91:54–56, 58` | R | Private `air_get` for individual sources, effective readings, dominant demand and status |
 | `91:60` | R | [Auto policy revision 2](external-air.md#ownership-and-negotiation) |
 | `91:62` | Via `range_get` | [Numeric domain](#numeric-domains) of one GET or SET operation after probing |
+| `91:63` | R | [Activated-carbon setting](external-air.md#activated-carbon) read back from Auto. 1 with carbon, 0 without |
 | `event_occured 91 1` | Event | [Request commissioning](#6-panel-requests) on OLED |
 
 `91:22` is unassigned. The [private air session](external-air.md) requires
@@ -96,7 +97,7 @@ request three seconds of identify feedback on an OLED profile.
 ```text
 get_down
 down get_properties 91 2 91 3
-result 91 2 0 995 91 3 0 0
+result 91 2 0 4067 91 3 0 0
 ok
 
 get_down
@@ -176,7 +177,7 @@ Check `91:3` and refresh `91:2` if a sensor becomes stale.
 The [OLED link](../../../mcu/crates/link-service/src/host_link/property_state.rs)
 and [segment link](../../../mcu/apps/purifier/src/miio/numeric/mod.rs) build the mask from
 the current snapshot. With a ready curve and no sensor fields the OLED
-value is **995** (1 + 2 + 32 + 64 + 128 + 256 + 512) and the segment value is **834**.
+value is **4067** (1 + 2 + 32 + 64 + 128 + 256 + 512 + 1024 + 2048) and the segment value is **3906**.
 
 | Mask value | Meaning | Availability |
 |---:|---|---|
@@ -190,9 +191,11 @@ value is **995** (1 + 2 + 32 + 64 + 128 + 256 + 512) and the segment value is **
 | 128 | [Particle diagnostics](particle-diagnostics.md) | All five OLED profiles, independent of sensor presence and TX permission |
 | 256 | [External measurements](external-air.md) | All eight profiles. Read `91:50` for capacity. The bit alone never enables participation. |
 | 512 | [Numeric domains](#numeric-domains) | One GET or SET domain per negotiated request. All eight profiles. |
+| 1024 | Activated-carbon readback | All eight profiles. Independent of gas sensor, RFID and active bindings. |
+| 2048 | [Custom Bézier response](../../apps/purifier/auto-curve.md#custom-response) | Together with bit 2, permits selector 2 for `91:31` only. |
 
-Typical masks on OLED and segment panels respectively are 1007 and 846 for
-H42, 1011 and 850 for an identified H43, and 999 and 838 for H44. A stale sample removes the reading-dependent
+Typical masks on OLED and segment panels respectively are 4079 and 3918 for
+H42, 4083 and 3922 for an identified H43, and 4071 and 3910 for H44. A stale sample removes the reading-dependent
 flags. A cached serial is hidden as soon as the frame header or version byte differs from the
 identified sensor. A confirmed replacement or MCU restart clears the old identity.
 
@@ -482,7 +485,12 @@ absent optional field. Booleans are 0 or 1. Mode codes are 0 Auto, 1 Sleep,
 - `91:30` reports changes to the first 13 fields and every accepted `91:31`.
   Changes to the last three fields alone do not trigger a report. A GET
   returns the current values. The one-minute PM2.5 mean may be absent.
-- `91:31` replaces a set. Revision must be 1–65535, gamma × 100 must be
+- `91:31` selects an anchored Auto preset (0), Sleep (1) or Custom Auto (2).
+  Auto selectors share one revision. On reconnect, a companion restoring
+  Custom writes a distinct revision and waits for both acceptance and the
+  matching `91:30` record. A matching parameter tuple alone cannot identify
+  the shape. `91:32` always uses set 0 for Auto and 1 for Sleep.
+  Revision must be 1–65535, gamma × 100 must be
   60–200, offset −20 to 40 and cap 0–5 (5 means uncapped). The cap also limits what
   coarse particles ask for. A large negative offset is limited in use, and
   `91:30` returns it as written.

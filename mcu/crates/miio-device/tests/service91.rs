@@ -40,6 +40,7 @@ fn view() -> DeviceState {
             sensor_kind: Some(0x44),
             tvoc_ppb: None,
             estimated_tvoc_ppb: None,
+            filter_has_carbon: None,
             curve: Some([
                 Some(1),
                 Some(0),

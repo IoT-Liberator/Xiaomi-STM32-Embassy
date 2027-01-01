@@ -65,6 +65,7 @@ pub struct Controller {
     /// Power was off at some point since the flag was last taken.
     power_dip: bool,
     auto: CurveSlot,
+    auto_response: crate::curve::Response,
     sleep: CurveSlot,
     /// Favorite speed that overrides the current level.
     favorite_rpm: Option<Rpm>,
@@ -94,6 +95,7 @@ impl Controller {
             mode_gen: 0,
             last_mode_cause: CAUSE_INTENT,
             power_dip: !initial.power,
+            auto_response: crate::curve::Response::Anchored,
             auto: CurveSlot {
                 rev: 0,
                 params: CurveParams::AUTO_DEFAULT,
