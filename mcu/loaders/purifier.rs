@@ -183,8 +183,8 @@ impl Loader {
         }
     }
 
-    /// Called reset reserves the attempt, late stop, diagnostic and result
-    /// words above the stack. Reset entry uses no called ABI record in SRAM.
+    /// Called reset reserves its attempt word in a 16-byte area above the
+    /// stack. The runtime can share the area for SRAM history.
     pub(crate) const fn call_record(self) -> Option<CallRecord> {
         match self.mechanism {
             Mechanism::SlotFlag { .. } => Some(CallRecord {

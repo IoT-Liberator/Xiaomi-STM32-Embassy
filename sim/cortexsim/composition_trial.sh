@@ -26,16 +26,45 @@ cp "$trial/registry.rs" "$registry"
 
 fixtures=../sim/cortexsim/fixtures/composition
 radio=products/purifier/synth/radio.rs
-for variant in oled headless factory-direct factory-indexed; do
+board=boards/purifier/ac_m6_b01.rs
+cp "$board" "$trial/equipped.rs"
+for variant in oled headless factory-direct factory-indexed sparse-crc sparse-bytes without-panel-and-reader; do
+    cp "$trial/equipped.rs" "$board"
     case "$variant" in
-        headless) sed 's/Ui::Oled(Artwork::ThreeH)/Ui::None/' "$fixtures/product.rs" > "$product" ;;
+        headless|without-panel-and-reader)
+            sed 's/Ui::Oled(Artwork::ThreeH)/Ui::None/' "$fixtures/product.rs" > "$product"
+            ;;
+
+        sparse-*)
+            # Keep the display, change only storage and remove the reader.
+            # The wear record belongs to the unit and has no tag identity.
+            sed '/^            RFID at /d' "$trial/equipped.rs" > "$board"
+            case "$variant" in
+                sparse-crc) prefs=CrcRecords; counter=MinutesWithCrc ;;
+                sparse-bytes) prefs=ByteCells; counter=Seconds ;;
+            esac
+            codec="crate::storage::SparseLayout {preferences: crate::storage::PreferenceMap::$prefs, filter: crate::storage::FilterRecord::$counter}"
+            sed "s/Storage::Records(SettingsMap::FullRecords)/Storage::Sparse($codec)/" "$fixtures/product.rs" > "$product"
+            ;;
         *) cp "$fixtures/product.rs" "$product" ;;
     esac
     case "$variant" in
-        oled|headless) cp "$fixtures/radio_buffered.rs" "$radio" ;;
-        factory-direct) cp "$fixtures/radio_factory.rs" "$radio" ;;
-        factory-indexed) sed 's@../mb4/protocol.rs@../rmb1/protocol.rs@' "$fixtures/radio_factory.rs" > "$radio" ;;
+        oled|headless|without-panel-and-reader) cp "$fixtures/radio_buffered.rs" "$radio" ;;
+        factory-direct|sparse-crc) cp "$fixtures/radio_factory.rs" "$radio" ;;
+        factory-indexed|sparse-bytes) sed 's@../mb4/protocol.rs@../rmb1/protocol.rs@' "$fixtures/radio_factory.rs" > "$radio" ;;
     esac
+
+    if [ "$variant" = without-panel-and-reader ]; then
+        # The last trial changes the physical declaration itself. Neither
+        # the HAL nor CortexSim may claim pads for these absent components.
+        sed -e '/^    spi {/,/^    }/d' -e '/^            RFID at /d' "$board" > "$trial/board.rs"
+        cp "$trial/board.rs" "$board"
+        # The built-in variant shares the same PCB and participates in the
+        # catalogue's const checks even while the trial selector is active.
+        mb3=products/purifier/mb3/mod.rs
+        sed 's/Ui::Oled(Artwork::ThreeH)/Ui::None/' "$mb3" > "$trial/mb3.rs"
+        cp "$trial/mb3.rs" "$mb3"
+    fi
 
     image="$trial/$variant.bin"
     elf="$trial/$variant.elf"

@@ -12,6 +12,7 @@ mod selection;
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(oled)");
     println!("cargo:rustc-check-cfg=cfg(factory_hal)");
+    println!("cargo:rustc-check-cfg=cfg(sparse_storage)");
     let selected = selection::select().and_then(Target::selected);
     println!(r#"cargo:rustc-check-cfg=cfg(execution, values("cooperative", "async_tasks"))"#);
     boot::select(selected.and_then(Target::boot));
@@ -36,6 +37,12 @@ fn main() {
         panic!("{} on {}: {reason}", target.id(), product.board.id);
     }
     let buffered = target.buffered().is_some();
+    if matches!(
+        product.storage,
+        purifier_profiles::catalogue::Storage::Sparse(_)
+    ) {
+        println!("cargo:rustc-cfg=sparse_storage");
+    }
     if buffered
         && matches!(
             product.protocol,

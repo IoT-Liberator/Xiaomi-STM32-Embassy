@@ -59,7 +59,6 @@ pub(super) async fn run(
     let mut input = [0u8; 128];
     let mut output = [0u8; link_service::LINE_OUT];
     let mut read_errors = 0u32;
-    let mut restored = false;
     let mut previous_contacts = 0;
     let mut pending = 0;
     let mut transmit_boundary_lost = false;
@@ -129,7 +128,6 @@ pub(super) async fn run(
             factory_frame: &mut frame,
             consumed: &mut consumed,
             climate,
-            restored: &mut restored,
             previous_contacts: &mut previous_contacts,
             refusal: false,
             powered_before_input: false,
@@ -182,7 +180,6 @@ struct BufferedPass<'a, R> {
     factory_frame: &'a mut Option<miot_session::Frame>,
     consumed: &'a mut usize,
     climate: Option<purifier_sensors::climate::Sample>,
-    restored: &'a mut bool,
     previous_contacts: &'a mut u8,
     refusal: bool,
     powered_before_input: bool,
@@ -192,10 +189,7 @@ impl<R: Radio> purifier_runtime::pass::Adapter for BufferedPass<'_, R> {
     type Output = link_service::Snapshot;
 
     fn restore(&mut self) {
-        if !*self.restored && self.store.restore_ready(self.app) {
-            storage::filter_mirror::restore(self.app);
-            *self.restored = true;
-        }
+        self.store.advance(self.now_ms, self.app);
     }
 
     fn contacts(&mut self) -> u8 {
@@ -207,7 +201,7 @@ impl<R: Radio> purifier_runtime::pass::Adapter for BufferedPass<'_, R> {
         if open != 0 {
             app.invalidate_filter_tag();
             storage::tag_task::invalidate();
-        } else if *self.restored {
+        } else if self.store.startup_resolved() {
             storage::tag_task::read(app);
         }
         self.refusal = motor::door_confirmed_open();
@@ -300,9 +294,7 @@ impl<R: Radio> purifier_runtime::pass::Adapter for BufferedPass<'_, R> {
     fn apply(&mut self, contacts: u8) -> Self::Output {
         let app = &mut *self.app;
         let now_ms = self.now_ms;
-        if *self.restored {
-            self.store.observe(app);
-        }
+        self.store.checkpoint_preferences(app);
         let decision = app.control(now_ms, contacts, motor::feedback());
         motor::request(&decision);
         if self.ports.sensor(decision.outputs.sensor)
@@ -314,9 +306,9 @@ impl<R: Radio> purifier_runtime::pass::Adapter for BufferedPass<'_, R> {
         }
         self.ports.lights(decision.outputs.lights);
         particles::send(app, now_ms, decision.outputs.ask);
-        if *self.restored {
+        if self.store.startup_resolved() {
             storage::tag_task::submit(app, contacts != 0);
-            storage::filter_mirror::observe(app);
+            self.store.checkpoint_filter(app);
         }
         let mut settings = app.settings();
         if self

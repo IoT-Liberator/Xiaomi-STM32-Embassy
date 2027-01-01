@@ -1,5 +1,5 @@
 //! Keep latched faults, startup attempts and the last stop in the backup domain.
-//! The reset entry in ../reset_entry.rs owns startup and loader handover.
+//! Startup and loader handover are selected independently of the backup domain.
 use crate::boot::identity::{BOOT, WATCHDOG_RESET};
 use embassy_stm32::pac::{self, RCC};
 use purifier_core::boot::{decode, encode, on_late_stop, stopped, why};
@@ -7,6 +7,7 @@ use purifier_core::boot::{decode, encode, on_late_stop, stopped, why};
 /// Backup data registers 9 and 10 hold the attempt record, high half first. They
 /// keep it over a reset, and unlike RAM no loader uses them as its stack. The
 /// original firmware has marks of its own in registers 1 and 2.
+#[cfg(loader_entry = "reset")]
 const RECORD: [usize; 2] = [8, 9];
 
 /// Backup data registers 7 and 8: the part of the main loop that runs, and why
@@ -15,6 +16,9 @@ const STEP: usize = 6;
 const STOP: usize = 7;
 /// Backup data register 11: stops of a healthy application that count.
 const LATE: usize = 10;
+/// Called entry increments its attempt word before this backend runs.
+#[cfg(loader_entry = "call")]
+const HEALTHY: u16 = 1 << 15;
 /// Registers 12 and 13: the reset flags this start has found, bits 16 to 31, and the
 /// step and stop of the last run.
 const FLAGS: usize = 11;
@@ -141,6 +145,7 @@ pub fn last_note() -> (u8, u8) {
     (step, stop)
 }
 
+#[cfg(loader_entry = "reset")]
 pub(in crate::boot) fn read_record() -> u32 {
     open_backup();
     let [high, low] = RECORD.map(|n| u32::from(kept(n)));
@@ -149,6 +154,7 @@ pub(in crate::boot) fn read_record() -> u32 {
 
 /// The high half is always the signature, so a reset between the two writes
 /// leaves the old or the new record, or none on the very first.
+#[cfg(loader_entry = "reset")]
 pub(in crate::boot) fn write_record(word: u32) {
     open_backup();
     for (n, half) in RECORD.into_iter().zip([word >> 16, word & 0xffff]) {
@@ -165,7 +171,7 @@ pub(in crate::boot) fn reset_flags() -> u32 {
 /// Return the retained start count, cleared when a cold start was observed.
 pub(in crate::boot) fn begin_start() -> u32 {
     own_backup();
-    let mut word = read_record();
+    let mut word = super::read_record();
     // The flags stay until they are cleared, also over later resets.
     let flags = RCC.csr().read();
     keep(FLAGS, (flags.0 >> 16) as u16);
@@ -189,7 +195,12 @@ pub(in crate::boot) fn begin_start() -> u32 {
         keep(LATE, 0);
     }
     let stopped = stopped(flags.0 & WATCHDOG_RESET != 0, stop);
-    let late = on_late_stop(kept(LATE) as u8, decode(word) == Some(0), stopped);
+    let prior_late = kept(LATE);
+    #[cfg(loader_entry = "call")]
+    let healthy = prior_late & HEALTHY != 0;
+    #[cfg(loader_entry = "reset")]
+    let healthy = decode(word) == Some(0);
+    let late = on_late_stop(prior_late as u8, healthy, stopped);
     keep(LATE, late.count.into());
     if late.halt {
         super::halt()
@@ -199,11 +210,16 @@ pub(in crate::boot) fn begin_start() -> u32 {
 
 /// The application runs. What stops it from here on is counted apart.
 pub fn mark_healthy() {
-    write_record(encode(0));
+    #[cfg(loader_entry = "call")]
+    keep(LATE, kept(LATE) | HEALTHY);
+    super::write_record(encode(0));
 }
 
 /// The application has run well for long enough.
 pub fn forget_late_stops() {
     open_backup();
+    #[cfg(loader_entry = "call")]
+    keep(LATE, kept(LATE) & HEALTHY);
+    #[cfg(loader_entry = "reset")]
     keep(LATE, 0);
 }

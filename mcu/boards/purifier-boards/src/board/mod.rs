@@ -1,7 +1,7 @@
 //! HAL bindings for the physical assemblies in mcu/boards/purifier.
-//! Each pins.rs is consumed directly. The pinout macro turns the wiring
-//! into HAL handles, EXTI masks and timer routes.
-#[cfg(feature = "ports")]
+//! Each HAL adapter consumes its assembly's schematic. The pinout macro
+//! supplies peripheral ownership, EXTI masks and timer routes.
+#[cfg(all(feature = "ports", not(feature = "wiring-ac-m6-b01")))]
 use embassy_stm32::gpio::Level;
 #[cfg(any(
     feature = "wiring-meb1",
@@ -15,8 +15,8 @@ mod pinout;
 mod profile;
 
 pub use profile::{
-    BoardProfile, ClimateBus, I2cBus, KeyLayout, KeyLine, PanelBus, Pin, STOCK_APPLICATION_BASE,
-    SegmentPins, TimerOutput, UartPins,
+    BoardProfile, KeyLayout, KeyLine, PanelBus, Pin, STOCK_APPLICATION_BASE, SegmentPins,
+    StandardI2c, TimerOutput, UartPins,
 };
 // Compose statically so the polled loop carries no registry or extra copies.
 #[cfg(mb4)]

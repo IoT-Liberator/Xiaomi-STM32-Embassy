@@ -1,12 +1,12 @@
 # Xiaomi 3C pin map (mb4)
 
-[3C product](../../products/purifier/mb4.md) · [Board declaration](../../../mcu/boards/purifier/mb4_board.rs) · [Pin assignments](../../../mcu/boards/purifier/mb4_board/pins.rs) · [Processor profiles](../../processors/README.md)
+[3C product](../../products/purifier/mb4.md) · [Board declaration](../../../mcu/boards/purifier/mb4_board.rs) · [Processor profiles](../../processors/README.md)
 
 [Documentation](../../README.md) · [3C mb4a](mb4a-board.md) · [4 Lite rmb1](rmb1-board.md)
 
 ## Scope and evidence
 
-The [board profile](../../../mcu/boards/purifier/mb4_board/pins.rs) describes the
+The [board profile](../../../mcu/boards/purifier/three_c.rs) describes the
 routes observed in MCU application `0006` for `zhimi.airpurifier.mb4` and
 exercised with CortexSim's STM32F030C8 model. The observed application vector
 base is `0x08002000`. The simulated controller uses a nominal 48 MHz system
@@ -19,6 +19,11 @@ segment display state at 20 Hz. The GPIO bit edges are instruction paced.
 See the [clock tree](../../architecture/clock-tree.md#stm32f030).
 
 ## Routes
+
+The [shared schematic](../../../mcu/boards/purifier/three_c.rs) declares
+the physical buses used by both revisions. The
+[mb4 declaration](../../../mcu/boards/purifier/mb4_board.rs) selects its
+key order. The panel link is driven by GPIO.
 
 UART directions are relative to the MCU. Both links use 8N1. I²C addresses
 are seven-bit values.
@@ -52,13 +57,13 @@ evidence.
 
 ## EEPROM and keys
 
-The [3C records](../../../mcu/crates/purifier-storage/src/segmented.rs) store
+The [3C records](../../../mcu/crates/purifier-storage/src/sparse.rs) store
 buzzer, brightness, mode and Favorite RPM with a CRC per field. Child lock
 is volatile. The application starts off and leaves the original power
 record alone. It does not initialize an erased EEPROM. The original
 application may start powered on if its saved request remains set.
 
-The [filter record](../../../mcu/crates/purifier-storage/src/segmented/filter.rs)
+The [filter record](../../../mcu/crates/purifier-storage/src/sparse/filter.rs)
 at `0xe0` contains four little-endian bytes of minutes followed by the
 little-endian CRC-16/XMODEM of those bytes. With synthetic records in
 simulation, `4:3` reports whole hours and `4:1` rounds the percentage

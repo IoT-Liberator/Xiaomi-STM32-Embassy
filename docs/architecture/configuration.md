@@ -12,9 +12,12 @@ flowchart TD
     Spec --> Identity["Nameplate and radio name"]
     Spec --> PCB["Board and processor"]
     Spec --> Application["Application settings"]
-    PCB --> Pins["Pins, fitted devices, oscillator"]
-    Pins --> Constraints["Resolve shared resources"]
+    PCB --> Buses["Physical buses, pins and attachments"]
+    Buses --> Constraints["Resolve clocks, timings and resources"]
+    Drivers["Component constraints"] --> Constraints
+    Protocol["Serial protocol parameters"] --> Constraints
     Constraints --> Peripherals["HAL handles or direct I/O"]
+    Buses --> Virtual["Virtual assembly"]
     Application --> Profile["Control and presentation"]
     Spec --> Loader["Loader and startup"]
     Loader --> Link["Generated linker files"]
@@ -28,20 +31,31 @@ flowchart TD
 | --- | --- |
 | Which Mi Air Purifier 3H is this? | [mb3/mod.rs](../../mcu/products/purifier/mb3/mod.rs) selects the appliance and its AC-M6-B01 assembly. The [protocol profile](../../mcu/products/purifier/mb3/protocol.rs) supplies the factory radio contract. |
 | What does it do? | [Motor speeds and airflow](../../mcu/products/purifier/mb3/motor.rs), [outputs](../../mcu/products/purifier/mb3/outputs.rs) and [key roles](../../mcu/crates/ui/src/keys/layout.rs) describe the choices used by the [control pass](execution.md). |
-| What is connected? | [The board](../../mcu/boards/purifier/ac_m6_b01.rs) selects the wiring. [I²C buses and pin ownership](../../mcu/boards/purifier/ac_m6_b01/routing.rs) list the actual lines, devices and addresses. |
+| What is connected? | The [board declaration](../../mcu/boards/purifier/ac_m6_b01.rs) lists the I²C, SPI and USART controllers with their pins, attached devices and control signals. |
 | What is derived? | [Bus clocks](clock-tree.md) and [memory layout](memory-layout.md) are shared by the build and inspection tools. |
 
-## From a device to its I²C controller
+## Read the electrical schematic
 
-The [OLED board routing](../../mcu/boards/purifier/ac_m6_b01/routing.rs)
-groups each I²C controller with its SCL and SDA pins, electrical mode and
-addressed devices. The HAL takes the controller and pins from this group.
-The [board description](../../mcu/boards/purifier/ac_m6_b01.rs) uses the
-same group for the bus calculation and the virtual appliance. Each installed part has a stable [role](../../mcu/crates/drivers/timing.rs),
-a seven-bit address and a human-readable label. The [route resolver](../../mcu/crates/bus-config/src/i2c.rs)
-returns the controller number and address together. Changing the label leaves
-the route intact. Two clients can use an address on different controllers.
-On one controller that address can belong to only one responder.
+The board declaration groups each physical bus with its controller, pins,
+electrical constraints and attachments. It places each selected I²C address,
+SPI chip-select and device control line next to the relevant attachment.
+See [3H](../../mcu/boards/purifier/ac_m6_b01.rs) and
+[Elite](../../mcu/boards/purifier/meb1_board.rs) for OLED examples.
+The [3C assemblies](../../mcu/boards/purifier/three_c.rs) share a schematic
+with revision-specific key order. [4 Lite](../../mcu/boards/purifier/rmb1_board.rs)
+declares separate I²C controllers for storage and climate. The segmented
+panel links use GPIO. The [fan](../../mcu/boards/fan/README.md) and
+[humidifier](../../mcu/boards/humidifier/README.md) declarations record
+observed connections and keep unidentified peers explicit.
+
+The OLED `pinout!` declaration supplies board adapter bindings and portable
+bus descriptions. [Drivers](../../mcu/crates/drivers/timing.rs) describe
+device constraints and supported addresses. The attachment selects the
+seven-bit address. The [I²C resolver](../../mcu/crates/bus-config/src/i2c.rs)
+checks the controller and address together. An address can be reused on a
+different controller. Two devices on the same controller cannot share it.
+The [processor description](../../mcu/processors/lib.rs) supplies available
+clock configurations. Serial timing uses the selected protocol's baud rate.
 
 The [buffered adapter](../../mcu/apps/purifier/src/runtime/ports.rs)
 owns one [shared bus](../../mcu/apps/purifier/src/runtime/shared_bus.rs)
@@ -116,8 +130,20 @@ The [build script](../../mcu/apps/purifier/build.rs) selects the UART
 adapter from the board routing and session contract before linking.
 On AC-M6-B01, keeping both live implementations in the same async frame
 exceeded the native slot by 7,804 bytes in a development build. The trial
-checks the four choices separately, including the native CRC, the match
+checks the sessions separately, including the native CRC, the match
 between ELF and transfer bytes, and observed replies in CortexSim.
+
+The same trial removes the reader and exercises [sparse records](../../mcu/crates/purifier-storage/src/sparse.rs)
+on the shared bus. Both the [asynchronous transport](../../mcu/apps/purifier/src/storage/sparse.rs)
+and [polled transport](../../mcu/apps/purifier/src/runtime/segments/settings.rs)
+use the same startup, preference and wear state machine. An unbound wear
+counter can supply the unit only when no reader is fitted. The final variant
+also removes the display attachment and its DMA interrupt.
+
+The polled adapter has no chunked image reader. The full-image reader alone
+would require the entire 8 KiB SRAM of an STM32F030 before reserving 228 B
+for vectors, radio and the motor latch. Shorter prefix layouts would need
+a polled implementation and a measured resource budget.
 Synthetic identities stay outside the production and distribution lists.
 
 ## Physical inputs and independent checks

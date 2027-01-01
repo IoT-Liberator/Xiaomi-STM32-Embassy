@@ -12,10 +12,11 @@ pub(super) use purifier_profiles::boot::WATCHDOG_RESET;
 /// Why the controller started, in MIIO 15:6 numbers. Call once per start.
 #[must_use]
 pub fn take_reset_cause() -> u8 {
-    // The reset entry consumes the flags and keeps a copy.
-    #[cfg(loader_entry = "reset")]
+    // Reset entry snapshots the flags before clearing them. A called entry
+    // using the backup domain also snapshots during its history preparation.
+    #[cfg(any(loader_entry = "reset", retention = "backup_registers"))]
     let flags = super::retained_state::reset_flags();
-    #[cfg(loader_entry = "call")]
+    #[cfg(all(loader_entry = "call", retention = "sram"))]
     let flags = {
         let rcc = embassy_stm32::pac::RCC;
         let flags = rcc.csr().read().0;

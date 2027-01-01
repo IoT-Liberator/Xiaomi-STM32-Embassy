@@ -15,6 +15,13 @@ during recovery. See the pin maps for
 | 4 Pro | I2C2 | I2C2 | — |
 | Smartmi | I2C1 | I2C2, with the gas sensor | — |
 
+The board declaration groups the controller, pins and electrical limit
+with each device and its selected seven-bit address. Compare the
+[Elite declaration](../../../mcu/boards/purifier/meb1_board.rs) with the
+[shared 3C schematic](../../../mcu/boards/purifier/three_c.rs) and the
+[4 Lite declaration](../../../mcu/boards/purifier/rmb1_board.rs).
+Device timing and supported addresses come from the component constraints.
+
 The [I²C resolver](../../../mcu/crates/bus-config/src/i2c.rs) combines the
 peripheral clock with the board limit and the slowest declared
 [device](../../../mcu/crates/drivers/timing.rs) on the bus. Elite I²C1 runs

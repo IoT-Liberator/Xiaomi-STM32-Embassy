@@ -173,7 +173,7 @@ extern "C" fn handoff_sanitize() {
     if !on_hsi {
         cortex_m::peripheral::SCB::sys_reset();
     }
-    if !purifier_boards::retained_state::may_run() {
+    if !purifier_boards::retained_state::prepare_called_start() {
         // The third late stop. Nothing is driven: every peripheral is in reset.
         loop {
             purifier_boards::watchdog::feed();

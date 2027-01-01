@@ -174,6 +174,7 @@ pub struct Oled {
     sensor: SensorPower,
     storage_fault: bool,
     filter: TagAccount,
+    standalone_filter: Option<filter::Standalone>,
     account: Account,
     rescan: bool,
     /// The open contact was reported: switch off in this pass.
@@ -284,12 +285,19 @@ impl Appliance {
     #[inline(never)]
     pub fn stopped(model: BufferedModel, identity: Identity, now: u64) -> Self {
         let p = product(model);
+        let mut link = HostLink::new(identity, now, model);
+        if matches!(
+            model.product().storage,
+            purifier_profiles::catalogue::Storage::Sparse(_)
+        ) {
+            link.model_state.unit_unset = true;
+        }
         use purifier_core::freshness::{PM_STALE_MS, TH_STALE_MS};
         Self {
             ctl: Controller::for_profile(DEFAULTS, p.speeds, p.wire.controls.brightness_max)
                 .expect("invalid purifier profile"),
             io: Oled {
-                link: HostLink::new(identity, now, model),
+                link,
                 #[cfg(not(all(feature = "board", target_arch = "arm")))]
                 model,
                 buffered: BufferedInputs::new(now, PM_STALE_MS, TH_STALE_MS),
@@ -301,6 +309,7 @@ impl Appliance {
                 unread_frame: false,
                 storage_fault: false,
                 filter: TagAccount::new(model.product().filter_lifetime),
+                standalone_filter: filter::Standalone::for_product(model.product()),
                 account: Account::default(),
                 rescan: false,
                 shut: false,

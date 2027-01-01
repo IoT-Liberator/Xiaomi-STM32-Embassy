@@ -87,6 +87,20 @@ pub const CKS05T: I2cDevice = I2cDevice {
     max_hz: 100_000,
 };
 
+/// Bind a selected board address against the supported component variants.
+/// This does not qualify additional address straps or identify optional parts.
+pub const fn bind_i2c(device: I2cDevice, address: u8) -> I2cDevice {
+    let allowed = if device.role.matches(SHT3X.role) {
+        address == SHT3X.address || address == 0x45
+    } else {
+        // The current profiles qualify only these baseline addresses.
+        address == device.address
+    };
+    let binding = device.at(address);
+    assert!(allowed, "I2C address is unsupported by the device driver");
+    binding
+}
+
 /// Radio command link.
 pub const RADIO: UartDevice = UartDevice {
     name: "radio",
@@ -102,3 +116,39 @@ pub const GESTURES: UartDevice = UartDevice {
     name: "gestures",
     baud: 9600,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sht3x_supports_either_address_strap() {
+        const ALTERNATE: I2cDevice = bind_i2c(SHT3X, 0x45);
+        assert_eq!(bind_i2c(SHT3X, 0x44).address, 0x44);
+        assert_eq!(ALTERNATE.address, 0x45);
+    }
+
+    #[test]
+    #[should_panic(expected = "I2C address is unsupported by the device driver")]
+    fn touch_alternate_address_is_only_a_synthetic_route() {
+        bind_i2c(TOUCH, 0x11);
+    }
+
+    #[test]
+    #[should_panic(expected = "I2C address is unsupported by the device driver")]
+    fn rfid_alternate_address_is_only_a_synthetic_route() {
+        bind_i2c(RFID, 0x2a);
+    }
+
+    #[test]
+    #[should_panic(expected = "I2C address is unsupported by the device driver")]
+    fn eeprom_alternate_address_is_only_a_synthetic_route() {
+        bind_i2c(EEPROM, 0x51);
+    }
+
+    #[test]
+    #[should_panic(expected = "I2C address exceeds seven bits")]
+    fn shifted_address_is_rejected() {
+        bind_i2c(SHT3X, 0x88);
+    }
+}

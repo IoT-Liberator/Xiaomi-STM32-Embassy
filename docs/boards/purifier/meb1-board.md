@@ -1,6 +1,6 @@
 # Xiaomi Smart Air Purifier Elite pin map (meb1)
 
-[Elite product](../../products/purifier/meb1.md) · [Board declaration](../../../mcu/boards/purifier/meb1_board.rs) · [Physical routing](../../../mcu/boards/purifier/meb1_board/routing.rs) · [Processor profiles](../../processors/README.md)
+[Elite product](../../products/purifier/meb1.md) · [Board declaration](../../../mcu/boards/purifier/meb1_board.rs) · [Processor profiles](../../processors/README.md)
 
 [Documentation](../../README.md) · [Board comparison](../../apps/purifier/README.md) · [3H](ac-m6-b01.md) · [4](mb5-board.md) · [4 Pro](ac-m15-sc-b01.md) · [Smartmi](za1-board.md)
 

@@ -7,11 +7,11 @@ Fails: an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_
 
 --- a/mcu/apps/purifier/src/storage/eeprom.rs
 +++ b/mcu/apps/purifier/src/storage/eeprom.rs
-@@ -129,6 +129,7 @@
+@@ -134,6 +134,7 @@
      if result == NvState::Unreadable {
          defmt::warn!("nv: unreadable");
      }
 +    let _ = bus.write(0x50, &[0x1F, 0xE0, 0x00]).await;
      let verified = (result != NvState::Unreadable).then_some(&*image);
      BOOT.lock(|slot| slot.set((result, verified)));
-     BUS_READY.signal(());
+     super::BUS_READY.signal(());

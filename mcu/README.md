@@ -34,6 +34,9 @@ in [simulation](../sim/cortexsim/firmware/fan_humidifier/README.md) only.
 Inspect a product without a device or a cross build. For example, run
 `cargo xtask inspect --product mb3` and follow the [declaration](products/purifier/mb3/mod.rs)
 to the [board](boards/purifier/ac_m6_b01.rs) and [processor](processors/stm32f412/mod.rs).
+The [Elite board](boards/purifier/meb1_board.rs) illustrates another bus
+layout. Each board declaration groups the controller, pins and attached
+devices in the same place.
 The [product registry](products/purifier/registry.rs) and [module selection](products/purifier/selection.rs)
 determine the declarations available to each build. [build.rs](apps/purifier/build.rs)
 configures the application and [generates the linker layout](apps/purifier/build/linker.rs).

@@ -1,6 +1,6 @@
 # Xiaomi Smart Air Purifier 4 Pro pin map (vb4)
 
-[4 Pro product](../../products/purifier/vb4.md) · [Board declaration](../../../mcu/boards/purifier/ac_m15_sc_b01.rs) · [Physical routing](../../../mcu/boards/purifier/ac_m15_sc_b01/routing.rs) · [Processor profiles](../../processors/README.md)
+[4 Pro product](../../products/purifier/vb4.md) · [Board declaration](../../../mcu/boards/purifier/ac_m15_sc_b01.rs) · [Processor profiles](../../processors/README.md)
 
 [Documentation](../../README.md) · [Board comparison](../../apps/purifier/README.md) · [3H](ac-m6-b01.md) · [Elite](meb1-board.md) · [4](mb5-board.md) · [Smartmi](za1-board.md)
 

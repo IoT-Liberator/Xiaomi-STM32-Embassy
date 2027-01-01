@@ -1,11 +1,25 @@
 //! Filter records have a different lifetime from preferences. A missing or
 //! corrupt record must never invalidate a user's mode or be silently repaired.
-use super::{FilterRecord, crc};
+use super::{FilterRecord, MAX_RECORD_BYTES, crc};
 
-pub(super) fn record(format: FilterRecord, buffer: &mut [u8; 6]) -> (u16, &mut [u8]) {
+const MINUTES_OFFSET: u16 = 0xe0;
+const SECONDS_OFFSET: u16 = 0x0d;
+const SECONDS_BYTES: usize = size_of::<u32>();
+
+pub(super) const fn addressed_end(format: FilterRecord) -> usize {
     match format {
-        FilterRecord::MinutesWithCrc => (0xe0, buffer),
-        FilterRecord::Seconds => (0x0d, &mut buffer[..4]),
+        FilterRecord::MinutesWithCrc => MINUTES_OFFSET as usize + MAX_RECORD_BYTES,
+        FilterRecord::Seconds => SECONDS_OFFSET as usize + SECONDS_BYTES,
+    }
+}
+
+pub(super) fn record(
+    format: FilterRecord,
+    buffer: &mut [u8; MAX_RECORD_BYTES],
+) -> (u16, &mut [u8]) {
+    match format {
+        FilterRecord::MinutesWithCrc => (MINUTES_OFFSET, buffer),
+        FilterRecord::Seconds => (SECONDS_OFFSET, &mut buffer[..SECONDS_BYTES]),
     }
 }
 

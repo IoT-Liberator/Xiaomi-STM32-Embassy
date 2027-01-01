@@ -87,3 +87,46 @@ fn rejects_fixed_pin_routing_on_i2c1() {
         I2cPinMux::Fixed,
     );
 }
+
+#[test]
+#[should_panic(expected = "USART TX/RX pins do not match the selected controller and mux")]
+fn crossing_tx_and_rx_is_not_a_legal_route() {
+    uart_timing(
+        internal_clock(48_000_000),
+        UartPins {
+            instance: 1,
+            tx: Pin::Pb(7),
+            rx: Pin::Pb(6),
+            alternate_function: 0,
+            baud: 115_200,
+        },
+    );
+}
+
+#[test]
+#[should_panic(expected = "USART TX/RX pins do not match the selected controller and mux")]
+fn rejects_an_alternate_function_belonging_to_a_different_pad() {
+    uart_timing(
+        internal_clock(48_000_000),
+        UartPins {
+            instance: 1,
+            tx: Pin::Pb(6),
+            rx: Pin::Pb(7),
+            alternate_function: 1,
+            baud: 115_200,
+        },
+    );
+}
+
+#[test]
+#[should_panic(expected = "I2C pins do not match the selected controller and mux")]
+fn a_valid_pin_pair_cannot_move_to_an_unconnected_controller() {
+    use stm32f0_wiring::{I2cPinMux, I2cSetup};
+    I2cSetup::resolve(
+        internal_clock(48_000_000),
+        1,
+        Pin::Pb(10),
+        Pin::Pb(11),
+        I2cPinMux::Alternate(1),
+    );
+}

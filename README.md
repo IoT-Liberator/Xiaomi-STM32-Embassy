@@ -47,10 +47,11 @@ cargo xtask sim --board "$product"
 
 ## Read the code
 
-Browse [all product declarations](mcu/products/) or follow a [3H product](mcu/products/purifier/mb3/mod.rs) to its
-[RPM and airflow tables](mcu/products/purifier/mb3/motor.rs),
-[AC-M6-B01 wiring](mcu/boards/purifier/ac_m6_b01.rs) and
-[STM32F412 processor](mcu/processors/stm32f412/mod.rs). The
+Browse the [product declarations](mcu/products/). Follow the
+[3H product](mcu/products/purifier/mb3/mod.rs) to its [AC-M6-B01 wiring](mcu/boards/purifier/ac_m6_b01.rs)
+or the [Elite product](mcu/products/purifier/meb1/mod.rs) to its [board wiring](mcu/boards/purifier/meb1_board.rs).
+The [3C revisions](mcu/boards/purifier/three_c.rs) and [4 Lite](mcu/boards/purifier/rmb1_board.rs)
+also declare their hardware buses and GPIO panel connections together. The
 [board adapter](mcu/boards/purifier-boards/src/lib.rs) turns wiring,
 [device timing](mcu/crates/drivers/timing.rs) and [bus clocks](mcu/crates/bus-config/src/clock.rs)
 into working peripherals. The [OLED SPI setup](mcu/boards/purifier-boards/src/drivers/io.rs)

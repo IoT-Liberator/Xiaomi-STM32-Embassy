@@ -1,14 +1,7 @@
 //! Clock adapter for the selected board. Device requirements come from
 //! crates/drivers/timing.rs and the board lists the users of each bus.
 #[cfg(feature = "hal")]
-use super::CLOCKS;
-#[cfg(feature = "hal")]
 pub(crate) const BUSES: bus_config::Buses = crate::board::ACTIVE_TARGET.product().board.buses;
-
-#[cfg(feature = "hal")]
-pub(crate) const DISPLAY: bus_config::SpiPort = BUSES.spi.expect("SPI display has no bus");
-#[cfg(feature = "hal")]
-pub(crate) const SPI: bus_config::Spi = DISPLAY.resolve(CLOCKS);
 
 /// GD32 RCU_CFG0 PLLMF[4:0] spans bit 27 and bits 21:18.
 /// Code 14 and 15 both denote ×16. PPRE1=100 divides APB1 by two.

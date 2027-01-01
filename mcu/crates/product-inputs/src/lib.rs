@@ -75,12 +75,17 @@ pub enum Reader {
     Unknown,
 }
 
-/// Select the protocol after probing the candidate readers at address 0x28.
-/// Elite first uses reset low then high and reads 0x37. The CLRC path uses
-/// reset high then low, reading 0x7f. No writes are made by this selector.
+/// Interpret the register observations allowed by the attached reader's probe policy.
+/// The alternate probe uses register 0x37 after reset low then high. The CLRC663
+/// probe reads 0x7f after reset high then low. This selector performs no I/O.
 #[must_use]
-pub const fn reader(model: BufferedModel, reg37: Option<u8>, reg7f: Option<u8>) -> Reader {
-    if model.hardware().alternate_reader() && matches!(reg37, Some(0xa1)) {
+pub const fn reader(
+    probe: purifier_profiles::sensors::RfidProbe,
+    reg37: Option<u8>,
+    reg7f: Option<u8>,
+) -> Reader {
+    use purifier_profiles::sensors::RfidProbe;
+    if matches!(probe, RfidProbe::AlternateThenClrc663) && matches!(reg37, Some(0xa1)) {
         Reader::Alternate
     } else if matches!(reg7f, Some(0x18 | 0x1a)) {
         Reader::Clrc663

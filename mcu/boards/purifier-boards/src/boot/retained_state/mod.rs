@@ -1,9 +1,7 @@
 //! State that survives a warm reset. A halted fan stays latched across
 //! a restart. A contact stop takes precedence over an older EEPROM setting.
-//! The entry ABI fixes the record layout. The call entry owns a linker
-//! reservation above the stack. A reset entry must keep records outside
-//! loader SRAM. Boot::recovery decides what survives a cold flag in
-//! either layout, independently of the attempt count. The motor task
+//! The board selects retained SRAM or backup registers for runtime history.
+//! A called entry reserves its attempt word independently. The motor task
 //! in `mcu/apps/purifier/src/motor/interrupt.rs` restores the latch before it can drive.
 //! OLED local acknowledgements enter through `mcu/apps/purifier/src/ui/effects.rs`
 //! and reach the motor through `mcu/crates/purifier-runtime/src/motor.rs`.
@@ -13,17 +11,31 @@
 //! acknowledgement.
 #[cfg(loader_entry = "call")]
 pub(super) use super::call_record::{read_record, write_record};
-#[cfg(loader_entry = "call")]
+
+#[cfg(retention = "sram")]
 #[allow(unsafe_code)]
 mod ram;
-#[cfg(loader_entry = "call")]
+#[cfg(retention = "sram")]
 pub use ram::*;
 
-#[cfg(loader_entry = "reset")]
-#[allow(unsafe_code)]
+#[cfg(retention = "backup_registers")]
 mod backup_registers;
-#[cfg(loader_entry = "reset")]
+#[cfg(retention = "backup_registers")]
 pub use backup_registers::*;
+
+/// Initialize the selected runtime history after the called entry has already
+/// counted this attempt without a stack.
+#[cfg(loader_entry = "call")]
+pub fn prepare_called_start() -> bool {
+    #[cfg(retention = "sram")]
+    return ram::prepare_history();
+
+    #[cfg(retention = "backup_registers")]
+    {
+        backup_registers::begin_start();
+        true
+    }
+}
 
 /// Stop outputs without waiting for tasks or taking a critical section.
 #[cfg(feature = "hal")]

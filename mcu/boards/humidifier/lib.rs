@@ -36,9 +36,9 @@ pub struct Board {
     pub radio_uart: UartPins,
     /// USART2 with receive DMA. The connected accessory is unknown.
     pub auxiliary_uart: UartPins,
-    /// External storage at 0x50 and alternative climate transactions at 0x40 and 0x44.
+    /// Shared external storage and climate-probe bus.
     pub climate_and_eeprom: I2cBus,
-    /// Separate bus with traffic to 0x10. The part at that address is unidentified.
+    /// Separate bus to an unidentified target.
     pub auxiliary_i2c: I2cBus,
     /// EXTI GPIO initialized along the auxiliary I²C path.
     pub auxiliary_interrupt: Pin,
@@ -84,8 +84,13 @@ mod tests {
 
     #[test]
     fn climate_transactions_are_on_a_different_bus_from_address_10() {
-        assert_eq!(CA4_BOARD.climate_and_eeprom.addresses, [0x50, 0x40, 0x44]);
-        assert_eq!(CA4_BOARD.auxiliary_i2c.addresses, [0x10]);
+        use stm32f0_wiring::I2cRole::{Eeprom, HdcProbe, Sht3xProbe, Unidentified};
+
+        assert_eq!(
+            CA4_BOARD.climate_and_eeprom.targets,
+            [Eeprom.at(0x50), HdcProbe.at(0x40), Sht3xProbe.at(0x44)]
+        );
+        assert_eq!(CA4_BOARD.auxiliary_i2c.targets, [Unidentified.at(0x10)]);
         assert_eq!(
             (
                 CA4_BOARD.climate_and_eeprom.scl,

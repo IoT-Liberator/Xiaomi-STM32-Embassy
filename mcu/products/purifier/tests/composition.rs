@@ -212,7 +212,7 @@ fn the_polled_adapter_requires_an_exclusive_controller_for_each_i2c_owner() {
         };
         let mut pins = *routes;
         let mut sensor = pins.climate.unwrap();
-        sensor.instance = pins.eeprom.peripheral.unwrap().0;
+        sensor.instance = pins.eeprom.instance;
         pins.climate = Some(sensor);
         pins
     };
@@ -571,15 +571,18 @@ fn factory_radio_composes_with_a_buffered_product_and_full_records() {
         }
     }
 
-    let sparse = Product {
-        protocol: Protocol::Numeric(Session::Factory(&rmb1::protocol::PROFILE)),
-        storage: rmb1::PRODUCT.storage,
-        ..mb3::PRODUCT
-    };
-    assert_eq!(
-        sparse.check_bindings(),
-        Err("sparse records require the individually addressed EEPROM driver")
-    );
+    for protocol in [
+        mb3::PRODUCT.protocol,
+        Protocol::Numeric(Session::Factory(&rmb1::protocol::PROFILE)),
+    ] {
+        let sparse = Product {
+            protocol,
+            storage: rmb1::PRODUCT.storage,
+            ..mb3::PRODUCT
+        };
+        assert_eq!(sparse.check_bindings(), Ok(()));
+        assert!(std::ptr::eq(sparse.board, mb3::PRODUCT.board));
+    }
 }
 
 #[test]

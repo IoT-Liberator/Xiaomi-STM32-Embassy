@@ -1,4 +1,4 @@
-//! Single bus owner for all OLED settings. At boot, publish one immutable
+//! One owner for the EEPROM image and its writes. Publish an immutable
 //! snapshot after two matching reads. The control task in settings.rs can
 //! stage individual changes without keeping a second copy of this image.
 //! `writer` calls `Storage::flush_next` in `mcu/crates/purifier-storage/src/sync.rs`.
@@ -58,9 +58,6 @@ type BootRead = (NvState, Option<&'static [u8; LEN]>);
 static BOOT: CriticalSectionMutex<core::cell::Cell<BootRead>> =
     CriticalSectionMutex::new(core::cell::Cell::new((NvState::Pending, None)));
 
-/// Release the tag reader when the startup read has finished, including
-/// after a failed read. The reader does not own the settings bus lifecycle.
-pub(super) static BUS_READY: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// The first input poll may require restored auxiliary controls.
 pub(super) static LOADED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static SAVE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
@@ -139,7 +136,7 @@ async fn read(bus: &mut impl embedded_hal_async::i2c::I2c, image: &'static mut [
     }
     let verified = (result != NvState::Unreadable).then_some(&*image);
     BOOT.lock(|slot| slot.set((result, verified)));
-    BUS_READY.signal(());
+    super::BUS_READY.signal(());
     LOADED.signal(());
     crate::status::wake();
 }

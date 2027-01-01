@@ -1,6 +1,8 @@
 //! Select the product's image contract and the board's compatible PAC.
 #[path = "build/boot.rs"]
 mod boot;
+#[path = "build/retention.rs"]
+mod retention;
 use processors::PeripheralMap;
 use std::env;
 #[path = "../../products/purifier/selection.rs"]
@@ -19,7 +21,18 @@ fn main() {
         println!("cargo:rustc-cfg=fixed_buzzer_gate");
     }
     boot::select(target.and_then(purifier_profiles::Target::boot));
+    println!("cargo:rustc-check-cfg=cfg(retention, values(\"sram\", \"backup_registers\"))");
     if let Some(target) = target {
+        let retention = target.product().board.reservations.retention();
+        if env::var_os("CARGO_FEATURE_HAL").is_some()
+            && let Some(binding) = retention::binding(retention)
+        {
+            println!("cargo:rustc-cfg={binding}");
+        }
+        assert!(
+            target.boot().is_none() || retention::binding(retention).is_some(),
+            "a buffered boot contract requires a retained state backend"
+        );
         let key = target
             .product()
             .board

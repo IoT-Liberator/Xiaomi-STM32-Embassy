@@ -6,8 +6,8 @@
 
 Begin with a [product](../products/README.md). For example, the
 [Mi Air Purifier 3H](../../mcu/products/purifier/mb3/mod.rs) selects
-[AC-M6-B01](../../mcu/boards/purifier/ac_m6_b01.rs). Its [pin map](../../mcu/boards/purifier/ac_m6_b01/pins.rs)
-locates the physical connections. Its [processor](../../mcu/processors/stm32f412/mod.rs)
+[AC-M6-B01](../../mcu/boards/purifier/ac_m6_b01.rs). The
+board declaration lists the physical buses and their attachments. Its [processor](../../mcu/processors/stm32f412/mod.rs)
 defines the clock limits and memory banks.
 
 | Question | Follow |
@@ -67,7 +67,7 @@ sensor sleep cannot extend the Auto index or its display lifetime.
 | [Supervisor deadline](../../mcu/boards/purifier-boards/src/drivers/deadline.rs) | [One-pulse timer](../../mcu/boards/purifier-boards/src/drivers/supervisor_timer.rs), [rearming policy](../../mcu/crates/purifier-core/src/deadline.rs) and hardware shutdown |
 | [Motor fault recovery](../../mcu/apps/purifier/src/motor/interrupt.rs) | [3H retained RAM](../../mcu/boards/purifier-boards/src/boot/retained_state/ram.rs) and [backup registers](../../mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs) preserve the latch. On each OLED a [release](../../mcu/crates/ui/src/keys/panel/release.rs) arms the next [press](../../mcu/crates/ui/src/keys/panel.rs). The [effect handler](../../mcu/apps/purifier/src/ui/effects.rs) requests a restart. The motor supervisor checks the local restart policy and interlocks. |
 | [EEPROM preferences](../../mcu/apps/purifier/src/storage/mod.rs) | [Settings](../../mcu/apps/purifier/src/storage/settings.rs) merges the boot record with input through [Controller::restore_untouched](../../mcu/crates/purifier-core/src/controller.rs). The [EEPROM worker](../../mcu/apps/purifier/src/storage/eeprom.rs) uses [verified writes](../../mcu/crates/purifier-storage/src/sync.rs). |
-| [3C and 4 Lite settings](../../mcu/crates/purifier-storage/src/segmented.rs) | The [record adapter](../../mcu/apps/purifier/src/runtime/segments/settings.rs) consults the same [Controller::untouched](../../mcu/crates/purifier-core/src/controller.rs) rule. The [filter record](../../mcu/crates/purifier-storage/src/segmented/filter.rs) has its own readback. [Reporting](../../mcu/apps/purifier/src/filter/numeric_usage.rs) converts [accumulated wear](../../mcu/crates/purifier-core/src/filter.rs) to the units used by each radio. |
+| [Sparse settings](../../mcu/crates/purifier-storage/src/sparse.rs) | The [polled adapter](../../mcu/apps/purifier/src/runtime/segments/settings.rs) and [shared-bus adapter](../../mcu/apps/purifier/src/storage/sparse.rs) consult the same [Controller::untouched](../../mcu/crates/purifier-core/src/controller.rs) rule. The [filter record](../../mcu/crates/purifier-storage/src/sparse/filter.rs) has its own readback. [Reporting](../../mcu/apps/purifier/src/filter/numeric_usage.rs) converts [accumulated wear](../../mcu/crates/purifier-core/src/filter.rs) to the units used by each radio. |
 
 ### Filter usage
 

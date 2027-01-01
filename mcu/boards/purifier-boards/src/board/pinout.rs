@@ -105,15 +105,150 @@ macro_rules! reserved_pads {
 }
 pub(crate) use reserved_pads;
 
+// The catalogue instantiates Board from these items. This view only owns
+// the typed peripherals declared by the same schematic.
+macro_rules! board_catalogue {
+    ($($item:item)*) => {};
+}
+pub(crate) use board_catalogue;
+
+// Claim SPI and DMA only if a display is electrically attached. The two
+// setup phases preserve reset and reader ordering on current assemblies.
+macro_rules! display_binding {
+    () => {
+        type DisplayPins = ();
+        pub(crate) struct PreparedDisplay;
+
+        pub(crate) fn prepare_display((): DisplayPins) -> PreparedDisplay {
+            PreparedDisplay
+        }
+        pub(crate) fn enable_display(_: PreparedDisplay) -> Option<crate::drivers::Oled> {
+            None
+        }
+    };
+    ($spi:ident, $sck:ident, $mosi:ident, $cs:ident, $dc:ident, $reset:ident, $dma:ident, $irq:ident) => {
+        embassy_stm32::bind_interrupts!(struct DisplayIrq {
+            $irq => embassy_stm32::dma::InterruptHandler<peripherals::$dma>;
+        });
+
+        const DISPLAY: bus_config::SpiPort = crate::clocks::timing::BUSES.spi
+            .expect("OLED bus and pin declaration");
+        const DISPLAY_TIMING: bus_config::Spi = DISPLAY.resolve(crate::clocks::CLOCKS);
+        fn display_config() -> embassy_stm32::spi::Config {
+            use embassy_stm32::{gpio::Speed, rcc, spi, time::Hertz};
+            let mut config = spi::Config::default();
+            config.gpio_speed = const {
+                match DISPLAY.pads.slew {
+                    bus_config::SpiSlew::Medium => Speed::Medium,
+                    #[cfg(stm32f4)]
+                    bus_config::SpiSlew::High => Speed::High,
+                    #[cfg(not(stm32f4))]
+                    bus_config::SpiSlew::High => panic!("SPI GPIO has no high slew on this peripheral map"),
+                    bus_config::SpiSlew::VeryHigh => Speed::VeryHigh,
+                }
+            };
+            // Ask HAL for the selected divider in its clock domain.
+            let kernel = rcc::frequency::<peripherals::$spi>();
+            config.frequency = Hertz(kernel.0 / DISPLAY_TIMING.divider);
+            config.mode = match DISPLAY.device.mode {
+                bus_config::SpiMode::Mode0 => spi::MODE_0,
+                bus_config::SpiMode::Mode3 => spi::MODE_3,
+            };
+            config
+        }
+        const _: () = assert!(
+            super::pinout::display_bus_matches(stringify!($spi), DISPLAY.instance),
+            "OLED bus declaration disagrees with the SPI peripheral in the board wiring",
+        );
+
+        type DisplayPins = (
+            Peri<'static, peripherals::$spi>,
+            Peri<'static, peripherals::$sck>,
+            Peri<'static, peripherals::$mosi>,
+            Peri<'static, peripherals::$cs>,
+            Peri<'static, peripherals::$dc>,
+            Peri<'static, peripherals::$reset>,
+            Peri<'static, peripherals::$dma>,
+        );
+
+        pub(crate) struct DisplayPrepared {
+            spi: Peri<'static, peripherals::$spi>,
+            sck: Peri<'static, peripherals::$sck>,
+            mosi: Peri<'static, peripherals::$mosi>,
+            cs: Peri<'static, peripherals::$cs>,
+            dc: Peri<'static, peripherals::$dc>,
+            reset: embassy_stm32::gpio::Output<'static>,
+            dma: Peri<'static, peripherals::$dma>,
+        }
+        type PreparedDisplay = Option<DisplayPrepared>;
+
+        pub(crate) fn prepare_display(pins: DisplayPins) -> PreparedDisplay {
+            use embassy_stm32::gpio::{Level, Output, Speed};
+            let (spi, sck, mosi, cs, dc, reset, dma) = pins;
+            matches!(
+                crate::board::ACTIVE_TARGET.product().ui,
+                purifier_profiles::catalogue::Ui::Oled(_),
+            )
+            .then(|| DisplayPrepared {
+                spi,
+                sck,
+                mosi,
+                cs,
+                dc,
+                reset: Output::new(reset, Level::Low, Speed::Low),
+                dma,
+            })
+        }
+
+        pub(crate) fn enable_display(pins: PreparedDisplay) -> Option<crate::drivers::Oled> {
+            use embassy_stm32::gpio::{Level, Output, Speed};
+            let pins = pins?;
+            Some(crate::drivers::Oled {
+                reset: pins.reset,
+                cs: Output::new(pins.cs, Level::High, Speed::Low),
+                dc: Output::new(pins.dc, Level::Low, Speed::Low),
+                spi: embassy_stm32::spi::Spi::new_txonly(
+                    pins.spi,
+                    pins.sck,
+                    pins.mosi,
+                    pins.dma,
+                    DisplayIrq,
+                    display_config(),
+                ),
+                registers: pac::$spi,
+                setup_cycles: DISPLAY_TIMING.setup_cycles,
+                hold_cycles: DISPLAY_TIMING.hold_cycles,
+            })
+        }
+    };
+}
+pub(crate) use display_binding;
+
 macro_rules! pinout {
     (
      fan: $timer:ident, $pwm:ident, $channel:tt, $trigger:ident,
-     miio: $uart:ident, particles: $pm:ident, $(gestures: $gestures:ident,)?
-     display: $spi:ident, $dma:ident, $dma_irq:ident,
+     $(
+         spi {
+             $spi:ident (sck: $sck:ident, mosi: $mosi:ident) pads $pads:path;
+             display $panel:ident { cs: $cs:ident, dc: $dc:ident, reset: $display_reset:ident }
+             dma $dma:ident, irq $dma_irq:ident
+         }
+     )?
+     serial {
+         $uart:ident (tx: $radio_tx:ident, rx: $radio_rx:ident) radio,
+         $pm:ident (tx: $pm_tx:ident, rx: $pm_rx:ident) particle_sensor {
+             control: $sensor:ident initial $sensor_start:ident,
+             $(auxiliary: $sensor_aux:ident initial $aux_start:ident,)?
+         },
+         $($gestures:ident (tx: $gestures_tx:ident, rx: $gestures_rx:ident) $gesture_device:ident,)?
+     }
      i2c {
-         $($bus:ident: $controller:ident
-             ($scl:ident: $scl_pin:ident, $sda:ident: $sda_pin:ident)
-             $mode:ident [$($device:ident at $address:literal),+ $(,)?]),+ $(,)?
+         $($controller:ident (scl: $scl:ident, sda: $sda:ident) $mode:ident slew $slew:ident internal_pullups $pullups:literal [
+             $($device:ident at $address:literal $({
+                 $(reset: $rfid_reset:ident initial $rfid_start:ident probe $rfid_probe:ident)?
+                 $(interrupt: $touch_key:ident)?
+             })?),+ $(,)?
+         ]),+ $(,)?
      }
      hal {
          buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal,
@@ -141,24 +276,12 @@ macro_rules! pinout {
             $($gestures => embassy_stm32::usart::BufferedInterruptHandler<peripherals::$gestures>;)?
         });
 
-        embassy_stm32::bind_interrupts!(pub(crate) struct DisplayIrq {
-            $dma_irq => embassy_stm32::dma::InterruptHandler<peripherals::$dma>;
-        });
-
-        const _: () = assert!(
-            super::pinout::display_bus_matches(
-                stringify!($spi),
-                crate::clocks::timing::DISPLAY.instance,
-            ),
-            "OLED bus declaration disagrees with the SPI peripheral in the board wiring",
-        );
+        super::pinout::display_binding!($($spi, $sck, $mosi, $cs, $dc, $display_reset, $dma, $dma_irq)?);
 
         pub(crate) use interrupt::$deadline as DEADLINE_IRQ;
         pub(crate) use interrupt::$executor as EXECUTOR_IRQ;
         pub(crate) use interrupt::$tick as MOTOR_TICK_IRQ;
         pub(crate) use pac::$deadline as DEADLINE_TIMER;
-        pub(crate) use pac::$spi as DISPLAY_SPI;
-        pub(crate) use peripherals::$spi as DisplaySpi;
         pub(crate) use peripherals::$deadline as DeadlineTimer;
         #[cfg(update_receiver = "application")]
         pub(crate) use pac::{$timebase as TIMEBASE, $uart as RADIO_UART};
@@ -221,6 +344,37 @@ macro_rules! pinout {
         };
 
         pub(crate) fn fan_clocked() -> bool { super::pinout::enabled!($timer) }
+        pub(crate) const SENSOR_START: embassy_stm32::gpio::Level =
+            embassy_stm32::gpio::Level::$sensor_start;
+        $(pub(crate) const SENSOR_AUX_START: embassy_stm32::gpio::Level =
+            embassy_stm32::gpio::Level::$aux_start;)?
+        type I2cPins = ($(
+            (
+                Peri<'static, peripherals::$controller>,
+                Peri<'static, peripherals::$scl>,
+                Peri<'static, peripherals::$sda>,
+            ),
+        )+);
+
+        #[allow(non_snake_case)]
+        pub(crate) fn configure_i2c(
+            pins: I2cPins,
+        ) -> [Option<(u8, crate::drivers::i2c::Configured)>; 2] {
+            use crate::drivers::i2c;
+            let ($(($controller, mut $scl, mut $sda),)+) = pins;
+            let mut configured = [None, None];
+            let mut slots = configured.iter_mut();
+            $(
+                #[cfg(not(stm32f4))]
+                const { assert!(!$pullups, "This GPIO cannot enable I2C internal pull-ups") };
+                *slots.next().expect("board I2C capacity") = Some(i2c::configure!(
+                    ($controller, pac::$controller), $scl, $sda,
+                    embassy_stm32::gpio::Speed::$slew, $pullups,
+                ));
+            )+
+            configured
+        }
+
         pub(crate) struct Pins {
             pub(crate) fan_pwm: Peri<'static, FanPin>,
             pub(crate) tach_irq: Peri<'static, peripherals::$tach>,
@@ -231,19 +385,31 @@ macro_rules! pinout {
             pub(crate) deadline: Peri<'static, DeadlineTimer>,
             pub(crate) pm: Peri<'static, peripherals::$pm>,
             $(pub(crate) gestures: Peri<'static, peripherals::$gestures>,)?
-            pub(crate) oled_spi: Peri<'static, DisplaySpi>,
-            pub(crate) oled_dma: Peri<'static, peripherals::$dma>,
+            pub(crate) display: DisplayPins,
             pub(crate) miio: Peri<'static, peripherals::$uart>,
             #[cfg(fixed_buzzer_gate)]
             pub(crate) buzzer_timer: Peri<'static, peripherals::$tone_timer>,
             #[cfg(fixed_buzzer_gate)]
             pub(crate) buzzer: Peri<'static, peripherals::$tone_pin>,
             pub(crate) reserved: Reserved,
+            pub(crate) i2c: I2cPins,
+            pub(crate) miio_tx: Peri<'static, peripherals::$radio_tx>,
+            pub(crate) miio_rx: Peri<'static, peripherals::$radio_rx>,
+            pub(crate) pm_tx: Peri<'static, peripherals::$pm_tx>,
+            pub(crate) pm_rx: Peri<'static, peripherals::$pm_rx>,
+            pub(crate) sensor: Peri<'static, peripherals::$sensor>,
+            $(pub(crate) sensor_aux: Peri<'static, peripherals::$sensor_aux>,)?
             $(
-                pub(crate) $bus: (Peri<'static, peripherals::$controller>, pac::i2c::I2c),
-                pub(crate) $scl: Peri<'static, peripherals::$scl_pin>,
-                pub(crate) $sda: Peri<'static, peripherals::$sda_pin>,
-            )+
+                pub(crate) gestures_tx: Peri<'static, peripherals::$gestures_tx>,
+                pub(crate) gestures_rx: Peri<'static, peripherals::$gestures_rx>,
+            )?
+            pub(crate) reader_reset: Option<(
+                Peri<'static, embassy_stm32::gpio::AnyPin>,
+                embassy_stm32::gpio::Level,
+            )>,
+            $($($(
+                $(pub(crate) key: Peri<'static, peripherals::$touch_key>,)?
+            )?)+)+
             $(pub(crate) $name: Peri<'static, peripherals::$pin>,)+
         }
 
@@ -266,14 +432,24 @@ macro_rules! pinout {
                 deadline: $p.$deadline,
                 pm: $p.$pm,
                 $(gestures: $p.$gestures,)?
-                oled_spi: $p.$spi,
-                oled_dma: $p.$dma,
+                display: ($($p.$spi, $p.$sck, $p.$mosi, $p.$cs, $p.$dc, $p.$display_reset, $p.$dma,)?),
                 miio: $p.$uart,
-                $(
-                    $bus: ($p.$controller, pac::$controller),
-                    $scl: $p.$scl_pin,
-                    $sda: $p.$sda_pin,
-                )+
+                i2c: ($(($p.$controller, $p.$scl, $p.$sda),)+),
+                miio_tx: $p.$radio_tx,
+                miio_rx: $p.$radio_rx,
+                pm_tx: $p.$pm_tx,
+                pm_rx: $p.$pm_rx,
+                sensor: $p.$sensor,
+                $(sensor_aux: $p.$sensor_aux,)?
+                $(gestures_tx: $p.$gestures_tx, gestures_rx: $p.$gestures_rx,)?
+                reader_reset: [
+                    $($($($(
+                        ($p.$rfid_reset.into(), embassy_stm32::gpio::Level::$rfid_start),
+                    )?)?)+)+
+                ].into_iter().next(),
+                $($($(
+                    $(key: $p.$touch_key,)?
+                )?)+)+
                 $($name: $p.$pin,)+
             }
         }

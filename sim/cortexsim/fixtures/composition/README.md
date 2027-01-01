@@ -8,10 +8,11 @@ normal `pack`, `inspect` and `verify` commands on each variant, then executes
 the packed bytes in CortexSim at the revision in the existing lockfile.
 
 The trial copy adds one `Synth => synth` registry row and one product
-directory. All four variants use AC-M6-B01 wiring, whole-Hz motor drive,
-full EEPROM records, the original keys and buzzer. Their UART identity is
-`example.airpurifier.synth`. Only the presentation declaration or radio
-profile changes. Signed release product kinds and eligibility stay unchanged.
+directory. Each variant starts from AC-M6-B01 with the same motor drive,
+keys, buzzer and UART identity `example.airpurifier.synth`. The first
+four use the full EEPROM layout and unchanged wiring. The remaining
+variants remove specific components from the scratch board declaration.
+Signed release product kinds and eligibility stay unchanged.
 
 | Variant | Presentation | Radio binding | Main observations |
 |---|---|---|---|
@@ -19,6 +20,9 @@ profile changes. Signed release product kinds and eligibility stay unchanged.
 | `headless` | None | Buffered DirectRpm | Same control, persistence and Identify with an idle OLED bus |
 | `factory-direct` | OLED | Timed Factory DirectRpm | Startup and polling, countdown, numeric RPM on the wire, whole-Hz fan, EEPROM power, OLED enable, local touch and unavailable wear |
 | `factory-indexed` | OLED | Timed Factory Indexed | Startup polls, region echo, countdown, accepted reset of a readable tag and refusal with the door open |
+| `sparse-crc` | OLED | Timed Factory DirectRpm | No reader, CRC-protected minutes, mute and Favorite RPM, verified after cold start |
+| `sparse-bytes` | OLED | Timed Factory Indexed | No reader, seconds, Favorite level and temperature unit, verified after cold start |
+| `without-panel-and-reader` | None | Buffered DirectRpm | No SPI panel or RFID client, full records, touch, Identify and running-motor door interlock |
 
 The [fixture](../../examples/composition.rs) selects the AC-M6-B01 simulator
 fixture independently of the synthetic declaration. It checks bounds, the
@@ -28,6 +32,9 @@ literal MIIO UART expectations. It keeps the independent timing, wear and
 I/O expectations in the fixture. The example stays outside the normal
 scenario inventory.
 
-Indexed describes the radio property layout. It uses the same full-record
-EEPROM as the other variants. These are simulator observations. They provide
-no physical qualification or Factory upgrade/handoff validation.
+Indexed describes the radio property layout. The [sparse cases](../../examples/composition/sparse.rs)
+verify each byte of a cold-start image, including the unmapped bytes.
+The wear record belongs to the unit and has no tag identity. On a board
+with a reader it cannot seed or reset a tag. Both cases verify the door
+interlock during active drive. These observations cover simulation only.
+Physical qualification and Factory upgrade handoff require separate tests.

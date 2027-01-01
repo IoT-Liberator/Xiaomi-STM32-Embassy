@@ -1,6 +1,6 @@
-//! Settings observed on the two 3C revisions and the 4 Lite. The board,
-//! never an EEPROM signature, selects the format. Only the mapped fields
-//! are read. The image is neither initialized nor repaired here.
+//! Sparse preference and wear records observed on both 3C revisions and
+//! the 4 Lite. The product selects the format. Only mapped fields are
+//! read and verified. This codec never initializes or repairs a device.
 //!
 //! Power is deliberately absent. Start off without
 //! altering the original bytes. When reverting to stock, mb4 can start
@@ -120,6 +120,26 @@ const BYTE_CELLS: &[Field] = &[
     Field::new(0x18, Preference::TemperatureUnit, 1, 1, 2),
 ];
 
+/// Largest transfer payload, including any checksum.
+pub const MAX_RECORD_BYTES: usize = 6;
+
+/// End of the addressed record range, exclusive. It describes the codec's
+/// address window, independently of the size of the physical EEPROM.
+pub const fn addressed_end(layout: SparseLayout) -> usize {
+    let mut end = filter::addressed_end(layout.filter);
+    let fields = Records::new(layout).fields;
+    let mut index = 0;
+    while index < fields.len() {
+        let field = fields[index];
+        let field_end = field.address as usize + field.width as usize;
+        if field_end > end {
+            end = field_end;
+        }
+        index += 1;
+    }
+    end
+}
+
 #[derive(Clone, Copy)]
 enum Phase {
     ReadFilter,
@@ -141,7 +161,7 @@ enum Phase {
 pub struct Records {
     fields: &'static [Field],
     confirmed: [u16; BYTE_CELLS.len()],
-    bytes: [u8; 6],
+    bytes: [u8; MAX_RECORD_BYTES],
     filter: FilterRecord,
     filter_seconds: Option<u32>,
     preferences: bool,
@@ -152,14 +172,14 @@ pub struct Records {
 
 impl Records {
     /// The board selects settings and counter formats independently.
-    pub fn new(layout: SparseLayout) -> Self {
+    pub const fn new(layout: SparseLayout) -> Self {
         Self {
             fields: match layout.preferences {
                 PreferenceMap::CrcRecords => CRC_RECORDS,
                 PreferenceMap::ByteCells => BYTE_CELLS,
             },
             confirmed: [0; BYTE_CELLS.len()],
-            bytes: [0; 6],
+            bytes: [0; MAX_RECORD_BYTES],
             filter: layout.filter,
             filter_seconds: None,
             preferences: true,

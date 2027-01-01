@@ -2,8 +2,8 @@ Board: mb4 mb4a rmb1
 Suite: segmented
 Fails: storage::filter_restore::{board}: incorrect filter units
 
---- a/mcu/crates/purifier-storage/src/segmented.rs
-+++ b/mcu/crates/purifier-storage/src/segmented.rs
+--- a/mcu/crates/purifier-storage/src/sparse.rs
++++ b/mcu/crates/purifier-storage/src/sparse.rs
 @@ -210,3 +210,3 @@
              } else if let Some(value) = seconds {
 -                port.restore_filter(value);

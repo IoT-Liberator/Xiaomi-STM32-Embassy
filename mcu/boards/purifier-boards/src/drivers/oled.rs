@@ -1,7 +1,5 @@
 //! Display transport on the SPI peripheral and DMA channel assigned by the board.
-//! For the bus rate follow clocks/timing.rs (divider) to drivers/io.rs
-//! (spi_config applies it to the selected SPI kernel clock).
-use crate::{board::wiring::DISPLAY_SPI, clocks::timing::SPI};
+//! The board binding derives the divider and select timing from the attached display.
 use display_core::Interface;
 use embassy_stm32::{
     self as hal,
@@ -24,12 +22,15 @@ pub struct Oled {
     pub(crate) spi: spi::Spi<'static, hal::mode::Async, spi::mode::Master>,
     pub(crate) cs: Output<'static>,
     pub(crate) dc: Output<'static>,
+    pub(crate) registers: hal::pac::spi::Spi,
+    pub(crate) setup_cycles: u32,
+    pub(crate) hold_cycles: u32,
 }
 
-struct Selected<'a>(&'a mut Output<'static>);
+struct Selected<'a>(&'a mut Output<'static>, u32);
 impl Drop for Selected<'_> {
     fn drop(&mut self) {
-        cortex_m::asm::delay(SPI.hold_cycles);
+        cortex_m::asm::delay(self.1);
         self.0.set_high();
     }
 }
@@ -38,9 +39,9 @@ impl Oled {
     async fn transfer(&mut self, level: Level, bytes: &[u8]) -> Result<(), TransferError> {
         self.dc.set_level(level);
         self.cs.set_low();
-        cortex_m::asm::delay(SPI.setup_cycles);
+        cortex_m::asm::delay(self.setup_cycles);
         // Release CS even if the caller cancels an outstanding DMA transfer.
-        let _selected = Selected(&mut self.cs);
+        let _selected = Selected(&mut self.cs, self.hold_cycles);
         // Bound a stalled DMA transfer independently of the selected SPI divider.
         // Leave room for the rest of the executor to run after the DMA interrupt.
         let result = embassy_time::with_timeout(
@@ -52,8 +53,8 @@ impl Oled {
             Ok(result) => result.map_err(TransferError::Spi),
             Err(_) => {
                 // Cancellation stops DMA. SPI still has the DMA request enabled.
-                DISPLAY_SPI.cr2().modify(|w| w.set_txdmaen(false));
-                DISPLAY_SPI.cr1().modify(|w| w.set_spe(false));
+                self.registers.cr2().modify(|w| w.set_txdmaen(false));
+                self.registers.cr1().modify(|w| w.set_spe(false));
                 Err(TransferError::Timeout)
             }
         }

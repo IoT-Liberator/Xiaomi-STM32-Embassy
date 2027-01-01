@@ -1,8 +1,9 @@
 //! Single-owner EEPROM access on the board's dedicated I²C peripheral.
-//! `Records::step` in `mcu/crates/purifier-storage/src/segmented.rs` owns the
+//! `Records::step` in `mcu/crates/purifier-storage/src/sparse.rs` owns the
 //! startup reads, the sparse layout and write confirmation. Its `can_restore`
 //! callback checks live setting ownership and `restore` updates the report baseline.
-//! The OLED adapter applies the same precedence in `../../storage/settings.rs`.
+//! For a shared bus, `../../storage/sparse.rs` drives the same codec.
+//! The chunked reader in `../../storage/settings.rs` checks the same field ownership.
 //! One visit handles at most one data byte. Programming never spins or
 //! sleeps in the control loop. A bus fault leaves the settings volatile.
 use super::BOARD;
@@ -10,8 +11,8 @@ use super::registers::{init_i2c, read, write};
 use core::task::Poll;
 use miot_session::Reports;
 use purifier::{Appliance, Numeric};
-use purifier_storage::segmented::{Port, Preference, Records};
-use stm32f0_wiring::{I2cPinMux, I2cSetup};
+use purifier_storage::sparse::{Port, Preference, Records};
+use stm32f0_wiring::I2cSetup;
 
 pub struct Memory {
     records: Records,
@@ -123,19 +124,7 @@ enum Phase {
     Stop,
 }
 
-const SETUP: I2cSetup = {
-    let route = BOARD.pins.eeprom;
-    let Some((instance, af)) = route.peripheral else {
-        panic!("segment settings require hardware I2C");
-    };
-    I2cSetup::resolve(
-        BOARD.clocks,
-        instance,
-        route.scl,
-        route.sda,
-        I2cPinMux::Alternate(af),
-    )
-};
+const SETUP: I2cSetup = BOARD.pins.eeprom.setup(BOARD.clocks);
 
 struct Bus {
     phase: Phase,
@@ -153,7 +142,7 @@ impl Bus {
 
     fn transfer(&mut self, now: u32, offset: u16, data: &[u8], out: &mut [u8]) -> Poll<bool> {
         let base = SETUP.base;
-        const ADDRESS: u32 = (BOARD.pins.eeprom.addresses[0] as u32) << 1;
+        const ADDRESS: u32 = (BOARD.pins.eeprom.device.address as u32) << 1;
         let send_len = 2 + data.len();
         let elapsed = now.wrapping_sub(self.started);
         if matches!(self.phase, Phase::Idle | Phase::Programming) {

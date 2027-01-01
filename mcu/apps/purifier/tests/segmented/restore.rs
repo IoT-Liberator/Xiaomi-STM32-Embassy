@@ -4,7 +4,7 @@ use super::*;
 use core::task::Poll;
 use miot_session::Value;
 use purifier_core::xmodem::crc;
-use purifier_storage::segmented::{Port, Preference, Records};
+use purifier_storage::sparse::{Port, Preference, Records};
 
 struct Boot {
     image: [u8; 260],

@@ -10,6 +10,8 @@ use std::fs;
 
 #[path = "composition/factory.rs"]
 mod factory;
+#[path = "composition/sparse.rs"]
+mod sparse;
 
 const SLOT: u32 = 0x0800_C000;
 const EARLY_VTOR: u32 = 0x0800_C200;
@@ -151,11 +153,13 @@ fn check_running_window(board: &mut ProductBoard) {
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let [display, image, elf] = args.as_slice() else {
-        panic!("usage: composition oled|headless|factory-direct|factory-indexed IMAGE ELF");
+        panic!("usage: composition oled|headless|factory-direct|factory-indexed|without-panel-and-reader IMAGE ELF");
     };
     let has_oled = match display.as_str() {
         "oled" => true,
-        "headless" => false,
+        "headless" | "without-panel-and-reader" => false,
+        "sparse-crc" => return sparse::check(image, elf, factory::Layout::Direct),
+        "sparse-bytes" => return sparse::check(image, elf, factory::Layout::Indexed),
         "factory-direct" => return factory::check(image, elf, factory::Layout::Direct),
         "factory-indexed" => return factory::check(image, elf, factory::Layout::Indexed),
         _ => panic!("unknown display selection"),
@@ -260,6 +264,24 @@ fn main() {
     run(&mut board, 250);
     assert_eq!(ask(&mut board, "get_properties 2 1"), "result 2 1 0 false");
     assert_eq!(board.fan.borrow().clock_hz(), 0);
+
+    if display == "without-panel-and-reader" {
+        use firmware_scenarios::assembly::Display;
+        assert!(matches!(board.display, Display::None));
+        assert!(board.rfid.is_none());
+        assert_eq!(ask(&mut board, "set_properties 2 1 true"), "result 2 1 0");
+        run(&mut board, 3_000);
+        assert!(board.fan.borrow().clock_hz() > 0);
+        board.set_guard(true);
+        run(&mut board, 25);
+        assert_eq!(
+            board.fan.borrow().clock_hz(),
+            0,
+            "door interlock without a reader"
+        );
+        println!("PASS: {display}: neither peripheral claimed; EEPROM, radio, touch and door interlock remained active");
+        return;
+    }
 
     let oled = board.oled().borrow();
     if has_oled {

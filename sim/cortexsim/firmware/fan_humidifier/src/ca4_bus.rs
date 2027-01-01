@@ -4,7 +4,7 @@
 
 use crate::registers::{GPIO_B, MAILBOX, RCC, read, update, write};
 use humidifier::products::ca4::PRODUCT as CA4;
-use stm32f0_wiring::Pin;
+use stm32f0_wiring::{I2cRole, Pin};
 
 const REQUEST: u32 = MAILBOX + 0x70;
 const IDR: u32 = GPIO_B + 0x10;
@@ -29,6 +29,7 @@ pub fn requested() -> bool {
 }
 
 pub fn frame() -> Option<[u8; drv_sht3x::FRAME_LEN]> {
+    let address = BUS.addresses_for(I2cRole::Sht3xProbe).next()? << 1;
     update(RCC + 0x14, 0, 1 << 18); // GPIOB
     update(GPIO_B + 4, 0, SCL | SDA);
     write(BSRR, SCL | SDA); // release both before selecting output mode
@@ -38,7 +39,6 @@ pub fn frame() -> Option<[u8; drv_sht3x::FRAME_LEN]> {
     }
 
     // Only the SHT3x single-shot command. Never probe the shared EEPROM.
-    let address = drv_sht3x::ADDRESS << 1;
     start();
     let accepted = send(address) && send(0x2c) && send(0x06);
     stop();

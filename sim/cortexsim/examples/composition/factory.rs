@@ -15,10 +15,10 @@ pub(super) fn prepare_host(board: &mut ProductBoard, layout: Layout) {
     board.host.mac = Some("020000000001".into());
     board.host.country = Some("EU".into());
     board.host.network = "cloud".into();
-    if layout == Layout::Indexed {
+    if let (Layout::Indexed, Some(reader)) = (layout, &board.rfid) {
         let mut tag = filter_tag([4, 17, 18, 19, 20, 21, 22], Password::Any);
         tag.set_word(8, 2 * 86400);
-        board.rfid.as_ref().unwrap().borrow_mut().tag = Some(tag);
+        reader.borrow_mut().tag = Some(tag);
     }
 }
 
@@ -63,6 +63,7 @@ pub(super) fn check(image: &str, elf: &str, layout: Layout) {
     ee[0x20..0x30].copy_from_slice(b"smartmi_air_ma4\0");
     ee[POWER..POWER + 4].copy_from_slice(&0u32.to_le_bytes());
     let mut board = boot(image, elf, ee, Some(layout));
+    assert!(board.rfid.is_some());
     if layout == Layout::Indexed {
         check_indexed(&mut board);
         return;

@@ -266,7 +266,7 @@ remain untouched.
 ## 3C and 4 Lite
 
 The [3C](../../../mcu/products/purifier/three_c.rs) and [4 Lite](../../../mcu/products/purifier/rmb1/mod.rs) declarations select the
-[record map](../../../mcu/crates/purifier-storage/src/segmented.rs). The controller
+[record map](../../../mcu/crates/purifier-storage/src/sparse.rs). The controller
 starts off, even if an original power record requests a start. It never
 rewrites that record, so a return to the original firmware can restore
 its own power request. See the [startup rules](../../drivers/storage/eeprom.md#3c-and-4-lite).
@@ -286,7 +286,7 @@ little-endian CRC-16/XMODEM of the payload, including the filter counter.
 The candidate leaves the factory initialization pattern untouched.
 4 Lite has no trailing checksum on these records. In simulation the
 original firmware reset its counter with one four-byte write from
-`0x0D` through `0x10`. The [candidate](../../../mcu/crates/purifier-storage/src/segmented/filter.rs)
+`0x0D` through `0x10`. The [candidate](../../../mcu/crates/purifier-storage/src/sparse/filter.rs)
 uses the same range. The physical page boundary still needs confirmation.
 
 In simulation the original 4 Lite wrote the lock byte but restarted

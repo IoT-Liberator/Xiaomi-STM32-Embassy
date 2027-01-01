@@ -5,13 +5,11 @@
 use super::{
     Level::High,
     idle::{self, af, latch},
-    pinout::pinout,
+    pinout::{board_catalogue, pinout},
 };
 use embassy_stm32::gpio::Pull;
 
 pub(crate) const RAIL_START: super::Level = High;
-pub(crate) const SENSOR_START: super::Level = super::Level::Low;
-pub(crate) const RFID_RESET_START: super::Level = super::Level::Low;
 pub(crate) const CONTACT_PULL: Pull = Pull::Up;
 pub(crate) const KEY_PULL: Pull = Pull::Up;
 
@@ -21,7 +19,6 @@ pub use crate::resources::keys::Scanned as KeyInputs;
 pub(crate) const HOST_BUFFER: usize = 512;
 pub(crate) const FAN_START_HZ: u32 = 225;
 pub(crate) const FAN_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::Low;
-pub(crate) const I2C_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::Low;
 pub(crate) type Reserved = [embassy_stm32::gpio::Flex<'static>; 10];
 
-include!("routing.rs");
+include!("../ac_m15_sc_b01.rs");

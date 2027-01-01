@@ -5,24 +5,29 @@ use crate::drivers::contacts::TouchInput;
 use crate::{
     board::{
         ACTIVE_CONTACTS,
-        wiring::{self, DisplayIrq, UartIrqs},
+        wiring::{self, UartIrqs},
     },
     clocks,
     drivers::{
-        Oled, buzzer,
+        buzzer,
         contacts::{self, Line},
-        fan, i2c,
-        io::{Serial, serial_config, spi_config},
+        fan,
+        io::{Serial, serial_config},
         lights,
     },
     resources::*,
 };
 #[cfg(feature = "wiring-ac-m6-b01")]
 use core::mem::ManuallyDrop;
+#[cfg(any(
+    feature = "wiring-ac-m6-b01",
+    feature = "wiring-ac-m15-sc-b01",
+    feature = "wiring-meb1"
+))]
+use embassy_stm32::gpio::Level;
 use embassy_stm32::{
     exti::TriggerEdge,
-    gpio::{Level, Output, Speed},
-    spi::Spi,
+    gpio::{Output, Speed},
 };
 
 const fn opening_edge(level: purifier_profiles::boards::OpenLevel) -> TriggerEdge {
@@ -36,7 +41,7 @@ const fn opening_edge(level: purifier_profiles::boards::OpenLevel) -> TriggerEdg
 // Retain this boundary for the register probe in sim/cortexsim/examples/check_elf.rs.
 #[inline(never)]
 pub fn init() -> Ports {
-    let mut p = wiring::pins(clocks::take());
+    let p = wiring::pins(clocks::take());
     #[cfg(any(
         feature = "wiring-mb5",
         feature = "wiring-ac-m15-sc-b01",
@@ -95,47 +100,35 @@ pub fn init() -> Ports {
     #[cfg(any(feature = "wiring-mb5", feature = "wiring-ac-m15-sc-b01"))]
     let key3 = embassy_stm32::gpio::Input::new(p.key3, wiring::KEY_PULL);
 
-    let storage = i2c::configure!(p.storage, p.storage_scl, p.storage_sda);
-    #[cfg(any(feature = "wiring-meb1", feature = "wiring-za1"))]
-    let climate = i2c::configure!(p.climate, p.climate_scl, p.climate_sda);
-    #[cfg(feature = "wiring-ac-m6-b01")]
-    let touch = i2c::configure!(p.touch, p.touch_scl, p.touch_sda);
+    let [first_i2c, second_i2c] = wiring::configure_i2c(p.i2c);
 
     #[cfg(feature = "wiring-ac-m6-b01")]
     let (sensor, idle_high, rfid_rst) = {
         // The SET line is driven only after the touch and storage buses are configured.
         // PC10 and PB9 have no task owner. Dropping their pins would float the lines.
         let sensor = Output::new(p.sensor, wiring::SENSOR_START, Speed::Low);
-        let aux = ManuallyDrop::new(Output::new(p.sensor_aux, Level::High, Speed::Low));
-        let reset = Output::new(p.rfid_rst, wiring::RFID_RESET_START, Speed::Low);
+        let aux = ManuallyDrop::new(Output::new(
+            p.sensor_aux,
+            wiring::SENSOR_AUX_START,
+            Speed::Low,
+        ));
+        let reset = p
+            .reader_reset
+            .map(|(pin, level)| Output::new(pin, level, Speed::Low));
         let idle = ManuallyDrop::new(Output::new(p.idle_high, Level::High, Speed::Low));
         (sensor, [aux, idle], reset)
     };
-    let oled_reset = matches!(
-        crate::board::ACTIVE_TARGET.product().ui,
-        purifier_profiles::catalogue::Ui::Oled(_)
-    )
-    .then(|| Output::new(p.oled_rst, Level::Low, Speed::Low));
+    let prepared_display = wiring::prepare_display(p.display);
     #[cfg(any(
         feature = "wiring-mb5",
         feature = "wiring-ac-m15-sc-b01",
         feature = "wiring-meb1",
         feature = "wiring-za1"
     ))]
-    let rfid_rst = Output::new(p.rfid_rst, wiring::RFID_RESET_START, Speed::Low);
-    let oled = oled_reset.map(|reset| Oled {
-        reset,
-        cs: Output::new(p.oled_cs, Level::High, Speed::Low),
-        dc: Output::new(p.oled_dc, Level::Low, Speed::Low),
-        spi: Spi::new_txonly(
-            p.oled_spi,
-            p.oled_sck,
-            p.oled_mosi,
-            p.oled_dma,
-            DisplayIrq,
-            spi_config(),
-        ),
-    });
+    let rfid_rst = p
+        .reader_reset
+        .map(|(pin, level)| Output::new(pin, level, Speed::Low));
+    let oled = wiring::enable_display(prepared_display);
 
     const HOST: usize = wiring::HOST_BUFFER;
     const PM_TX: usize = 64;
@@ -175,8 +168,8 @@ pub fn init() -> Ports {
     #[cfg(not(stm32f4))]
     crate::drivers::io::retime();
     #[cfg(any(feature = "wiring-meb1", not(stm32f4)))]
-    crate::drivers::io::finish_pins();
-    let primary_i2c = Some((storage.0, storage.1.activate()));
+    crate::drivers::io::finish_pins(oled.is_some());
+    let first_i2c = first_i2c.map(|(instance, bus)| (instance, bus.activate()));
     let motor = Some(Motor {
         fan,
         previous_pulses: 0,
@@ -199,18 +192,10 @@ pub fn init() -> Ports {
     #[cfg(not(fixed_buzzer_gate))]
     buzzer::init();
     let (pm_tx, pm_rx) = pm.split();
-    #[cfg(any(feature = "wiring-meb1", feature = "wiring-za1"))]
-    let secondary_i2c = Some((climate.0, climate.1.activate()));
-    #[cfg(not(any(
-        feature = "wiring-meb1",
-        feature = "wiring-za1",
-        feature = "wiring-ac-m6-b01"
-    )))]
-    let secondary_i2c = None;
     Ports {
         motor,
         oled,
-        rfid_rst: Some(rfid_rst),
+        rfid_rst,
         miio: Some(miio),
         pm_rx: Some(pm_rx),
         pm_tx: Some(pm_tx),
@@ -222,11 +207,10 @@ pub fn init() -> Ports {
             #[cfg(fixed_buzzer_gate)]
             gate: buzzer::Buzzer::new(p.buzzer_timer, p.buzzer),
         },
-        i2c: [primary_i2c, {
-            #[cfg(feature = "wiring-ac-m6-b01")]
-            let secondary_i2c = Some((touch.0, touch.1.activate()));
-            secondary_i2c
-        }],
+        i2c: [
+            first_i2c,
+            second_i2c.map(|(instance, bus)| (instance, bus.activate())),
+        ],
         _reserved: p.reserved,
         #[cfg(feature = "wiring-ac-m6-b01")]
         keys: Some(KeyInputs {

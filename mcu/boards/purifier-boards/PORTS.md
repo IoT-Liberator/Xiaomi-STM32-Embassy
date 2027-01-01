@@ -3,8 +3,8 @@
 [Documentation](../../../docs/README.md) · [Board comparison](../../../docs/apps/purifier/README.md) · [Build targets](../../../docs/development/build-targets.md)
 
 All eight profiles share [the purifier application](../../apps/purifier/src/lib.rs).
-The [3C](../purifier/mb4_board/pins.rs), [second 3C revision](../purifier/mb4a_board/pins.rs) and
-[4 Lite](../purifier/rmb1_board/pins.rs) use a [polling loop](../../apps/purifier/src/runtime/segments/mod.rs).
+The [3C revisions](../purifier/three_c.rs) and
+[4 Lite](../purifier/rmb1_board.rs) use a [polling loop](../../apps/purifier/src/runtime/segments/mod.rs).
 See [route assertions](tests/routes.rs) and the [segment profile comparison](../../../docs/apps/purifier/README.md#segment-display-controllers)
 for their separate pin, timing and simulation checks.
 
@@ -28,8 +28,9 @@ The [drivers](src/drivers/) receive the selected board's pin map.
 The [boot modules](src/boot/mod.rs) handle reset state and updates. The
 [call entry](src/boot/call_record.rs) counts attempts in reserved RAM before
 [slot handoff](src/boot/handoff.rs). Its [motor history](src/boot/retained_state/ram.rs)
-uses the next three words. The reset entry uses
-[backup registers](src/boot/retained_state/backup_registers.rs).
+uses the next three words on that board. Each board independently declares
+SRAM or [backup registers](src/boot/retained_state/backup_registers.rs)
+as the storage for runtime history.
 
 ## Reproduce the register checks
 

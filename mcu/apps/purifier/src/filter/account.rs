@@ -237,6 +237,9 @@ impl Appliance {
     /// Apply a local filter reset, even on an erased but recognised EEPROM.
     /// No later tag may inherit permission to lower its counter.
     pub fn reset_filter(&mut self) {
+        if self.standalone_filter_reset() {
+            return;
+        }
         let filter = &mut self.io.filter;
         if let Some(record) = &mut filter.mirror {
             if record.interrupted {

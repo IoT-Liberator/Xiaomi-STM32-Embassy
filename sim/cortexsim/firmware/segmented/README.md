@@ -167,7 +167,7 @@ exercises the MCU protocol only. It cannot verify Matter subscriptions.
 ## Settings
 
 The [EEPROM owner](../../../../mcu/apps/purifier/src/runtime/segments/settings.rs)
-advances one bus transaction in small steps. [Records](../../../../mcu/crates/purifier-storage/src/segmented.rs)
+advances one bus transaction in small steps. [Records](../../../../mcu/crates/purifier-storage/src/sparse.rs)
 restore mode, buzzer, brightness and Favorite. The 4 Lite layout adds
 temperature units and child lock. Power always starts off. A live command
 supersedes only its own preference. The other preferences are restored
@@ -177,7 +177,7 @@ Readback confirms every write, including the independent filter checkpoint.
 A failed transfer stops further writes. An invalid counter cannot replace
 a valid preference. An erased 3C counter stays volatile.
 
-The [host tests](../../../../mcu/crates/purifier-storage/src/segmented/tests.rs)
+The [host tests](../../../../mcu/crates/purifier-storage/src/sparse/tests.rs)
 and [firmware scenarios](../../tests/segmented/storage.rs) cover startup
 races, invalid records, delayed programming, protection of adjacent bytes
 and failed readback. The [EEPROM layout](../../../../docs/apps/purifier/eeprom-layout.md)

@@ -1,4 +1,6 @@
 //! Exercise the same build selectors that compile the application and board.
+#[path = "../build/retention.rs"]
+mod retention;
 #[path = "../build/boot.rs"]
 pub mod startup;
 
@@ -6,6 +8,7 @@ use purifier_profiles::{
     BufferedModel, Hardware, Model, Product, Target,
     boot::{Boot, ColdHistory},
     catalogue::Protocol,
+    memory::Retention,
 };
 
 #[test]
@@ -65,6 +68,10 @@ fn the_same_assembly_can_select_another_products_image_contract() {
 
     assert!(std::ptr::eq(candidate.board, source.board));
     assert_eq!(selected.history, original.history);
+    assert_eq!(
+        retention::binding(candidate.board.reservations.retention()),
+        Some(r#"retention="sram""#)
+    );
     assert_eq!(selected.power_mask, original.power_mask);
     assert_eq!(
         startup::bindings(selected).collect::<Vec<_>>(),
@@ -77,4 +84,50 @@ fn the_same_assembly_can_select_another_products_image_contract() {
         selected.transfer,
         purifier_profiles::boot::Transfer::LengthPrefixed
     );
+}
+
+#[test]
+fn changing_the_persistence_backend_keeps_the_loader_and_reset_contract() {
+    for model in BufferedModel::all() {
+        let source = model.product();
+        let original = Boot::for_product(source).unwrap();
+        for (history, expected) in [
+            (Retention::StartupSram, Some(r#"retention="sram""#)),
+            (
+                Retention::BackupRegisters,
+                Some(r#"retention="backup_registers""#),
+            ),
+        ] {
+            let board = Box::leak(Box::new(purifier_profiles::boards::Board {
+                reservations: source.board.reservations.with_retention(history),
+                ..*source.board
+            }));
+            let candidate = Product { board, ..*source };
+            assert_eq!(retention::binding(board.reservations.retention()), expected);
+            let configured = Boot::for_product(&candidate).unwrap();
+            assert_eq!(
+                configured.history,
+                if history == Retention::BackupRegisters {
+                    source.board.reset.history
+                } else {
+                    ColdHistory::Lost
+                }
+            );
+            assert_eq!(
+                Boot {
+                    history: original.history,
+                    ..configured
+                },
+                original
+            );
+            for flags in 0..64 {
+                assert_eq!(
+                    configured.reset_cause(flags << 25),
+                    original.reset_cause(flags << 25)
+                );
+            }
+            assert!(std::ptr::eq(candidate.loader, source.loader));
+        }
+    }
+    assert_eq!(retention::binding(Retention::None), None);
 }

@@ -112,41 +112,59 @@ fn remapped_vectors_radio_and_latch_leave_a_contiguous_stack() {
 }
 
 #[test]
-fn called_startup_reserves_sram_independently_of_board_history() {
+fn reserved_history_and_called_startup_are_independent() {
     use purifier_profiles::{
-        boot::{APPLICATION_RECEIVER, Boot, XIAOMI_NATIVE_SLOT},
-        memory::MemoryLayout,
+        boot::{APPLICATION_RECEIVER, XIAOMI_NATIVE_SLOT},
+        memory::{MemoryLayout, Retention},
     };
 
-    for id in ["mb3", "meb1"] {
-        let target: Target = id.parse().unwrap();
-        let product = target.product();
-        let board = product.board;
-        let call = purifier_profiles::catalogue::Product {
-            loader: &XIAOMI_NATIVE_SLOT,
-            ..*product
+    let target: Target = "mb3".parse().unwrap();
+    let board = target.product().board;
+    let reservations = board.reservations;
+    for loader in [&XIAOMI_NATIVE_SLOT, &APPLICATION_RECEIVER] {
+        let resolve = |retention| {
+            MemoryLayout::resolve(
+                board.processor,
+                loader,
+                reservations.with_retention(retention),
+            )
         };
-        let reset = purifier_profiles::catalogue::Product {
-            loader: &APPLICATION_RECEIVER,
-            ..*product
-        };
-        let called = MemoryLayout::resolve(board.processor, call.loader, board.reservations);
-        let reset_entry = MemoryLayout::resolve(board.processor, reset.loader, board.reservations);
-        assert_eq!(called.ram, reset_entry.ram);
-        assert_eq!(called.early.len, 512);
-        assert_eq!(called.retained.start, 0x2003_fff0);
-        assert_eq!(called.retained.len, 16);
-        assert_eq!(called.stack_bank.end(), 0x2003_fff0);
-        assert_eq!(reset_entry.early.len, 0);
-        assert_eq!(reset_entry.retained.len, 0);
-        assert_eq!(reset_entry.stack_bank.end(), 0x2004_0000);
-        for flags in [1 << 27, (1 << 25) | (1 << 27)] {
-            let call_state = Boot::for_product(&call).unwrap().recovery(flags);
-            let reset_state = Boot::for_product(&reset).unwrap().recovery(flags);
-            assert_eq!(call_state, reset_state);
-            assert_eq!(call_state.keep_history, id == "meb1");
+        let sram = resolve(Retention::StartupSram);
+        let backup = resolve(Retention::BackupRegisters);
+        assert_eq!(sram.application, backup.application);
+        assert_eq!(sram.program, backup.program);
+        assert_eq!(sram.runtime, backup.runtime);
+        assert_eq!(sram.early, backup.early);
+        assert_eq!(sram.ram, backup.ram);
+        assert_eq!(sram.retained.start, 0x2003_fff0);
+        assert_eq!(sram.retained.len, 16);
+        assert_eq!(sram.stack_bank.end(), 0x2003_fff0);
+        if loader == &XIAOMI_NATIVE_SLOT {
+            assert_eq!(backup, sram);
+            assert_eq!(sram.early.len, 512);
+        } else {
+            assert_eq!(backup.retained.len, 0);
+            assert_eq!(backup.stack_bank.end(), 0x2004_0000);
+            assert_eq!(sram.early.len, 0);
         }
     }
+}
+
+#[test]
+#[should_panic(expected = "this processor has no supported backup-register history adapter")]
+fn unsupported_backup_bank_is_rejected() {
+    use purifier_profiles::memory::{MemoryLayout, Retention};
+
+    let target: Target = "mb4".parse().unwrap();
+    MemoryLayout::resolve(
+        target.processor(),
+        target.loader(),
+        target
+            .product()
+            .board
+            .reservations
+            .with_retention(Retention::BackupRegisters),
+    );
 }
 
 #[test]

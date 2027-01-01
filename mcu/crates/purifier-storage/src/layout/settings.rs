@@ -50,7 +50,7 @@ pub enum Auxiliary {
 }
 
 impl Layout {
-    // All OLED layouts store three levels. Conversion is symmetric and the
+    // All image layouts store three levels. Conversion is symmetric and the
     // EEPROM polarity belongs to the field, independently of UART numbering.
     const BRIGHTNESS_MAX: u8 = purifier_core::BRIGHTNESS_MAX;
 

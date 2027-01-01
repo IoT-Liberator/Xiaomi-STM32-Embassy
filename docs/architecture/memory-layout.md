@@ -18,8 +18,10 @@ startup SRAM. Radio DMA requests an aligned ring, with startup SRAM as
 the default. A separate DMA-accessible bank can be selected in the layout
 resolver, leaving the startup bank unchanged. The production purifier linker
 currently requires every radio reservation in startup SRAM. The loader's
-called-entry ABI reserves its records above the stack with an aligned
-initial stack pointer.
+called-entry ABI reserves 16 bytes above the stack with an aligned
+initial stack pointer. The board independently selects SRAM or backup
+registers for the buffered application’s motor and fault history. SRAM
+history shares the reserved area when the called ABI exists.
 
 The [address range operations](../../mcu/processors/memory.rs) reserve from
 either end of the selected bank and reject allocations that exceed its span.

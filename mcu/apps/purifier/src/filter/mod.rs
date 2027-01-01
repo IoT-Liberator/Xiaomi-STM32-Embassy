@@ -11,13 +11,12 @@
 //! the reconciled record through `storage/eeprom/filter_queue.rs` to the
 //! ordered writer in `crates/purifier-storage/src/sync/filter_binding.rs`.
 //!
-//! Without a reader, `motor/polled.rs` charges the same wear into
-//! `NumericUsage` in `numeric_usage.rs`. That account converts radio
-//! values and supplies checkpoints to `runtime/segments/settings.rs`.
-//! In crates/purifier-storage/src, segmented/filter.rs selects and encodes
-//! the record. Records::filter_step in purifier-storage/src/segmented.rs verifies readback.
+//! Without a reader, sparse records hold unbound wear. The polling
+//! drive and the buffered standalone account both charge [NumericUsage].
+//! The sparse storage codec owns EEPROM units, readback and checkpoints.
 mod account;
 mod numeric_usage;
+mod standalone;
 mod tag;
 
 #[cfg(test)]
@@ -27,6 +26,7 @@ use crate::Appliance;
 pub(crate) use account::TagAccount;
 pub(crate) use numeric_usage::NumericUsage;
 use purifier_core::profile::{AirSample, Rpm};
+pub(crate) use standalone::Standalone;
 
 /// Running seconds between checkpoints of the tag and machine statistics.
 pub(crate) const CHECKPOINT_SECONDS: u32 = 300;
@@ -42,6 +42,12 @@ impl Appliance {
         local_air: AirSample,
         requested: Option<Rpm>,
     ) {
+        if let Some(standalone) = &mut self.io.standalone_filter {
+            standalone.step(now_ms, speed.is_some(), local_air);
+            self.io.link.model_state.filter_days = Some(standalone.days_left());
+            return;
+        }
+
         // The reader can report a replacement between a UART command
         // and this control pass. Only the addressed tag may be reset.
         if let Some(hours) = self.io.link.model_state.filter_set.take()

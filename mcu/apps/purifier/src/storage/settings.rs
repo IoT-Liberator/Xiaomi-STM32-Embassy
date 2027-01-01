@@ -1,4 +1,4 @@
-//! OLED startup settings merge and write requests.
+//! Image-backed settings restore and write requests.
 //! `Settings::restore_ready` merges the verified boot image through
 //! `Controller::restore_untouched` in `mcu/crates/purifier-core/src/controller.rs`.
 //! The polled adapter in `../runtime/segments/settings.rs` checks the same

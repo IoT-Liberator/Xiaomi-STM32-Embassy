@@ -11,6 +11,7 @@ use appliance::Evidence;
 pub use za3_za4::{ZA3_BOARD, ZA4_BOARD};
 pub use za5::ZA5_BOARD;
 
+pub use stm32f0_wiring::I2cRole;
 use stm32f0_wiring::{Clocks, I2cBus, Pin, UartPins, internal_clock};
 
 /// An observed timer channel and its GPIO alternate function.
@@ -43,8 +44,6 @@ pub struct Board {
     pub main_i2c: I2cBus,
     /// Known display bus, where identified.
     pub display_i2c: Evidence<I2cBus>,
-    /// Addresses with SHT3x-compatible transactions on the main bus.
-    pub sht3x_addresses: Evidence<&'static [u8]>,
     /// Observed ADC1 pin and channel. The external circuit is unconfirmed.
     pub adc_input: (Pin, u8),
     /// Pins driven by the oscillation sequence in stock firmware.
@@ -54,14 +53,6 @@ pub struct Board {
     /// Observed input capture. The electrical source and scale are unknown.
     pub timer_capture: TimerChannel,
 }
-
-const RADIO_UART: UartPins = UartPins {
-    instance: 1,
-    tx: Pin::Pb(6),
-    rx: Pin::Pb(7),
-    alternate_function: 0,
-    baud: 115_200,
-};
 
 const OSCILLATION_PINS: [Pin; 4] = [Pin::Pa(9), Pin::Pa(10), Pin::Pa(11), Pin::Pa(12)];
 
@@ -87,8 +78,9 @@ const TIM15_CH2: TimerChannel = TimerChannel {
 
 /// Components that differ between the observed fan layouts.
 struct Components {
-    primary_addresses: &'static [u8],
-    sht3x_addresses: Evidence<&'static [u8]>,
+    radio_uart: UartPins,
+    radio_uart_dma: bool,
+    main_i2c: I2cBus,
     display_i2c: Evidence<I2cBus>,
     timer_outputs: &'static [TimerChannel],
 }
@@ -99,15 +91,9 @@ const fn wiring(id: &'static str, parts: &Components) -> Board {
         id,
         processor: "STM32F0-compatible Cortex-M0 (inferred)",
         clocks: internal_clock(48_000_000),
-        radio_uart: RADIO_UART,
-        radio_uart_dma: true,
-        main_i2c: I2cBus {
-            scl: Pin::Pb(10),
-            sda: Pin::Pb(11),
-            peripheral: Some((2, 1)),
-            addresses: parts.primary_addresses,
-        },
-        sht3x_addresses: parts.sht3x_addresses,
+        radio_uart: parts.radio_uart.checked(),
+        radio_uart_dma: parts.radio_uart_dma,
+        main_i2c: parts.main_i2c.checked(),
         display_i2c: parts.display_i2c,
         adc_input: (Pin::Pa(5), 5),
         oscillation_pins: OSCILLATION_PINS,
@@ -124,9 +110,12 @@ mod tests {
     fn matching_observations_do_not_identify_a_shared_pcb() {
         assert_ne!(ZA3_BOARD.id, ZA4_BOARD.id);
         for board in [ZA3_BOARD, ZA4_BOARD] {
-            assert_eq!(board.main_i2c.addresses, [0x50]);
+            assert_eq!(board.main_i2c.targets, [I2cRole::Eeprom.at(0x50)]);
             assert_eq!(board.display_i2c, Evidence::Unknown);
-            assert_eq!(board.sht3x_addresses, Evidence::Unknown);
+            assert_eq!(
+                board.main_i2c.addresses_for(I2cRole::Sht3xProbe).next(),
+                None
+            );
             assert_eq!(board.timer_outputs.len(), 4);
         }
     }
@@ -148,17 +137,17 @@ mod tests {
 
     #[test]
     fn za5_has_its_own_display_and_timer_pinmux_observations() {
-        assert_eq!(ZA5_BOARD.sht3x_addresses.value().unwrap(), [0x44, 0x45]);
-        assert_eq!(ZA5_BOARD.main_i2c.addresses, [0x44, 0x45, 0x50]);
-        assert_eq!(
-            ZA5_BOARD.display_i2c.value(),
-            Some(I2cBus {
-                scl: Pin::Pa(0),
-                sda: Pin::Pa(1),
-                peripheral: None,
-                addresses: &[0x23],
-            }),
+        assert!(
+            ZA5_BOARD
+                .main_i2c
+                .addresses_for(I2cRole::Sht3xProbe)
+                .eq([0x44, 0x45])
         );
+        assert!(ZA5_BOARD.main_i2c.addresses_for(I2cRole::Eeprom).eq([0x50]));
+        let display = ZA5_BOARD.display_i2c.value().unwrap();
+        assert_eq!((display.scl, display.sda), (Pin::Pa(0), Pin::Pa(1)));
+        assert_eq!(display.peripheral, None);
+        assert!(display.addresses_for(I2cRole::Display).eq([0x23]));
         assert_eq!(ZA5_BOARD.timer_outputs.len(), 2);
     }
 }

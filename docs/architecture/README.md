@@ -14,7 +14,10 @@ flowchart TD
     Product --> Loader["Loader contract"]
     Product --> Radio["Radio protocol"]
     Board --> CPU["Processor"]
-    Board --> Parts["Wiring and parts"]
+    Board --> Parts["Physical buses, pins and devices"]
+    Drivers["Component limits"] --> Clocks
+    Radio --> Clocks
+    Parts --> Sim
     App --> Rules["Control and safety"]
     App --> IO["Scheduling and presentation"]
     CPU --> Clocks["Clocks and buses"]

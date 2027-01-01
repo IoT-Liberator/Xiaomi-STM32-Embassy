@@ -1,6 +1,6 @@
 # Smartmi Air Purifier pin map (za1)
 
-[Smartmi product](../../products/purifier/za1.md) · [Board declaration](../../../mcu/boards/purifier/za1_board.rs) · [Physical routing](../../../mcu/boards/purifier/za1_board/routing.rs) · [Processor profiles](../../processors/README.md)
+[Smartmi product](../../products/purifier/za1.md) · [Board declaration](../../../mcu/boards/purifier/za1_board.rs) · [Processor profiles](../../processors/README.md)
 
 [Documentation](../../README.md) · [Board comparison](../../apps/purifier/README.md) · [3H](ac-m6-b01.md) · [Elite](meb1-board.md) · [4](mb5-board.md) · [4 Pro](ac-m15-sc-b01.md)
 
@@ -94,7 +94,7 @@ for the 1 MHz Embassy tick. The Standard-mode resolver derives FREQ / CCR / TRIS
   set remain unconfirmed. Both buses run at 100 kHz. Addresses are seven-bit.
 - The [SSD1320-compatible panel](../../drivers/displays/oled.md) uses SPI2 mode 3 at
   7.5 MHz in this build. Byte columns 16–79 and rows 0–95 cover the 128 × 96 frame.
-  The [physical routing](../../../mcu/boards/purifier/za1_board/routing.rs) selects DMA1
+  The [physical routing](../../../mcu/boards/purifier/za1_board.rs) selects DMA1
   channel 5 for display TX. USART1 gesture RX uses interrupts so the
   DMA channel is free. TIM3 drives the four lights at 1 kHz. The loads on
   PC2 and PC12 lack physical confirmation.

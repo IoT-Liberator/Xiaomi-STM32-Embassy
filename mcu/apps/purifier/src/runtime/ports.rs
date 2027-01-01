@@ -6,7 +6,7 @@ use crate::{health, sensors::climate, storage};
 use embassy_executor::Spawner;
 use purifier_profiles::{
     catalogue::{Controls, Inputs},
-    devices::{CKS05T, EEPROM, RFID, TOUCH},
+    devices::{CKS05T, EEPROM, TOUCH},
 };
 
 pub(crate) async fn start(spawner: Spawner) {
@@ -21,7 +21,6 @@ pub(crate) async fn start(spawner: Spawner) {
     let uart = ports.take_host();
     let rx = ports.take_particle_rx();
     let tx = ports.take_particle_tx();
-    let reset = ports.take_reader_reset();
     let [first, second] = ports.take_i2c();
     let buses = [
         first.map(|(instance, bus)| (instance, shared_bus::share!(bus))),
@@ -35,7 +34,6 @@ pub(crate) async fn start(spawner: Spawner) {
             .map(|route| shared_bus::controller(&buses, route.instance))
     };
     let storage_bus = device_bus(EEPROM).expect("declared EEPROM bus");
-    let reader_bus = device_bus(RFID).expect("declared RFID bus");
     let touch_bus = match product.inputs {
         Inputs::Panel(Controls::TouchAndRear) => device_bus(TOUCH),
         Inputs::Panel(Controls::FourKeys) => device_bus(CKS05T),
@@ -69,7 +67,11 @@ pub(crate) async fn start(spawner: Spawner) {
     let mut store = storage::Settings::start(spawner, storage_bus, &mut app).await;
     let mut panel = crate::ui::panel::Panel::start(spawner, &mut ports, touch_bus);
     spawner.spawn(health::healthy_task().expect("health"));
-    spawner.spawn(storage::tag_task::reader(reader_bus, reset).expect("tag reader"));
+    if let Some(reader) = const { crate::MODEL.product().board.rfid_reader() } {
+        let bus = shared_bus::controller(&buses, reader.route.instance);
+        let reset = ports.take_reader_reset().expect("routed RFID reset");
+        spawner.spawn(storage::tag_task::reader(bus, reader, reset).expect("tag reader"));
+    }
     spawner.spawn(
         climate::climate_task(
             climate_bus,

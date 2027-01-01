@@ -122,7 +122,7 @@ binds the selected layout to the physical bus. The EEPROM and radio adapters app
 [decoded preferences](../../../mcu/apps/purifier/src/numeric/preferences.rs).
 Changing the radio map leaves storage addresses, units and checksums intact.
 
-The [record manager](../../../mcu/crates/purifier-storage/src/segmented.rs) reads
+The [record manager](../../../mcu/crates/purifier-storage/src/sparse.rs) reads
 the filter record twice, then the preferences in two passes. Matching
 filter readings establish a separate [wear account](../../apps/purifier/filter-life.md#3c-and-4-lite).
 Invalid or conflicting filter records disable counter writes. They do
@@ -157,7 +157,7 @@ restart. Page size and write timing on the physical chips remain unverified.
 
 ## Simulation coverage
 
-- [Segment host tests](../../../mcu/crates/purifier-storage/src/segmented/tests.rs)
+- [Segment host tests](../../../mcu/crates/purifier-storage/src/sparse/tests.rs)
   and [packed scenarios](../../../sim/cortexsim/tests/segmented/storage.rs) cover
   startup races with power alone or power followed by a mode change,
   read disagreement, delayed programming, read-back failure

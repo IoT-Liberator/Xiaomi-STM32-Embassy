@@ -4,7 +4,7 @@ Fails: failed_starts_are_counted_with_a_clock_chosen_for_the_rtc: the start is n
 
 --- a/mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs
 +++ b/mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs
-@@ -159,3 +159,2 @@
+@@ -172,3 +172,2 @@
  pub(in crate::boot) fn begin_start() -> u32 {
 -    own_backup();
-     let mut word = read_record();
+     let mut word = super::read_record();

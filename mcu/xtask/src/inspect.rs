@@ -4,7 +4,13 @@ use crate::{purifier, selection::Product};
 use anyhow::{Result, ensure};
 use appliance::{Evidence, Execution, Identity};
 use object::{Object, ObjectSymbol, SymbolKind};
-use purifier_profiles::Target;
+use purifier_profiles::{
+    Target,
+    boards::{
+        Routing,
+        segment_pins::{Pin, UartPins},
+    },
+};
 use std::{fs, path::Path};
 
 fn identity(i: Identity, family: &str, execution: Execution) {
@@ -16,6 +22,52 @@ fn identity(i: Identity, family: &str, execution: Execution) {
     }
     println!("  Application   {family}");
     println!("  Execution     {execution:?}");
+}
+
+fn pin_name(pin: Pin) -> String {
+    use Pin::{Pa, Pb, Pc, Pf};
+    let (port, index) = match pin {
+        Pa(n) => ('A', n),
+        Pb(n) => ('B', n),
+        Pc(n) => ('C', n),
+        Pf(n) => ('F', n),
+    };
+    format!("P{port}{index}")
+}
+
+fn print_usart_wiring(pins: UartPins) {
+    println!(
+        "                USART{} TX {} RX {}, 8N1, AF{}",
+        pins.instance,
+        pin_name(pins.tx),
+        pin_name(pins.rx),
+        pins.alternate_function
+    );
+}
+
+// Probe boards expose observed addresses. An address alone does not identify a device.
+macro_rules! observed_i2c {
+    ($role:literal, $bus:expr) => {{
+        let bus = $bus;
+        let controller = match bus.peripheral {
+            Some((instance, af)) => format!("I2C{instance} AF{af}"),
+            None => "software I2C".to_string(),
+        };
+        println!(
+            "  I2C wiring    {} ({}) SCL {} SDA {}, electrical limits unconfirmed",
+            $role,
+            controller,
+            pin_name(bus.scl),
+            pin_name(bus.sda)
+        );
+        for target in bus.targets {
+            println!(
+                "                0x{:02x} {} (observed address, 7-bit)",
+                target.address(),
+                target.role.description()
+            );
+        }
+    }};
 }
 
 pub fn run(id: &str, elf: Option<&Path>, stack: Option<u32>) -> Result<()> {
@@ -32,6 +84,7 @@ pub fn run(id: &str, elf: Option<&Path>, stack: Option<u32>) -> Result<()> {
                 "  Radio         {} {:?} USART{} {} baud",
                 p.protocol.model, p.protocol.dialect, b.radio_uart.instance, b.radio_uart.baud
             );
+            print_usart_wiring(b.radio_uart);
             println!("  Revisions     {:?}", p.protocol.revisions);
             println!("  Loader        unverified, probe only");
         }};
@@ -48,8 +101,36 @@ pub fn run(id: &str, elf: Option<&Path>, stack: Option<u32>) -> Result<()> {
                 println!("  Linked usage  supply --elf <path> for measurements");
             }
         }
-        Product::Fan(spec) => describe_spec!(spec, "fan"),
-        Product::Humidifier(spec) => describe_spec!(spec, "humidifier"),
+        Product::Fan(spec) => {
+            describe_spec!(spec, "fan");
+            let board = spec.board;
+            if board.radio_uart_dma {
+                println!("                DMA configured");
+            }
+            observed_i2c!("main bus", board.main_i2c);
+            if let Some(bus) = board.display_i2c.value() {
+                observed_i2c!("display", bus);
+            }
+        }
+        Product::Humidifier(spec) => {
+            describe_spec!(spec, "humidifier");
+            let board = spec.board;
+            println!("  Auxiliary     USART peer unconfirmed");
+            print_usart_wiring(board.auxiliary_uart);
+            observed_i2c!("storage and climate probes", board.climate_and_eeprom);
+            observed_i2c!("unidentified device", board.auxiliary_i2c);
+            println!(
+                "                IRQ GPIO {}, association with I2C target unconfirmed",
+                pin_name(board.auxiliary_interrupt)
+            );
+            let display = board.display;
+            println!(
+                "  GPIO display  clock {} data {} strobe {}, LSB first",
+                pin_name(display.clock),
+                pin_name(display.data),
+                pin_name(display.strobe)
+            );
+        }
     }
     Ok(())
 }
@@ -80,6 +161,7 @@ fn describe(t: Target) {
         "  SYS/AHB       {}  APB1 {}  APB2 {}  timer {}",
         c.sys, c.apb1, c.apb2, c.timer
     );
+    println!("Bus wiring (MCU directions, I2C addresses are 7-bit)");
     if let Some(port) = b.buses.spi {
         let r = port.resolve(c);
         let (bus, kernel) = port.source(c);
@@ -91,6 +173,25 @@ fn describe(t: Target) {
             "                {bus} {kernel} Hz / {} = {} Hz, minimum device cycle {} ns",
             r.divider, r.hz, port.device.cycle_ns
         );
+        println!(
+            "                {:?}, pad slew {:?}, max signal transition {} ns",
+            port.device.mode, port.pads.slew, port.pads.signal_ns
+        );
+        if let Some(wiring) = b.host_routing {
+            print!("                ");
+            for (label, role) in [
+                ("SCK", "oled_sck"),
+                ("MOSI", "oled_mosi"),
+                ("CS", "oled_cs"),
+                ("DC", "oled_dc"),
+                ("reset", "oled_rst"),
+            ] {
+                if let Some(pad) = wiring.pin(role) {
+                    print!("{label} {pad}  ");
+                }
+            }
+            println!();
+        }
         if r.divider > 2 {
             let faster = r.divider / 2;
             println!(
@@ -107,8 +208,42 @@ fn describe(t: Target) {
             bus.hz(),
             bus.limiter()
         );
+        let hal = b
+            .host_routing
+            .and_then(|wiring| wiring.i2c.iter().find(|pins| pins.instance == bus.instance));
+        if let Some(pins) = hal {
+            let pullups = if pins.internal_pullups {
+                "enabled"
+            } else {
+                "disabled"
+            };
+            println!(
+                "                SCL {} SDA {}, {} mode ceiling, {} slew, internal pull-ups {pullups}",
+                pins.scl, pins.sda, pins.mode, pins.slew
+            );
+        }
+        if let Routing::Segment(pins) = b.routing {
+            for wire in [Some(&pins.eeprom), pins.climate.as_ref()]
+                .into_iter()
+                .flatten()
+            {
+                if wire.instance == bus.instance {
+                    println!(
+                        "                SCL {} SDA {}, standard mode, {:?} mux",
+                        pin_name(wire.scl),
+                        pin_name(wire.sda),
+                        wire.pin_mux
+                    );
+                }
+            }
+        }
         for d in bus.devices {
             println!("                0x{:02x} {}", d.address, d.name);
+            if let Some(pins) = hal {
+                for control in pins.controls.iter().filter(|pin| pin.address == d.address) {
+                    println!("                  {} {}", control.signal, control.pin);
+                }
+            }
         }
     }
     for port in b.buses.serial {
@@ -117,6 +252,45 @@ fn describe(t: Target) {
             "  UART{}         {} {} baud, BRR {}, actual {} ({:+} ppm)",
             port.instance, port.device.name, port.device.baud, u.brr, u.actual_baud, u.error_ppm
         );
+        if let Some(pins) = b.host_routing.and_then(|wiring| {
+            wiring
+                .serial
+                .iter()
+                .find(|pins| pins.instance == port.instance)
+        }) {
+            println!(
+                "                {} TX {} RX {}, 8N1",
+                pins.controller, pins.tx, pins.rx
+            );
+            for (signal, pad) in pins.control {
+                println!("                  {signal} {pad}");
+            }
+        }
+        if let Routing::Segment(pins) = b.routing {
+            for uart in [pins.radio_uart, pins.pms_uart] {
+                if uart.instance == port.instance {
+                    print_usart_wiring(uart);
+                    if uart == pins.pms_uart
+                        && let Some(control) = pins.particle_enable
+                    {
+                        println!("                  control {}", pin_name(control));
+                    }
+                }
+            }
+        }
+    }
+    if let Routing::Segment(pins) = b.routing
+        && let Some(panel) = pins.panel
+    {
+        print!(
+            "  GPIO display  clock {} data {}",
+            pin_name(panel.clock),
+            pin_name(panel.data)
+        );
+        if let Some(strobe) = panel.strobe {
+            print!(" strobe {} (active low)", pin_name(strobe));
+        }
+        println!();
     }
     let m = t.memory();
     println!(

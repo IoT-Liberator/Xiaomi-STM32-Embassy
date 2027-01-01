@@ -51,8 +51,8 @@ impl Ports {
     }
 
     /// Move ownership of reset to the RFID task.
-    pub fn take_reader_reset(&mut self) -> Output<'static> {
-        self.rfid_rst.take().expect("reader reset already claimed")
+    pub fn take_reader_reset(&mut self) -> Option<Output<'static>> {
+        self.rfid_rst.take()
     }
 
     /// Move the panel inputs to the sampler.

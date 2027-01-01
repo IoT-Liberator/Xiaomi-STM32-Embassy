@@ -7,14 +7,8 @@ use stm32f0_wiring::I2cSetup;
 
 const ROUTE: Option<(I2cSetup, u32)> = match BOARD.pins.climate {
     Some(route) => Some((
-        I2cSetup::resolve(
-            BOARD.clocks,
-            route.instance,
-            route.scl,
-            route.sda,
-            route.pin_mux,
-        ),
-        (route.address as u32) << 1,
+        route.setup(BOARD.clocks),
+        (route.device.address as u32) << 1,
     )),
     None => None,
 };

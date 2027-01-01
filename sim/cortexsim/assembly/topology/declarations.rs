@@ -66,11 +66,19 @@ const fn transfer(loader: &Loader) -> Transfer {
     }
 }
 
-const fn i2c(routing: HostRouting, role: &str, scl: &str, sda: &str) -> Option<BusPins> {
-    match routing.bus(role) {
-        Some(bus) => Some((bus as usize, pin(routing, scl), pin(routing, sda))),
-        None => None,
+const fn i2c(routing: HostRouting) -> [Option<BusPins>; 3] {
+    let mut connections = [None; 3];
+    let mut i = 0;
+    while i < routing.i2c.len() {
+        let wire = routing.i2c[i];
+        connections[i] = Some((
+            wire.instance as usize,
+            port_pad(wire.scl),
+            port_pad(wire.sda),
+        ));
+        i += 1;
     }
+    connections
 }
 
 const fn uart(routing: HostRouting, tx: &str, rx: &str) -> UartPins {
@@ -263,7 +271,10 @@ const fn buffered(
         climate_bus,
         touch,
         panel,
-        reader_reset: pin(routing, "rfid_rst"),
+        reader_reset: match optional_pin(routing, "rfid_rst") {
+            Some(reset) => reset,
+            None => NONE,
+        },
         pulses_per_rev: source.drive.pulses_per_rev(),
         fan_clock: port_pad(routing.fan),
         fan_fg: pin(routing, "tach"),
@@ -286,11 +297,7 @@ const fn buffered(
         loader: Some(loader),
         touch_device,
         oled_bus,
-        i2c: [
-            i2c(routing, "storage", "storage_scl", "storage_sda"),
-            i2c(routing, "climate", "climate_scl", "climate_sda"),
-            i2c(routing, "touch", "touch_scl", "touch_sda"),
-        ],
+        i2c: i2c(routing),
         uart_pins: [
             Some(uart(routing, "miio_tx", "miio_rx")),
             Some(uart(routing, "pm_tx", "pm_rx")),
@@ -341,10 +348,7 @@ const fn polled(
         }
         Ui::Oled(_) => panic!("no polling adapter for OLED"),
     };
-    let storage = match pins.eeprom.peripheral {
-        Some((instance, _)) => instance as usize,
-        None => panic!("segment storage I²C route"),
-    };
+    let storage = pins.eeprom.instance as usize;
     let climate_wires = match pins.climate {
         Some(bus) => Some((
             bus.instance as usize,

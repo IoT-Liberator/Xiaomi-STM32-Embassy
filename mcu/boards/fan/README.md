@@ -1,6 +1,6 @@
 # Smartmi fan boards
 
-The [common wiring](lib.rs) connects USART1, I²C2 and the capture timer.
+The board declarations give the USART1 and I²C2 connections. The [common wiring](lib.rs) supplies the capture timer and the remaining shared observations.
 [Standing Fan 2 and 2S](za3_za4.rs) use the same observed connections under
 separate provisional board names. [Standing Fan 3](za5.rs) has an additional
 display bus and SHT3x probes. The [products](../../products/fan/mod.rs)

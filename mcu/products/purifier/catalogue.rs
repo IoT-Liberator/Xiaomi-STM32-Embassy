@@ -176,8 +176,8 @@ impl Product {
                     "register inputs require cooperative polling, no interrupt wake source is bound",
                 );
             }
-            if let (Some((storage, _)), Some(sensor)) = (pins.eeprom.peripheral, pins.climate)
-                && storage == sensor.instance
+            if let Some(sensor) = pins.climate
+                && pins.eeprom.instance == sensor.instance
             {
                 return Err("polled EEPROM and climate drivers require distinct I2C controllers");
             }
@@ -211,11 +211,23 @@ impl Product {
             }
             _ => {}
         }
+        let display = match self.board.hal_routes() {
+            Some(routes) => routes.display,
+            None => None,
+        };
         match self.ui {
             Ui::Oled(_) if self.board.buses.spi.is_none() => {
                 return Err("OLED requires a routed SPI bus and display control pins");
             }
             Ui::Oled(_) if !buffered => return Err("register adapter has no OLED frame transport"),
+            Ui::Oled(_)
+                if !matches!(
+                    (self.board.buses.spi, display),
+                    (Some(port), Some(instance)) if port.instance == instance
+                ) =>
+            {
+                return Err("OLED requires a routed SPI bus and display control pins");
+            }
             Ui::Segmented { .. } if buffered => {
                 return Err("segment display requires a panel bus and strobe pins");
             }
@@ -224,14 +236,8 @@ impl Product {
         if let Err(error) = self.check_inputs() {
             return Err(error);
         }
-        match self.storage {
-            Storage::Records(_) if !buffered => {
-                return Err("record image requires the chunked EEPROM reader");
-            }
-            Storage::Sparse(_) if buffered => {
-                return Err("sparse records require the individually addressed EEPROM driver");
-            }
-            _ => {}
+        if matches!(self.storage, Storage::Records(_)) && !buffered {
+            return Err("record image requires the chunked EEPROM reader");
         }
         match self.protocol {
             Protocol::Properties(_) | Protocol::Numeric(numeric::Session::Buffered(_))

@@ -81,7 +81,12 @@ pub fn ram_usage(file: &object::File<'_>, layout: MemoryLayout) -> Result<size::
 fn check_faults(t: Target, bytes: &[u8]) -> Result<()> {
     let layout = t.memory();
     if layout.early.len != 0 {
-        crate::vectors::check(bytes)?;
+        let wiring = t
+            .product()
+            .board
+            .host_routing
+            .context("early vector inspection requires the HAL routing declaration")?;
+        crate::vectors::check(bytes, wiring.display_dma_irq)?;
         crate::startup::check(bytes, layout)?;
     } else {
         crate::vectors::check_hardfault(&object::File::parse(bytes)?)?;

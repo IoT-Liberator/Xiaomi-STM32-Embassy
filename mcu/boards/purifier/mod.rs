@@ -24,15 +24,36 @@ macro_rules! host_reserved_pads {
 }
 
 #[allow(unused_macros)]
+macro_rules! board_catalogue {
+    ($($item:item)*) => { $($item)* };
+}
+
+#[allow(unused_macros)]
 macro_rules! pinout {
     (
         fan: $timer:ident, $pwm:ident, $channel:tt, $trigger:ident,
-        miio: $uart:ident, particles: $pm:ident, $(gestures: $gestures:ident,)?
-        display: $spi:ident, $dma:ident, $dma_irq:ident,
+        $(
+            spi {
+                $spi:ident (sck: $sck:ident, mosi: $mosi:ident) pads $pads:path;
+                display $panel:ident { cs: $cs:ident, dc: $dc:ident, reset: $display_reset:ident }
+                dma $dma:ident, irq $dma_irq:ident
+            }
+        )?
+        serial {
+            $uart:ident (tx: $radio_tx:ident, rx: $radio_rx:ident) radio,
+            $pm:ident (tx: $pm_tx:ident, rx: $pm_rx:ident) particle_sensor {
+                control: $sensor:ident initial $sensor_start:ident,
+                $(auxiliary: $sensor_aux:ident initial $aux_start:ident,)?
+            },
+            $($gestures:ident (tx: $gestures_tx:ident, rx: $gestures_rx:ident) $gesture_device:ident,)?
+        }
         i2c {
-            $($bus:ident: $controller:ident
-                ($scl:ident: $scl_pin:ident, $sda:ident: $sda_pin:ident)
-                $mode:ident [$($device:ident at $address:literal),+ $(,)?]),+ $(,)?
+            $($controller:ident (scl: $scl:ident, sda: $sda:ident) $mode:ident slew $slew:ident internal_pullups $pullups:literal [
+                $($device:ident at $address:literal $({
+                    $(reset: $rfid_reset:ident initial $rfid_start:ident probe $rfid_probe:ident)?
+                    $(interrupt: $touch_key:ident)?
+                })?),+ $(,)?
+            ]),+ $(,)?
         }
         hal {
             buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal,
@@ -68,9 +89,72 @@ macro_rules! pinout {
                 particles: PARTICLES,
                 fan: stringify!($pwm),
                 buzzer: stringify!($tone_pin),
-                buses: &[$((stringify!($bus), instance(stringify!($controller)))),+],
+                i2c: &[$(super::super::HostI2c {
+                    instance: instance(stringify!($controller)),
+                    scl: stringify!($scl),
+                    sda: stringify!($sda),
+                    mode: stringify!($mode),
+                    slew: stringify!($slew),
+                    internal_pullups: $pullups,
+                    controls: &[$($(
+                        $(super::super::HostI2cControl {
+                            address: $address,
+                            signal: "reset",
+                            pin: stringify!($rfid_reset),
+                        },)?
+                        $(super::super::HostI2cControl {
+                            address: $address,
+                            signal: "IRQ",
+                            pin: stringify!($touch_key),
+                        },)?
+                    )?)+],
+                }),+],
+                serial: &[
+                    super::super::HostUart {
+                        instance: RADIO,
+                        controller: stringify!($uart),
+                        tx: stringify!($radio_tx),
+                        rx: stringify!($radio_rx),
+                        control: &[],
+                    },
+                    super::super::HostUart {
+                        instance: PARTICLES,
+                        controller: stringify!($pm),
+                        tx: stringify!($pm_tx),
+                        rx: stringify!($pm_rx),
+                        control: &[
+                            ("control", stringify!($sensor)),
+                            $(("auxiliary", stringify!($sensor_aux)),)?
+                        ],
+                    },
+                    $(super::super::HostUart {
+                        instance: GESTURES,
+                        controller: stringify!($gestures),
+                        tx: stringify!($gestures_tx),
+                        rx: stringify!($gestures_rx),
+                        control: &[],
+                    },)?
+                ],
+                display_dma_irq: <[&str]>::first(&[$(stringify!($dma_irq))?]).copied(),
                 pins: &[
-                    $((stringify!($scl), stringify!($scl_pin)), (stringify!($sda), stringify!($sda_pin)),)+
+                    $(
+                        ("oled_sck", stringify!($sck)),
+                        ("oled_mosi", stringify!($mosi)),
+                        ("oled_cs", stringify!($cs)),
+                        ("oled_dc", stringify!($dc)),
+                        ("oled_rst", stringify!($display_reset)),
+                    )?
+                    ("miio_tx", stringify!($radio_tx)),
+                    ("miio_rx", stringify!($radio_rx)),
+                    ("pm_tx", stringify!($pm_tx)),
+                    ("pm_rx", stringify!($pm_rx)),
+                    ("sensor", stringify!($sensor)),
+                    $(("sensor_aux", stringify!($sensor_aux)),)?
+                    $(("gestures_tx", stringify!($gestures_tx)), ("gestures_rx", stringify!($gestures_rx)),)?
+                    $($($(
+                        $(("rfid_rst", stringify!($rfid_reset)),)?
+                        $(("key", stringify!($touch_key)),)?
+                    )?)+)+
                     $((stringify!($name), stringify!($pin))),+
                 ],
                 reserved_pads: host_reserved_pads!($reserved),
@@ -79,17 +163,30 @@ macro_rules! pinout {
                 gestures: <[u8]>::first(&[$(instance(stringify!($gestures)))?]).copied(),
             };
 
-            pub const RADIO: u8 = instance(stringify!($uart));
-            pub const PARTICLES: u8 = instance(stringify!($pm));
-            $(pub const GESTURES: u8 = instance(stringify!($gestures));)?
+            const RADIO: u8 = instance(stringify!($uart));
+            const PARTICLES: u8 = instance(stringify!($pm));
+            $(const GESTURES: u8 = instance(stringify!($gestures));)?
             pub const MOTOR_TIMER: u8 = instance(stringify!($timer));
-            pub const DISPLAY: u8 = instance(stringify!($spi));
-            pub const I2C: &[bus_config::I2cBus] = &[
-                $(bus_config::I2cBus::$mode(
-                    $bus,
-                    &[$(crate::devices::$device.at($address)),+],
-                )),+
-            ];
+            pub const BUSES: bus_config::Buses = bus_config::Buses {
+                spi: <[bus_config::SpiPort]>::first(&[$(
+                    bus_config::SpiPort::new(
+                        instance(stringify!($spi)),
+                        crate::devices::$panel,
+                        $pads,
+                    ),
+                )?]).copied(),
+                serial: &[
+                    bus_config::UartPort::new(RADIO, crate::devices::RADIO),
+                    bus_config::UartPort::new(PARTICLES, crate::devices::PARTICLES),
+                    $(bus_config::UartPort::new(GESTURES, crate::devices::$gesture_device),)?
+                ],
+                i2c: &[
+                    $(bus_config::I2cBus::$mode(
+                        instance(stringify!($controller)),
+                        &[$(crate::devices::bind_i2c(crate::devices::$device, $address)),+],
+                    )),+
+                ],
+            };
             const fn has_role(names: &[&str], role: &[u8]) -> bool {
                 let mut i = 0;
                 while i < names.len() {
@@ -111,19 +208,36 @@ macro_rules! pinout {
             const LID_IRQ: bool = <[&str]>::first(&[$(stringify!($lid))?]).is_some();
             const _: () = assert!(LID_PIN == LID_IRQ, "upper lid needs both GPIO and interrupt");
 
+            const ATTACHED_KEY: &[&str] = &[
+                $($($($(stringify!($touch_key),)?)?)+)+
+            ];
+
+            const READER_RESETS: &[&str] = &[
+                $($($($({ let _pad = stringify!($rfid_reset); crate::devices::$device.role.key() },)?)?)+)+
+            ];
+            const _: () = match READER_RESETS {
+                [] => (),
+                [device] => assert!(
+                    super::super::role_is(device, b"rfid"),
+                    "only the RFID attachment can claim the reader reset",
+                ),
+                _ => panic!("one RFID reset can be claimed"),
+            };
+
             pub const HAL: super::super::HalRoutes = super::super::HalRoutes {
+                reader_probe: <[crate::sensors::RfidProbe]>::first(&[
+                    $($($($(crate::sensors::RfidProbe::$rfid_probe,)?)?)+)+
+                ]).copied(),
+                display: <[u8]>::first(&[$(instance(stringify!($spi)))?]).copied(),
                 lid: LID_PIN,
-                gpio: key_gpio_count(&[$(stringify!($name)),+]),
+                gpio: key_gpio_count(&[$(stringify!($name)),+])
+                    + (!ATTACHED_KEY.is_empty()) as u8,
                 rear: has_role(&[$(stringify!($name)),+], b"rear_button"),
                 touch_irq: <[&str]>::first(&[$(stringify!($touch_irq))?]).is_some(),
                 shared_touch_reader: matches!(super::super::KeyLine::$key_line, super::super::KeyLine::SharedInterrupt),
                 i2c: &[$(instance(stringify!($controller))),+],
                 gestures: <[u8]>::first(&[$(instance(stringify!($gestures)))?]).copied(),
             };
-            $(
-                #[allow(non_upper_case_globals)]
-                pub const $bus: u8 = instance(stringify!($controller));
-            )+
         }
     };
 }
@@ -133,36 +247,16 @@ macro_rules! pinout {
 #[allow(unused_macros)]
 macro_rules! segment_buses {
     ($pins:path) => {{
-        use crate::devices::{EEPROM, PARTICLES, RADIO, SHT4X};
+        use crate::devices::{PARTICLES, RADIO};
         use bus_config::{I2cBus, UartPort};
-        const EEPROM_DEVICE: &[bus_config::I2cDevice] = &[bus_config::I2cDevice {
-            address: $pins.eeprom.addresses[0],
-            ..EEPROM
-        }];
-        const EEPROM_BUS: I2cBus = I2cBus::standard($pins.eeprom_instance(), EEPROM_DEVICE);
         const SERIAL: &[UartPort] = &[
             UartPort::new($pins.radio_uart.instance, RADIO),
             UartPort::new($pins.pms_uart.instance, PARTICLES),
         ];
-        const CLIMATE_ROUTE: (u8, bus_config::I2cDevice) = match $pins.climate {
-            Some(route) => (
-                route.instance,
-                bus_config::I2cDevice {
-                    address: route.address,
-                    ..SHT4X
-                },
-            ),
-            // This entry is never exposed when no climate bus is fitted.
-            None => (0, SHT4X),
-        };
-        const CLIMATE_DEVICE: &[bus_config::I2cDevice] = &[CLIMATE_ROUTE.1];
-        const I2C: &[I2cBus] = if $pins.climate.is_some() {
-            &[
-                EEPROM_BUS,
-                I2cBus::standard(CLIMATE_ROUTE.0, CLIMATE_DEVICE),
-            ]
-        } else {
-            &[EEPROM_BUS]
+        const EEPROM_BUS: I2cBus = $pins.eeprom.bus();
+        const I2C: &[I2cBus] = match &$pins.climate {
+            Some(sensor) => &[EEPROM_BUS, sensor.bus()],
+            None => &[EEPROM_BUS],
         };
         bus_config::Buses {
             spi: None,
@@ -175,6 +269,8 @@ macro_rules! segment_buses {
 /// Available key inputs and I²C controllers of the compiled HAL adapter.
 #[derive(Clone, Copy)]
 pub(crate) struct HalRoutes {
+    reader_probe: Option<crate::sensors::RfidProbe>,
+    pub(crate) display: Option<u8>,
     pub(crate) lid: bool,
     pub(crate) gpio: u8,
     pub(crate) rear: bool,
@@ -250,10 +346,60 @@ impl KeyLine {
     }
 }
 
+/// Physical two-wire connection exposed for host assembly.
+#[cfg(not(target_arch = "arm"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HostI2c {
+    /// One-based MCU controller number.
+    pub instance: u8,
+    /// Clock pad.
+    pub scl: &'static str,
+    /// Data pad.
+    pub sda: &'static str,
+    /// Maximum configured electrical mode for the board.
+    pub mode: &'static str,
+    /// GPIO slew configured by the HAL.
+    pub slew: &'static str,
+    /// Whether the HAL also enables internal pull-ups.
+    pub internal_pullups: bool,
+    /// Additional GPIO signals associated with addressed targets.
+    pub controls: &'static [HostI2cControl],
+}
+
+/// Host-visible GPIO signal associated with one device on a two-wire bus.
+#[cfg(not(target_arch = "arm"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HostI2cControl {
+    /// Seven-bit device address.
+    pub address: u8,
+    /// Physical signal name.
+    pub signal: &'static str,
+    /// Board pin wired to the signal.
+    pub pin: &'static str,
+}
+
+/// Host-visible asynchronous serial route and attached control signals.
+#[cfg(not(target_arch = "arm"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HostUart {
+    /// One-based MCU controller number.
+    pub instance: u8,
+    /// Exact controller label on the processor.
+    pub controller: &'static str,
+    /// MCU transmit pad.
+    pub tx: &'static str,
+    /// MCU receive pad.
+    pub rx: &'static str,
+    /// Extra control signals and board pads.
+    pub control: &'static [(&'static str, &'static str)],
+}
+
 /// Host-only inspection of the named pins in the HAL routing declaration.
 #[cfg(not(target_arch = "arm"))]
 #[derive(Clone, Copy, Debug)]
 pub struct HostRouting {
+    /// Interrupt bound by the fitted OLED DMA, if any.
+    pub display_dma_irq: Option<&'static str>,
     /// Radio link UART.
     pub radio: u8,
     /// Particle measurement UART.
@@ -262,8 +408,10 @@ pub struct HostRouting {
     pub fan: &'static str,
     /// Output pad for the buzzer waveform.
     pub buzzer: &'static str,
-    /// I²C controller instance by wiring role.
-    pub buses: &'static [(&'static str, u8)],
+    /// I²C controllers and their physical pins.
+    pub i2c: &'static [HostI2c],
+    /// Serial controllers and their physical pins.
+    pub serial: &'static [HostUart],
     /// GPIO or peripheral identifier by wiring role.
     pub pins: &'static [(&'static str, &'static str)],
     /// Named GPIO pads reserved by the initial board setup.
@@ -291,18 +439,6 @@ impl HostRouting {
         while i < pads.len() {
             if role_is(pads[i].0, role.as_bytes()) {
                 return Some(pads[i].1);
-            }
-            i += 1;
-        }
-        None
-    }
-
-    /// I²C instance serving the named role.
-    pub const fn bus(self, role: &str) -> Option<u8> {
-        let mut i = 0;
-        while i < self.buses.len() {
-            if role_is(self.buses[i].0, role.as_bytes()) {
-                return Some(self.buses[i].1);
             }
             i += 1;
         }
@@ -391,8 +527,6 @@ pub struct Board {
     pub climate: Option<Climate>,
     /// Gas sensor population and probing policy.
     pub gas: Option<GasPort>,
-    /// Whether to probe the alternate contactless reader.
-    pub alternate_reader: bool,
     /// Permitted operations on the particle control line, independent of UART TX.
     pub particle_control: ParticleControl,
 }
@@ -478,6 +612,17 @@ impl Board {
         }
     }
 
+    /// Reader configuration including the attached controller, address and probe order.
+    pub const fn rfid_reader(&self) -> Option<crate::sensors::RfidReader> {
+        if let Some(hal) = self.hal_routes()
+            && let Some(probe) = hal.reader_probe
+            && let Some(route) = self.i2c_route(crate::devices::RFID)
+        {
+            return Some(crate::sensors::RfidReader { route, probe });
+        }
+        None
+    }
+
     /// Check declared devices against the controllers provided by the adapter.
     pub(crate) const fn check_i2c_roles(&self) -> Result<(), &'static str> {
         use bus_config::I2cBus;
@@ -502,6 +647,9 @@ impl Board {
             }
             if buses.len() != routes.i2c.len() {
                 return Err("a routed HAL I2C controller has no bus declaration");
+            }
+            if self.i2c_route(crate::devices::RFID).is_some() != routes.reader_probe.is_some() {
+                return Err("RFID attachment and reset pin must be declared together");
             }
         }
         Ok(())
@@ -544,8 +692,6 @@ mod ac_m6_b01;
 pub mod segment_pins;
 #[cfg(any(full_catalogue, feature = "wiring-mb4", feature = "wiring-mb4a"))]
 mod three_c;
-#[cfg(any(full_catalogue, feature = "wiring-mb4", feature = "wiring-mb4a"))]
-mod three_c_pins;
 #[cfg(any(full_catalogue, feature = "wiring-ac-m6-b01"))]
 pub use ac_m6_b01::AC_M6_B01;
 #[cfg(any(full_catalogue, feature = "wiring-meb1"))]
@@ -584,15 +730,39 @@ mod tests {
     #[test]
     fn ac_m6_b01_i2c_declaration_projects_both_buses() {
         let routes = AC_M6_B01.host_routing.unwrap();
-        assert_eq!(routes.buses, &[("storage", 1), ("touch", 3)]);
-        for pin in [
-            ("storage_scl", "PB6"),
-            ("storage_sda", "PB7"),
-            ("touch_scl", "PA8"),
-            ("touch_sda", "PC9"),
-        ] {
-            assert!(routes.pins.contains(&pin));
-        }
+        assert_eq!(
+            routes.i2c,
+            &[
+                HostI2c {
+                    instance: 1,
+                    scl: "PB6",
+                    sda: "PB7",
+                    mode: "standard",
+                    slew: "Medium",
+                    internal_pullups: true,
+                    controls: &[HostI2cControl {
+                        address: 0x28,
+                        signal: "reset",
+                        pin: "PB8",
+                    }],
+                },
+                HostI2c {
+                    instance: 3,
+                    scl: "PA8",
+                    sda: "PC9",
+                    mode: "standard",
+                    slew: "Medium",
+                    internal_pullups: true,
+                    controls: &[HostI2cControl {
+                        address: 0x10,
+                        signal: "IRQ",
+                        pin: "PC7",
+                    }],
+                },
+            ],
+        );
+        assert_eq!(routes.pin("rfid_rst"), Some("PB8"));
+        assert_eq!(routes.pin("key"), Some("PC7"));
         let [storage, touch] = AC_M6_B01.buses.i2c else {
             panic!("AC-M6-B01 must expose both wired I2C controllers");
         };
@@ -623,8 +793,8 @@ mod tests {
             ..TOUCH
         };
         const BUSES: &[I2cBus] = &[
-            I2cBus::standard(ac_m6_b01::routes::touch, &[RFID, CONTROLLER]),
-            I2cBus::standard(ac_m6_b01::routes::storage, &[SHT3X, STORAGE]),
+            I2cBus::standard(3, &[RFID, CONTROLLER]),
+            I2cBus::standard(1, &[SHT3X, STORAGE]),
         ];
         let alternate = Board {
             buses: Buses {

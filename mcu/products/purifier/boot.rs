@@ -4,7 +4,7 @@
 //! A cold reset can leave motor history intact in a separately powered domain.
 #[path = "../../loaders/purifier.rs"]
 mod loaders;
-use crate::{Product, Target};
+use crate::{Product, Target, memory::Retention};
 pub use loaders::*;
 
 /// Wire envelope and installed payload shape.
@@ -24,8 +24,8 @@ pub enum Entry {
     /// Count in reserved SRAM without touching the caller's stack. The
     /// loader resumes if the entry returns.
     Call,
-    /// Replace the inherited stack and vectors immediately. The loader
-    /// uses SRAM, so count in the backup domain before initializing RAM.
+    /// Replace the inherited stack and vectors immediately, then count
+    /// the attempt in the selected backend before initializing RAM.
     Reset,
 }
 
@@ -53,19 +53,19 @@ pub enum ColdHistory {
 /// of which code receives the next transfer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ResetCircuit {
-    /// Can boot history survive loss of main power?
+    /// Can the backup register domain survive loss of main power?
     pub history: ColdHistory,
     /// RCC reset flags that invalidate the motor latch.
     pub power_mask: u32,
 }
 
 impl ResetCircuit {
-    /// Power-on reset loses SRAM history.
+    /// Power-on reset invalidates retained history even in backup registers.
     pub const POWER_ON: Self = Self {
         history: ColdHistory::Lost,
         power_mask: 1 << 27,
     };
-    /// Both power-on and brown-out reset invalidate SRAM history.
+    /// Both power-on and brown-out reset invalidate retained history.
     pub const POWER_AND_BROWNOUT: Self = Self {
         power_mask: Self::POWER_ON.power_mask | (1 << 25),
         ..Self::POWER_ON
@@ -116,7 +116,10 @@ impl Boot {
             transfer: loader.transfer(),
             entry,
             receiver,
-            history: reset.history,
+            history: match product.board.reservations.retention() {
+                Retention::BackupRegisters => reset.history,
+                Retention::StartupSram | Retention::None => ColdHistory::Lost,
+            },
             power_mask: reset.power_mask,
         })
     }

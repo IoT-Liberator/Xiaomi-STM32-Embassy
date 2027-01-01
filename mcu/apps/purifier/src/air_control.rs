@@ -164,7 +164,7 @@ impl Appliance {
                 .filter(|f| f.fresh(now_ms))
                 .and_then(|f| f.sample.display_pm10),
             pm_fault: effect.pm_fault && (self.io.sensor.awaited(now_ms) || self.io.sensor.dead()),
-            filter: self.io.filter.life(),
+            filter: self.filter_life(),
             temp: effect.th.map(|t| t.0),
             rh: effect.th.map(|t| t.1),
             th_fault: effect.th_fault,

@@ -1,6 +1,7 @@
 //! The call entry must decide whether to return before using the loader's
 //! stack, clocks or Rust runtime. Its first instruction sequence addresses
-//! this word directly. The adjacent motor and diagnostic words are separate.
+//! this word directly. The reservation is part of the called ABI. SRAM
+//! history can use the adjacent words when the board selects that backend.
 /// Record address, outside linker RAM.
 pub const RECORD_ADDR: u32 = crate::flash_map::LAYOUT.retained.start;
 /// Bytes reserved at the top of physical RAM.

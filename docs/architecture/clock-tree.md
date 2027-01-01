@@ -18,8 +18,9 @@ flowchart TD
     Screen["Display cycle and GPIO ceiling"] --> SPI
     APB1 --> I2C["I²C timing"]
     PLL --> I2C
-    Shared["Wiring + all possible devices"] --> I2C
+    Shared["Board bus limits and attached devices"] --> I2C
     APB1 & APB2 --> Serial["UART baud divisors"]
+    Protocol["Serial protocol baud rates"] --> Serial
     APB1 & APB2 --> Timers["Timer input clocks"]
     Timers --> PWM["Motor, buzzer and LEDs"]
     Timers --> Deadline["Independent motor deadline"]

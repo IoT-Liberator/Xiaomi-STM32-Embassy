@@ -1,6 +1,52 @@
-//! Motor latch, late stops and diagnostic notes above the call entry word.
+//! Attempt, motor latch, late-stop and diagnostic records above the stack.
 //! The motor task restores a warm start latch before enabling the drive.
-use crate::call_record::RECORD_ADDR;
+const RECORD_ADDR: u32 = crate::board::ACTIVE_TARGET.memory().retained.start;
+
+#[cfg(loader_entry = "reset")]
+pub(in crate::boot) fn read_record() -> u32 {
+    // SAFETY: the aligned first word is outside all linker sections.
+    unsafe { (RECORD_ADDR as *const u32).read_volatile() }
+}
+
+#[cfg(loader_entry = "reset")]
+pub(in crate::boot) fn write_record(record: u32) {
+    // SAFETY: the aligned first word is outside all linker sections.
+    unsafe { (RECORD_ADDR as *mut u32).write_volatile(record) }
+}
+
+#[cfg(loader_entry = "reset")]
+pub(in crate::boot) fn begin_start() -> u32 {
+    use crate::boot::identity::BOOT;
+    let rcc = embassy_stm32::pac::RCC;
+    let flags = rcc.csr().read().0;
+    let word = if BOOT.recovery(flags).cold {
+        0
+    } else {
+        read_record()
+    };
+    let ready = restore_history(flags, |note| {
+        // This snapshot is written at every reset entry before any caller reads it.
+        // SAFETY: LAST_ADDR is an aligned word outside all linker sections.
+        unsafe { (LAST_ADDR as *mut u32).write_volatile(flags & 0xffff_0000 | u32::from(note)) };
+    });
+    rcc.csr().modify(|w| w.set_rmvf(true));
+    if !ready {
+        super::halt();
+    }
+    word
+}
+
+#[cfg(loader_entry = "reset")]
+pub(in crate::boot) fn reset_flags() -> u32 {
+    last_snapshot() & 0xffff_0000
+}
+
+#[cfg(loader_entry = "reset")]
+fn last_snapshot() -> u32 {
+    // SAFETY: begin_start initialized the reserved word before runtime.
+    unsafe { (LAST_ADDR as *const u32).read_volatile() }
+}
+
 use purifier_core::boot::{LATE_LIMIT, encode, on_late_stop, stopped, tagged, untagged};
 /// Late stops in bits 0 to 5. Bit 6 cancels saved power after a sustained
 /// door opening. Bit 7: this run has its healthy mark. After three failed
@@ -12,7 +58,9 @@ const _: () = assert!(LATE_LIMIT < CONTACT_STOP);
 /// Bits 0 to 3 the step, 4 to 6 why it stopped, 7 the latched motor fault.
 const NOTE: Word = Word(RECORD_ADDR + 8, 0x4E07);
 /// The note of the run before.
-const LAST: Word = Word(RECORD_ADDR + 12, 0x4E08);
+const LAST_ADDR: u32 = RECORD_ADDR + 12;
+#[cfg(loader_entry = "call")]
+const LAST: Word = Word(LAST_ADDR, 0x4E08);
 const LATCHED: u8 = 1 << 7;
 
 /// A checked byte in the reserved RAM. Each change is one store.
@@ -30,22 +78,22 @@ impl Word {
 
 /// Judge the stop before this start. Call once, before RAM is initialised, with the reset
 /// flags as they are. False: this was the third late stop, stay stopped.
-#[must_use]
-pub fn may_run() -> bool {
+#[cfg(loader_entry = "call")]
+pub(super) fn prepare_history() -> bool {
+    restore_history(embassy_stm32::pac::RCC.csr().read().0, |note| {
+        LAST.set(note)
+    })
+}
+
+fn restore_history(flags: u32, save_note: impl FnOnce(u8)) -> bool {
     use crate::boot::identity::{BOOT, WATCHDOG_RESET};
-    let flags = embassy_stm32::pac::RCC.csr().read().0;
     let recovery = BOOT.recovery(flags);
-    let (late, note) = if recovery.keep_history {
+    let (late, note) = if !recovery.cold {
         (LATE.get(), NOTE.get())
     } else {
         (0, 0)
     };
-    let (late, note) = if recovery.cold {
-        (late & CONTACT_STOP, note & !LATCHED)
-    } else {
-        (late, note)
-    };
-    LAST.set(note);
+    save_note(note);
     // A warm restart still needs a local acknowledgement of any stall.
     NOTE.set(note & LATCHED);
     let stop = stopped(flags & WATCHDOG_RESET != 0, note >> 4 & 7);
@@ -78,14 +126,21 @@ pub fn note_latch(latched: bool) {
 /// Whether the motor was latched before this start.
 #[must_use]
 pub fn was_latched() -> bool {
-    LAST.get() & LATCHED != 0
+    previous_note() & LATCHED != 0
 }
 /// Step and reason of the run before.
 #[must_use]
 pub fn last_note() -> (u8, u8) {
-    let note = LAST.get();
+    let note = previous_note();
     (note & 15, note >> 4 & 7)
 }
+fn previous_note() -> u8 {
+    #[cfg(loader_entry = "call")]
+    return LAST.get();
+    #[cfg(loader_entry = "reset")]
+    return last_snapshot() as u8;
+}
+
 /// The firmware has run well for long enough.
 pub fn forget_late_stops() {
     critical_section::with(|_| LATE.set(HEALTHY | (LATE.get() & CONTACT_STOP)));

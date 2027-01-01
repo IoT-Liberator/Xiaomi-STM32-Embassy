@@ -17,7 +17,8 @@ impl I2cRole {
         self.0
     }
 
-    const fn matches(self, other: Self) -> bool {
+    /// Compare role identities during compile-time validation.
+    pub const fn matches(self, other: Self) -> bool {
         let a = self.0.as_bytes();
         let b = other.0.as_bytes();
         if a.len() != b.len() {
@@ -70,6 +71,7 @@ pub struct I2cDevice {
 impl I2cDevice {
     /// Bind the driver contract to the seven-bit address on this board.
     pub const fn at(self, address: u8) -> Self {
+        assert!(address < 128, "I2C address exceeds seven bits");
         Self { address, ..self }
     }
 }

@@ -40,6 +40,16 @@
 >
 > The same product declaration shall serve firmware construction, simulation, verification and documentation.
 
+## Board declarations
+
+> **A board declaration is a readable electrical schematic.**
+>
+> Declare each physical bus together with its controller, pins, electrical constraints and attached devices. Declare each device's selected address, chip-select and associated control signals alongside its attachment.
+>
+> Drivers own component capabilities and constraints. The build system derives the effective configuration from the processor, board and attached devices.
+>
+> A reader must be able to reconstruct the physical topology of a board from its declaration alone, without following aliases, inspecting driver implementations or consulting generated output.
+
 ## Physical and virtual assemblies
 
 > **CortexSim models components. Ambassador describes assemblies.**

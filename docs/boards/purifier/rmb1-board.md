@@ -1,12 +1,12 @@
 # Xiaomi 4 Lite pin map (rmb1)
 
-[4 Lite product](../../products/purifier/rmb1.md) · [Board declaration](../../../mcu/boards/purifier/rmb1_board.rs) · [Pin assignments](../../../mcu/boards/purifier/rmb1_board/pins.rs) · [Processor profiles](../../processors/README.md)
+[4 Lite product](../../products/purifier/rmb1.md) · [Board declaration](../../../mcu/boards/purifier/rmb1_board.rs) · [Processor profiles](../../processors/README.md)
 
 [Documentation](../../README.md) · [3C mb4](mb4-board.md) · [3C mb4a](mb4a-board.md)
 
 ## Scope and evidence
 
-The [board profile](../../../mcu/boards/purifier/rmb1_board/pins.rs) describes
+The [board profile](../../../mcu/boards/purifier/rmb1_board.rs) describes
 the routes observed in MCU application `0058` for `zhimi.airp.rmb1` and
 exercised with CortexSim's STM32F030C8 model. The observed application vector
 base is `0x08002000`, and the simulated controller uses a nominal 48 MHz system
@@ -66,13 +66,13 @@ to `0x15` and started unlocked on the next boot. It also cleared `8:1`
 while Mode was still held at 7.3 s, leaving power off and Auto selected.
 The [Xiaomi FAQ, Product Usage Q4 and Q12](https://www.mi.com/global/support/faq/details/KA-691592/)
 describes the 7 s unlock and clearing the lock on a power cycle.
-The candidate [restores the lock](../../../mcu/crates/purifier-storage/src/segmented.rs)
+The candidate [restores the lock](../../../mcu/crates/purifier-storage/src/sparse.rs)
 with valid preferences. Only the radio can enable it. A [7 s Mode hold](../../apps/purifier/controls.md#3c-and-4-lite)
 unlocks without starting the fan or changing mode. Release has no further
 effect. The rear display button remains unmapped. Local reset combinations
 remain unimplemented.
 
-The [filter record](../../../mcu/crates/purifier-storage/src/segmented/filter.rs)
+The [filter record](../../../mcu/crates/purifier-storage/src/sparse/filter.rs)
 holds little-endian seconds at `0x0d–0x10`. With synthetic counters the
 reference computes the remaining percentage from whole hours over
 291 × 24 hours. `4:3` and `4:4` report whole days used and remaining.

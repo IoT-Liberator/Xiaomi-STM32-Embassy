@@ -2,8 +2,8 @@ Board: mb4 mb4a rmb1
 Suite: segmented
 Fails: storage::boot_race::{board}: live setting overwritten on boot
 
---- a/mcu/crates/purifier-storage/src/segmented.rs
-+++ b/mcu/crates/purifier-storage/src/segmented.rs
+--- a/mcu/crates/purifier-storage/src/sparse.rs
++++ b/mcu/crates/purifier-storage/src/sparse.rs
 @@ -280,7 +280,7 @@
                  // the key scanner or radio. A live command must never land
                  // between the mode and its Favorite value.

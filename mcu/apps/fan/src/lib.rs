@@ -140,7 +140,14 @@ impl Fan {
 
     /// Supply or clear a reading on boards with an identified climate path.
     pub fn observe_climate(&mut self, reading: Option<Climate>) {
-        if self.product.board.sht3x_addresses.value().is_some() {
+        if self
+            .product
+            .board
+            .main_i2c
+            .addresses_for(fan_boards::I2cRole::Sht3xProbe)
+            .next()
+            .is_some()
+        {
             self.climate = reading;
         }
     }

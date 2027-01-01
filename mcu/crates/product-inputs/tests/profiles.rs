@@ -178,25 +178,49 @@ fn each_model_has_its_climate_sensor_delay_and_rounding() {
     }
 }
 #[test]
-fn only_the_elite_may_have_the_alternate_reader() {
-    for model in [
-        Model::Meb1.expect_buffered(),
-        Model::Mb5.expect_buffered(),
-        Model::Vb4.expect_buffered(),
-        Model::Za1.expect_buffered(),
+fn rfid_probe_policy_follows_the_attachment_on_every_fitted_board() {
+    use purifier_profiles::{Target, sensors::RfidProbe};
+    for (model, instance, probe) in [
+        (Model::Mb3, 1, RfidProbe::Clrc663),
+        (Model::Meb1, 1, RfidProbe::AlternateThenClrc663),
+        (Model::Mb5, 1, RfidProbe::Clrc663),
+        (Model::Vb4, 2, RfidProbe::Clrc663),
+        (Model::Za1, 1, RfidProbe::Clrc663),
     ] {
-        for version in [0x18, 0x1a] {
-            assert_eq!(reader(model, None, Some(version)), Reader::Clrc663);
-        }
-        assert_eq!(reader(model, None, None), Reader::Unknown);
+        let board = model.expect_buffered().product().board;
+        let binding = board.rfid_reader().expect("fitted reader");
         assert_eq!(
-            reader(model, Some(0xa1), None),
-            if model == Model::Meb1.expect_buffered() {
-                Reader::Alternate
-            } else {
-                Reader::Unknown
-            }
+            (binding.route.instance, binding.route.address),
+            (instance, 0x28)
         );
+        assert_eq!(binding.probe, probe);
+    }
+    for id in ["mb4", "mb4a", "rmb1"] {
+        assert!(
+            Target::selected(id)
+                .unwrap()
+                .product()
+                .board
+                .rfid_reader()
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn alternate_response_is_recognized_only_with_an_authorized_probe() {
+    use purifier_profiles::sensors::RfidProbe;
+    for policy in [RfidProbe::Clrc663, RfidProbe::AlternateThenClrc663] {
+        for version in [0x18, 0x1a] {
+            assert_eq!(reader(policy, None, Some(version)), Reader::Clrc663);
+        }
+        assert_eq!(reader(policy, None, None), Reader::Unknown);
+        assert_eq!(reader(policy, Some(0xa0), None), Reader::Unknown);
+        let expected = match policy {
+            RfidProbe::Clrc663 => Reader::Unknown,
+            RfidProbe::AlternateThenClrc663 => Reader::Alternate,
+        };
+        assert_eq!(reader(policy, Some(0xa1), None), expected);
     }
 }
 

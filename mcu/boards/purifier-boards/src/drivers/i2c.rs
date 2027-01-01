@@ -70,12 +70,10 @@ pub(crate) fn configured(
     // No handler owns the HAL's event and error interrupts in blocking mode.
     use cortex_m::peripheral::NVIC;
     use embassy_stm32::{interrupt, pac};
-    #[cfg(not(feature = "wiring-ac-m15-sc-b01"))]
     if regs == pac::I2C1 {
         NVIC::mask(interrupt::I2C1_EV);
         NVIC::mask(interrupt::I2C1_ER);
     }
-    #[cfg(any(feature = "wiring-ac-m15-sc-b01", feature = "wiring-za1"))]
     if regs == pac::I2C2 {
         NVIC::mask(interrupt::I2C2_EV);
         NVIC::mask(interrupt::I2C2_ER);
@@ -96,15 +94,19 @@ impl Configured {
     }
 }
 use super::BUS_TIMEOUT_MS as TIMEOUT_MS;
-pub(crate) fn config(hz: u32) -> embassy_stm32::i2c::Config {
+pub(crate) fn config(
+    hz: u32,
+    slew: embassy_stm32::gpio::Speed,
+    _internal_pullups: bool,
+) -> embassy_stm32::i2c::Config {
     let mut c = embassy_stm32::i2c::Config::default();
     c.frequency = embassy_stm32::time::Hertz(hz);
     c.timeout = embassy_time::Duration::from_millis(u64::from(TIMEOUT_MS));
-    c.gpio_speed = crate::board::wiring::I2C_SLEW;
+    c.gpio_speed = slew;
     #[cfg(stm32f4)]
     {
-        c.scl_pullup = true;
-        c.sda_pullup = true;
+        c.scl_pullup = _internal_pullups;
+        c.sda_pullup = _internal_pullups;
     }
     c
 }
@@ -138,13 +140,18 @@ pub(crate) fn timing<T: Controller + embassy_stm32::PeripheralType>(
 // F1 and F4 have different HAL pin bounds. Expand with the concrete pins so
 // the compiler can verify the route, including the F1 AFIO remap.
 macro_rules! configure {
-    ($bus:expr, $scl:expr, $sda:expr) => {{
+    ($bus:expr, $scl:expr, $sda:expr, $slew:expr, $pullups:expr $(,)?) => {{
         use crate::drivers::i2c;
         let (port, regs) = $bus;
         let scl = i2c::pin(&mut $scl);
         let sda = i2c::pin(&mut $sda);
         let (number, hz, timing) = i2c::timing(&port);
-        let hal = embassy_stm32::i2c::I2c::new_blocking(port, $scl, $sda, i2c::config(hz));
+        let hal = embassy_stm32::i2c::I2c::new_blocking(
+            port,
+            $scl,
+            $sda,
+            i2c::config(hz, $slew, $pullups),
+        );
         (number, i2c::configured(hal, regs, scl, sda, timing))
     }};
 }

@@ -164,6 +164,11 @@ impl FactoryHal {
         if core::mem::take(&mut unit.io.binding.reset_requested) {
             app.reset_filter();
         }
+        if unit.io.panel.temperature_unit_requested {
+            let state = &mut app.io.link.model_state;
+            state.fahrenheit = unit.io.panel.temperature_unit == 2;
+            state.unit_unset = false;
+        }
         app.ctl = unit.ctl;
         self.previous_power = app.settings().power;
         self.wire = unit.io;
@@ -175,6 +180,11 @@ impl FactoryHal {
             ctl: app.ctl.clone(),
             io: self.wire.clone(),
         };
+        // The temporary radio snapshot reads the buffered preference on
+        // every visit, including when a verified EEPROM restore just finished.
+        let state = &app.io.link.model_state;
+        unit.io.panel.temperature_unit = 1 + u8::from(state.fahrenheit);
+        unit.io.panel.temperature_unit_requested = false;
         unit.io.binding.refuses_power = inputs.refuses_power || inputs.motor_latched;
         unit.advance_telemetry(now);
         unit.contact(inputs.doors_open);
@@ -197,11 +207,13 @@ impl FactoryHal {
             unit.io.sensors.last_climate_ms = at;
         }
         unit.io.telemetry.rpm = snapshot.motor.map_or(0, |motor| motor.rpm);
-        let use_s = if inputs.current_tag_readable && !inputs.doors_open {
-            app.factory_filter_use()
-        } else {
-            None
-        };
+        let use_s = app.standalone_filter_use().or_else(|| {
+            if inputs.current_tag_readable && !inputs.doors_open {
+                app.factory_filter_use()
+            } else {
+                None
+            }
+        });
         unit.io.binding.filter_use = use_s;
         // Power may have changed through the local keys or boot restore.
         if self.previous_power != unit.settings().power {
@@ -259,6 +271,48 @@ mod tests {
         for &(s, p) in fields {
             assert_eq!(wire.read_numeric(s, p), Err(code::FAILED), "{s}:{p}");
         }
+    }
+
+    #[test]
+    fn idle_factory_keeps_the_restored_temperature_unit_until_an_accepted_write() {
+        use purifier_profiles::storage::Preference;
+
+        let mut app = appliance();
+        let mut bridge = FactoryHal::configured(&app, &INDEXED);
+        app.io.link.model_state.unit_unset = true;
+        assert!(app.can_restore_preference(Preference::TemperatureUnit));
+        assert!(app.apply_preference(Preference::TemperatureUnit, 2));
+
+        bridge.link = Link::new(bridge.project(0, &app, CLOSED).identity());
+        assert!(
+            bridge
+                .service(0, &mut app, CLOSED, b"")
+                .1
+                .unwrap()
+                .as_bytes()
+                .starts_with(b"model ")
+        );
+        for _ in 0..3 {
+            assert!(bridge.service(0, &mut app, CLOSED, b"ok\r").1.is_some());
+        }
+        bridge.service(0, &mut app, CLOSED, b"offline\r");
+        assert!(bridge.fahrenheit());
+        assert_eq!(app.preference(Preference::TemperatureUnit), Some(2));
+
+        let now = 200;
+        assert_eq!(
+            bridge
+                .service(now, &mut app, CLOSED, b"")
+                .1
+                .unwrap()
+                .as_bytes(),
+            b"get_down\r"
+        );
+        let (_, reply) = bridge.service(now, &mut app, CLOSED, b"down set_properties 14 1 1\r");
+        assert_eq!(reply.unwrap().as_bytes(), b"result 14 1 0\r");
+        assert!(!bridge.fahrenheit());
+        assert_eq!(app.preference(Preference::TemperatureUnit), Some(1));
+        assert!(!app.can_restore_preference(Preference::TemperatureUnit));
     }
 
     #[test]

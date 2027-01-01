@@ -38,9 +38,10 @@ fn the_two_3c_revisions_exchange_keys() {
             (
                 board.pins.eeprom.scl,
                 board.pins.eeprom.sda,
-                board.pins.eeprom.peripheral
+                board.pins.eeprom.instance,
+                board.pins.eeprom.pin_mux
             ),
-            (Pb(10), Pb(11), Some((2, 1)))
+            (Pb(10), Pb(11), 2, stm32f0_wiring::I2cPinMux::Alternate(1))
         );
         assert_eq!(board.pins.climate, None);
         assert_eq!(
@@ -87,13 +88,14 @@ fn four_lite_separates_storage_and_climate() {
         (
             board.pins.eeprom.scl,
             board.pins.eeprom.sda,
-            board.pins.eeprom.peripheral
+            board.pins.eeprom.instance,
+            board.pins.eeprom.pin_mux
         ),
-        (Pb(8), Pb(9), Some((1, 1)))
+        (Pb(8), Pb(9), 1, stm32f0_wiring::I2cPinMux::Alternate(1))
     );
     let climate = board.pins.climate.unwrap();
     assert_eq!(
-        (climate.scl, climate.sda, climate.address),
+        (climate.scl, climate.sda, climate.device.address),
         (Pf(6), Pf(7), 0x44)
     );
     assert_eq!(
@@ -127,7 +129,7 @@ fn no_active_signal_shares_a_pad() {
             (b.pins.radio_uart.baud, b.pins.pms_uart.baud),
             (115_200, 9600)
         );
-        assert_eq!(b.pins.eeprom.addresses, &[0x50]);
+        assert_eq!(b.pins.eeprom.device.address, 0x50);
         let mut pins = vec![
             b.pins.radio_uart.tx,
             b.pins.radio_uart.rx,

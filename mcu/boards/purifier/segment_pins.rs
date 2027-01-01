@@ -1,19 +1,5 @@
 //! Electrical connections shared by the Cortex-M0 segment controller bindings.
-pub use stm32f0_wiring::{I2cBus, Pin, STOCK_APPLICATION_BASE, UartPins};
-
-#[cfg(any(
-    full_catalogue,
-    feature = "wiring-mb4",
-    feature = "wiring-mb4a",
-    feature = "wiring-rmb1"
-))]
-pub(super) const USART2_PA2_PA3: UartPins = UartPins {
-    instance: 2,
-    tx: Pin::Pa(2),
-    rx: Pin::Pa(3),
-    alternate_function: 1,
-    baud: crate::devices::PARTICLES.baud,
-};
+pub use stm32f0_wiring::{Pin, STOCK_APPLICATION_BASE, UartPins};
 
 /// Timer routing observed in the controller application.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -39,19 +25,32 @@ pub struct PanelBus {
     pub strobe: Option<Pin>,
 }
 
-/// Hardware I²C route to the ambient sensor.
+/// A dedicated hardware I²C connection. Each independent polled client
+/// has one Standard-mode controller and one addressed device.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ClimateBus {
-    /// I²C peripheral number.
+pub struct StandardI2c {
+    /// Controller number.
     pub instance: u8,
-    /// GPIO mux for the two bus pins.
+    /// Route to each pad. Some observed pins have fixed routing.
     pub pin_mux: stm32f0_wiring::I2cPinMux,
     /// Serial clock.
     pub scl: Pin,
     /// Serial data.
     pub sda: Pin,
-    /// Seven-bit peripheral address.
-    pub address: u8,
+    /// Installed component and selected seven-bit address.
+    pub device: bus_config::I2cDevice,
+}
+
+impl StandardI2c {
+    /// Resolve the pins and timing used by both nonblocking I²C clients.
+    pub const fn setup(&self, clocks: bus_config::Clocks) -> stm32f0_wiring::I2cSetup {
+        stm32f0_wiring::I2cSetup::resolve(clocks, self.instance, self.scl, self.sda, self.pin_mux)
+    }
+
+    /// Same attachment for inspection and for construction of the virtual bus.
+    pub const fn bus(&'static self) -> bus_config::I2cBus {
+        bus_config::I2cBus::standard(self.instance, core::slice::from_ref(&self.device))
+    }
 }
 
 /// Mechanical and electrical routing for a segment panel controller.
@@ -66,9 +65,9 @@ pub struct SegmentPins {
     /// Particle measurement frames.
     pub pms_uart: UartPins,
     /// EEPROM with 16-bit addressing.
-    pub eeprom: I2cBus,
+    pub eeprom: StandardI2c,
     /// Separate bus for ambient temperature and relative humidity.
-    pub climate: Option<ClimateBus>,
+    pub climate: Option<StandardI2c>,
     /// Segmented display link.
     pub panel: Option<PanelBus>,
     /// Active-low primary and secondary keys, in application order.
@@ -83,19 +82,4 @@ pub struct SegmentPins {
     pub buzzer: TimerOutput,
     /// Holding this input high avoided the factory test at startup.
     pub normal_boot_high: Option<Pin>,
-}
-
-#[cfg(any(
-    full_catalogue,
-    feature = "wiring-mb4",
-    feature = "wiring-mb4a",
-    feature = "wiring-rmb1"
-))]
-impl SegmentPins {
-    pub(super) const fn eeprom_instance(&self) -> u8 {
-        match self.eeprom.peripheral {
-            Some((controller, _)) => controller,
-            None => panic!("segment EEPROM requires a hardware I²C route"),
-        }
-    }
 }

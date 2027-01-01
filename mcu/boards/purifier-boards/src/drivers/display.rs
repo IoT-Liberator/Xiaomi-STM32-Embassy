@@ -2,7 +2,7 @@
 //! the SPI bus and the last successful brightness. A concrete driver type
 //! keeps unused DMA futures and command sequences out of the flash image.
 //! For the bus rate follow clocks/timing.rs (divider) to drivers/io.rs
-//! (spi_config applies it to the selected SPI kernel clock).
+//! The board binding applies the divider to the selected SPI kernel clock.
 #[cfg(any(
     full_catalogue,
     any(

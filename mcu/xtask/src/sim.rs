@@ -8,7 +8,7 @@ use miio_device::profile::Field;
 use purifier_profiles::{
     SettingsMap, Target,
     boot::{Entry, Transfer},
-    catalogue::{Controls, Inputs, Protocol, Ui},
+    catalogue::{Controls, Inputs, Protocol, Storage, Ui},
 };
 use std::{fs, path::Path, process::Command};
 
@@ -56,7 +56,7 @@ impl Scope {
                 matches!(product.inputs, Inputs::Panel(Controls::TouchAndRear))
             }
             Self::FullRecords => {
-                matches!(target, Target::Buffered(model) if model.settings_map() == SettingsMap::FullRecords)
+                matches!(product.storage, Storage::Records(SettingsMap::FullRecords))
             }
         }
     }

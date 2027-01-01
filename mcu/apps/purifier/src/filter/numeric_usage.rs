@@ -1,4 +1,4 @@
-//! Filter wear for segment panels without an RFID-backed account.
+//! Weighted use and checkpoint policy for an unbound filter.
 //! Use the common pollution weights. Convert to each radio's units only
 //! when reporting, and to EEPROM units only in the storage codec.
 use crate::{Appliance, Numeric};
@@ -9,8 +9,8 @@ const UNKNOWN: u32 = u32::MAX;
 const DAY: u32 = 86_400;
 const HOUR: u32 = 3600;
 
-/// Weighted half-seconds in the transactional MIoT snapshot. The polling
-/// loop owns the clock, so cloning a batch cannot advance it twice.
+/// Weighted half-seconds, with a separate clock owned by the control pass.
+/// A candidate radio snapshot can be copied without advancing wear twice.
 #[derive(Clone, Copy)]
 pub(crate) struct NumericUsage {
     half_seconds: u32,
@@ -45,14 +45,12 @@ impl NumericUsage {
     pub(crate) const fn report_seconds(self) -> u32 {
         self.half_seconds / 2
     }
-}
 
-impl Appliance<Numeric> {
     /// A reset accepted while the bus was busy takes precedence. Treat a
     /// seconds counter at the 1000-day reporting ceiling as exhausted.
-    pub fn restore_filter(&mut self, seconds: u32) {
-        if !self.io.binding.usage.reset_pending {
-            self.io.binding.usage.half_seconds = match self.io.board().storage.filter {
+    pub(super) fn restore(&mut self, record: FilterRecord, seconds: u32) {
+        if !self.reset_pending {
+            self.half_seconds = match record {
                 FilterRecord::Seconds if seconds >= 1000 * DAY => UNKNOWN,
                 _ => seconds.saturating_mul(2).min(UNKNOWN - 1),
             };
@@ -61,19 +59,33 @@ impl Appliance<Numeric> {
 
     /// Checkpoint after an hour of wear or a completed minute on power-off.
     /// Always persist an explicit reset, even when replacing an erased record.
-    pub fn filter_checkpoint(&mut self, saved: u32) -> Option<u32> {
-        let used = self.io.binding.usage.half_seconds;
+    pub(super) fn checkpoint(&mut self, saved: u32, power: bool) -> Option<u32> {
+        let used = self.half_seconds;
         if used == UNKNOWN {
             return None;
         }
         let seconds = used / 2;
         // Consume once, even if wear already equals the saved value. A large
         // counter saturating our clock never authorizes a reduction.
-        if core::mem::take(&mut self.io.binding.usage.reset_pending) {
+        if core::mem::take(&mut self.reset_pending) {
             return (seconds != saved).then_some(seconds);
         }
-        let checkpoint = seconds.checked_sub(saved)? >= HOUR
-            || (!self.settings().power && seconds / 60 != saved / 60);
+        let checkpoint =
+            seconds.checked_sub(saved)? >= HOUR || (!power && seconds / 60 != saved / 60);
         checkpoint.then_some(seconds)
+    }
+}
+
+impl Appliance<Numeric> {
+    /// Restore the weighted filter count from its decoded EEPROM record.
+    pub fn restore_filter(&mut self, seconds: u32) {
+        let record = self.io.board().storage.filter;
+        self.io.binding.usage.restore(record, seconds);
+    }
+
+    /// Checkpoint the unbound filter record when due.
+    pub fn filter_checkpoint(&mut self, saved: u32) -> Option<u32> {
+        let power = self.settings().power;
+        self.io.binding.usage.checkpoint(saved, power)
     }
 }

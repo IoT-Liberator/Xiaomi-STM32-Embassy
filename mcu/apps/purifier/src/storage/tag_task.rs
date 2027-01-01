@@ -9,6 +9,7 @@ use embassy_sync::blocking_mutex::{Mutex, raw::CriticalSectionRawMutex};
 use embassy_sync::signal::Signal;
 use embassy_time::{Delay, Timer};
 use embedded_hal_async::i2c::I2c;
+use purifier_profiles::sensors::{RfidProbe, RfidReader};
 
 use super::{INFO_PAGE, USE_PAGE};
 use purifier_sensors::rfid::{self, TagRead, Update, WriteIntent, WriteStatus};
@@ -139,27 +140,23 @@ pub(crate) fn submit(app: &mut purifier::Appliance, open: bool) {
     }
 }
 
-const RFID_ADDRESS: u8 = crate::MODEL
-    .product()
-    .board
-    .i2c_address(purifier_profiles::devices::RFID)
-    .expect("one RFID reader must be declared on the board");
-
-/// The alternate Elite reader has inverse reset polarity and another
+/// The alternate reader has inverse reset polarity and another
 /// register map. Leave it in reset without issuing CLRC663 writes.
-async fn start<B: I2c>(bus: &mut B, reset: &mut Output<'static>) {
-    if crate::MODEL.hardware().alternate_reader() {
+async fn start<B: I2c>(bus: &mut B, reader: RfidReader, reset: &mut Output<'static>) {
+    let address = reader.route.address;
+    let alternate = matches!(reader.probe, RfidProbe::AlternateThenClrc663);
+    if alternate {
         reset.set_low();
         Timer::after_millis(10).await;
     }
     reset.set_high();
     Timer::after_millis(10).await;
-    if crate::MODEL.hardware().alternate_reader() {
-        let version = drv_clrc663::Clrc663::with_address(Delay, RFID_ADDRESS)
+    if alternate {
+        let version = drv_clrc663::Clrc663::with_address(Delay, address)
             .read(bus, 0x37)
             .await
             .ok();
-        if product_inputs::reader(crate::MODEL, version, None) == product_inputs::Reader::Alternate
+        if product_inputs::reader(reader.probe, version, None) == product_inputs::Reader::Alternate
         {
             reset.set_low();
             core::future::pending::<()>().await;
@@ -169,17 +166,17 @@ async fn start<B: I2c>(bus: &mut B, reset: &mut Output<'static>) {
     Timer::after_millis(20).await;
     // The full EEPROM read overlaps the GPIO pulse. Only the I2C probe
     // must wait. The alternate-reader board loads its prefix before spawn.
-    super::eeprom::BUS_READY.wait().await;
+    super::BUS_READY.wait().await;
     loop {
         for attempt in 0..2 {
             if attempt != 0 {
                 pulse_reset(reset).await;
             }
-            let id = drv_clrc663::Clrc663::with_address(Delay, RFID_ADDRESS)
+            let id = drv_clrc663::Clrc663::with_address(Delay, address)
                 .read(bus, drv_clrc663::reg::VERSION)
                 .await
                 .ok();
-            if product_inputs::reader(crate::MODEL, None, id) == product_inputs::Reader::Clrc663 {
+            if product_inputs::reader(reader.probe, None, id) == product_inputs::Reader::Clrc663 {
                 return;
             }
         }
@@ -199,11 +196,12 @@ async fn pulse_reset(reset: &mut Output<'static>) {
 #[embassy_executor::task]
 pub async fn reader(
     shared: &'static crate::runtime::shared_bus::SharedBus,
+    binding: RfidReader,
     mut reset: Output<'static>,
 ) {
     let mut bus = purifier_sensors::bus::Shared(shared);
-    start(&mut bus, &mut reset).await;
-    let mut reader = drv_clrc663::Clrc663::with_address(Delay, RFID_ADDRESS);
+    start(&mut bus, binding, &mut reset).await;
+    let mut reader = drv_clrc663::Clrc663::with_address(Delay, binding.route.address);
     let mut tries = 0u8;
     let mut restarted = false;
     let mut errors = 0u32;

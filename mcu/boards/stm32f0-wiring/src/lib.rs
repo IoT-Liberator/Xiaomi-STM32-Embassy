@@ -41,6 +41,74 @@ pub struct UartPins {
     pub baud: u32,
 }
 
+impl UartPins {
+    /// USART routes from the STM32F030C8 pin metadata (stm32-metapac).
+    /// The register adapter sets a common AF for TX and RX.
+    pub const fn checked(self) -> Self {
+        use Pin::{Pa, Pb};
+        assert!(
+            matches!(
+                (self.instance, self.tx, self.rx, self.alternate_function),
+                (1, Pa(9), Pa(10), 1) | (1, Pb(6), Pb(7), 0) | (2, Pa(2 | 14), Pa(3 | 15), 1)
+            ),
+            "USART TX/RX pins do not match the selected controller and mux"
+        );
+        self
+    }
+}
+
+/// A role established by the observed transactions on a characterization bus.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum I2cRole {
+    /// EEPROM transactions. Part identity is unconfirmed.
+    Eeprom,
+    /// SHT3x-compatible probe. Presence and part identity are unconfirmed.
+    Sht3xProbe,
+    /// HDC-family probe. Presence and part identity are unconfirmed.
+    HdcProbe,
+    /// Display interface. Controller identity is unconfirmed.
+    Display,
+    /// Transactions with an unidentified target.
+    Unidentified,
+}
+
+impl I2cRole {
+    /// Description of what the observed address establishes.
+    pub const fn description(self) -> &'static str {
+        match self {
+            Self::Eeprom => "EEPROM",
+            Self::Sht3xProbe => "SHT3x-compatible probe",
+            Self::HdcProbe => "HDC-family probe",
+            Self::Display => "display interface (controller unconfirmed)",
+            Self::Unidentified => "unidentified target",
+        }
+    }
+
+    /// Bind an observed role to the seven-bit address on this bus.
+    pub const fn at(self, address: u8) -> I2cTarget {
+        assert!(address < 128, "I2C address must be seven bits");
+        I2cTarget {
+            address,
+            role: self,
+        }
+    }
+}
+
+/// One observed target, including addresses only reached by discovery probes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct I2cTarget {
+    address: u8,
+    /// Role supported by the observed transactions.
+    pub role: I2cRole,
+}
+
+impl I2cTarget {
+    /// Seven-bit transaction address.
+    pub const fn address(self) -> u8 {
+        self.address
+    }
+}
+
 /// I²C bus observation. An address or probe does not establish a fitted part.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct I2cBus {
@@ -50,8 +118,8 @@ pub struct I2cBus {
     pub sda: Pin,
     /// Peripheral number and alternate function for hardware I²C.
     pub peripheral: Option<(u8, u8)>,
-    /// Seven-bit addresses observed in transactions or probes.
-    pub addresses: &'static [u8],
+    /// Targets observed in transactions or probes.
+    pub targets: &'static [I2cTarget],
 }
 
 /// GPIO mux used by the board's hardware I²C route.
@@ -61,6 +129,55 @@ pub enum I2cPinMux {
     Alternate(u8),
     /// Preserve the board's observed fixed routing without writing AFR.
     Fixed,
+}
+
+/// SCL and SDA multiplexers supported by the STM32F030C8 register model.
+/// Each signal can use either of its controller's legal pads.
+const fn check_i2c_pins(instance: u8, scl: Pin, sda: Pin, pin_mux: I2cPinMux) {
+    use Pin::{Pb, Pf};
+    match pin_mux {
+        I2cPinMux::Fixed => assert!(
+            matches!((instance, scl, sda), (2, Pf(6), Pf(7))),
+            "fixed STM32F030 route requires I2C2 on PF6/PF7"
+        ),
+        I2cPinMux::Alternate(af) => assert!(
+            matches!(
+                (instance, scl, sda, af),
+                (1, Pb(6 | 8), Pb(7 | 9), 1) | (2, Pb(10), Pb(11), 1)
+            ),
+            "I2C pins do not match the selected controller and mux"
+        ),
+    }
+}
+
+impl I2cBus {
+    /// Validate the observed addresses and hardware mux where present.
+    pub const fn checked(self) -> Self {
+        if let Some((instance, af)) = self.peripheral {
+            check_i2c_pins(instance, self.scl, self.sda, I2cPinMux::Alternate(af));
+        }
+        let mut i = 0;
+        while i < self.targets.len() {
+            let mut j = 0;
+            while j < i {
+                assert!(
+                    self.targets[j].address != self.targets[i].address,
+                    "two I2C targets use the same address"
+                );
+                j += 1;
+            }
+            i += 1;
+        }
+        self
+    }
+
+    /// Addresses for one role, in the board's declared probe order.
+    pub fn addresses_for(self, role: I2cRole) -> impl Iterator<Item = u8> {
+        self.targets
+            .iter()
+            .filter(move |target| target.role == role)
+            .map(|target| target.address)
+    }
 }
 
 /// Register selection and Standard-mode timing derived from an I²C route.
@@ -89,15 +206,7 @@ impl I2cSetup {
         sda: Pin,
         pin_mux: I2cPinMux,
     ) -> Self {
-        match pin_mux {
-            I2cPinMux::Fixed => assert!(
-                matches!((instance, scl, sda), (2, Pin::Pf(6), Pin::Pf(7))),
-                "fixed STM32F030 route requires I2C2 on PF6/PF7"
-            ),
-            I2cPinMux::Alternate(af) => {
-                assert!(af < 16, "I2C alternate function exceeds GPIO width")
-            }
-        }
+        check_i2c_pins(instance, scl, sda, pin_mux);
         let (base, enable, select_sysclk) = match instance {
             1 => (0x4000_5400, 1 << 21, true),
             2 => (0x4000_5800, 1 << 22, false),
@@ -160,7 +269,7 @@ pub const fn standard_i2c_timing(clocks: Clocks, instance: u8) -> u32 {
 
 /// Both links use the respective APB domain with 16× oversampling.
 pub const fn uart_timing(clocks: Clocks, pins: UartPins) -> UartTiming {
-    let hz = match pins.instance {
+    let hz = match pins.checked().instance {
         1 => clocks.apb2,
         2 => clocks.apb1,
         _ => panic!("STM32F030 UART instance has no configured clock domain"),

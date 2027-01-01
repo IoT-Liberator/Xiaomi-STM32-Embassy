@@ -4,7 +4,7 @@
 
 use crate::registers::{GPIO_B, RCC, alternate_function, read, update, write};
 use fan::{Climate, Fan};
-use stm32f0_wiring::{Clocks, I2cBus, Pin, standard_i2c_timing};
+use stm32f0_wiring::{Clocks, I2cBus, I2cRole, Pin, standard_i2c_timing};
 
 const I2C2: u32 = 0x4000_5800;
 const CR2: u32 = I2C2 + 0x04;
@@ -24,7 +24,8 @@ const STOPF: u32 = 1 << 5;
 
 pub fn sample(fan: &mut Fan) {
     let board = fan.product().board;
-    if let Some(addresses) = board.sht3x_addresses.value() {
+    let mut addresses = board.main_i2c.addresses_for(I2cRole::Sht3xProbe).peekable();
+    if addresses.peek().is_some() {
         configure(board.main_i2c, &board.clocks);
         fan.observe_climate(measurement(addresses));
     }
@@ -49,8 +50,8 @@ fn configure(bus: I2cBus, clocks: &Clocks) {
     }
 }
 
-fn measurement(addresses: &[u8]) -> Option<Climate> {
-    for &address in addresses {
+fn measurement(addresses: impl Iterator<Item = u8>) -> Option<Climate> {
+    for address in addresses {
         let target = u32::from(address) << 1 | START | AUTOEND;
         write(CR2, target | 2 << 16);
         if !ready(TXIS) {

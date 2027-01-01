@@ -1,29 +1,116 @@
 //! Boot and persistence for preferences and filter wear.
 //!
-//! On boards with an EEPROM mirror, runtime/control.rs calls
-//! filter_mirror::restore once after the verified boot read. It loads the
-//! UID and accumulated seconds into ../filter/account.rs before tag events.
-//! TagAccount::read reconciles the first readable tag against that record.
-//! Checkpoints flow back through filter_mirror::observe and eeprom/filter_queue.rs.
-//! Only eeprom.rs programs and verifies pages. tag_task.rs owns the reader.
-//! Without a reader, runtime/segments/settings.rs persists the same wear
-//! through crates/purifier-storage/src/segmented/filter.rs.
+//! The declared format selects the storage worker. The image reader in
+//! eeprom.rs verifies settings and settings.rs merges untouched fields.
+//! A layout with a tag mirror restores and checkpoints the reconciled
+//! account through filter_mirror.rs. The reader itself lives in tag_task.rs.
 //!
-//! For preferences, settings.rs keeps the decoded image as the writeback
-//! baseline. Controller::restore_untouched in purifier-core/src/controller.rs
-//! preserves commands already accepted while the read was in progress.
-pub(crate) mod eeprom;
-pub(crate) mod filter_mirror;
+//! sparse.rs applies the same sparse Records codec that also drives
+//! runtime/segments/settings.rs. It exchanges individual I²C transfers
+//! with a shared-bus task while control retains ownership of live settings.
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+
+#[cfg(not(sparse_storage))]
+mod eeprom;
+#[cfg(not(sparse_storage))]
+mod filter_mirror;
+#[cfg(not(sparse_storage))]
 mod settings;
+#[cfg(sparse_storage)]
+mod sparse;
 pub(crate) mod tag_task;
-pub(crate) use settings::Settings;
+
+#[cfg(not(sparse_storage))]
+use settings::Settings as Backend;
+#[cfg(sparse_storage)]
+use sparse::Settings as Backend;
+
+use crate::runtime::shared_bus::SharedBus;
+use embassy_executor::Spawner;
+use purifier::Appliance;
+
+/// Release the tag reader after settings have finished their startup reads.
+static BUS_READY: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+/// Persistence participates in a control pass at the same points for
+/// either format. The backend decides which records it can checkpoint.
+pub(crate) struct Settings {
+    backend: Backend,
+    resolved: bool,
+}
+
+impl Settings {
+    pub(crate) async fn start(
+        spawner: Spawner,
+        bus: &'static SharedBus,
+        app: &mut Appliance,
+    ) -> Self {
+        Self {
+            backend: Backend::start(spawner, bus, app).await,
+            resolved: false,
+        }
+    }
+
+    pub(crate) fn advance(&mut self, _now_ms: u64, app: &mut Appliance) {
+        #[cfg(not(sparse_storage))]
+        if !self.resolved && self.backend.restore_ready(app) {
+            filter_mirror::restore(app);
+            self.resolved = true;
+        }
+        #[cfg(sparse_storage)]
+        {
+            self.backend.step(_now_ms, app);
+            self.resolved = self.backend.startup_resolved();
+        }
+    }
+
+    pub(crate) fn startup_resolved(&self) -> bool {
+        self.resolved
+    }
+
+    pub(crate) fn checkpoint_preferences(&mut self, _app: &mut Appliance) {
+        // Sparse preferences are already checkpointed by Records::step.
+        #[cfg(not(sparse_storage))]
+        if self.resolved {
+            self.backend.observe(_app);
+        }
+    }
+
+    pub(crate) fn checkpoint_filter(&mut self, _app: &mut Appliance) {
+        // The sparse format provides no UID-bound mirror or statistics.
+        #[cfg(not(sparse_storage))]
+        filter_mirror::observe(_app);
+    }
+
+    #[cfg(sgp30)]
+    pub(crate) fn gas(&self) -> product_inputs::Gas {
+        #[cfg(not(sparse_storage))]
+        {
+            self.backend.gas()
+        }
+        #[cfg(sparse_storage)]
+        {
+            product_inputs::Gas::default()
+        }
+    }
+
+    /// The sensor's live history is always available to the gas service.
+    /// Only a layout with a history record can save it across a reset.
+    #[cfg(sgp30)]
+    pub(crate) fn note_gas(&mut self, _history: [u8; 24]) {
+        #[cfg(not(sparse_storage))]
+        self.backend.note_gas(_history);
+    }
+}
 
 /// Record a new climate bus outage when the installed settings map has a
 /// persistent counter for it. An unreadable or foreign image stays untouched.
 pub(crate) fn record_climate_outage() {
+    #[cfg(not(sparse_storage))]
     eeprom::add_usage_counter(purifier_storage::layout::UsageCounter::ClimateBusOutages, 1);
 }
 
+#[cfg(not(sparse_storage))]
 /// Keep the decoded settings as the writeback baseline. After a contact
 /// stop, restore a copy with power off, even if the last write was interrupted.
 fn restorable(mut settings: purifier_core::Settings) -> purifier_core::Settings {

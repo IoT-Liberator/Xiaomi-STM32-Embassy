@@ -86,10 +86,10 @@ source pages (`91:59`).
 
 ### Startup and filter accounting
 
-The [settings reader](../../../mcu/crates/purifier-storage/src/segmented.rs)
+The [settings reader](../../../mcu/crates/purifier-storage/src/sparse.rs)
 checks two reads before applying preferences. An accepted operator input
 during startup takes precedence for that field. Other verified preferences
-are restored in the same pass. The [filter record](../../../mcu/crates/purifier-storage/src/segmented/filter.rs)
+are restored in the same pass. The [filter record](../../../mcu/crates/purifier-storage/src/sparse/filter.rs)
 is checked separately. Both families count wear from applied drive and
 local air quality. [Reporting](../../../mcu/apps/purifier/src/filter/numeric_usage.rs)
 uses whole hours on 3C and whole days on 4 Lite. See the [storage scenarios](../../../sim/cortexsim/tests/segmented/storage.rs)
@@ -103,7 +103,7 @@ for invalid records, reset and readback.
 | [Speed profiles](../../products/purifier/README.md) | Auto bands, Favorite levels, optional Manual speeds and [AutoCurve](auto-curve.md) active at boot. Every board uses a fresh coarse index when available. | 3H can restore calibrated tables. Only Elite and 4 Pro have the original coarse property at 3:8. |
 | [Motor supervision](motor-supervision.md) | Limits, minimum change interval and stall detection | [Pin routing, timers and contacts](../../drivers/motors/contacts-and-feedback.md) vary by board. OLED profiles retry twice. Segment profiles latch on the first stall. |
 | [Sensor services](../../drivers/sensors/particles.md) | The shared particle driver validates frames, identifies H43 and manages recovery. The [sensor primitives](../../../mcu/crates/purifier-sensors/src/) include Sensirion checksums and filter accounting. | [Product adapters](../../../mcu/crates/product-inputs/src/) and board wiring determine I/O and how a sample reaches each consumer. |
-| [EEPROM storage](../../../mcu/crates/purifier-storage/src/) | Checked reads, field updates and write verification | [OLED maps](../../../mcu/crates/purifier-storage/src/layout/) and [segment records](../../../mcu/crates/purifier-storage/src/segmented.rs) define addresses, widths and write permissions. |
+| [EEPROM storage](../../../mcu/crates/purifier-storage/src/) | Checked reads, field updates and write verification | [OLED maps](../../../mcu/crates/purifier-storage/src/layout/) and [segment records](../../../mcu/crates/purifier-storage/src/sparse.rs) define addresses, widths and write permissions. |
 | [Panel](controls.md) | Keys and host commands submit requests to the controller. | The [OLED renderer](../../../mcu/crates/ui/PANEL.md) uses a 6,144-byte framebuffer. The [segment renderer](../../../mcu/apps/purifier/src/segment_display.rs) builds a 14-byte digit image. |
 | [MIIO](../../protocols/miio/README.md) | Session handling, a controller paired with the right wire profile and [negotiated extensions](../../protocols/service-91/README.md#applicability) | Identity, property addresses, units and optional sensors differ. |
 | [Build and image tools](../../development/build-targets.md) | One board and one memory map per Cargo invocation | [Update entry](../../firmware/update-entry.md) uses the 3H flag, a page mark on 4, 4 Pro and Smartmi, or Elite's in-application receiver. The 3C and 4 Lite refuse updates. |

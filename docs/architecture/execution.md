@@ -123,7 +123,7 @@ also works when the application cannot finish the pass.
 | Particle stream | [Sensor driver](../../mcu/crates/drivers/pms/src/driver.rs) | One UART owner supplies bytes. The installed sensor determines which measurements are available. |
 | Auto history | [`Cycle`](../../mcu/crates/purifier-runtime/src/cycle.rs) | The radio can stage a settings transaction without cloning the curve history or external sources. |
 | Drive and latch | [Motor supervisor](../../mcu/crates/purifier-core/src/motor.rs) | The [board driver](../drivers/motors/contacts-and-feedback.md) converts the permitted RPM to timer ticks. Contact and deadline protection can revoke drive. |
-| Filter identity and wear | [Filter accounting](../../mcu/apps/purifier/src/filter/mod.rs) and [shared counter](../../mcu/crates/purifier-core/src/filter.rs) | A matching tag keeps the higher count unless an explicit adjustment targets the current tag. The [record codec](../../mcu/crates/purifier-storage/src/segmented/filter.rs) stores wear independently on boards without a reader. |
+| Filter identity and wear | [Filter accounting](../../mcu/apps/purifier/src/filter/mod.rs) and [shared counter](../../mcu/crates/purifier-core/src/filter.rs) | A matching tag keeps the higher count unless an explicit adjustment targets the current tag. The [record codec](../../mcu/crates/purifier-storage/src/sparse/filter.rs) stores wear independently on boards without a reader. |
 | Presentation | [Panel coordinator](../../mcu/apps/purifier/src/ui/panel.rs) or [segment state](../../mcu/apps/purifier/src/numeric.rs) | Transfers consume the latest picture. Slow displays cannot own gesture timing. |
 
 ### What can vary independently?

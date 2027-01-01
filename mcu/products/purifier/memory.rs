@@ -7,7 +7,7 @@ use crate::{
     boot::{Entry, Loader},
 };
 pub use processors::memory::Region;
-use processors::{Processor, VectorRelocation, memory::Bank};
+use processors::{PeripheralMap, Processor, VectorRelocation, memory::Bank};
 
 const WORD: u32 = core::mem::size_of::<u32>() as u32;
 
@@ -50,12 +50,28 @@ impl LowReservation {
     }
 }
 
+/// Backing store for buffered startup diagnostics and motor history.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Retention {
+    /// No buffered boot history. A polled motor can reserve its own latch.
+    None,
+    /// Four words above the application stack, including the attempt count.
+    StartupSram,
+    /// The processor backup data registers.
+    BackupRegisters,
+}
+
+impl Retention {
+    const SRAM_BYTES: u32 = 4 * WORD;
+}
+
 /// Storage owned by the radio and motor outside ordinary linker sections.
 /// Startup and the loader supply their own reservations independently.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Reservations {
     radio_rx: Option<LowReservation>,
     motor_latch: Option<LowReservation>,
+    retention: Retention,
 }
 
 impl Reservations {
@@ -63,7 +79,18 @@ impl Reservations {
     pub const NONE: Self = Self {
         radio_rx: None,
         motor_latch: None,
+        retention: Retention::None,
     };
+
+    /// Select storage independently of the loader entry and image contract.
+    pub const fn with_retention(self, retention: Retention) -> Self {
+        Self { retention, ..self }
+    }
+
+    /// Runtime boot-history storage selected by the board.
+    pub const fn retention(self) -> Retention {
+        self.retention
+    }
 
     /// The radio UART owns its circular DMA buffer.
     pub const fn with_radio_dma(self) -> Self {
@@ -176,10 +203,31 @@ impl MemoryLayout {
             None => Region::new(stack_bank.start, 0),
         };
         let call_record = loader.call_record();
-        let retained = match call_record {
-            Some(ref record) => stack_bank.reserve_high(record.bytes),
-            None => Region::new(stack_bank.end(), 0),
+        assert!(
+            !matches!(required.retention, Retention::BackupRegisters)
+                || matches!(
+                    cpu.hal,
+                    PeripheralMap::Stm32f103rc
+                        | PeripheralMap::Stm32f103re
+                        | PeripheralMap::Stm32f412re
+                ),
+            "this processor has no supported backup-register history adapter"
+        );
+        let abi_bytes = match &call_record {
+            Some(record) => record.bytes,
+            None => 0,
         };
+        let history_bytes = match required.retention {
+            Retention::StartupSram => Retention::SRAM_BYTES,
+            Retention::BackupRegisters | Retention::None => 0,
+        };
+        // SRAM history and the called ABI share the first attempt word. Even
+        // with backup history the loader still owns its full reservation.
+        let retained = stack_bank.reserve_high(if abi_bytes > history_bytes {
+            abi_bytes
+        } else {
+            history_bytes
+        });
         let stack_alignment = match call_record {
             Some(record) => record.stack_alignment,
             None => 8,

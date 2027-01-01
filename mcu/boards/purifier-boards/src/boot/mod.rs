@@ -2,7 +2,8 @@
 //!
 //! retained_state/ stores latched faults, cancelled power and restart counts.
 //! Target::boot() in products/purifier/boot.rs describes the
-//! entry ABI, installed bytes, update receiver and lifetime of motor history.
+//! entry ABI, installed bytes and update receiver. The board independently
+//! declares which memory keeps motor and fault history.
 //! All OLED boards follow the same policy in purifier_core::boot.
 //!
 //! - 3H uses reserved RAM and a flash slot. Host tools also read its layout.

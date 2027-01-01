@@ -8,7 +8,8 @@ Fails: {board}::a_fault_silences_a_running_tone_without_a_reset: buzzer not sile
 
 --- a/mcu/boards/purifier-boards/src/boot/retained_state/mod.rs
 +++ b/mcu/boards/purifier-boards/src/boot/retained_state/mod.rs
-@@ -31,3 +31,2 @@
+@@ -45,3 +45,3 @@
      }
 -    crate::drivers::buzzer::silence();
++    // Injected fault: leave the buzzer running.
  }

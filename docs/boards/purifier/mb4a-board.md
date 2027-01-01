@@ -1,12 +1,12 @@
 # Xiaomi 3C pin map (mb4a)
 
-[3C product](../../products/purifier/mb4a.md) · [Board declaration](../../../mcu/boards/purifier/mb4a_board.rs) · [Pin assignments](../../../mcu/boards/purifier/mb4a_board/pins.rs) · [Processor profiles](../../processors/README.md)
+[3C product](../../products/purifier/mb4a.md) · [Board declaration](../../../mcu/boards/purifier/mb4a_board.rs) · [Processor profiles](../../processors/README.md)
 
 [Documentation](../../README.md) · [3C mb4](mb4-board.md) · [4 Lite rmb1](rmb1-board.md)
 
 ## Scope and evidence
 
-The [board profile](../../../mcu/boards/purifier/mb4a_board/pins.rs) describes
+The [board profile](../../../mcu/boards/purifier/three_c.rs) describes
 the routes observed in MCU application `0012` for `zhimi.airp.mb4a` and
 exercised with CortexSim's STM32F030C8 model. The observed application vector
 base is `0x08002000`, and the simulated controller uses a nominal 48 MHz system
@@ -19,9 +19,10 @@ See the [clock tree](../../architecture/clock-tree.md#stm32f030).
 
 ## Routes
 
-The profile shares the [mb4 peripheral routing](mb4-board.md#routes) for
+The [shared schematic](../../../mcu/boards/purifier/three_c.rs) declares routes for
 the radio, particles, fan, filter contact, panel, buzzer, EEPROM and auxiliary
-outputs. The key order and gestures differ.
+outputs. The [mb4a declaration](../../../mcu/boards/purifier/mb4a_board.rs)
+selects its key order. Key gestures differ from mb4.
 
 | Function | Pin | Observed behaviour |
 | --- | --- | --- |
