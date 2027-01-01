@@ -142,6 +142,39 @@ impl Filter {
     }
 }
 
+/// Property reads at high cadence do not advance the tag's usage or
+/// change how often the account checkpoints its running time.
+pub fn repeated_uart_reads_do_not_accelerate_filter_wear() {
+    const SECONDS_BEFORE_NEXT_HOUR: u32 = 60;
+    const SEEDED_SECONDS: u32 = SECONDS_PER_HOUR - SECONDS_BEFORE_NEXT_HOUR;
+    let mut filter = Filter::start(SEEDED_SECONDS);
+    let resets = filter.unit.resets();
+    let uid = filter.reader.borrow().tag.as_ref().unwrap().uid();
+    for (siid, piid, value) in filter.unit.favorite_run() {
+        filter.unit.change(siid, piid, value);
+    }
+    filter.unit.run(2000);
+    for _ in 0..12 {
+        assert!(filter.unit.clock() > 0);
+        filter.expect_hours(0);
+        assert_eq!(filter.unit.get(91, 1), "1");
+        filter.unit.run(250);
+    }
+
+    // Even the highest wear rate needs half this many running seconds
+    // to reach the next reported hour. Include boot and UART waits.
+    assert!(filter.unit.now_ms() < u64::from(SECONDS_BEFORE_NEXT_HOUR) * 500);
+    assert_eq!(filter.unit.resets(), resets);
+    let reader = filter.reader.borrow();
+    let tag = reader.tag.as_ref().unwrap();
+    assert_eq!(tag.uid(), uid);
+    assert_eq!(tag.word(usize::from(USE_PAGE)), SEEDED_SECONDS);
+    assert!(
+        tag.writes.is_empty(),
+        "a checkpoint ran before 300 running seconds"
+    );
+}
+
 pub fn scheduled_filter_checkpoint_adopts_greater_same_tag_use() {
     let mut filter = Filter::start(0);
     let reads_before = filter.reads();

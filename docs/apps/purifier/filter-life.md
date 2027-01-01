@@ -83,6 +83,14 @@ PM2.5 and coarse bands from [the common thresholds](auto-curve.md).
 A held radio reading, an external observation and a custom curve cannot
 change the wear class.
 
+The shared clock compares the low 32 bits of milliseconds in modular order.
+A reading just before the last charged boundary cannot advance it. The next
+valid reading still uses that boundary, preserving any fractional second.
+This also allows a running interval to span a wrap of the low word. The
+[clock tests](../../../mcu/crates/purifier-core/tests/filter.rs) cover both cases.
+The [tag tests](../../../mcu/apps/purifier/src/filter/tests.rs) check that
+extra control passes cannot trigger a premature 300-second checkpoint.
+
 | Air-quality band | Weighted seconds per second |
 | --- | ---: |
 | 0–2, or no reading | 1 |

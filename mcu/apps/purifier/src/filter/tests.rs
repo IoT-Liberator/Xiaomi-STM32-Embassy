@@ -373,3 +373,28 @@ fn missing_filter_and_favorite_are_observable_without_a_switched_supply() {
         assert_eq!(state.favorite_rpm, unit.controller().favorite_rpm());
     }
 }
+
+#[test]
+fn a_stale_sample_cannot_trigger_an_early_tag_checkpoint() {
+    for model in Model::ALL {
+        let mut app = Appliance::new(model, Default::default(), 0);
+        let account = &mut app.io.filter;
+        let speeds = crate::product(model).speeds;
+        let uid = [7; 7];
+        account.read(uid, 3600);
+        // One valid second, a late timestamp and many passes before the next second.
+        for ms in [0, 1000, 999].into_iter().chain(1001..2000) {
+            account.step(ms, true, 3, None, 0, speeds);
+        }
+        assert_eq!(account.use_s(), 3601, "{model:?}");
+        assert!(!account.write_due());
+        assert!(!account.read(uid, 3601));
+        for second in 2..=300 {
+            account.step(second * 1000, true, 3, None, 0, speeds);
+        }
+        assert!(account.write_due());
+        assert_eq!(account.use_s(), 4050);
+        assert!(account.read(uid, 3601));
+        assert_eq!(app.take_filter_statistics().unwrap().running_s, 300);
+    }
+}

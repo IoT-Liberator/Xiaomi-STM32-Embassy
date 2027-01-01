@@ -4,10 +4,10 @@
 //! divider and limiting constraint for this SSD1327.
 //! Pulse length includes one extra millisecond for timestamp truncation.
 use super::*;
-// Device addresses and electrical limits live in mcu/crates/drivers/timing.rs.
-// See mcu/crates/bus-config/src/clock.rs for clock selection and spi.rs
-// for the display divider. purifier-boards/src/drivers/io.rs applies it in
-// spi_config. GPIO and peripheral assignments are in pins.rs.
+// SPI2 takes APB1 from mcu/crates/bus-config/src/clock.rs. SpiPort::resolve
+// in spi.rs divides it to satisfy both the SSD1327 limits in crates/drivers/timing.rs
+// and the pad limit in processors/stm32f412/mod.rs. The HAL applies the result
+// in purifier-boards/src/drivers/io.rs (spi_config).
 use crate::devices::*;
 use bus_config::SpiPort;
 use bus_config::{I2cBus, UartPort};

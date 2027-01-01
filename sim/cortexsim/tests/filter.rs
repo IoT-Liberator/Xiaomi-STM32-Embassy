@@ -10,6 +10,7 @@ mod wear;
 
 mod checkpoints {
     crate::scenarios! { [mb3, meb1, mb5, vb4, za1] {
+        checkpoint::repeated_uart_reads_do_not_accelerate_filter_wear,
         checkpoint::scheduled_filter_checkpoint_adopts_greater_same_tag_use,
         checkpoint::explicit_filter_commands_can_lower_same_tag_use,
         checkpoint::explicit_filter_reduction_survives_reader_reset,

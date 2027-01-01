@@ -1,8 +1,8 @@
 # Runs on real units
 
 These tables record historical runs and release artifacts. Each result
-applies to the tested build and unit. The December 30 test used a local
-0.9.5 candidate. The 0.9.4 runs predate the
+applies to the tested build and unit. The 0.9.5 runs used local candidates.
+The 0.9.4 runs predate the
 [fixed-point interpolation](../apps/purifier/auto-curve.md) in 0.9.5.
 
 | Model | On a real unit | In the simulator |
@@ -18,6 +18,36 @@ Earlier recovery tests returned a 3H and a 4 Pro to their original firmware
 through the original loader. The [update paths for Elite, 4 and Smartmi](../firmware/update-entry.md#the-file-for-each-model)
 have only been exercised in simulation. Both 3C revisions and the 4 Lite
 refuse MCU updates pending [loader evidence](../../sim/cortexsim/firmware/segmented/README.md).
+
+## Unsuccessful filter qualification, 1 January 2027
+
+Two 3H units and one 4 Pro received a signed ESP32 0.9.5 update from
+0.9.4. Each radio confirmed its restart with MCU `0.9.5+820b38a6` still
+running. The radios then installed signed [MSIG v2 packages](../firmware/image-formats.md)
+for MCU `0.9.5+d3f7aa34`. All three reported the expected build on `91:5`,
+an idle update job, 100% progress, result 0 and confirmed boot (4).
+The stored backup sizes stayed unchanged.
+
+| Unit | `91:4` bytes, CRC-32 | Transfer display | Filter before and after | Filter during run (%) | Measured RPM | Target RPM |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| 3H A | `200856,045f93a8` | 100% → 100% | 81% → 81% | 81 | 654–694 | 656–692 |
+| 3H B | `200856,045f93a8` | 100% → 100% | 85% → 85% | 85 | 502–758 | 500–760 |
+| 4 Pro | `227324,74e00cb8` | 99% → 100% | 100% → 100% | 98–100 | 574–590 | 576–588 |
+
+Each unit supplied 61 samples over a common hour. None reported a fault.
+On the 4 Pro, the first 46 samples showed 100% remaining filter life, the next
+14 showed 99% and the last showed 98%. Subsequent reads of `4:3` showed
+148, 151 and 155 weighted hours over just 88 seconds. Even the maximum
+[wear rate](../apps/purifier/filter-life.md#shared-wear-calculation)
+can add only 176 weighted seconds in that time. The update completed,
+but the build failed qualification.
+
+A regression test reproduced excess wear by supplying a timestamp one
+millisecond behind the last charged boundary. The earlier implementation
+treated it as a long elapsed interval and kept charging on every subsequent
+pass. The physical run did not capture the clock samples or the raw tag
+page. It cannot establish the triggering event or how much wear reached
+the tag. This incident is distinct from the earlier drop in used hours.
 
 ## Local test on three purifiers, 30 December 2026
 

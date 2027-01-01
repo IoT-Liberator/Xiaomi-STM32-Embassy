@@ -203,3 +203,22 @@ fn charge_uses_the_local_band_only_at_a_full_second_of_applied_drive() {
         Some(Wear::Heavy)
     );
 }
+
+#[test]
+fn a_stale_sample_cannot_multiply_wear_at_a_second_boundary() {
+    // The sample behind the last boundary can also be from the previous
+    // low word of the clock. Only the three complete seconds count.
+    for boundary in [1_000u64, 1 << 32, (1 << 32) + 1_000] {
+        let mut clock = purifier_core::filter::WearClock::new();
+        let mut count = 0;
+        for now in [boundary - 1000, boundary, boundary - 1]
+            .into_iter()
+            .chain(boundary..=boundary + 2_000)
+        {
+            if clock.charge(now, true, || Some(3)).is_some() {
+                count += 1;
+            }
+        }
+        assert_eq!(count, 3, "boundary {boundary}");
+    }
+}

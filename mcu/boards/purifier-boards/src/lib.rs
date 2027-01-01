@@ -2,6 +2,7 @@
 //! - `board/`: HAL and register bindings for those routes. The 3C and 4 Lite
 //!   pin maps describe routes exercised in simulation and require no HAL.
 //! - drivers/: fan, contacts, lights, buzzer, watchdog and communication.
+//!   drivers/io.rs applies the display SPI frequency resolved in crates/bus-config/src/spi.rs.
 //! - clocks/: clock sources and divisors. boot/: reset records and loader protocols.
 //! - resources/: handles passed to Embassy tasks or kept by the control loop.
 //!

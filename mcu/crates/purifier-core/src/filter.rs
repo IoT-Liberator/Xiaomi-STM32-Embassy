@@ -80,7 +80,10 @@ impl WearClock {
         }
         let now = now_ms as u32;
         let since = self.since.get_or_insert(now);
-        if now.wrapping_sub(*since) < 1000 {
+        // A stale sample must not move the boundary into the future.
+        // Compare in modular order so a genuine low-word wrap still counts.
+        let elapsed = now.wrapping_sub(*since);
+        if !(1000..=u32::MAX / 2).contains(&elapsed) {
             return false;
         }
         *since = since.wrapping_add(1000);

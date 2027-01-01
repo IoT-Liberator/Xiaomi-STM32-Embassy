@@ -52,16 +52,16 @@ Follow a [3H product](mcu/products/purifier/mb3/mod.rs) to its
 [STM32F412 processor](mcu/processors/stm32f412/mod.rs). The
 [board adapter](mcu/boards/purifier-boards/src/lib.rs) turns wiring,
 [device timing](mcu/crates/drivers/timing.rs) and [bus clocks](mcu/crates/bus-config/src/clock.rs)
-into working peripherals. The [SPI divider](mcu/crates/bus-config/src/spi.rs)
-respects both processor pin limits and display timing. Follow a key press
+into working peripherals. The [OLED SPI setup](mcu/boards/purifier-boards/src/drivers/io.rs)
+uses the [divider](mcu/crates/bus-config/src/spi.rs) derived from the bus, pin and display limits. Follow a key press
 through the [panel](mcu/apps/purifier/src/ui/panel.rs) to the OLED.
 
 The [motor loop](mcu/crates/purifier-core/src/motor.rs) has
 [interrupt and polling adapters](mcu/apps/purifier/src/motor/) for independent protection.
 See the [4 Lite declaration](mcu/products/purifier/rmb1/mod.rs) for cooperative execution
 and the [architecture](docs/architecture/README.md) for shared behavior.
-To [add a purifier](docs/development/source-map.md#adding-a-purifier), start
-with its declaration and one [registry row](mcu/products/purifier/registry.rs).
+To build another purifier from existing parts, add its declaration and one
+[registry row](mcu/products/purifier/registry.rs). Review [simulation, CI and distribution](docs/development/source-map.md#adding-a-purifier) separately.
 [MIIO requests](mcu/apps/purifier/src/miio/mod.rs) expose the
 [running version](mcu/crates/link-service/src/firmware_version.rs) at 91:5.
 The [signed package verifier](mcu/xtask/src/package.rs) extracts the image
