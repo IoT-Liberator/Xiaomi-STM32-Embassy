@@ -17,6 +17,7 @@ fn setup() -> (BufferedInputs, Controller, HostLink) {
             ..Settings::FACTORY
         },
         MB5.speeds,
+        purifier_core::BRIGHTNESS_MAX,
     )
     .unwrap();
     let mut link = HostLink::new(Identity::default(), 0, MB5.model);

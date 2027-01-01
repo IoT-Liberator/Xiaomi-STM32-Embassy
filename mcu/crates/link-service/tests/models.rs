@@ -21,7 +21,8 @@ fn link_of(p: &'static Product) -> (HostLink, Controller) {
         0,
         p.model,
     );
-    let mut ctl = Controller::for_profile(ctl().settings(), p.speeds).unwrap();
+    let mut ctl =
+        Controller::for_profile(ctl().settings(), p.speeds, purifier_core::BRIGHTNESS_MAX).unwrap();
     let lines: &[&[u8]] = match p.wire.model {
         "zhimi.airp.meb1" => &[
             b"echo off\r",

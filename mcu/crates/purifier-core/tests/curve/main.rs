@@ -38,7 +38,6 @@ fn filled(value: u16, entries: usize) -> (Pm25Mean, u64) {
 /// A 3H with these Auto speeds.
 fn table(y: [u16; 6]) -> UnitSpeeds {
     SpeedProfile {
-        brightness_max: 2,
         favorite_rpm: &[1000; 15],
         cadr: None,
         manual_rpm: Some([600, 1000, 1600]),

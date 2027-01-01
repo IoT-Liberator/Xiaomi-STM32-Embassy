@@ -39,7 +39,7 @@ impl HostLink {
                     if now == 0 {
                         self.saved_brightness
                             .take()
-                            .unwrap_or(self.product.speeds.brightness_max)
+                            .unwrap_or(self.product.wire.controls.brightness_max)
                     } else {
                         now
                     }

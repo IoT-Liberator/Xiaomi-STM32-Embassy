@@ -99,9 +99,11 @@ impl<I> Appliance<I> {
         io: I,
         settings: Settings,
         speeds: &'static purifier_core::profile::SpeedProfile,
+        brightness_max: u8,
     ) -> Self {
         Self {
-            ctl: Controller::for_profile(settings, speeds).expect("invalid purifier profile"),
+            ctl: Controller::for_profile(settings, speeds, brightness_max)
+                .expect("invalid purifier profile"),
             io,
         }
     }
@@ -284,7 +286,8 @@ impl Appliance {
         let p = product(model);
         use purifier_core::freshness::{PM_STALE_MS, TH_STALE_MS};
         Self {
-            ctl: Controller::for_profile(DEFAULTS, p.speeds).expect("invalid purifier profile"),
+            ctl: Controller::for_profile(DEFAULTS, p.speeds, p.wire.controls.brightness_max)
+                .expect("invalid purifier profile"),
             io: Oled {
                 link: HostLink::new(identity, now, model),
                 #[cfg(not(all(feature = "board", target_arch = "arm")))]
@@ -350,9 +353,10 @@ impl Appliance {
         if self.io.settled {
             return;
         }
-        if let Some(valid) =
-            settings.and_then(|s| Controller::for_profile(s, product(self.io.model()).speeds))
-        {
+        if let Some(valid) = settings.and_then(|s| {
+            let profile = product(self.io.model());
+            Controller::for_profile(s, profile.speeds, profile.wire.controls.brightness_max)
+        }) {
             self.ctl = valid;
         }
         self.io.settled = true;

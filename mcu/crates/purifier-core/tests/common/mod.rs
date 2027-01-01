@@ -3,7 +3,6 @@ use purifier_core::{Mode, Settings, profile::SpeedProfile};
 
 pub fn profile() -> SpeedProfile {
     SpeedProfile {
-        brightness_max: 2,
         favorite_rpm: &[
             400, 542, 685, 828, 971, 1114, 1257, 1400, 1542, 1685, 1828, 1971, 2114, 2257, 2400,
         ],

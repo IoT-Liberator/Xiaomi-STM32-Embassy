@@ -59,7 +59,7 @@ impl Appliance<Numeric> {
     pub fn with_segments(board: &'static BoardProfile) -> Self {
         let speeds = board.speeds;
         let settings = Settings {
-            brightness: speeds.brightness_max,
+            brightness: board.brightness_max,
             favorite_level: (speeds.favorite_rpm.len() - 1) as u8,
             ..DEFAULTS
         };
@@ -97,7 +97,7 @@ impl Appliance<Numeric> {
             host_seen_ms: 0,
             curve_epoch: 0,
         };
-        Self::from_profile(io, settings, speeds)
+        Self::from_profile(io, settings, speeds, board.brightness_max)
     }
 
     /// An opening cancels the last power request even with locked controls.

@@ -52,7 +52,7 @@ pub enum Auxiliary {
 impl Layout {
     // All OLED layouts store three levels. Conversion is symmetric and the
     // EEPROM polarity belongs to the field, independently of UART numbering.
-    const BRIGHTNESS_MAX: u8 = 2;
+    const BRIGHTNESS_MAX: u8 = purifier_core::BRIGHTNESS_MAX;
 
     const fn brightness(self, level: u8) -> u8 {
         match self.model.settings_map() {
@@ -200,7 +200,11 @@ impl Stored {
             Auxiliary::Ionizer => out.ionizer = flag(mb5_vb4::IONIZER, out.ionizer),
             Auxiliary::Gestures => out.gestures = flag(GESTURE_ENABLE, out.gestures),
         }
-        speeds.accepts(*settings).then_some(out)
+        Self::accepts(model, *settings).then_some(out)
+    }
+
+    fn accepts(model: Model, settings: Settings) -> bool {
+        settings.brightness <= Layout::BRIGHTNESS_MAX && product(model).speeds.accepts(settings)
     }
 
     fn favorite_value(&self, model: Model) -> Option<u32> {
@@ -215,7 +219,7 @@ impl Stored {
     /// settings adapter owns its persisted nominal RPM separately.
     #[must_use]
     pub fn favorite_slot(&self, model: Model) -> Option<(usize, u32)> {
-        if !product(model).speeds.accepts(self.settings) {
+        if !Self::accepts(model, self.settings) {
             return None;
         }
         Some((
@@ -257,7 +261,7 @@ impl Stored {
         let slots = layout.slots();
         let next = self.settings;
         let old = before.settings;
-        if !product(model).speeds.accepts(next) {
+        if !Self::accepts(model, next) {
             return;
         }
         if next.power != old.power {

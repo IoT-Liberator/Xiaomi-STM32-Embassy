@@ -7,6 +7,13 @@ buzzer setting on Elite. At `0x02E0` the 3H stores a temperature display
 unit and Smartmi stores gas history. Select the [board profile](README.md)
 before interpreting a buffer.
 
+The [panel declaration](../../../mcu/products/purifier/mb4/mod.rs) gives
+both 3C revisions a brightness range of 0–8. The [4 Lite panel](../../../mcu/products/purifier/rmb1/mod.rs)
+and [OLED controls](../../../mcu/products/purifier/protocol.rs) use 0–2.
+The [settings codec](../../../mcu/crates/purifier-storage/src/layout/settings.rs)
+applies the polarity of the stored field. Changing the motor calibration
+leaves the brightness range and storage encoding intact.
+
 | OLED profile | Codec and fields | Verified read region | Bytes per pass | Logical slots |
 | --- | --- | --- | ---: | ---: |
 | [3H](#1-3h-device-and-addressing) | [v17 word map](../../../mcu/crates/purifier-storage/src/layout/full_records.rs) | `0x0000…0x1FFF` | 8192 | 34 |

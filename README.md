@@ -60,8 +60,8 @@ The [motor loop](mcu/crates/purifier-core/src/motor.rs) has
 [interrupt and polling adapters](mcu/apps/purifier/src/motor/) for independent protection.
 See the [4 Lite declaration](mcu/products/purifier/rmb1/mod.rs) for cooperative execution
 and the [architecture](docs/architecture/README.md) for shared behavior.
-The [product registry](mcu/products/purifier/registry.rs) lists what to declare,
-which independent tests to add and how distribution is qualified.
+To [add a purifier](docs/development/source-map.md#adding-a-purifier), start
+with its declaration and one [registry row](mcu/products/purifier/registry.rs).
 [MIIO requests](mcu/apps/purifier/src/miio/mod.rs) expose the
 [running version](mcu/crates/link-service/src/firmware_version.rs) at 91:5.
 The [signed package verifier](mcu/xtask/src/package.rs) extracts the image

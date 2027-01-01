@@ -11,7 +11,6 @@ pub const CADR: [u32; 15] = [
 
 /// Factory speed and airflow tables of the Mi Air Purifier 3H.
 pub static SPEEDS: SpeedProfile = SpeedProfile {
-    brightness_max: purifier_core::BRIGHTNESS_MAX,
     favorite_rpm: &FAVORITE_RPM,
     cadr: Some(&CADR),
     manual_rpm: Some([770, 1600, 1900]),

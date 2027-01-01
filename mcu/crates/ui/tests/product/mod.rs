@@ -27,7 +27,12 @@ pub fn session(
 ) -> (link_service::HostLink, purifier_core::Controller) {
     (
         link_service::HostLink::new(link_service::Identity::default(), 0, product.model),
-        purifier_core::Controller::for_profile(initial, product.speeds).unwrap(),
+        purifier_core::Controller::for_profile(
+            initial,
+            product.speeds,
+            purifier_core::BRIGHTNESS_MAX,
+        )
+        .unwrap(),
     )
 }
 

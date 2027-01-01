@@ -45,7 +45,12 @@ pub fn sources_at(start: u64) -> Sources {
 }
 
 pub fn demand(air: &mut Sources, product: &'static Product, now: u64) {
-    let ctl = Controller::for_profile(super::product::settings(), product.speeds).unwrap();
+    let ctl = Controller::for_profile(
+        super::product::settings(),
+        product.speeds,
+        purifier_core::BRIGHTNESS_MAX,
+    )
+    .unwrap();
     let mut request = Inputs {
         now_ms: now,
         inhibit: false,

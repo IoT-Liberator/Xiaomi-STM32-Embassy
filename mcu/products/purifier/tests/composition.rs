@@ -41,7 +41,8 @@ fn replacing_a_radio_and_speed_table_does_not_change_the_board_or_loader() {
                 mode: Mode::Auto,
                 ..Settings::FACTORY
             },
-            test.motor
+            test.motor,
+            purifier_core::BRIGHTNESS_MAX
         )
         .is_some()
     );
@@ -69,7 +70,12 @@ fn the_selected_protocol_announces_itself_and_the_selected_table_drives_the_moto
         device.push(ms, b"ok\r");
     }
     assert!(announced);
-    let mut ctl = Controller::for_profile(Settings::FACTORY, ACTIVE.speeds).unwrap();
+    let mut ctl = Controller::for_profile(
+        Settings::FACTORY,
+        ACTIVE.speeds,
+        purifier_core::BRIGHTNESS_MAX,
+    )
+    .unwrap();
     ctl.apply(Request::SetPower(true)).unwrap();
     ctl.apply(Request::SetMode(Mode::Manual)).unwrap();
     ctl.apply(Request::SetFanLevel(2)).unwrap();

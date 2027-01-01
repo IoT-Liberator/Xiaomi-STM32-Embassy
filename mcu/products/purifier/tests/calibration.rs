@@ -32,7 +32,6 @@ fn a_calibrated_motor_uses_its_own_limits_presets_and_delivery() {
     // Synthetic v17 wire, 12-level drive and a wider panel brightness range.
     static SPEEDS: SpeedProfile = SpeedProfile {
         per_unit_calibration: true,
-        brightness_max: 8,
         ..MB5
     };
     let product = Product {
@@ -60,7 +59,12 @@ fn a_calibrated_motor_uses_its_own_limits_presets_and_delivery() {
         buzzer: false,
         child_lock: false,
     };
-    let mut ctl = Controller::for_profile(initial, product.speeds).unwrap();
+    let mut ctl = Controller::for_profile(
+        initial,
+        product.speeds,
+        purifier_core::EXTENDED_BRIGHTNESS_MAX,
+    )
+    .unwrap();
     ctl.set_table(Some(table));
     assert_eq!(ctl.settings(), initial);
     assert_eq!(ctl.fixed_demand(), Rpm::new(1050));

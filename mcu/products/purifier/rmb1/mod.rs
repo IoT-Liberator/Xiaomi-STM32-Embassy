@@ -13,7 +13,10 @@ pub const PRODUCT: Product = Product {
     board: &crate::boards::RMB1_BOARD,
     loader: &crate::boot::OBSERVED_APPLICATION_ONLY,
     execution: Execution::Cooperative,
-    ui: Ui::Segmented(KeyLayout::ModeWithWake),
+    ui: Ui::Segmented {
+        keys: KeyLayout::ModeWithWake,
+        brightness_max: purifier_core::BRIGHTNESS_MAX,
+    },
     motor: &motor::SPEEDS,
     protocol: Protocol::Numeric(&protocol::PROFILE),
     equipment: Equipment::Pulse {

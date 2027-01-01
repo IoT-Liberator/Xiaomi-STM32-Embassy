@@ -107,15 +107,19 @@ impl Controller {
     }
     /// Restore settings for a product without coercing unsupported levels or modes.
     #[must_use]
-    pub fn for_profile(initial: Settings, profile: &'static SpeedProfile) -> Option<Self> {
-        if !profile.accepts(initial) {
+    pub fn for_profile(
+        initial: Settings,
+        profile: &'static SpeedProfile,
+        brightness_max: u8,
+    ) -> Option<Self> {
+        if initial.brightness > brightness_max || !profile.accepts(initial) {
             return None;
         }
         Some(Self::with_speeds(
             initial,
             Some(profile.speeds()?),
             profile.per_unit_calibration,
-            profile.brightness_max,
+            brightness_max,
         ))
     }
 

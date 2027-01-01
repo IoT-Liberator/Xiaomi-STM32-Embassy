@@ -36,3 +36,15 @@ mod curves;
 mod filter_usage;
 #[path = "segmented/restore.rs"]
 mod restore;
+
+#[test]
+fn replacing_the_motor_keeps_the_panel_brightness_domain() {
+    static BOARD: BoardProfile = BoardProfile {
+        speeds: RMB1.speeds,
+        ..MB4
+    };
+    let mut unit = Appliance::with_segments(&BOARD);
+    assert_eq!(unit.settings().brightness, 8);
+    assert!(unit.write_numeric(7, 2, Int(8)).is_ok());
+    assert!(unit.write_numeric(7, 2, Int(9)).is_err());
+}

@@ -9,6 +9,8 @@ pub use purifier_profiles::{boards::segment_pins::*, catalogue::KeyLayout};
 pub struct BoardProfile {
     /// Behaviour of short and long presses.
     pub key_layout: KeyLayout,
+    /// Highest accepted level of the fitted display.
+    pub brightness_max: u8,
     /// Motor calibration, independent of the radio schedule and display wiring.
     pub speeds: &'static purifier_core::profile::SpeedProfile,
     /// The drive envelope can extend beyond the highest Auto speed.
@@ -33,7 +35,11 @@ impl BoardProfile {
         let Routing::Segment(pins) = product.board.routing else {
             panic!("segment adapter requires register pin assignments")
         };
-        let Ui::Segmented(key_layout) = product.ui else {
+        let Ui::Segmented {
+            keys: key_layout,
+            brightness_max,
+        } = product.ui
+        else {
             panic!("segment adapter requires a key layout")
         };
         let Protocol::Numeric(protocol) = product.protocol else {
@@ -44,6 +50,7 @@ impl BoardProfile {
         };
         Self {
             key_layout,
+            brightness_max,
             speeds: product.motor,
             motor_limits: limits,
             protocol,

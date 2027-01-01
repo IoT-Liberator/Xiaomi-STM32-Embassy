@@ -75,11 +75,9 @@ impl AirSample {
     }
 }
 
-/// Motor speeds and panel capabilities.
+/// Motor speed and airflow calibration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpeedProfile {
-    /// Highest brightness request accepted by this panel.
-    pub brightness_max: u8,
     /// Active entries in level order. A direct RPM input has one reset value.
     pub favorite_rpm: &'static [u32],
     /// Clean air delivery in m³/h, one per favorite when known.
@@ -139,7 +137,6 @@ impl SpeedProfile {
         self.favorite_rpm
             .get(usize::from(settings.favorite_level))
             .is_some()
-            && settings.brightness <= self.brightness_max
             && match self.manual_rpm {
                 Some(_) => {
                     (crate::FAN_LEVEL_MIN..=crate::FAN_LEVEL_MAX).contains(&settings.fan_level)

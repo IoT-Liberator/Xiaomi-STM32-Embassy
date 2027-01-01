@@ -81,7 +81,12 @@ pub enum Ui {
     /// Grayscale presentation. Controller and pins belong to the PCB.
     Oled(Panel),
     /// Segment presentation and physical key roles.
-    Segmented(KeyLayout),
+    Segmented {
+        /// Physical button roles.
+        keys: KeyLayout,
+        /// Highest supported panel-brightness level.
+        brightness_max: u8,
+    },
 }
 
 /// A property map is independent of the peripheral carrying its bytes.
@@ -164,7 +169,7 @@ impl Product {
                 Routing::Segment(pins),
                 Equipment::Pulse { .. },
                 Protocol::Numeric(_),
-                Ui::Segmented(_),
+                Ui::Segmented { .. },
             ) => {
                 // Both register drivers advance their own in-flight transactions.
                 // Neither can yield a partially completed transfer to another owner.

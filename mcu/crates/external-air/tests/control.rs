@@ -16,6 +16,7 @@ fn setup(profile: &'static SpeedProfile) -> (Controller, Sources) {
             ..Settings::FACTORY
         },
         profile,
+        purifier_core::BRIGHTNESS_MAX,
     )
     .unwrap();
     let mut sources = Sources::new();

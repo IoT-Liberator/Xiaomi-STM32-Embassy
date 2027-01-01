@@ -12,7 +12,7 @@ defines the clock limits and memory banks.
 
 | Question | Follow |
 | --- | --- |
-| What frequency drives the display? | [Timing limits](../../mcu/crates/drivers/timing.rs) → [SPI divider](../../mcu/crates/bus-config/src/spi.rs) → [resolved rates](../drivers/displays/oled.md) |
+| What frequency drives the display? | [Timing limits](../../mcu/crates/drivers/timing.rs) → [SPI divider](../../mcu/crates/bus-config/src/spi.rs) → [HAL configuration](../../mcu/boards/purifier-boards/src/drivers/io.rs) → [resolved rates](../drivers/displays/oled.md) |
 | What determines the timer clocks? | [Board oscillator and requested frequency](../../mcu/boards/purifier/ac_m6_b01.rs) → [clock resolver](../../mcu/crates/bus-config/src/clock.rs) → [board adapter](../../mcu/boards/purifier-boards/src/clocks/mod.rs) |
 | Where do the vectors go? | [Loader](../../mcu/loaders/purifier.rs) → [memory layout](../../mcu/products/purifier/memory.rs) → [linker generation](../../mcu/apps/purifier/build/linker.rs) |
 | Where are RPM and airflow calibrated? | [3H tables](../../mcu/products/purifier/mb3/motor.rs) → [per-unit calibration](../../mcu/products/purifier/calibration.rs) → [filter accounting](../../mcu/apps/purifier/src/filter/account.rs) |
@@ -99,47 +99,36 @@ independently. The [contract](../protocols/service-91/README.md#numeric-domains)
 
 ## Adding a purifier
 
-Start with a [product declaration](../../mcu/products/purifier/mb5/mod.rs).
-For an assembly already supported, reuse the physical board and its
-[pin assignments](../../mcu/boards/purifier/mb5_board/pins.rs). Select
-the product's loader, execution, controls, [speed calibration](../../mcu/products/purifier/mb5/motor.rs)
-and [radio profile](../../mcu/products/purifier/mb5/protocol.rs) independently.
-Reuse shared data directly, as [both 3C profiles](../../mcu/products/purifier/three_c.rs)
-do for speeds and storage.
+### Two edits for a build using supported parts
 
-Register the selector in the [registry](../../mcu/products/purifier/registry.rs).
-The [typed selectors](../../mcu/products/purifier/selectors.rs) and [build selection](../../mcu/products/purifier/selection.rs)
-use the same row. The [build command](../../mcu/xtask/src/cargo.rs) passes
-`PURIFIER_PRODUCT` to the ARM build. Products assembled from supported parts
-need no Cargo manifest edits. Keep the product selector
-distinct from the board identity in the [image harness](../../sim/cortexsim/tests/harness/image.rs).
-The [transfer comparison](../../sim/comparison/purifiers/main.rs) needs the
-exact product in the pinned simulator.
+1. Write `mcu/products/purifier/<id>/mod.rs`. Start with a
+   [buffered example](../../mcu/products/purifier/mb5/mod.rs) or a
+   [register example](../../mcu/products/purifier/rmb1/mod.rs). Reference
+   the existing board, loader, motor calibration, radio profile, controls
+   and storage. Share common tables [as both 3C revisions do](../../mcu/products/purifier/three_c.rs).
+2. Add one [registry row](../../mcu/products/purifier/registry.rs). Match
+   the board's [physical routing](../../mcu/boards/purifier/mod.rs).
+   HAL handles use the buffered group. Direct register drivers use the
+   polled group. The [selectors](../../mcu/products/purifier/selectors.rs)
+   and [build selection](../../mcu/products/purifier/selection.rs) derive
+   the enabled modules from this row.
 
-Check the [settings contract](../../mcu/apps/purifier/tests/miio.rs) when
-registering a profile. Its wire dialect determines the properties the host
-can request. The EEPROM layout maps those properties to stored words.
-The motor profile independently determines whether the drive accepts
-per-unit speed levels. A motor calibration never grants access to a counter.
+The product chooses its schedule once, in `execution`. The
+[configuration trial](../../sim/cortexsim/configuration_trial.sh) runs both
+schedules with the same buffered hardware. The [build tool](../../mcu/xtask/src/board.rs)
+selects the wiring and entry features. The [build script](../../mcu/apps/purifier/build.rs)
+checks the bindings before linking. Existing components need no Cargo
+manifest edits. From `mcu/` run `cargo xtask inspect --product <id>`.
 
-| Responsibility | Edit points |
+### Independent checks and distribution
+
+| When | Files to review |
 | --- | --- |
-| Firmware | The [registry](../../mcu/products/purifier/registry.rs) and [selection](../../mcu/products/purifier/selection.rs) provide the build identity. Cargo only selects dependencies. Follow the [build script](../../mcu/apps/purifier/build.rs) for adapter selection. |
-| Regression scenarios | [Independent profile](../../sim/cortexsim/tests/harness/profile.rs), [function table](../../sim/cortexsim/tests/functions/model_expectations.md) and [CortexSim matrix](../../.github/workflows/cortexsim.yml) |
-| Build and artifacts | [Rust workflow](../../.github/workflows/rust.yml) build loop and ELF upload paths |
-| UART comparison | [Test registration](../../sim/comparison/purifiers/main.rs), [reference pins](../../sim/comparison/purifiers.txt) and [independent expectations](../../sim/comparison/purifiers/profiles.rs) |
-| [New hardware design](../../mcu/boards/purifier/) | Confirm the memory map, loader, wiring, peripheral configuration and safe outputs before selecting a board |
-| [Output profiles](../../mcu/products/purifier/outputs.rs) | OLED feedback, lamps, filter policy and sensor schedule live in `products/purifier/<id>/outputs.rs`. Compare the [3H outputs](../../mcu/products/purifier/mb3/outputs.rs) with [4 Pro](../../mcu/products/purifier/vb4/outputs.rs). The [runtime binding](../../mcu/apps/purifier/src/model.rs) consumes these settings |
-
-For a shared design, point the product at the existing board declaration.
-The [build tool](../../mcu/xtask/src/board.rs) derives the wiring feature from
-that declaration and the entry feature from the selected loader. The
-[image tests](../../mcu/products/purifier/lib.rs) exercise every transfer as
-both writer and reader. Give the new selector its own column in
-the [function matrix](../../sim/cortexsim/tests/functions/model_expectations.md).
-Review the affected [scenarios](../../mcu/xtask/src/sim.rs) and [fault injections](../../sim/cortexsim/defects/).
-A physical board match alone cannot establish packet grouping, update
-support or release eligibility.
+| Test a new selector | Set up the [expected assembly](../../sim/cortexsim/tests/harness/profile.rs) and [image](../../sim/cortexsim/tests/harness/image.rs) independently so a wrong wiring declaration can fail a test. Review [register expectations](../../sim/cortexsim/examples/check_elf.rs), the [function matrix](../../sim/cortexsim/tests/functions/model_expectations.md), [scenarios](../../mcu/xtask/src/sim.rs) and [fault injections](../../sim/cortexsim/defects/). |
+| Bind controls and outputs | Verify the [settings contract](../../mcu/apps/purifier/tests/miio.rs) and [output profile](../../mcu/products/purifier/outputs.rs) against the [runtime binding](../../mcu/apps/purifier/src/model.rs). An EEPROM layout owns the stored words. A speed calibration cannot grant access to a counter. |
+| Include the product in CI | Check the [CortexSim matrix](../../.github/workflows/cortexsim.yml), [build loop and ELF upload paths](../../.github/workflows/rust.yml). The [artifact collector](../../mcu/xtask/src/artifacts.rs) already visits each registered target. |
+| Add an authorized OEM reference | Verify the exact [transfer selector](../../sim/comparison/purifiers/main.rs), [reference digest](../../sim/comparison/purifiers.txt) and [independent expectations](../../sim/comparison/purifiers/profiles.rs). |
+| Qualify for installation | [Package kinds](../../mcu/xtask/src/package.rs), [physical runs](../validation/units.md) and [release eligibility](../../mcu/xtask/src/release.rs) require separate evidence and approval. Registration never enables distribution. |
 
 For a new design, verify the [clock and pins](../../mcu/boards/purifier/),
 [initial output levels](../../mcu/boards/purifier-boards/src/init.rs),

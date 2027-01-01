@@ -139,7 +139,9 @@ fn each_model_sleeps_at_its_own_speed_and_the_coarse_index_expires_alone() {
         initial.mode = Mode::Sleep;
         initial.power = true;
         let mut link = HostLink::new(Identity::default(), 0, product.model);
-        let mut ctl = Controller::for_profile(initial, product.speeds).unwrap();
+        let mut ctl =
+            Controller::for_profile(initial, product.speeds, purifier_core::BRIGHTNESS_MAX)
+                .unwrap();
         let mut cycle = BufferedInputs::new(
             0,
             purifier_core::freshness::PM_STALE_MS,
@@ -191,8 +193,12 @@ fn the_3h_calibration_and_profile_produce_the_same_timer_values() {
             .chain([(Mode::Sleep, 0, 150, 97)])
     {
         let (mut cycle, mut calibrated, mut link) = setup();
-        let mut profile =
-            Controller::for_profile(calibrated.settings(), &purifier_profiles::MB3).unwrap();
+        let mut profile = Controller::for_profile(
+            calibrated.settings(),
+            &purifier_profiles::MB3,
+            purifier_core::BRIGHTNESS_MAX,
+        )
+        .unwrap();
         let mut curve = CurveRun::new(0);
         for ctl in [&mut calibrated, &mut profile] {
             ctl.apply(Request::SetMode(mode)).unwrap();
@@ -266,6 +272,7 @@ fn auto_uses_fresh_pm_during_warmup_then_uses_the_mean_and_recovers_after_silenc
             ..purifier_core::Settings::FACTORY
         },
         MEB1.speeds,
+        purifier_core::BRIGHTNESS_MAX,
     )
     .unwrap();
     let mut link = HostLink::new(Identity::default(), 0, MEB1.model);
@@ -349,6 +356,7 @@ fn a_new_fine_only_frame_drops_the_coarse_floor_immediately() {
             ..purifier_core::Settings::FACTORY
         },
         VB4.speeds,
+        purifier_core::BRIGHTNESS_MAX,
     )
     .unwrap();
     let mut link = HostLink::new(Identity::default(), 0, VB4.model);
@@ -403,7 +411,9 @@ fn the_same_fine_measurement_has_the_same_indicator_on_every_oled_product() {
         (151, 5, 2),
     ] {
         for product in [&MB3, &MEB1, &MB5, &VB4, &ZA1] {
-            let mut ctl = Controller::for_profile(settings, product.speeds).unwrap();
+            let mut ctl =
+                Controller::for_profile(settings, product.speeds, purifier_core::BRIGHTNESS_MAX)
+                    .unwrap();
             let mut cycle = BufferedInputs::new(
                 0,
                 purifier_core::freshness::PM_STALE_MS,

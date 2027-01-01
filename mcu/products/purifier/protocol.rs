@@ -130,7 +130,7 @@ pub(super) const fn controls(speeds: &SpeedProfile, direct_rpm: bool) -> Control
         } else {
             None
         },
-        brightness_max: speeds.brightness_max,
+        brightness_max: purifier_core::BRIGHTNESS_MAX,
     }
 }
 

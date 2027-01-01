@@ -3,6 +3,7 @@
 //! Choose the group from the board's Routing in boards/purifier/mod.rs.
 //! - Hal: buffered peripheral handles (Model in selectors.rs).
 //! - Segment: polled peripheral registers (PolledModel).
+//!
 //! The product's mod.rs alone chooses Execution. A buffered board may run
 //! either schedule, as exercised by sim/cortexsim/configuration_trial.sh.
 //!
@@ -15,6 +16,7 @@
 //!   No application, driver or linker changes are needed for existing parts.
 //!
 //! Independent validation and distribution:
+//! See docs/development/source-map.md#adding-a-purifier for the linked checklist.
 //! - The simulator must be able to catch a wiring error in this catalogue.
 //!   Check sim/cortexsim/tests/harness/{profile,image}.rs for the expected
 //!   assembly and xtask/src/sim.rs for scenario coverage. For a real product,

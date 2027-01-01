@@ -8,7 +8,6 @@ pub const STORAGE: SparseLayout = SparseLayout {
 
 /// Direct Favorite RPM with a reset value of 2000.
 pub static SPEEDS: SpeedProfile = SpeedProfile {
-    brightness_max: 8,
     favorite_rpm: &[2000],
     cadr: None,
     manual_rpm: None,

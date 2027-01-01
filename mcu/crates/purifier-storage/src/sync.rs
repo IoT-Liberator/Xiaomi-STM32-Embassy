@@ -1,6 +1,6 @@
 //! Verified EEPROM synchronisation. One owner runs load and flush on its bus.
 //! Clients only change desired scalar values. The immutable boot image is separate.
-//! The 3H stores its filter identity and usage together in `sync/filter_binding.rs`.
+//! See `sync/filter_binding.rs` for layouts that mirror tag identity and usage.
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use drv_ee24::{Ee24, LoadError, PAGE};
 use embedded_hal_async::{delay::DelayNs, i2c::I2c};

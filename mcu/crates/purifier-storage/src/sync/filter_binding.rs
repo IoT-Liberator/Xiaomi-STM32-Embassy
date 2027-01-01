@@ -1,4 +1,4 @@
-//! Commit the 3H filter use and identity across their two EEPROM pages.
+//! Commit the filter wear counter and tag identity across two EEPROM pages.
 use super::{Storage, Sync};
 use crate::layout::{
     Layout,
@@ -31,7 +31,7 @@ impl<const N: usize> Storage<Layout, N> {
         FILTER_ID_LO
     }
 
-    /// The identity restored from the last verified bytes of a 3H EEPROM.
+    /// The identity restored from the last verified mirror, when present.
     #[must_use]
     pub fn filter_id(&self) -> Option<FilterId> {
         self.filter_words().map(filter_id_state)
@@ -39,7 +39,7 @@ impl<const N: usize> Storage<Layout, N> {
 
     /// Store the filter use with its optional identity. The bus owner is the only
     /// caller. If an association changes, each phase must read back before the
-    /// next one starts. A committed filter ID is always in the original 3H format.
+    /// next one starts. Only the final phase writes a valid filter ID.
     pub async fn persist_filter_use<B: I2c, D: DelayNs>(
         &self,
         bus: &mut B,

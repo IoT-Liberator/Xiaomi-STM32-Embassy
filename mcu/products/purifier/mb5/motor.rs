@@ -2,7 +2,6 @@
 use purifier_core::profile::SpeedProfile;
 /// Factory speed and airflow tables of the Xiaomi Smart Air Purifier 4.
 pub static SPEEDS: SpeedProfile = SpeedProfile {
-    brightness_max: purifier_core::BRIGHTNESS_MAX,
     favorite_rpm: &[
         450, 520, 900, 1050, 1250, 1400, 1450, 1500, 1640, 1700, 1800, 2000,
     ],

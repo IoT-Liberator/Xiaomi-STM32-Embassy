@@ -42,7 +42,12 @@ fn controller(active: bool) -> Controller {
         brightness: 2,
     };
     if active {
-        Controller::for_profile(settings, &purifier_profiles::ZA1).unwrap()
+        Controller::for_profile(
+            settings,
+            &purifier_profiles::ZA1,
+            purifier_core::BRIGHTNESS_MAX,
+        )
+        .unwrap()
     } else {
         Controller::new(settings, None)
     }

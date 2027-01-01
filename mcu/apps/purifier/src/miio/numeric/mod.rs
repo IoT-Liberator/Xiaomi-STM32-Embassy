@@ -256,7 +256,7 @@ impl Appliance<Numeric> {
     }
 
     fn brightness_max(&self) -> i32 {
-        self.io.board.speeds.brightness_max.into()
+        self.io.board.brightness_max.into()
     }
 
     fn favorite_level_max(&self) -> i32 {

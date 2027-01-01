@@ -16,7 +16,10 @@ pub const PRODUCT: Product = Product {
     board: &crate::boards::MB4_BOARD,
     loader: &crate::boot::OBSERVED_APPLICATION_ONLY,
     execution: Execution::Cooperative,
-    ui: Ui::Segmented(KeyLayout::Combined),
+    ui: Ui::Segmented {
+        keys: KeyLayout::Combined,
+        brightness_max: purifier_core::EXTENDED_BRIGHTNESS_MAX,
+    },
     motor: &motor::SPEEDS,
     protocol: Protocol::Numeric(&protocol::PROFILE),
     equipment: Equipment::Pulse {

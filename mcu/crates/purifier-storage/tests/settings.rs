@@ -402,3 +402,23 @@ fn an_indexed_favorite_cannot_inherit_the_boot_profiles_rpm_override() {
         assert_eq!(restored.favorite_rpm, None, "{model:?}");
     }
 }
+
+#[test]
+fn an_invalid_brightness_cannot_admit_or_write_a_settings_group() {
+    for model in small_images() {
+        let layout = Layout::new(model);
+        let mut bytes = [0xff; 0x300];
+        if has_four_layout(model) {
+            bytes[0x20..0x30].copy_from_slice(&FOUR_MARKER);
+        }
+        let original = bytes;
+        let mut invalid = requested(model);
+        invalid.settings.brightness = 3;
+        assert!(layout.favorite_erased(&bytes));
+        assert!(Stored::decode(model, &bytes, invalid).is_none());
+        assert_eq!(invalid.favorite_slot(model), None);
+        assert!(!invalid.initialize_favorite(model, &mut bytes));
+        assert!(!invalid.update(model, &mut bytes, &DEFAULT));
+        assert_eq!(bytes, original);
+    }
+}

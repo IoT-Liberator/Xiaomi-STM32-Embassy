@@ -89,7 +89,13 @@ impl Field {
 // The sparse maps exclude the filter counters and all unidentified fields.
 const CRC_RECORDS: &[Field] = &[
     Field::new(0x20, Preference::Buzzer, 3, 0, 1),
-    Field::new(0x60, Preference::Brightness, 3, 0, 8),
+    Field::new(
+        0x60,
+        Preference::Brightness,
+        3,
+        0,
+        purifier_core::EXTENDED_BRIGHTNESS_MAX as u16,
+    ),
     Field::new(0xa0, Preference::Mode, 3, 0, 2),
     Field::new(
         0x100,
@@ -102,7 +108,13 @@ const CRC_RECORDS: &[Field] = &[
 const BYTE_CELLS: &[Field] = &[
     Field::new(0x0b, Preference::Mode, 1, 0, 2),
     Field::new(0x0c, Preference::Buzzer, 1, 0, 1),
-    Field::new(0x11, Preference::Brightness, 1, 0, 2),
+    Field::new(
+        0x11,
+        Preference::Brightness,
+        1,
+        0,
+        purifier_core::BRIGHTNESS_MAX as u16,
+    ),
     Field::new(0x12, Preference::FavoriteLevel, 1, 0, 14),
     Field::new(0x15, Preference::ChildLock, 1, 0, 1),
     Field::new(0x18, Preference::TemperatureUnit, 1, 1, 2),

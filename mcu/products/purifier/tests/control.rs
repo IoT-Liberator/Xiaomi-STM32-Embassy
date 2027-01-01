@@ -22,7 +22,7 @@ fn initial(mode: Mode) -> Settings {
 fn every_favorite_level_has_its_speed_and_air_volume_and_none_exists_beyond() {
     for profile in [&MB3, &MEB1, &MB5, &VB4, &ZA1, &MB4, &RMB1] {
         let s = initial(Mode::Favorite);
-        let mut ctl = Controller::for_profile(s, profile).unwrap();
+        let mut ctl = Controller::for_profile(s, profile, purifier_core::BRIGHTNESS_MAX).unwrap();
         for (i, &rpm) in profile.favorite_rpm.iter().enumerate() {
             let index = u8::try_from(i).unwrap();
             ctl.apply(Request::SetFavoriteLevel(index)).unwrap();
@@ -44,7 +44,8 @@ fn every_favorite_level_has_its_speed_and_air_volume_and_none_exists_beyond() {
                     favorite_level: invalid,
                     ..s
                 },
-                profile
+                profile,
+                purifier_core::BRIGHTNESS_MAX
             )
             .is_none()
         );
@@ -59,20 +60,29 @@ fn every_favorite_level_has_its_speed_and_air_volume_and_none_exists_beyond() {
 
 #[test]
 fn brightness_limits_are_preserved_on_restore_and_command() {
-    for (profile, limit) in [
-        (&MB3, 2),
-        (&MEB1, 2),
-        (&MB5, 2),
-        (&VB4, 2),
-        (&ZA1, 2),
-        (&MB4, 8),
-        (&RMB1, 2),
+    use purifier_profiles::{
+        catalogue::{self, Ui},
+        wire,
+    };
+    let brightness = |ui| match ui {
+        Ui::Segmented { brightness_max, .. } => brightness_max,
+        _ => panic!("expected segment display"),
+    };
+    for (profile, maximum, limit) in [
+        (&MB3, wire::MB3.wire.controls.brightness_max, 2),
+        (&MEB1, wire::MEB1.wire.controls.brightness_max, 2),
+        (&MB5, wire::MB5.wire.controls.brightness_max, 2),
+        (&VB4, wire::VB4.wire.controls.brightness_max, 2),
+        (&ZA1, wire::ZA1.wire.controls.brightness_max, 2),
+        (&MB4, brightness(catalogue::mb4::PRODUCT.ui), 8),
+        (&MB4, brightness(catalogue::mb4a::PRODUCT.ui), 8),
+        (&RMB1, brightness(catalogue::rmb1::PRODUCT.ui), 2),
     ] {
         let settings = Settings {
             brightness: limit,
             ..Settings::FACTORY
         };
-        let mut ctl = Controller::for_profile(settings, profile).unwrap();
+        let mut ctl = Controller::for_profile(settings, profile, maximum).unwrap();
         assert_eq!(ctl.settings(), settings);
         ctl.apply(Request::SetBrightness(0)).unwrap();
         ctl.apply(Request::SetBrightness(limit)).unwrap();
@@ -87,7 +97,8 @@ fn brightness_limits_are_preserved_on_restore_and_command() {
                     brightness: limit + 1,
                     ..settings
                 },
-                profile
+                profile,
+                maximum
             )
             .is_none()
         );
@@ -97,8 +108,17 @@ fn brightness_limits_are_preserved_on_restore_and_command() {
 #[test]
 fn profiles_without_manual_mode_skip_it_for_keys_and_reject_it_for_commands() {
     for profile in [&ZA1, &MB4, &RMB1] {
-        let mut ctl = Controller::for_profile(initial(Mode::Sleep), profile).unwrap();
-        assert!(Controller::for_profile(initial(Mode::Manual), profile).is_none());
+        let mut ctl =
+            Controller::for_profile(initial(Mode::Sleep), profile, purifier_core::BRIGHTNESS_MAX)
+                .unwrap();
+        assert!(
+            Controller::for_profile(
+                initial(Mode::Manual),
+                profile,
+                purifier_core::BRIGHTNESS_MAX
+            )
+            .is_none()
+        );
         assert_eq!(ctl.apply(Request::SetFanLevel(1)), Err(Reject::OutOfRange));
         assert_eq!(
             ctl.apply(Request::SetMode(Mode::Manual)),
@@ -134,7 +154,9 @@ const AUTO_TARGETS: [(&SpeedProfile, [u16; 6]); 7] = [
 fn the_common_auto_shape_uses_the_full_motor_range_without_changing_sleep() {
     use purifier_core::{CurveParams, CurveSet};
     for (profile, speeds) in AUTO_TARGETS {
-        let mut ctl = Controller::for_profile(initial(Mode::Auto), profile).unwrap();
+        let mut ctl =
+            Controller::for_profile(initial(Mode::Auto), profile, purifier_core::BRIGHTNESS_MAX)
+                .unwrap();
         assert!(ctl.curve_active());
         assert_eq!(ctl.anchor_x(), [0, 20, 35, 55, 100, 150]);
         assert_eq!(ctl.anchor_y(), Some(speeds));
@@ -160,7 +182,9 @@ fn a_speed_in_rpm_is_exact_and_in_whole_hz_rounded_down() {
 #[test]
 fn coarse_floors_are_model_specific_and_include_each_upper_limit() {
     for (profile, floors) in AUTO_TARGETS {
-        let ctl = Controller::for_profile(initial(Mode::Auto), profile).unwrap();
+        let ctl =
+            Controller::for_profile(initial(Mode::Auto), profile, purifier_core::BRIGHTNESS_MAX)
+                .unwrap();
         for (index, band) in [
             (1, 0),
             (8, 0),
