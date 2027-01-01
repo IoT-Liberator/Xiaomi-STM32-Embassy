@@ -8,6 +8,7 @@
 //! Firmware registration for existing components:
 //! - Write <id>/mod.rs and add its row below. This is the entire build
 //!   registration. catalogue.rs and selectors.rs consume this same list.
+//!   sim/cortexsim/component_trial.sh builds each assembly under a new ID.
 //! - xtask/src/board.rs resolves existing wiring and reset features.
 //!   The Cargo manifests describe dependencies, not product membership.
 //!   selection.rs passes the chosen identity through to the ARM build.

@@ -1121,7 +1121,6 @@ dependencies = [
  "drv-pms",
  "drv-sensirion",
  "drv-sht3x",
- "drv-sht4x",
  "libm",
  "purifier-profiles",
 ]
@@ -1219,6 +1218,7 @@ version = "0.9.5"
 dependencies = [
  "appliance",
  "bus-config",
+ "drv-sht4x",
  "miio-device",
  "processors",
  "purifier-core",
@@ -1795,7 +1795,6 @@ dependencies = [
  "humidifier",
  "miio-device",
  "object",
- "purifier-boards",
  "purifier-profiles",
  "serde_json",
  "slot-image",

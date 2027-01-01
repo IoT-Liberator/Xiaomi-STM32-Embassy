@@ -28,7 +28,6 @@ pub const PRODUCT: Product = {
             uv: true,
             ..crate::wire::Treatment::NONE
         },
-        sht4x_conversion: crate::sensors::Sht4xConversion::MilliUnits,
         filter_lifetime: purifier_core::filter::Lifetime::floor_used(8200),
         storage: Storage::Records(SettingsMap::CompactRecords),
         outputs: outputs::OUTPUTS,

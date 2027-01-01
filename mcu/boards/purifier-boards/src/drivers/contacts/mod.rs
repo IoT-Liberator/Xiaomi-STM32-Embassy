@@ -1,4 +1,4 @@
-//! OLED EXTI events for motor tachometer, door, lid and keys.
+//! EXTI events for motor tachometer, door, lid and keys.
 //! `interrupts.rs` captures the selected board's enabled lines. It calls
 //! `fan::emergency_stop` on an opening. `Events` counts tach pulses and
 //! preserves contact openings until the motor task can observe them.

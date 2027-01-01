@@ -11,6 +11,9 @@ use purifier_profiles::{
 pub(super) fn describe(product: &Product, plan: &Resources, explain: bool) -> Result<()> {
     let board = product.board;
     println!("Resource assignments");
+    if let Some([input, output]) = board.processor.hal.crystal_pads(board.clocks.oscillator) {
+        println!("  HSE crystal   {input} OSC_IN, {output} OSC_OUT");
+    }
     match board.routing {
         Routing::Hal(..) => {
             let wiring = board.schematic().context("missing buffered schematic")?;
@@ -247,7 +250,10 @@ fn describe_segment(pins: &SegmentPins, r: SegmentResources, p: &Product, explai
         "  Radio RX DMA  DMA1 channel {}, polling (no DMA IRQ)",
         r.radio_dma_channel,
     );
-    for (name, bus) in [("EEPROM", Some(r.eeprom)), ("Ambient", r.climate)] {
+    for (name, bus) in [
+        ("EEPROM", Some(r.eeprom)),
+        ("Ambient", r.climate.map(|(route, _)| route)),
+    ] {
         if let Some(bus) = bus {
             println!(
                 "  {name:<13} I2C register base 0x{:08x}, TIMINGR 0x{:08x}, {} clock",

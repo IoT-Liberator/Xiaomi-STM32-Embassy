@@ -138,7 +138,7 @@ fn every_selector_agrees_with_its_declaration_and_control_projection() {
             assert_eq!(control.panel, spec.panel());
             assert_eq!(control.wire.model, spec.protocol.radio_id());
             assert_eq!(control.speeds, spec.motor);
-            assert_eq!(spec.ui, Ui::Oled(model.panel().artwork.unwrap()));
+            assert_eq!(spec.ui, model.panel().artwork.map_or(Ui::None, Ui::Oled));
             assert_eq!(model.hardware().board().id, spec.board.id);
             assert!(control.motor.limits_for(spec.motor).is_some());
         }
@@ -648,4 +648,126 @@ fn reserved_uart_pads_have_a_direction_and_no_live_serial_consumer() {
         assert_eq!(routes.pin("diagnostic_rx"), Some(rx));
         assert!(routes.serial.iter().all(|port| port.instance != instance));
     }
+}
+
+#[test]
+fn attaching_a_gas_sensor_requires_a_climate_sensor() {
+    use purifier_profiles::{boards::Board, devices};
+    static BOARD: Board = Board {
+        buses: bus_config::Buses {
+            i2c: &[
+                bus_config::I2cBus::standard(1, &[devices::EEPROM, devices::RFID, devices::SGP30]),
+                bus_config::I2cBus::standard(3, &[devices::TOUCH]),
+            ],
+            ..mb3::PRODUCT.board.buses
+        },
+        ..*mb3::PRODUCT.board
+    };
+    let product = Product {
+        board: &BOARD,
+        ..mb3::PRODUCT
+    };
+    assert_eq!(
+        product.check_bindings(),
+        Err("the gas acquisition task requires a temperature and humidity sensor")
+    );
+}
+
+#[test]
+fn the_gas_attachment_selects_its_route_and_probe_policy() {
+    use purifier_profiles::{boards::Board, devices, sensors::GasPort};
+    static BOARD: Board = Board {
+        buses: bus_config::Buses {
+            i2c: &[
+                I2cBus::standard(
+                    1,
+                    &[
+                        devices::EEPROM,
+                        devices::SHT3X,
+                        devices::RFID,
+                        devices::GAS_PROBE,
+                    ],
+                ),
+                I2cBus::standard(3, &[devices::TOUCH]),
+            ],
+            ..mb3::PRODUCT.board.buses
+        },
+        ..*mb3::PRODUCT.board
+    };
+    static TWO_GAS_ROLES: Board = Board {
+        buses: bus_config::Buses {
+            i2c: &[
+                BOARD.buses.i2c[0],
+                I2cBus::standard(3, &[devices::TOUCH, devices::SGP30]),
+            ],
+            ..BOARD.buses
+        },
+        ..BOARD
+    };
+    use bus_config::I2cBus;
+    let product = Product {
+        board: &BOARD,
+        ..mb3::PRODUCT
+    };
+    assert_eq!(product.check_bindings(), Ok(()));
+    let sensor = product.board.gas_sensor().unwrap().unwrap();
+    assert_eq!(sensor.port, GasPort::Optional);
+    assert_eq!((sensor.route.instance, sensor.route.address), (1, 0x58));
+    assert_eq!(mb3::PRODUCT.board.gas_sensor(), Ok(None));
+    let ambiguous = Product {
+        board: &TWO_GAS_ROLES,
+        ..product
+    };
+    assert_eq!(
+        ambiguous.check_bindings(),
+        Err("declare one SGP30 or optional gas probe")
+    );
+}
+
+#[test]
+fn the_chime_requires_its_physical_strike_line() {
+    use purifier_profiles::{Board, boards::Schematic};
+    const BASE: &Board = meb1::PRODUCT.board;
+    const NO_STRIKE: Schematic = Schematic {
+        reserved_pads: &[
+            ("SWDIO", "PA13"),
+            ("SWCLK", "PA14"),
+            ("plasma", "PC11"),
+            ("uv", "PB3"),
+        ],
+        ..BASE.schematic().unwrap()
+    };
+    const BOARD: Board = Board {
+        routing: BASE.routing.with_schematic(&NO_STRIKE),
+        ..*BASE
+    };
+    let product = Product {
+        board: &BOARD,
+        ..meb1::PRODUCT
+    };
+    assert!(product.check_bindings().unwrap_err().contains("strike"));
+}
+
+#[test]
+fn three_i2c_controllers_exceed_buffered_adapter_capacity() {
+    use purifier_profiles::boards::Board;
+    static BOARD: Board = Board {
+        buses: bus_config::Buses {
+            i2c: &[
+                mb3::PRODUCT.board.buses.i2c[0],
+                bus_config::I2cBus::standard(2, &[]),
+                mb3::PRODUCT.board.buses.i2c[1],
+            ],
+            ..mb3::PRODUCT.board.buses
+        },
+        ..*mb3::PRODUCT.board
+    };
+    let product = Product {
+        board: &BOARD,
+        ..mb3::PRODUCT
+    };
+    assert_eq!(
+        product.check_bindings(),
+        Err("the buffered adapter can own at most two I2C controllers")
+    );
 }

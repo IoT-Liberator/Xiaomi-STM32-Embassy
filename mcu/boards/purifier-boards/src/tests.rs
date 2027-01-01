@@ -1,5 +1,9 @@
 //! Check the 3H calibration, motor limits and linker layout without the HAL.
 use super::flash_map::*;
+use purifier_profiles::{Model, Target};
+
+pub(crate) const SLOT_FIXTURE: Target = Target::Buffered(Model::Mb3.expect_buffered());
+
 fn running() -> purifier_core::Settings {
     purifier_core::Settings {
         power: true,

@@ -33,9 +33,9 @@ pinout! {
     }
     buttons {
         primary: ActiveHigh pull None,
-        keys: [PC7, PC15],
+        keys: [PC7, PC15 active_low],
     }
-    indicators {
+    indicators initial Off {
         TIM3 (carrier_hz: 1000, resolution: Exact(1000), duty: Period) [
             air_light_1: PA6 => 1, lamp 0;
             air_light_2: PA7 => 2, lamp 1;
@@ -47,6 +47,7 @@ pinout! {
         output: PC8 on TIM8 channel 3 Sequenced initial Silent,
     }
     reserved {
+        debug: { swdio: PA13, swclk: PA14 },
         hold_high: [PC2, PC12],
     }
     execution {
@@ -80,7 +81,6 @@ board_catalogue! {
         buses: routes::BUSES,
         reservations: Reservations::NONE.with_retention(crate::memory::Retention::BackupRegisters),
         reset: ResetCircuit::POWER_ON_BACKED,
-        gas: Some(GasPort::Fitted),
 
         particle_control: ParticleControl::Scheduled {
             recovery_low_ms: None,

@@ -1,4 +1,4 @@
-//! Interrupt-owned motor, feedback counter, interlocks and deadline on OLED boards.
+//! Interrupt-owned motor, feedback counter, interlocks and deadline.
 //! For the sampled-pin path see apps/purifier/src/motor/polled.rs.
 //! `Motor::drive` passes the allowed RPM to `FanDrive::apply` (`crates/purifier-core/src/fan.rs`).
 //! `drivers/fan/gated_timer.rs` owns the register writes and emergency stop.
@@ -110,6 +110,16 @@ impl Motor {
             self.air_treatment(running && outputs.ionizer, running && outputs.uv);
         }
         applied
+    }
+
+    /// After the update stop has removed the waveform, turn off every
+    /// fitted supply output. An unswitched motor needs no further action.
+    #[cfg(update_receiver = "application")]
+    pub fn disconnect_supply(&mut self) {
+        #[cfg(wired = "release")]
+        self.motor(false, false);
+        #[cfg(all(wired = "rail", not(wired = "release")))]
+        self.rail(false);
     }
 
     /// Drive the latched motor supply. Remove power after stopping the clock.

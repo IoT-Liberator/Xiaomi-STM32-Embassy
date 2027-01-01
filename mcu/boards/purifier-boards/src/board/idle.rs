@@ -7,7 +7,7 @@ use embassy_stm32::usart::{Instance, RxPin, TxPin};
 use embassy_stm32::usart::{Instance, RxPin, TxPin};
 use embassy_stm32::{
     Peri,
-    gpio::{AfType, Flex, Level, OutputType, Pin, Speed},
+    gpio::{AfType, Flex, OutputType, Pin, Speed},
 };
 
 #[cfg(wired = "floating_diagnostic")]
@@ -35,6 +35,10 @@ pub(super) fn latch_pulled_high(mut pin: Peri<'static, impl Pin>) -> Flex<'stati
     held
 }
 
+#[cfg(wired = "latched_pads")]
+use embassy_stm32::gpio::Level;
+
+#[cfg(wired = "latched_pads")]
 pub(super) fn latch(pin: Peri<'static, impl Pin>, level: Level) -> Flex<'static> {
     let mut pin = Flex::new(pin);
     pin.set_level(level);
@@ -49,15 +53,24 @@ pub(super) fn rx(pin: Peri<'static, impl Pin>) -> Flex<'static> {
     pin
 }
 
+/// Bind the speaker output using the selected GPIO controller. A fixed
+/// gate takes this step only after the timer is running with zero duty.
+pub(crate) fn tone(pin: Peri<'static, impl Pin>) -> Flex<'static> {
+    #[cfg(stm32f4)]
+    return af(pin, super::wiring::BUZZER_AF);
+    #[cfg(not(stm32f4))]
+    af(pin)
+}
+
 #[cfg(not(stm32f4))]
-pub(super) fn af(pin: Peri<'static, impl Pin>) -> Flex<'static> {
+fn af(pin: Peri<'static, impl Pin>) -> Flex<'static> {
     let mut pin = Flex::new(pin);
     pin.set_as_af_unchecked(AfType::output(OutputType::PushPull, Speed::Low));
     pin
 }
 
 #[cfg(stm32f4)]
-pub(super) fn af(pin: Peri<'static, impl Pin>, number: u8) -> Flex<'static> {
+fn af(pin: Peri<'static, impl Pin>, number: u8) -> Flex<'static> {
     let speed = if number == 8 {
         Speed::VeryHigh
     } else {
@@ -70,10 +83,10 @@ pub(super) fn af(pin: Peri<'static, impl Pin>, number: u8) -> Flex<'static> {
 
 // A fault can precede HAL initialization. The output's identity is a
 // compile-time constant. Only the normal startup path can claim the pin.
-#[cfg(any(wired = "strike", wired = "plasma", wired = "ionizer"))]
+#[cfg(any(wired = "strike", wired = "plasma", wired = "uv", wired = "ionizer"))]
 pub(crate) struct ActiveHigh(pub(crate) (u8, u8));
 
-#[cfg(any(wired = "strike", wired = "plasma", wired = "ionizer"))]
+#[cfg(any(wired = "strike", wired = "plasma", wired = "uv", wired = "ionizer"))]
 impl ActiveHigh {
     pub(crate) fn set(self, high: bool) {
         use embassy_stm32::pac;

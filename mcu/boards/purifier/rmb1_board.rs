@@ -11,26 +11,37 @@ use crate::devices::{EEPROM, SHT4X, bind_i2c};
 
 const PINS: SegmentPins = SegmentPins {
     held_low: None,
-    radio_uart: UartPins::on(2, Pa(2), Pa(3), crate::devices::RADIO.baud),
-    particles: ParticleConnection::uart_only(UartPins::on(
-        1,
-        Pa(9),
-        Pa(10),
-        crate::devices::PARTICLES.baud,
-    )),
+    radio_uart: segment_route!(uart 2 { tx: Pa(2), rx: Pa(3), baud: crate::devices::RADIO.baud }),
+    particles: ParticleConnection::uart_only(
+        segment_route!(uart 1 { tx: Pa(9), rx: Pa(10), baud: crate::devices::PARTICLES.baud }),
+    ),
     // Independent polled clients need separate controllers; sharing requires arbitration.
     i2c: &[
-        StandardI2c::pulled_up(1, Pb(8), Pb(9), &[bind_i2c(EEPROM, 0x50)]),
-        StandardI2c::pulled_up_fixed_pads(2, Pf(6), Pf(7), &[bind_i2c(SHT4X, 0x44)]),
+        segment_route!(i2c pulled_up 1 { scl: Pb(8), sda: Pb(9), devices: &[bind_i2c(EEPROM, 0x50)] }),
+        segment_route!(i2c pulled_up_fixed_pads 2 {
+            scl: Pf(6), sda: Pf(7), devices: &[bind_i2c(SHT4X, 0x44)], conversion: WholePercent
+        }),
     ],
-    panel: Some(PanelBus::gpio_lsb_first(Pb(7), Pb(11), Pb(10))),
-    keys: active_low_keys_with_pullups([Pb(14), Pb(15)]),
+    panel: Some(segment_route!(panel lsb_first { clock: Pb(7), data: Pb(11), strobe: Pb(10) })),
+    keys: {
+        let power = Pb(14);
+        let mode_with_display_wake = Pb(15);
+        active_low_keys_with_pullups([power, mode_with_display_wake])
+    },
     door: DoorContact::pulled_up(Pb(4), OpenLevel::High),
     motor: MotorConnection::rising_feedback_no_pull(
-        TimerOutput::active_high_idle_low(Pa(4), 14, 1),
+        segment_route!(waveform {
+            pin: Pa(4),
+            timer: 14,
+            channel: 1
+        }),
         Pa(6),
     ),
-    buzzer: TimerOutput::active_high_idle_low(Pb(1), 3, 4),
+    buzzer: segment_route!(waveform {
+        pin: Pb(1),
+        timer: 3,
+        channel: 4
+    }),
     normal_boot_high: Some(Pa(11)),
 };
 
@@ -54,9 +65,10 @@ pub const RMB1_BOARD: Board = Board {
     processor: &CHIP,
     clocks: CHIP.clocks.resolve(Oscillator::Internal, SYSTEM_CLOCK_HZ),
     buses: segment_buses!(PINS),
+    // The DMA ring receives radio bytes independently of each cooperative pass.
+    // See the SysTick and IWDG cutoff in ../../apps/purifier/src/runtime/segments/boot.rs.
     reservations: Reservations::NONE.with_radio_dma().with_motor_latch(),
     reset: ResetCircuit::POWER_ON,
-    gas: None,
 
     particle_control: ParticleControl::Fixed,
 };

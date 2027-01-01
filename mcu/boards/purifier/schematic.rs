@@ -19,10 +19,10 @@ macro_rules! pinout {
         }
         buttons {
             primary: $line:ident pull $keypull:ident,
-            $(keys: [$first:ident, $second:ident $(, $third:ident)?],)?
+            $(keys: [$first:ident, $second:ident active_low $(, $third:ident active_low)?],)?
             $(rear: $rear:ident active_low no_pull,)?
         }
-        indicators $leds:tt
+        indicators initial Off $leds:tt
         buzzer {
             output: $tone:ident on $tone_timer:ident channel $tone_channel:literal $circuit:ident initial Silent,
             $(enable: $enable:ident initial Low,)?
@@ -33,6 +33,7 @@ macro_rules! pinout {
             $(plasma: $plasma:ident active_high initial Low, uv: $uv:ident active_high initial Low,)?
         })?
         reserved {
+            $(debug: { swdio: $swdio:ident, swclk: $swclk:ident $(, swo: $swo:ident)? },)?
             $(handoff: reset_peripherals_holding_high $handoff:ident,)?
             $(hold_high: [$($held:ident),+],)?
             $(pull_and_hold_high: $pulled:ident,)?
@@ -63,7 +64,11 @@ macro_rules! pinout {
                     $(plasma: $plasma => PLASMA, uv: $uv => UV,)?
                 )?
             }
-            reserved { handoff: [$($handoff)?], high: [$($($held),+)?], pulled: [$($pulled)?], untouched: [$($($unconfigured),+)?] }
+            reserved {
+                debug: [$($swdio, $swclk $(, $swo)?)?],
+                handoff: [$($handoff)?], high: [$($($held),+)?],
+                pulled: [$($pulled)?], untouched: [$($($unconfigured),+)?]
+            }
             inputs_and_outputs {
                 tach: $tach, contact: $door,
                 $(lid: $cover,)? $(rail: $rail,)? $(release: $release,)?
@@ -71,5 +76,28 @@ macro_rules! pinout {
                 $(rear_button: $rear,)? $(buzzer_enable: $enable,)? $(idle_high: $idle,)?
             }
         }
+    };
+}
+
+// Named schematic operands project to the register adapter's existing types.
+#[cfg_attr(not(full_catalogue), allow(unused_macros))]
+macro_rules! segment_route {
+    (uart $instance:literal { tx: $tx:expr, rx: $rx:expr, baud: $baud:expr }) => {
+        UartPins::on($instance, $tx, $rx, $baud)
+    };
+    (i2c $routing:ident $instance:literal { scl: $scl:expr, sda: $sda:expr, devices: $devices:expr $(, conversion: $conversion:ident)? }) => {
+        StandardI2c {
+            $(measurement: Some(crate::sensors::Sht4xConversion::$conversion),)?
+            ..StandardI2c::$routing($instance, $scl, $sda, $devices)
+        }
+    };
+    (panel msb_first { clock: $clock:expr, data: $data:expr }) => {
+        PanelBus::gpio_msb_first($clock, $data)
+    };
+    (panel lsb_first { clock: $clock:expr, data: $data:expr, strobe: $strobe:expr }) => {
+        PanelBus::gpio_lsb_first($clock, $data, $strobe)
+    };
+    (waveform { pin: $pin:expr, timer: $timer:literal, channel: $channel:literal }) => {
+        TimerOutput::active_high_idle_low($pin, $timer, $channel)
     };
 }

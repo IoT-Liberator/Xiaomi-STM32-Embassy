@@ -24,3 +24,26 @@ pub const PROFILE: Profile = Profile {
         controls(&super::motor::SPEEDS, false),
     )
 };
+
+const ELITE: Bindings = &[
+    ((2, 5), Preset),
+    ((14, 1), Favorite),
+    ((3, 8), ModelSpecific(ModelProperty::Index)),
+    ((3, 9), ModelSpecific(ModelProperty::Band)),
+    ((2, 6), ModelSpecific(ModelProperty::Plasma)),
+    ((2, 7), ModelSpecific(ModelProperty::Uv)),
+    ((15, 1), ModelSpecific(ModelProperty::Units)),
+];
+/// Elite: areas for its fifteen favorite levels.
+const ELITE_AREAS: &str =
+    "7~13,11~19,14~24,16~28,19~33,22~38,25~43,27~47,30~52,33~58,35~61,37~63,38~65,40~69,42~72";
+const ELITE_QUIET: Bindings = &[
+    ((9, 8), ModelSpecific(ModelProperty::ResetCause)),
+    ((9, 10), ModelSpecific(ModelProperty::Fixed(0))),
+    ((9, 11), ModelSpecific(ModelProperty::RadioCountry)),
+    ((9, 12), ModelSpecific(ModelProperty::Text(ELITE_AREAS))),
+    ((10, 1), ModelSpecific(ModelProperty::SetUsedHours)),
+    ((11, 4), ModelSpecific(ModelProperty::AirHold)),
+    ((12, 1), ModelSpecific(ModelProperty::TagUidText)),
+    ((12, 3), ModelSpecific(ModelProperty::TagProduct)),
+];

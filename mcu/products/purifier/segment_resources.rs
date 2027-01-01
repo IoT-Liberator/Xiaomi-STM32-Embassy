@@ -87,8 +87,8 @@ pub struct SegmentResources {
     pub radio_dma_channel: u8,
     /// Exclusive EEPROM controller and target.
     pub eeprom: I2cClient,
-    /// Exclusive ambient controller and target when fitted.
-    pub climate: Option<I2cClient>,
+    /// Exclusive single-shot climate client and its conversion, when fitted.
+    pub climate: Option<(I2cClient, crate::sensors::Sht4xConversion)>,
     /// Cooperative timebase, cutoff and watchdog setup.
     pub safety: Safety,
 }
@@ -224,7 +224,10 @@ pub const fn resolve(
         radio_dma_channel: dma.channel.channel,
         eeprom: I2cClient::new(pins.eeprom(), clocks),
         climate: match pins.climate() {
-            Some(route) => Some(I2cClient::new(route, clocks)),
+            Some(route) => Some((
+                I2cClient::new(route, clocks),
+                route.measurement.expect("validated SHT4x client"),
+            )),
             None => None,
         },
         safety: Safety {
@@ -248,6 +251,51 @@ mod tests {
         Routing::Segment(pins) => *pins,
         Routing::Hal(..) => panic!("test requires the cooperative adapter"),
     };
+
+    #[test]
+    fn single_shot_conversion_changes_only_the_measurement() {
+        use crate::{boards::RMB1_BOARD, sensors::Sht4xConversion};
+        const BASE: SegmentPins = match RMB1_BOARD.routing {
+            Routing::Segment(pins) => *pins,
+            Routing::Hal(..) => panic!("test requires the cooperative adapter"),
+        };
+        const CLIENT: StandardI2c = StandardI2c {
+            measurement: Some(Sht4xConversion::MilliUnits),
+            ..BASE.climate().unwrap()
+        };
+        const REPLACEMENT: SegmentPins = SegmentPins {
+            i2c: &[BASE.eeprom(), CLIENT],
+            ..BASE
+        };
+        let plan = |pins| {
+            let mut resolver = ResourceResolver::new(*RMB1_BOARD.processor, RMB1_BOARD.clocks);
+            resolve(pins, RMB1_BOARD.clocks, &mut resolver).unwrap()
+        };
+        let mut expected = plan(&BASE);
+        let (bus, conversion) = expected.climate.unwrap();
+        assert_eq!(conversion, Sht4xConversion::WholePercent);
+        expected.climate = Some((bus, Sht4xConversion::MilliUnits));
+        assert_eq!(plan(&REPLACEMENT), expected);
+    }
+
+    #[test]
+    fn a_single_shot_policy_only_belongs_to_a_climate_client() {
+        let mut eeprom = PINS.eeprom();
+        eeprom.measurement = Some(crate::sensors::Sht4xConversion::WholePercent);
+        assert_eq!(
+            eeprom.client(),
+            Err("only an SHT4x attachment selects a single-shot conversion"),
+        );
+        let Routing::Segment(pins) = crate::boards::RMB1_BOARD.routing else {
+            panic!("test requires the cooperative adapter")
+        };
+        let mut climate = pins.climate().unwrap();
+        climate.measurement = None;
+        assert_eq!(
+            climate.client(),
+            Err("SHT4x attachment requires a measurement policy"),
+        );
+    }
 
     #[test]
     fn a_conflicting_pad_names_both_owners() {

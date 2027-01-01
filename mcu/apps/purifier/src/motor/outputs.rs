@@ -1,4 +1,4 @@
-//! Publication of OLED motor requests and feedback. The interrupt supervisor in
+//! Publication of buffered motor requests and feedback. The interrupt supervisor in
 //! `mod.rs` consumes the request, checks interlocks and applies it to the board.
 //! The applied setpoint, measured RPM and qualified standstill are reported separately.
 use super::REQUESTS;
@@ -72,7 +72,7 @@ pub(super) fn apply(
     let applied = hardware.apply(requested, door, command.outputs);
     #[cfg(update_receiver = "application")]
     if command.update {
-        hardware.motor(false, false);
+        hardware.disconnect_supply();
         SUPPLY_OFF.signal(());
     }
     let rpm = match applied {

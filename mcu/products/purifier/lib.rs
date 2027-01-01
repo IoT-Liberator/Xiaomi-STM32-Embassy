@@ -25,7 +25,7 @@ mod calibration;
 pub mod motor;
 pub mod numeric;
 pub mod outputs;
-mod protocol;
+pub mod protocol;
 pub mod storage;
 pub mod tone;
 pub mod wire;

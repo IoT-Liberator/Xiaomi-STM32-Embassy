@@ -1,20 +1,13 @@
 //! Nonblocking SHT4x single-shot transactions on the declared climate bus.
 use super::BOARD;
 use super::registers::{init_i2c, read, write};
-use drv_sht4x::{Conversion, FRAME_LEN, MEASURE};
+use drv_sht4x::{FRAME_LEN, MEASURE};
 use purifier::{Appliance, Numeric};
-use stm32f0_wiring::I2cSetup;
-
-const ROUTE: Option<(I2cSetup, u32, purifier_boards::I2cPads)> = match BOARD.resources.climate {
-    Some(route) => Some((route.setup, (route.address as u32) << 1, route.pads)),
-    None => None,
-};
 
 const START: u32 = 1 << 13;
 const AUTO_END: u32 = 1 << 25;
 const NACK: u32 = 1 << 4;
 const STOP: u32 = 1 << 5;
-const CONVERSION: Conversion = product_inputs::sht4x_conversion(BOARD.sht4x_conversion);
 
 enum Phase {
     Start,
@@ -31,8 +24,8 @@ pub struct Sensor {
 
 impl Sensor {
     pub fn new() -> Option<Self> {
-        let (setup, _, pads) = ROUTE?;
-        init_i2c(setup, pads);
+        let (route, _) = BOARD.resources.climate?;
+        init_i2c(route.setup, route.pads);
         Some(Self {
             phase: Phase::Start,
             next: 0,
@@ -41,10 +34,11 @@ impl Sensor {
     }
 
     pub fn step(&mut self, now: u64, controller: &mut Appliance<Numeric>) {
-        let Some((setup, address, _)) = ROUTE else {
+        let Some((route, conversion)) = BOARD.resources.climate else {
             return;
         };
-        let base = setup.base;
+        let base = route.setup.base;
+        let address = u32::from(route.address) << 1;
         let flags = read(base + 0x18);
         if flags & NACK != 0
             || (!matches!(self.phase, Phase::Start | Phase::Wait) && now >= self.next)
@@ -69,7 +63,7 @@ impl Sensor {
             }
             Phase::Stop if flags & STOP != 0 => {
                 write(base + 0x1c, STOP);
-                self.next = now + u64::from(CONVERSION.delay_ms());
+                self.next = now + u64::from(conversion.delay_ms());
                 self.phase = Phase::Wait;
             }
             Phase::Wait if now >= self.next => {
@@ -83,7 +77,7 @@ impl Sensor {
             Phase::Receive(FRAME_LEN) if flags & STOP != 0 => {
                 write(base + 0x1c, STOP);
                 controller.environment(
-                    CONVERSION
+                    conversion
                         .decode(&self.frame)
                         .ok()
                         .map(|r| (r.temp_decic / 10, (r.rh_permille / 10) as u8)),

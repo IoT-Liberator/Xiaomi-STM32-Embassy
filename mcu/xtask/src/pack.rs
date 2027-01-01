@@ -156,8 +156,11 @@ pub fn refuse_source_paths(file: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use purifier_boards::flash_map::{APP_BASE, SLOT_LAYOUT};
     use purifier_profiles::Target;
+
+    const NATIVE_SLOT: Target = Target::Buffered(purifier_profiles::Model::Mb3.expect_buffered());
+    const SLOT_LAYOUT: slot_image::Layout = NATIVE_SLOT.memory().slot();
+    const APP_BASE: u32 = NATIVE_SLOT.memory().program.start;
     fn vectors() -> [u8; 12] {
         let mut bytes = [0u8; 12];
         bytes[..4].copy_from_slice(&0x2004_0000u32.to_le_bytes());
@@ -165,10 +168,7 @@ mod tests {
         bytes
     }
     fn pack(segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
-        crate::purifier::native_image(
-            Target::Buffered(purifier_profiles::Model::Mb3.expect_buffered()),
-            segments,
-        )
+        crate::purifier::native_image(NATIVE_SLOT, segments)
     }
     #[test]
     fn a_file_with_a_path_of_the_build_machine_is_refused() {

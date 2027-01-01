@@ -39,38 +39,10 @@ pub(crate) async fn start(spawner: Spawner) {
         }
     }
     .map(|route| controller(route.instance));
-    #[cfg(climate_sensor = "sht3x")]
-    let climate_bus = controller(
-        const {
-            BOARD
-                .i2c_route(purifier_profiles::devices::SHT3X)
-                .expect("SHT3x")
-                .instance
-        },
-    );
-    #[cfg(climate_sensor = "sht4x")]
-    let climate_bus = controller(
-        const {
-            BOARD
-                .i2c_route(purifier_profiles::devices::SHT4X)
-                .expect("SHT4x")
-                .instance
-        },
-    );
+    #[cfg(any(climate_sensor = "sht3x", climate_sensor = "sht4x"))]
+    let climate_bus = controller(const { crate::sensors::climate::ATTACHMENT.route().instance });
     #[cfg(sgp30)]
-    let gas_bus = controller(
-        const {
-            match BOARD.i2c_route(purifier_profiles::devices::SGP30) {
-                Some(route) => route.instance,
-                None => {
-                    BOARD
-                        .i2c_route(purifier_profiles::devices::GAS_PROBE)
-                        .expect("gas probe")
-                        .instance
-                }
-            }
-        },
-    );
+    let gas_bus = controller(const { crate::sensors::gas::ATTACHMENT.route.instance });
 
     let mut app = purifier::Appliance::stopped(
         crate::MODEL,

@@ -174,15 +174,13 @@ mod tests {
     }
 
     fn mb3() -> Vec<u8> {
-        use purifier_boards::flash_map::APP_BASE;
+        const SLOT: purifier_profiles::Target =
+            purifier_profiles::Target::Buffered(Model::Mb3.expect_buffered());
+        const APP_BASE: u32 = SLOT.memory().program.start;
         let mut code = [0; 64];
         code[..4].copy_from_slice(&0x2004_0000_u32.to_le_bytes());
         code[4..8].copy_from_slice(&(APP_BASE + 9).to_le_bytes());
-        crate::purifier::native_image(
-            purifier_profiles::Target::Buffered(Model::Mb3.expect_buffered()),
-            &[(APP_BASE, &code)],
-        )
-        .unwrap()
+        crate::purifier::native_image(SLOT, &[(APP_BASE, &code)]).unwrap()
     }
     fn product(target: purifier_profiles::BufferedModel) -> Vec<u8> {
         let mut file = vec![0; target.transfer_len(64).unwrap()];

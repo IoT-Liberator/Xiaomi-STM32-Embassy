@@ -81,9 +81,8 @@ pub const fn outputs(model: BufferedModel) -> OutputProfile {
     model.outputs()
 }
 
-#[cfg(any(mb5, vb4))]
 /// Duty in percent of green and red on 4 and 4 Pro by air band, dim and bright.
-pub(crate) const TWO_CHANNEL_DUTY: [[[u8; 2]; 6]; 2] = [
+pub const TWO_CHANNEL_DUTY: [[[u8; 2]; 6]; 2] = [
     [[3, 0], [2, 3], [1, 4], [0, 3], [0, 3], [0, 3]],
     [[4, 0], [6, 9], [1, 9], [0, 7], [0, 7], [0, 7]],
 ];

@@ -1,7 +1,7 @@
 //! HAL bindings for the physical assemblies in mcu/boards/purifier.
 //! Each HAL adapter consumes its assembly's schematic. The pinout macro
 //! supplies peripheral ownership, EXTI masks and timer routes.
-#[cfg(all(feature = "hal", not(fixed_buzzer_gate)))]
+#[cfg(feature = "hal")]
 pub(crate) mod idle;
 #[cfg(feature = "hal")]
 mod pinout;

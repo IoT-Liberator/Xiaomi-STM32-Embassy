@@ -229,7 +229,10 @@ fn the_resolved_register_routes_preserve_motor_and_watchdog_contracts() {
             (eeprom_base, 0x30e3_3a3b, 0x50)
         );
     }
-    let climate = RMB1.resources.climate.unwrap();
+    let (climate, conversion) = RMB1.resources.climate.unwrap();
+    assert_eq!(conversion.delay_ms(), 10);
+    assert!(MB4.resources.climate.is_none());
+    assert!(MB4A.resources.climate.is_none());
     assert_eq!(
         (
             climate.setup.base,
@@ -244,4 +247,22 @@ fn the_resolved_register_routes_preserve_motor_and_watchdog_contracts() {
             0x44
         )
     );
+}
+
+#[test]
+fn particle_recovery_uses_the_substituted_board() {
+    use purifier_profiles::{
+        Model,
+        boards::{Board, ParticleControl},
+    };
+    const BASE: &purifier_profiles::Product = Model::Mb3.product();
+    static BOARD: Board = Board {
+        particle_control: ParticleControl::Fixed,
+        ..*BASE.board
+    };
+    let product = purifier_profiles::Product {
+        board: &BOARD,
+        ..*BASE
+    };
+    assert_eq!(purifier_boards::particle_recovery_ms(product.board), None);
 }

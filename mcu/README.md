@@ -163,7 +163,7 @@ done
 bindings. The linked builds also check vector and memory placement. A valid [transfer](../docs/firmware/image-formats.md) does not say that
 the image was [tried on a unit](../docs/validation/units.md).
 
-The 3H application budget is 200 KiB. [The resolved flash map](products/purifier/memory.rs)
+The [native slot application budget](xtask/src/purifier.rs) is 200 KiB. [The resolved flash map](products/purifier/memory.rs)
 and [bootloader reference](../docs/firmware/bootloaders.md) distinguish the
 208 KiB primary slot from staging and the boot flag. The 3H retains its
 original bootloader. **Never install an ELF.**

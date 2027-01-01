@@ -33,7 +33,7 @@ pub extern "C" fn reset() -> ! {
 
 #[inline(never)]
 fn serve(model: BufferedModel) -> ! {
-    let board = model.hardware();
+    let board = model.product().board;
     let mut monitor = Monitor::new(purifier_boards::particle_recovery_ms(board));
     write(ACTION, 0);
     loop {

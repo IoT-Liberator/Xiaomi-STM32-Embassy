@@ -143,6 +143,8 @@ pub struct StandardI2c {
     pub pads: I2cPads,
     /// Attached targets with their selected seven-bit addresses.
     pub devices: &'static [bus_config::I2cDevice],
+    /// Timing and rounding required by the single-shot climate client.
+    pub measurement: Option<crate::sensors::Sht4xConversion>,
 }
 
 impl StandardI2c {
@@ -160,6 +162,7 @@ impl StandardI2c {
             pin_mux: stm32f0_wiring::I2cPinMux::alternate(instance, scl, sda),
             pads: I2cPads::OpenDrainWithInternalPullUps,
             devices,
+            measurement: None,
         }
     }
 
@@ -177,6 +180,7 @@ impl StandardI2c {
             pin_mux: stm32f0_wiring::I2cPinMux::Fixed,
             pads: I2cPads::OpenDrainWithInternalPullUps,
             devices,
+            measurement: None,
         }
     }
 
@@ -192,8 +196,14 @@ impl StandardI2c {
             );
         };
         if device.role.matches(crate::devices::EEPROM.role) {
+            if self.measurement.is_some() {
+                return Err("only an SHT4x attachment selects a single-shot conversion");
+            }
             Ok("EEPROM")
         } else if device.role.matches(crate::devices::SHT4X.role) {
+            if self.measurement.is_none() {
+                return Err("SHT4x attachment requires a measurement policy");
+            }
             Ok("ambient sensor")
         } else {
             Err("polled I2C has no client for the attached target role")

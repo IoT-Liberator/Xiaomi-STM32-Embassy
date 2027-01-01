@@ -27,7 +27,7 @@ pinout! {
         ],
         // The gas address is probed. A fitted sensor is optional.
         I2C3 (scl: PA8, sda: PC9) standard slew Low internal_pullups true [
-            SHT4X at 0x44,
+            SHT4X at 0x44 { conversion: MilliUnits },
             CKS05T at 0x15 { interrupt: PA10 },
             GAS_PROBE at 0x58,
         ],
@@ -36,9 +36,9 @@ pinout! {
         door: PA5 open High pull Up,
     }
     buttons {
-        primary: SharedInterrupt pull None,
+        primary: SharedFalling pull None,
     }
-    indicators {
+    indicators initial Off {
         TIM1 (carrier_hz: 100, resolution: Exact(1000), duty: Period) [
             air_light_1: PA9 => 2, lamp 0;
         ]
@@ -59,6 +59,7 @@ pinout! {
         plasma: PC11 active_high initial Low, uv: PB3 active_high initial Low,
     }
     reserved {
+        debug: { swdio: PA13, swclk: PA14 },
         hold_high: [PB1, PC10, PC13],
         pull_and_hold_high: PC14,
     }
@@ -93,7 +94,6 @@ board_catalogue! {
         buses: routes::BUSES,
         reservations: Reservations::NONE.with_retention(crate::memory::Retention::BackupRegisters),
         reset: ResetCircuit::POWER_ON_BACKED,
-        gas: Some(GasPort::Optional),
 
         particle_control: ParticleControl::Scheduled {
             recovery_low_ms: None,

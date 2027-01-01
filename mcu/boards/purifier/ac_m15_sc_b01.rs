@@ -23,7 +23,7 @@ pinout! {
     i2c {
         I2C2 (scl: PB10, sda: PB11) standard slew Low internal_pullups false [
             EEPROM at 0x50,
-            SHT4X at 0x44,
+            SHT4X at 0x44 { conversion: WholePercent },
             RFID at 0x28 { reset: PB2 initial Low probe Clrc663 AfterDisplayPins },
         ],
     }
@@ -33,9 +33,9 @@ pinout! {
     }
     buttons {
         primary: ActiveLow pull Up,
-        keys: [PB7, PB6, PB0],
+        keys: [PB7, PB6 active_low, PB0 active_low],
     }
-    indicators {
+    indicators initial Off {
         TIM1 (carrier_hz: 1000, resolution: Exact(1000), duty: Period) [
             air_light_1: PA9 => 2, inactive;
             air_light_2: PA10 => 3, lamp 0;
@@ -50,6 +50,7 @@ pinout! {
         ionizer: PC13 active_high initial Low,
     }
     reserved {
+        debug: { swdio: PA13, swclk: PA14 },
         // Dropping PC8 across loader handoff restarts the radio. Its exact
         // supply function is inferred. Reset the peripheral blocks around it.
         handoff: reset_peripherals_holding_high PC8,
@@ -86,7 +87,6 @@ board_catalogue! {
         buses: routes::BUSES,
         reservations: Reservations::NONE.with_retention(crate::memory::Retention::BackupRegisters),
         reset: ResetCircuit::POWER_ON_BACKED,
-        gas: None,
 
         particle_control: ParticleControl::Scheduled {
             recovery_low_ms: Some(1101),

@@ -53,6 +53,18 @@ keeps required routes with `Selection::On`, tries a preference first with
 owner. The [resolver tests](../../mcu/processors/resources/tests.rs) check
 both independent plans and conflicting simultaneous claims.
 
+The processor's [RCC routes](../../mcu/processors/resources/routes.rs)
+reserve both crystal pads when the board selects an external oscillator.
+The [Mi Air Purifier 3H](../../mcu/boards/purifier/ac_m6_b01.rs) uses
+PH0 and PH1. The [Xiaomi Smart Air Purifier 4](../../mcu/boards/purifier/mb5_board.rs)
+uses PD0 and PD1 on its F103-compatible peripheral map. These routes follow
+the inferred 16 MHz crystal configurations. An internal clock leaves the
+pair unclaimed.
+Boards declare preserved debug signals separately. The five buffered
+assemblies retain PA13 and PA14 for SWD. Only the 3H reserves PB3 for
+the J9 trace connection. The [Elite](../../mcu/boards/purifier/meb1_board.rs)
+uses PB3 for the UV lamp.
+
 Firmware resolves the selected product at build time and uses the result at
 initialization. An alternative set of connections can be tested by resolving
 it independently with the permanent claims. Version 0.9.5 has a single active

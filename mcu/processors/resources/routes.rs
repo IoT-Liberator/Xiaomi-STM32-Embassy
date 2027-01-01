@@ -3,13 +3,29 @@
 //! covers the timer outputs programmed directly and the fixed DMA/IRQ routes
 //! needed for host inspection and for the adapter without an Embassy HAL.
 use super::{DmaChannel, DmaRoute, GateRoute, Irq, PeripheralMap, TimerChannel};
+use bus_config::Oscillator;
+
+impl PeripheralMap {
+    /// OSC_IN and OSC_OUT from the selected metapac RCC pin map. The internal
+    /// clock and the low-speed RC source for RTC require no external pads.
+    pub const fn crystal_pads(self, oscillator: Oscillator) -> Option<[&'static str; 2]> {
+        match oscillator {
+            Oscillator::Internal => None,
+            Oscillator::Crystal(_) => Some(match self {
+                Self::Stm32f412re => ["PH0", "PH1"],
+                Self::Stm32f103rc | Self::Stm32f103re => ["PD0", "PD1"],
+                Self::Stm32f030c8 => ["PF0", "PF1"],
+            }),
+        }
+    }
+}
 
 pub(super) const fn has_gpio(hal: PeripheralMap, port: u8, pin: u8) -> bool {
     if pin >= 16 {
         return false;
     }
-    // Package GPIOs follow the selected STM32 metapac pin list. The board
-    // declares the pins committed to the oscillator, debug or other uses.
+    // Package GPIOs follow the selected STM32 metapac pin list. Availability
+    // also depends on the active clock source and the board's reservations.
     match hal {
         PeripheralMap::Stm32f030c8 => {
             port < 2 || (port == 2 && pin >= 13) || (port == 5 && matches!(pin, 0 | 1 | 6 | 7))

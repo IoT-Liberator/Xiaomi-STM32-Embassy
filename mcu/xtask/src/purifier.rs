@@ -10,6 +10,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
+// Size policy for native-slot applications. The loader owns the physical
+// ceiling separately, including the header which is not part of this budget.
+const SLOT_BUDGET_KIB: u32 = 200;
+const _: () = {
+    let slot = purifier_profiles::boot::XIAOMI_NATIVE_SLOT;
+    assert!(SLOT_BUDGET_KIB * 1024 + slot.header_bytes() <= slot.application.len);
+};
+
 pub(crate) fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<size::Report> {
     let file = object::File::parse(bytes)?;
     let layout = t.memory();
@@ -172,10 +180,9 @@ pub fn run(t: Target, elf: &Path, command: &Task) -> Result<()> {
     let bytes = fs::read(elf).with_context(|| format!("read {}", elf.display()))?;
     let budget = match command {
         Task::Build | Task::Faults => None,
-        Task::Size { budget_kib } => budget_kib.or_else(|| {
-            (t.transfer() == Transfer::Slot)
-                .then_some(purifier_boards::flash_map::APP_SIZE_BUDGET / 1024)
-        }),
+        Task::Size { budget_kib } => {
+            budget_kib.or_else(|| (t.transfer() == Transfer::Slot).then_some(SLOT_BUDGET_KIB))
+        }
         _ => bail!("not a task of {}", t.id()),
     };
     let report = audit(t, &bytes, budget)?;

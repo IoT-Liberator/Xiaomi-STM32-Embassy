@@ -52,7 +52,8 @@ Browse the [product declarations](mcu/products/). Follow the
 or the [Elite product](mcu/products/purifier/meb1/mod.rs) to its [board wiring](mcu/boards/purifier/meb1_board.rs).
 The [3C revisions](mcu/boards/purifier/three_c.rs) and [4 Lite](mcu/boards/purifier/rmb1_board.rs)
 also declare their hardware buses and GPIO panel connections together. The
-[board adapter](mcu/boards/purifier-boards/src/lib.rs) turns wiring,
+[resource resolver](mcu/products/purifier/resources.rs) assigns pins, timers, DMA and interrupts.
+The [board adapter](mcu/boards/purifier-boards/src/lib.rs) turns wiring,
 [device timing](mcu/crates/drivers/timing.rs) and [bus clocks](mcu/crates/bus-config/src/clock.rs)
 into working peripherals. The [OLED SPI setup](mcu/boards/purifier-boards/src/board/pinout.rs)
 uses the [divider](mcu/crates/bus-config/src/spi.rs) derived from the bus, pin and display limits. Follow a key press

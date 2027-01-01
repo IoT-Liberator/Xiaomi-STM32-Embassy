@@ -1,5 +1,5 @@
 //! Motor calibration, contact and restart contracts, and observed waveforms.
-//! The board owns the physical interlocks and emergency stop. All OLED boards
+//! The board owns the physical interlocks and emergency stop. All interrupt-driven motors
 //! use the same request and feedback path in apps/purifier/src/motor/interrupt.rs.
 mod supply;
 use purifier_core::{
@@ -142,8 +142,7 @@ impl MotorProfile {
 
 // On both segment drives monitoring starts with the first output. The first
 // millisecond beyond six seconds without feedback latches, without a retry.
-#[cfg(any(mb4, mb4a, rmb1))]
-const fn segment_limits(minimum: u16, maximum: u16) -> RpmLimits {
+pub(crate) const fn segment_limits(minimum: u16, maximum: u16) -> RpmLimits {
     RpmLimits {
         spinup_grace_ms: 0,
         stall_window_ms: 6001,
@@ -153,14 +152,7 @@ const fn segment_limits(minimum: u16, maximum: u16) -> RpmLimits {
 }
 
 /// Safe command envelope of the motor fitted to both 3C revisions.
-#[cfg(any(mb4, mb4a))]
 pub const MB4_LIMITS: RpmLimits = segment_limits(300, 2200);
-/// 4 Lite uses the calibrated endpoints of its indexed speed table.
-#[cfg(rmb1)]
-pub const RMB1_LIMITS: RpmLimits = {
-    let speeds = &crate::catalogue::rmb1::motor::SPEEDS;
-    segment_limits(speeds.sleep_rpm, speeds.auto_rpm[5])
-};
 
 #[cfg(mb3)]
 /// Electrical drive resolved by the selected product.
@@ -169,16 +161,16 @@ pub const MB3: MotorProfile = crate::catalogue::mb3::PRODUCT
     .buffered(crate::catalogue::mb3::PRODUCT.board);
 #[cfg(mb3)]
 pub use crate::catalogue::mb3::motor::LIMITS as MB3_LIMITS;
-#[cfg(any(meb1, mb5))]
-pub(crate) const COUNTER_HZ: u32 = 1_000_000;
+/// PWM counter rate for timers with microsecond periods.
+pub const COUNTER_HZ: u32 = 1_000_000;
 
 #[cfg(meb1)]
 /// Electrical drive resolved by the selected product.
 pub const MEB1: MotorProfile = crate::catalogue::meb1::PRODUCT
     .drive
     .buffered(crate::catalogue::meb1::PRODUCT.board);
-#[cfg(any(mb5, vb4, za1))]
-pub(crate) const fn truncated_drive(codec: RpmTimer) -> MotorProfile {
+/// Drive with a truncating timer and no start compensation.
+pub const fn truncated_drive(codec: RpmTimer) -> MotorProfile {
     MotorProfile {
         limits: None,
         minimum_start_ms: 0,
@@ -194,10 +186,9 @@ pub(crate) const fn truncated_drive(codec: RpmTimer) -> MotorProfile {
 pub const MB5: MotorProfile = crate::catalogue::mb5::PRODUCT
     .drive
     .buffered(crate::catalogue::mb5::PRODUCT.board);
-// These drives write the divisor itself to PSC, leaving one extra clock
-// per counter tick. Preserve the observed waveform and numerator.
-#[cfg(any(vb4, za1))]
-pub(crate) const fn slow_counter(board: &crate::Board) -> RpmTimer {
+/// These drives write the divisor itself to PSC, leaving one extra clock
+/// per counter tick. Preserve the observed waveform and numerator.
+pub const fn slow_counter(board: &crate::Board) -> RpmTimer {
     let numerator = 125_000;
     RpmTimer::Truncated16 {
         psc: board.clocks.prescaler(numerator) + 1,

@@ -19,7 +19,7 @@ pub(crate) use share;
 /// The HAL owns at most two physical controllers. Their positions do not
 /// identify a device; every client is bound by the controller number.
 pub(crate) fn controller(
-    buses: &[Option<(u8, &'static SharedBus)>; 2],
+    buses: &[Option<(u8, &'static SharedBus)>],
     instance: u8,
 ) -> &'static SharedBus {
     buses

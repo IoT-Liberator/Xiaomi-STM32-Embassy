@@ -1,6 +1,6 @@
 //! First instructions after the stock bootloader's call (docs/firmware/handoff.md).
 //!
-//! The bootloader selects the vector table at the start of the slot image and calls its reset
+//! The bootloader uses the vector table at slot offset 0x200 and calls its reset
 //! entry with interrupts enabled, four interrupt lines enabled and its own stack. A request on
 //! one of those lines can therefore arrive before any instruction of ours has run. For that
 //! reason the slot's vector table is a start-up-only table:
@@ -17,7 +17,7 @@
 //! `__early_reset`, before the stack pointer is replaced; returning to the loader needs its
 //! stack, registers and link register intact, and until `__pre_init` they are.
 
-// The table. `.early_vectors` is placed at the start of the slot image by `memory.x`; the
+// The linker places `.early_vectors` immediately after the 512-byte native header. The
 // run-time `.vector_table` follows one 512-byte alignment unit later. Entry numbers are
 // exception numbers; all 97 external lines of the F412 are present so that the table has the
 // same shape as the run-time one.

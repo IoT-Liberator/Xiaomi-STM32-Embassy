@@ -116,6 +116,8 @@ const fn particle_control(wire: UartConnection) -> Pin {
     panic!("particle UART has no control pin attachment")
 }
 
+// These storage bounds belong to the virtual assembly fixture. They make
+// no claim about how many inputs or outputs a physical board can route.
 pub(super) struct Outputs {
     keys: [(Pin, bool); 3],
     key_count: usize,
@@ -152,11 +154,12 @@ impl Outputs {
             Routing::Hal(..) => {
                 let routing = source.board.schematic().expect("HAL topology");
                 let primary = routing.key_line;
+                let auxiliary_active_high = KeyLine::AUXILIARY_GPIO.asserted(true);
                 let roles = [
-                    ("rear_button", false),
+                    ("rear_button", auxiliary_active_high),
                     ("key", primary.asserted(true)),
-                    ("key2", false),
-                    ("key3", false),
+                    ("key2", auxiliary_active_high),
+                    ("key3", auxiliary_active_high),
                 ];
                 let mut i = 0;
                 while i < roles.len() {
@@ -165,6 +168,10 @@ impl Outputs {
                         i != 1 || matches!(primary, KeyLine::ActiveLow | KeyLine::ActiveHigh);
                     if gpio {
                         if let Some(pad) = optional_pin(routing, role) {
+                            assert!(
+                                out.key_count < out.keys.len(),
+                                "virtual assembly supports at most three GPIO keys"
+                            );
                             out.keys[out.key_count] = (pad, active_high);
                             out.key_count += 1;
                         }
@@ -177,6 +184,10 @@ impl Outputs {
                     let pads = banks[bank].outputs;
                     let mut i = 0;
                     while i < pads.len() {
+                        assert!(
+                            out.indicator_count < out.indicators.len(),
+                            "virtual assembly supports at most five indicator outputs"
+                        );
                         out.indicators[out.indicator_count] = port_pad(pads[i].pin);
                         out.indicator_count += 1;
                         i += 1;
@@ -218,7 +229,7 @@ const fn buffered(
         Some(instance) => Some(uart(routing, instance)),
         None => None,
     };
-    let touch_device = if matches!(routing.key_line, KeyLine::DedicatedInterrupt) {
+    let touch_device = if matches!(routing.key_line, KeyLine::DedicatedRising) {
         Some(TouchDevice::Dedicated {
             bus: wiring
                 .i2c_route(TOUCH)
@@ -226,7 +237,7 @@ const fn buffered(
                 .instance as usize,
             interrupt: pin(routing, "key"),
         })
-    } else if matches!(routing.key_line, KeyLine::SharedInterrupt) {
+    } else if matches!(routing.key_line, KeyLine::SharedFalling) {
         Some(TouchDevice::SharedReader {
             bus: wiring.i2c_route(CKS05T).expect("CKS05T I²C route").instance as usize,
             interrupt: pin(routing, "key"),

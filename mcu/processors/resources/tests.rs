@@ -6,6 +6,30 @@ fn resolver(chip: Processor, frequency: u32) -> ResourceResolver {
     ResourceResolver::new(chip, chip.clocks.resolve(Oscillator::Internal, frequency))
 }
 
+#[test]
+fn crystal_claims_both_package_pads_only_on_external_clock_plans() {
+    for (chip, hz, port) in [
+        (STM32F412RE, 56_000_000, 7),
+        (GD32F30X_RC, 72_000_000, 3),
+        (crate::gd32f30x::GD32F30X_RE, 72_000_000, 3),
+    ] {
+        let clocks = chip.clocks.resolve(Oscillator::Crystal(16_000_000), hz);
+        let mut external = ResourceResolver::new(chip, clocks);
+        let mut internal = resolver(chip, hz);
+        for pin in [0, 1] {
+            assert_eq!(
+                external.reserve_pin("output", port, pin),
+                Err(ResourceError::Conflict {
+                    owner: "output",
+                    prior: "HSE crystal",
+                    resource: Resource::Pin { port, pin },
+                }),
+            );
+            internal.reserve_pin("output", port, pin).unwrap();
+        }
+    }
+}
+
 const fn channel(timer: u8, channel: u8) -> TimerChannel {
     TimerChannel { timer, channel }
 }

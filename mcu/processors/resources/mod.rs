@@ -114,7 +114,7 @@ pub struct ResourceResolver {
 impl ResourceResolver {
     /// Build a resolver for one processor and its selected clock tree.
     pub const fn new(processor: Processor, clocks: Clocks) -> Self {
-        Self {
+        let mut plan = Self {
             processor,
             clocks,
             pins: [[None; 16]; 8],
@@ -123,7 +123,19 @@ impl ResourceResolver {
             irqs: [None; 96],
             buses: [[None; 7]; 3],
             dma: [[None; 8]; 2],
+        };
+        if let Some(pads) = processor.hal.crystal_pads(clocks.oscillator) {
+            let mut i = 0;
+            while i < pads.len() {
+                let (port, pin) = gpio(pads[i]);
+                assert!(
+                    plan.reserve_pin("HSE crystal", port, pin).is_ok(),
+                    "invalid processor OSC_IN/OSC_OUT route"
+                );
+                i += 1;
+            }
         }
+        plan
     }
 
     const fn check_pin(&self, owner: &'static str, port: u8, pin: u8) -> Result<(), ResourceError> {

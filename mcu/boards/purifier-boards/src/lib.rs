@@ -6,7 +6,7 @@
 //! - clocks/: clock sources and divisors. boot/: reset records and loader protocols.
 //! - resources/: handles passed to Embassy tasks or kept by the control loop.
 //!
-//! The host packer uses the slot layout without pulling in the HAL.
+//! Host tools use the product and loader declarations directly.
 #![no_std]
 #![deny(unsafe_code)]
 
@@ -63,6 +63,6 @@ pub const DOOR_MAX_SAMPLE_GAP_MS: core::num::NonZeroU32 = match core::num::NonZe
 /// Qualified particle recovery pulse duration in milliseconds. Dedicated
 /// SET on 3H was measured. 4 and 4 Pro retain the existing line timing
 /// including one control pass. A supply enable alone cannot authorize a pulse.
-pub const fn particle_recovery_ms(board: purifier_profiles::Hardware) -> Option<u16> {
-    board.board().particle_control.recovery_ms()
+pub const fn particle_recovery_ms(board: &purifier_profiles::boards::Board) -> Option<u16> {
+    board.particle_control.recovery_ms()
 }

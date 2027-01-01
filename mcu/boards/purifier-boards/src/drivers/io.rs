@@ -23,6 +23,9 @@ impl Controller for peripherals::USART1 {
 impl Controller for peripherals::USART2 {
     const NUMBER: u8 = 2;
 }
+impl Controller for peripherals::USART3 {
+    const NUMBER: u8 = 3;
+}
 #[cfg(not(stm32f4))]
 impl Controller for peripherals::UART4 {
     const NUMBER: u8 = 4;
@@ -70,6 +73,7 @@ pub(crate) fn retime() {
             let uart = match instance {
                 1 => pac::USART1,
                 2 => pac::USART2,
+                3 => pac::USART3,
                 4 => pac::UART4,
                 _ => panic!("missing GD32 UART register binding"),
             };

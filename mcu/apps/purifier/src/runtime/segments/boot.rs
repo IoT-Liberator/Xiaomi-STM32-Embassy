@@ -1,8 +1,9 @@
 //! Cortex-M0 boot, retained motor latch and `SysTick` cutoff. The observed
 //! application starts 8 KiB into flash. The preceding region is outside the
-//! available images. No unverified loader markers are written. See segments.x
-//! and sim/cortexsim/tests/segmented/ for the layout and interrupted-loop tests.
-//! The timer-gated equivalent is in boards/purifier-boards/src/drivers/deadline.rs.
+//! available images. No unverified loader markers are written.
+//! See the [linker layout](../../../segments.x), the
+//! [interrupted-loop tests](../../../../../../sim/cortexsim/tests/segmented/protection.rs)
+//! and the [timer-gated cutoff](../../../../../boards/purifier-boards/src/drivers/deadline.rs).
 use super::BOARD;
 use super::registers::{RCC, read, update, write};
 use purifier_core::boot::{tagged, untagged};

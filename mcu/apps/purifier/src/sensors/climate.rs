@@ -1,4 +1,5 @@
 //! Temperature and humidity plus gas sensing when fitted.
+//! See ../runtime/ports.rs for the bus assignment and task startup.
 //! The control loop takes the latest values from here.
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use purifier_sensors::climate::Sample;
@@ -7,7 +8,7 @@ use purifier_sensors::climate::Sample;
 pub static TH_READING: Signal<CriticalSectionRawMutex, Sample> = Signal::new();
 
 #[cfg(any(climate_sensor = "sht3x", climate_sensor = "sht4x"))]
-pub(crate) use reader::climate_task;
+pub(crate) use reader::{ATTACHMENT, climate_task};
 
 #[cfg(any(climate_sensor = "sht3x", climate_sensor = "sht4x"))]
 mod reader {
@@ -16,25 +17,29 @@ mod reader {
     use embassy_time::{Delay, Duration, Instant, Timer};
     use purifier_boards::retained_state::note_step;
     use purifier_core::boot::step;
+    use purifier_profiles::sensors::ClimateSensor;
     use purifier_sensors::climate::{Climate, Step};
 
+    pub(crate) const ATTACHMENT: ClimateSensor = crate::MODEL
+        .product()
+        .board
+        .climate_sensor()
+        .expect("climate task requires a temperature and humidity sensor");
+
     #[cfg(climate_sensor = "sht3x")]
-    const SENSOR: drv_sht3x::Sht3x = drv_sht3x::Sht3x::with_address(
-        crate::MODEL
-            .product()
-            .board
-            .i2c_address(purifier_profiles::devices::SHT3X)
-            .expect("one SHT3x must be declared on the board"),
-    );
+    const SENSOR: drv_sht3x::Sht3x = {
+        let ClimateSensor::Sht3x(route) = ATTACHMENT else {
+            panic!("one SHT3x must be declared on the board");
+        };
+        drv_sht3x::Sht3x::with_address(route.address)
+    };
     #[cfg(climate_sensor = "sht4x")]
-    const SENSOR: purifier_sensors::climate::Sht4x = purifier_sensors::climate::Sht4x::new(
-        crate::MODEL
-            .product()
-            .board
-            .i2c_address(purifier_profiles::devices::SHT4X)
-            .expect("one SHT4x must be declared on the board"),
-        product_inputs::sht4x_conversion(crate::MODEL.product().sht4x_conversion),
-    );
+    const SENSOR: purifier_sensors::climate::Sht4x = {
+        let ClimateSensor::Sht4x { route, conversion } = ATTACHMENT else {
+            panic!("one SHT4x must be declared on the board");
+        };
+        purifier_sensors::climate::Sht4x::new(route.address, conversion)
+    };
 
     /// Periodic SHT3x sampling and SGP30 baseline estimation both run at 1 Hz.
     const PERIOD: Duration = Duration::from_secs(1);

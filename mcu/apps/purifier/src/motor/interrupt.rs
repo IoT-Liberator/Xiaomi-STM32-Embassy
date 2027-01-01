@@ -5,7 +5,7 @@
 //! - **Demand:** `air_control.rs` passes timestamped readings to `BufferedInputs`
 //!   in `crates/purifier-runtime/src/buffered.rs`. Both schedulers resolve demand
 //!   in `crates/purifier-runtime/src/cycle.rs` and `curve_run.rs`.
-//!   `runtime/control.rs` publishes the OLED decision through `motor/outputs.rs`.
+//!   `runtime/control.rs` publishes the motor request through `motor/outputs.rs`.
 //! - **Contact and tachometer:** `boards/purifier-boards/src/drivers/contacts/mod.rs`
 //!   records EXTI edges. `MotorPort` supplies contact state and tach pulses to
 //!   `MotorLoop::drive` in `crates/purifier-core/src/motor.rs`.

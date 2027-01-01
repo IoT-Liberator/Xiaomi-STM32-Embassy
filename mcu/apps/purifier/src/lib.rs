@@ -271,13 +271,14 @@ impl Appliance {
     /// keeps the diagnostic ring and source slots out of the startup stack.
     #[inline(never)]
     pub fn enable_services(&mut self) {
-        let model = self.io.model();
+        #[cfg(all(target_arch = "arm", feature = "board"))]
+        let recovery = const { purifier_boards::particle_recovery_ms(MODEL.product().board) };
+        #[cfg(not(all(target_arch = "arm", feature = "board")))]
+        let recovery = purifier_boards::particle_recovery_ms(self.io.model().product().board);
         let link = &mut self.io.link;
         outputs_allowed(link);
         link.air = Some(external_air::Sources::new());
-        link.particles = Some(particle_diagnostics::Monitor::new(
-            purifier_boards::particle_recovery_ms(model.hardware()),
-        ));
+        link.particles = Some(particle_diagnostics::Monitor::new(recovery));
     }
 
     /// Reserve the stopped controller in the Embassy main task before

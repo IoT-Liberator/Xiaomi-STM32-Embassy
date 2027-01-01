@@ -27,7 +27,6 @@ pub const PRODUCT: Product = {
             ionizer: true,
             ..crate::wire::Treatment::NONE
         },
-        sht4x_conversion: crate::sensors::Sht4xConversion::WholePercent,
         filter_lifetime: purifier_core::filter::Lifetime::floor_used(EXTENDED_FILTER_HOURS),
         storage: Storage::Records(SettingsMap::FourRecords),
         outputs: outputs::OUTPUTS,

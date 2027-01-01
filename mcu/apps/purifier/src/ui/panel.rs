@@ -1,6 +1,6 @@
 //! The control task owns gestures, presentation and all logical state.
 //! keys.rs timestamps each input. ProductPanel::input in
-//! crates/ui/src/panel/product.rs calls Controls::sample in keys/panel.rs
+//! crates/ui/src/panel/product.rs calls Controls::sample_with_display in keys/panel.rs
 //! to recognize gestures, then applies controller requests.
 //! effects.rs submits device actions. display.rs receives replaceable pictures.
 #[cfg(oled)]

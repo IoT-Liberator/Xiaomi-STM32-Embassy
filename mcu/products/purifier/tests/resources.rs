@@ -1,5 +1,6 @@
 //! Hardware substitutions change the active set without claiming a HAL handle.
 use processors::resources::{Resource, ResourceError};
+use purifier_profiles::boards::{AC_M6_B01, AC_M15_SC_B01, MB5_BOARD, MEB1_BOARD, ZA1_BOARD};
 use purifier_profiles::{Board, Product, Target, boards::Schematic, catalogue::mb3::PRODUCT};
 
 const BASE: &Board = PRODUCT.board;
@@ -17,6 +18,75 @@ fn all_images_have_one_adapter_and_the_exact_loader_layout() {
         assert_eq!(plan.buffered().is_some(), target.buffered().is_some());
         assert_ne!(plan.segment().is_some(), plan.buffered().is_some());
     }
+}
+
+#[test]
+fn an_output_on_the_crystal_input_requires_an_internal_clock() {
+    static EXTERNAL: Board = Board {
+        routing: BASE.routing.with_schematic(&Schematic {
+            hold_high: &["PH0"],
+            ..ROUTES
+        }),
+        ..*BASE
+    };
+    static INTERNAL: Board = Board {
+        clocks: BASE
+            .processor
+            .clocks
+            .resolve(bus_config::Oscillator::Internal, BASE.clocks.sys)
+            .with_rtc(),
+        ..EXTERNAL
+    };
+    assert_eq!(
+        on(&EXTERNAL).resolve_resources().unwrap_err(),
+        ResourceError::Conflict {
+            owner: "held output",
+            prior: "HSE crystal",
+            resource: Resource::Pin { port: 7, pin: 0 },
+        },
+    );
+    on(&INTERNAL).resolve_resources().unwrap();
+}
+
+#[test]
+fn preserved_debug_lines_cannot_be_driven_even_with_an_internal_clock() {
+    static OUTPUT: Board = Board {
+        clocks: BASE
+            .processor
+            .clocks
+            .resolve(bus_config::Oscillator::Internal, BASE.clocks.sys)
+            .with_rtc(),
+        routing: BASE.routing.with_schematic(&Schematic {
+            hold_high: &["PA13"],
+            ..ROUTES
+        }),
+        ..*BASE
+    };
+    assert_eq!(
+        on(&OUTPUT).resolve_resources().unwrap_err(),
+        ResourceError::Conflict {
+            owner: "held output",
+            prior: "SWDIO",
+            resource: Resource::Pin { port: 0, pin: 13 },
+        },
+    );
+}
+
+#[test]
+fn trace_is_reserved_only_on_the_board_wired_for_it() {
+    for (board, trace) in [
+        (&AC_M6_B01, Some("PB3")),
+        (&MEB1_BOARD, None),
+        (&MB5_BOARD, None),
+        (&AC_M15_SC_B01, None),
+        (&ZA1_BOARD, None),
+    ] {
+        let wiring = board.schematic().unwrap();
+        assert_eq!(wiring.pin("SWDIO"), Some("PA13"));
+        assert_eq!(wiring.pin("SWCLK"), Some("PA14"));
+        assert_eq!(wiring.pin("SWO"), trace);
+    }
+    assert_eq!(MEB1_BOARD.schematic().unwrap().pin("uv"), Some("PB3"));
 }
 
 #[test]

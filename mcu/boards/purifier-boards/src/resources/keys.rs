@@ -16,7 +16,7 @@ pub const BUTTON: purifier_core::button::ButtonConfig = purifier_core::button::B
 /// Button sampling period in milliseconds.
 pub const BUTTON_POLL_MS: u64 = 10;
 /// The rear button pulls its line low. Inferred, not measured.
-pub const BUTTON_ACTIVE_LOW: bool = true;
+pub const BUTTON_ACTIVE_LOW: bool = KeyLine::AUXILIARY_GPIO.asserted(false);
 /// Touch controller status register; bit 0 set while the key is touched.
 pub const TOUCH_STATUS_REG: u8 = 0x15;
 /// Touch status poll period while the key is held, in milliseconds.
@@ -87,10 +87,14 @@ impl Scanned {
     pub fn sample(&self) -> KeySample {
         let mask = EVENTS.keys([
             KEY_LINE.asserted(self.key.is_high()),
-            self.other_keys[0].as_ref().is_some_and(Input::is_low),
-            self.other_keys[1].as_ref().is_some_and(Input::is_low),
+            self.other_keys[0]
+                .as_ref()
+                .is_some_and(|pin| KeyLine::AUXILIARY_GPIO.asserted(pin.is_high())),
+            self.other_keys[1]
+                .as_ref()
+                .is_some_and(|pin| KeyLine::AUXILIARY_GPIO.asserted(pin.is_high())),
         ]);
-        if matches!(KEY_LINE, KeyLine::SharedInterrupt) {
+        if matches!(KEY_LINE, KeyLine::SharedFalling) {
             KeySample::TouchInterrupt(mask & 1 != 0)
         } else {
             KeySample::Buttons(mask)

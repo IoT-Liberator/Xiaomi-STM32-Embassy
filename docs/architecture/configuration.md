@@ -62,13 +62,19 @@ clock configurations. Serial timing uses the selected protocol's baud rate.
 
 The [buffered adapter](../../mcu/apps/purifier/src/runtime/ports.rs)
 owns one [shared bus](../../mcu/apps/purifier/src/runtime/shared_bus.rs)
-per physical controller. The EEPROM, tag reader, climate sensor, gas sensor
+per physical controller. Its two ownership slots limit it to two buses, even
+on a processor with a third controller. The EEPROM, tag reader, climate sensor, gas sensor
 and touch reader each receive the bus selected by their role. On AC-M6-B01
 an interrupt wakes the dedicated touch sampler. On Elite the key scan uses
 a latched interrupt and the line level to decide when to read touch status.
 The [virtual assembly](../../sim/cortexsim/assembly/topology/attachments.rs)
 resolves the same roles. The [wiring fixtures](../../sim/cortexsim/wiring_reference.rs)
 independently check the fitted configurations.
+
+The SHT4x attachment also declares its acquisition delay and rounding
+policy. Neither a continuous SHT3x nor an empty position requires this
+setting. A fitted gas sensor and an optional feature probe share the same
+driver. The probe alone does not identify a fitted sensor.
 
 The register adapter finds the EEPROM and optional climate attachment by
 role in the board’s physical bus list. It drives those transactions through
@@ -167,6 +173,13 @@ policy intact. The [reference pins](../../sim/cortexsim/wiring_reference.rs)
 are recorded separately. They check the assembly before either side of a
 factory UART comparison runs.
 
+The [output trial](../../sim/cortexsim/output_trial.sh) builds four
+synthetic controller images. It combines a fixed-pitch speaker with a held
+GPIO, substitutes that speaker on TIM8 and TIM14, and exercises the
+application update receiver without switched motor power. The timer type
+determines which registers exist. The speaker circuit determines how to
+start a note. Motor shutdown uses only the fitted supply lines.
+
 ## Adding a product
 
 1. Place the specification under [products](../../mcu/products/). Reuse a
@@ -185,3 +198,14 @@ factory UART comparison runs.
 4. Supply independent fixtures and tests for the new selection. Check the
    linked image and resource margins before considering physical qualification.
    Build support and release eligibility are separate decisions.
+
+The [component trial](../../sim/cortexsim/component_trial.sh) gives each
+assembly a fresh build selector in an isolated source tree. It reuses the
+component modules and the original radio identity. Only the new declaration
+and a registry entry are needed. The trial inspects the ARM crate's compiler
+inputs to catch a reference to a complete donor product. The host build
+uses all registered products by design.
+
+From the repository root, with the normal build dependencies cached, run
+`sh sim/cortexsim/component_trial.sh /path/to/existing/scratch`. The
+resulting test images stay outside the distribution catalogue.

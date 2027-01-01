@@ -6,6 +6,11 @@ const B: u8 = 1;
 const C: u8 = 2;
 
 #[test]
+fn smartmi_primary_and_auxiliary_keys_have_opposite_assertion_levels() {
+    assert_eq!(ZA1.keys, &[((C, 7), true), ((C, 15), false)]);
+}
+
+#[test]
 fn touch_boot_and_model_only_connections_are_explicit() {
     assert_eq!(
         MB3.touch_device,

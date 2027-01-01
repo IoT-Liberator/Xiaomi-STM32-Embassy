@@ -51,6 +51,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "drv-sensirion"
+version = "0.9.5"
+
+[[package]]
+name = "drv-sht4x"
+version = "0.9.5"
+dependencies = [
+ "drv-sensirion",
+]
+
+[[package]]
 name = "firmware-scenarios"
 version = "0.1.0"
 dependencies = [
@@ -135,6 +146,7 @@ version = "0.9.5"
 dependencies = [
  "appliance",
  "bus-config",
+ "drv-sht4x",
  "miio-device",
  "processors",
  "purifier-core",

@@ -221,6 +221,7 @@ macro_rules! bind_board {
              $($device:ident at $address:literal $({
                  $(reset: $rfid_reset:ident initial $rfid_start:ident probe $rfid_probe:ident $reset_order:ident)?
                  $(interrupt: $touch_key:ident)?
+                 $(conversion: $conversion:ident)?
              })?),+ $(,)?
          ]),+ $(,)?
      }
@@ -235,7 +236,11 @@ macro_rules! bind_board {
         deadline: $deadline:ident, timebase: $timebase:ident,
         motor_executor: $executor:ident, motor_tick: $tick:ident, buffer: $buf:literal,
         controlled { $($role:ident: $pad:ident => $signal:ident,)* }
-        reserved { handoff: [$($handoff:ident)?], high: [$($held:ident),*], pulled: [$($pulled:ident)?], untouched: [$($untouched:ident),*] }
+        reserved {
+            debug: [$($debug:ident),*],
+            handoff: [$($handoff:ident)?], high: [$($held:ident),*],
+            pulled: [$($pulled:ident)?], untouched: [$($untouched:ident),*]
+        }
         inputs_and_outputs { $($name:ident: $pin:ident,)+ }
     ) => {
         use embassy_stm32::{Peri, interrupt, pac, peripherals};
@@ -364,7 +369,7 @@ macro_rules! bind_board {
         #[allow(non_snake_case)]
         pub(crate) fn configure_i2c(
             pins: I2cPins,
-        ) -> [Option<(u8, crate::drivers::i2c::Configured)>; 2] {
+        ) -> [Option<(u8, crate::drivers::i2c::Configured)>; purifier_profiles::boards::BUFFERED_I2C_CAPACITY] {
             use crate::drivers::i2c;
             let ($(($controller, mut $scl, mut $sda),)+) = pins;
             // Construct the fixed ownership slots directly. Assigning into a
@@ -476,10 +481,8 @@ macro_rules! bind_board {
                 buzzer: tone,
                 reserved: [
                     $({ let _ = stringify!($diag); diagnostic_tx }, diagnostic_rx,)?
-                    #[cfg(all(not(fixed_buzzer_gate), stm32f4))]
-                    super::idle::af(tone, BUZZER_AF),
-                    #[cfg(all(not(fixed_buzzer_gate), not(stm32f4)))]
-                    super::idle::af(tone),
+                    #[cfg(not(fixed_buzzer_gate))]
+                    super::idle::tone(tone),
                     $(super::idle::latch(p.$handoff, embassy_stm32::gpio::Level::High),)?
                     $(super::idle::latch(p.$held, embassy_stm32::gpio::Level::High),)*
                     $(super::idle::latch_pulled_high(p.$pulled),)?

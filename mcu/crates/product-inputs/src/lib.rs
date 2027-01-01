@@ -12,18 +12,6 @@ pub use particles::Sample;
 
 pub use purifier_profiles::{BufferedModel, Hardware};
 
-/// Translate the product's SHT4x timing and rounding into driver settings.
-#[must_use]
-pub const fn sht4x_conversion(
-    profile: purifier_profiles::sensors::Sht4xConversion,
-) -> drv_sht4x::Conversion {
-    use purifier_profiles::sensors::Sht4xConversion;
-    match profile {
-        Sht4xConversion::MilliUnits => drv_sht4x::Conversion::MilliUnits,
-        Sht4xConversion::WholePercent => drv_sht4x::Conversion::WholePercent,
-    }
-}
-
 /// Read this register after a falling interrupt edge.
 pub const ELITE_TOUCH_STATUS: u8 = 0x22;
 /// Four active-high touch channels, in hardware order.

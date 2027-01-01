@@ -41,6 +41,7 @@ fn configure() {
     {
         load(fixed::PERIOD, false);
         pwm::channel!(TIMER, CHANNEL, write);
+        #[cfg(not(tone_timer = "14"))]
         TIMER.bdtr().write(|w| w.set_moe(true));
     }
     #[cfg(not(fixed_buzzer_gate))]

@@ -148,8 +148,6 @@ pub struct Product {
     pub outputs: crate::outputs::OutputProfile,
     /// Filter rating and rounding of the displayed life counter.
     pub filter_lifetime: purifier_core::filter::Lifetime,
-    /// Acquisition and rounding contract when the board carries an SHT4x.
-    pub sht4x_conversion: crate::sensors::Sht4xConversion,
     /// Persistent record map, independent of the wire dialect.
     pub storage: Storage,
 }
@@ -167,8 +165,12 @@ impl Product {
         {
             return Err("temperature and humidity acquisition requires at most one supported IC");
         }
-        if self.board.gas.is_some() && self.board.climate_sensor().is_none() {
-            return Err("the gas acquisition task requires a temperature and humidity sensor");
+        match self.board.gas_sensor() {
+            Err(reason) => return Err(reason),
+            Ok(Some(_)) if self.board.climate_sensor().is_none() => {
+                return Err("the gas acquisition task requires a temperature and humidity sensor");
+            }
+            Ok(_) => {}
         }
         let lid_routed = matches!(self.board.hal_routes(), Some(routes) if routes.lid);
         if self.board.contacts.lid.is_some() != lid_routed {
@@ -303,6 +305,11 @@ impl Product {
                 }
             }
         }
+        if let Some(wiring) = self.board.schematic()
+            && matches!(self.board.buzzer, Buzzer::Chime) != wiring.pin("strike").is_some()
+        {
+            return Err("the strike output must be present exactly for a chime circuit");
+        }
         match (self.board.buzzer, self.outputs.sounds) {
             (Buzzer::Chime, SoundSet::StruckChime) | (Buzzer::Gate, SoundSet::Chirp) => {}
             (_, SoundSet::StruckChime) => return Err("chime requires a separate strike output"),
@@ -422,8 +429,7 @@ impl Product {
 }
 
 /// Rated life used by the hour counter and its whole-day projection.
-#[cfg(any(mb5, vb4))]
-pub(crate) const EXTENDED_FILTER_HOURS: u16 = 7000;
+pub const EXTENDED_FILTER_HOURS: u16 = 7000;
 
 // Each registry entry is both a module declaration and a typed selector.
 // A missing registration cannot leave a second selectable copy behind.
@@ -434,6 +440,5 @@ macro_rules! declarations {
 }
 crate::registry::products!(declarations);
 
-#[cfg(any(mb4, mb4a))]
 #[path = "three_c.rs"]
-mod three_c;
+pub mod three_c;

@@ -11,3 +11,7 @@ pub static SPEEDS: SpeedProfile = SpeedProfile {
     manual_rpm: None,
     per_unit_calibration: false,
 };
+
+/// Safe range spans both calibrated endpoints of the indexed speed table.
+pub const LIMITS: purifier_core::motor::RpmLimits =
+    crate::motor::segment_limits(SPEEDS.sleep_rpm, SPEEDS.auto_rpm[5]);

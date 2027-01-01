@@ -23,14 +23,13 @@ pub const PRODUCT: Product = Product {
     motor: &motor::SPEEDS,
     protocol: Protocol::Numeric(numeric::Session::Factory(&protocol::PROFILE)),
     drive: crate::motor::Drive::Pulse(crate::motor::PulseDrive {
-        limits: &crate::motor::RMB1_LIMITS,
+        limits: &motor::LIMITS,
         pulses_per_rev: 15,
         open: crate::motor::OpeningPolicy::StopOnEdge,
         restart: crate::motor::RestartPolicy::ConfirmationOrPower,
     }),
     treatment: crate::wire::Treatment::NONE,
     outputs: crate::outputs::OutputProfile::CHIRP_ONLY,
-    sht4x_conversion: crate::sensors::Sht4xConversion::WholePercent,
     filter_lifetime: purifier_core::filter::Lifetime::floor_remaining(
         crate::numeric::INDEXED_FILTER_DAYS * 24,
     ),

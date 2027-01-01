@@ -122,27 +122,54 @@ fn climate_population_changes_when_only_the_attachments_change() {
     assert_eq!(product.check_bindings(), Ok(()));
 }
 
+const SINGLE_SHOT_BUSES: Buses = {
+    use crate::devices::{EEPROM, RFID, SHT4X, TOUCH};
+    use bus_config::I2cBus;
+    Buses {
+        i2c: &[
+            I2cBus::standard(1, &[EEPROM, RFID]),
+            I2cBus::standard(3, &[TOUCH, SHT4X]),
+        ],
+        ..AC_M6_B01.buses
+    }
+};
+
+#[test]
+fn replacement_sht4x_requires_its_own_measurement_policy() {
+    const MISSING_POLICY: Board = Board {
+        buses: SINGLE_SHOT_BUSES,
+        ..AC_M6_B01
+    };
+    assert_eq!(
+        MISSING_POLICY.check_i2c_roles(),
+        Err("SHT4x attachment and measurement policy must be declared together"),
+    );
+}
+
 #[test]
 fn climate_driver_and_address_follow_the_replacement() {
-    use crate::devices::{EEPROM, RFID, SHT4X, TOUCH};
-    use bus_config::{I2cBus, I2cRoute};
+    use crate::sensors::Sht4xConversion;
+    use bus_config::I2cRoute;
 
+    const WIRING: Schematic = {
+        let mut wiring = AC_M6_B01.schematic().unwrap();
+        wiring.components.measurement = Some(Sht4xConversion::MilliUnits);
+        wiring
+    };
     static REPLACEMENT: Board = Board {
-        buses: Buses {
-            i2c: &[
-                I2cBus::standard(1, &[EEPROM, RFID]),
-                I2cBus::standard(3, &[TOUCH, SHT4X]),
-            ],
-            ..AC_M6_B01.buses
-        },
+        buses: SINGLE_SHOT_BUSES,
+        routing: AC_M6_B01.routing.with_schematic(&WIRING),
         ..AC_M6_B01
     };
     assert_eq!(
         REPLACEMENT.climate_sensor(),
-        Some(ClimateSensor::Sht4x(I2cRoute {
-            instance: 3,
-            address: 0x44,
-        })),
+        Some(ClimateSensor::Sht4x {
+            route: I2cRoute {
+                instance: 3,
+                address: 0x44,
+            },
+            conversion: Sht4xConversion::MilliUnits,
+        }),
     );
     let product = crate::Product {
         board: &REPLACEMENT,

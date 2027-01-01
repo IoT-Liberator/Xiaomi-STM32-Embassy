@@ -1,5 +1,5 @@
 //! ProductPanel::input consumes timestamped input and applies controller
-//! requests. Controls::sample in ../keys/panel.rs owns gesture recognition.
+//! requests. Controls::sample_with_display in ../keys/panel.rs owns gesture recognition.
 //! Each accepted effect reaches the application before the next input.
 //! Host requests and readings then produce the latest snapshot. Only
 //! screen.rs draws and transfers it.

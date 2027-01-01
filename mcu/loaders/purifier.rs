@@ -34,8 +34,9 @@ enum Mechanism {
     Observed,
 }
 
-/// The loader calls the first vector of the primary slot. The native
-/// header stays in flash. Staging occupies the final two sectors.
+/// The early vector table follows the 512-byte native slot header.
+/// Word 0 is the initial SP. The loader calls the reset entry at word 1.
+/// Staging occupies the final two sectors.
 pub const XIAOMI_NATIVE_SLOT: Loader = Loader {
     application: Region::new(0x0800_c000, 208 * KIB),
     mechanism: Mechanism::SlotFlag {

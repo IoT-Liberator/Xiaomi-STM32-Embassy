@@ -32,14 +32,12 @@ impl Speaker {
         if notes.is_empty() {
             return;
         }
+        #[cfg(wired = "buzzer_enable")]
+        self.enable.set_high();
         #[cfg(fixed_buzzer_gate)]
         self.gate.play(notes);
         #[cfg(not(fixed_buzzer_gate))]
-        {
-            #[cfg(wired = "buzzer_enable")]
-            self.enable.set_high();
-            buzzer::play(notes);
-        }
+        buzzer::play(notes);
     }
 
     /// Stop immediately, including any queued timer periods.

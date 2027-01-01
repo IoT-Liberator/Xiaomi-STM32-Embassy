@@ -49,7 +49,7 @@ workspace = true
 
 # xtask resolves hardware, startup and execution from the selected product.
 # build.rs resolves Target from ../../products/purifier/lib.rs.
-# Pin maps live in ../../boards/purifier/<assembly>/pins.rs.
+# Pin maps live in ../../boards/purifier/<assembly>.rs.
 [features]
 firmware = []
 segments = ["firmware", "dep:stm32f0-wiring", "dep:slot-image", "dep:purifier-storage"]

@@ -37,34 +37,3 @@ macro_rules! channel {
     };
 }
 pub(crate) use channel;
-
-/// Switch a group of pins in one alternate-function register to their timer
-/// after it has started with zero duty.
-#[cfg(fixed_buzzer_gate)]
-pub(super) fn connect<const N: usize>(
-    gpio: embassy_stm32::pac::gpio::Gpio,
-    pins: [usize; N],
-    af: u8,
-) {
-    use embassy_stm32::pac::gpio::vals::{Moder, Ot, Pupdr};
-    gpio.otyper().modify(|w| {
-        for pin in pins {
-            w.set_ot(pin, Ot::PUSH_PULL);
-        }
-    });
-    gpio.pupdr().modify(|w| {
-        for pin in pins {
-            w.set_pupdr(pin, Pupdr::FLOATING);
-        }
-    });
-    gpio.afr(pins[0] / 8).modify(|w| {
-        for pin in pins {
-            w.set_afr(pin % 8, af);
-        }
-    });
-    gpio.moder().modify(|w| {
-        for pin in pins {
-            w.set_moder(pin, Moder::ALTERNATE);
-        }
-    });
-}

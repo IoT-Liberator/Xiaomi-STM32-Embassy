@@ -1,18 +1,18 @@
 //! Only claim a peripheral or retain a GPIO when it is physically routed.
 use purifier_profiles::boards::{KeyLine, Schematic};
 
+// These output pads are latched low before the control task takes over.
+// Debug reservations also claim GPIOs but leave pin modes untouched.
+const CONTROLLED_PADS: &[&str] = &["ionizer", "strike", "plasma", "uv"];
 const ROUTED_PADS: &[&str] = &[
     "rail",
     "release",
     "lid",
     "buzzer_enable",
-    "ionizer",
-    "strike",
     "pulled_high",
+    "latched_pads",
     "floating_diagnostic",
     "high_speed_diagnostic",
-    "plasma",
-    "uv",
     "idle_high",
     "sensor_aux",
     "key2",
@@ -22,16 +22,25 @@ const ROUTED_PADS: &[&str] = &[
 
 /// Register the same vocabulary even for the HAL-free host library.
 pub fn register() {
-    for role in ROUTED_PADS {
+    for role in ROUTED_PADS.iter().chain(CONTROLLED_PADS) {
         println!("cargo:rustc-check-cfg=cfg(wired, values({role:?}))");
     }
 }
 
 pub fn emit(routes: &Schematic) {
-    for role in ROUTED_PADS {
+    for role in ROUTED_PADS.iter().chain(CONTROLLED_PADS) {
         if routes.pin(role).is_some() {
             println!("cargo:rustc-cfg=wired={role:?}");
         }
+    }
+    if routes.handoff_high.is_some()
+        || !routes.hold_high.is_empty()
+        || routes.pulled_high.is_some()
+        || CONTROLLED_PADS
+            .iter()
+            .any(|role| routes.pin(role).is_some())
+    {
+        println!("cargo:rustc-cfg=wired=\"latched_pads\"");
     }
     if routes.pulled_high.is_some() {
         println!("cargo:rustc-cfg=wired=\"pulled_high\"");
@@ -54,7 +63,7 @@ pub fn emit(routes: &Schematic) {
     }) {
         println!("cargo:rustc-cfg=wired=\"sensor_aux\"");
     }
-    let dedicated = matches!(routes.key_line, KeyLine::DedicatedInterrupt);
+    let dedicated = matches!(routes.key_line, KeyLine::DedicatedRising);
     assert_eq!(
         dedicated,
         routes.pin("rear_button").is_some(),

@@ -108,17 +108,22 @@ fn main() {
             println!("cargo:rustc-link-arg-bins=--entry=__wrap_Reset");
         }
     }
-    if let Some(hardware) = target.hal_binding() {
+    if target.hal_binding().is_some() {
         println!("cargo:rustc-link-arg-bins=-Tdefmt.x");
         let sensor = match product.board.climate_sensor() {
             Some(ClimateSensor::Sht3x(_)) => Some("sht3x"),
-            Some(ClimateSensor::Sht4x(_)) => Some("sht4x"),
+            Some(ClimateSensor::Sht4x { .. }) => Some("sht4x"),
             None => None,
         };
         if let Some(sensor) = sensor {
             println!("cargo:rustc-cfg=climate_sensor={sensor:?}");
         }
-        if hardware.gas_port().is_some() {
+        if product
+            .board
+            .gas_sensor()
+            .expect("gas attachment")
+            .is_some()
+        {
             println!("cargo:rustc-cfg=sgp30");
         }
     }

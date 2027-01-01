@@ -166,11 +166,12 @@ fn each_model_has_its_climate_sensor_delay_and_rounding() {
         (Model::Rmb1, 10, 560),
     ] {
         let product = model.product();
-        assert!(matches!(
-            product.board.climate_sensor(),
-            Some(ClimateSensor::Sht4x(_))
-        ));
-        let sensor = sht4x_conversion(product.sht4x_conversion);
+        let Some(ClimateSensor::Sht4x {
+            conversion: sensor, ..
+        }) = product.board.climate_sensor()
+        else {
+            panic!("expected an SHT4x on {model:?}");
+        };
         assert_eq!(sensor.delay_ms(), delay);
         let mut f = drv_sensirion::encode(32768, 32768);
         let sample = sensor.decode(&f).unwrap();

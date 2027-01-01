@@ -19,18 +19,15 @@ pub struct Measurements {
     pub history: [u8; 24],
 }
 
-const _: () = {
-    use purifier_profiles::devices::{GAS_PROBE, SGP30};
-
-    let board = crate::MODEL.product().board;
-    let address = match (board.i2c_address(SGP30), board.i2c_address(GAS_PROBE)) {
-        (Some(address), None) | (None, Some(address)) => address,
-        _ => panic!("declare one SGP30 or optional gas probe"),
+pub(crate) const ATTACHMENT: purifier_profiles::sensors::GasSensor = {
+    let Ok(Some(sensor)) = crate::MODEL.product().board.gas_sensor() else {
+        panic!("gas task requires a valid gas attachment")
     };
     assert!(
-        address == gas::ADDRESS,
+        sensor.route.address == gas::ADDRESS,
         "the SGP30 probe requires its fixed I2C address"
     );
+    sensor
 };
 
 pub static TVOC: Signal<CriticalSectionRawMutex, Measurements> = Signal::new();
@@ -44,8 +41,8 @@ enum State {
 // An expected gas sensor can return after a silent start. On an optional
 // port we probe once and require an unambiguous product code before startup.
 const OPTIONAL: bool = matches!(
-    crate::MODEL.hardware().gas_port(),
-    Some(purifier_profiles::sensors::GasPort::Optional)
+    ATTACHMENT.port,
+    purifier_profiles::sensors::GasPort::Optional
 );
 
 pub struct GasSensor {

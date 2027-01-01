@@ -13,6 +13,7 @@ use embassy_stm32::{
     gpio::Output,
     usart::{BufferedUartRx, BufferedUartTx},
 };
+use purifier_profiles::boards::BUFFERED_I2C_CAPACITY;
 
 /// An I2C bus. Each transfer blocks for 5 ms at most. The application shares it between tasks.
 pub type Bus = i2c::Bus;
@@ -30,7 +31,7 @@ pub struct Ports {
     pub(crate) pm_tx: Option<BufferedUartTx<'static>>,
     /// Sensor supply or SET line.
     pub(crate) sensor: Output<'static>,
-    pub(crate) i2c: [Option<i2c::RoutedBus>; 2],
+    pub(crate) i2c: [Option<i2c::RoutedBus>; BUFFERED_I2C_CAPACITY],
     pub(crate) keys: Option<KeyInputs>,
     /// The control pass starts and stops notes. The timer plays them.
     pub speaker: Speaker,
@@ -72,7 +73,7 @@ impl Ports {
     }
 
     /// Transfer each physical I2C controller once, identified by its instance.
-    pub fn take_i2c(&mut self) -> [Option<i2c::RoutedBus>; 2] {
+    pub fn take_i2c(&mut self) -> [Option<i2c::RoutedBus>; BUFFERED_I2C_CAPACITY] {
         core::mem::take(&mut self.i2c)
     }
 

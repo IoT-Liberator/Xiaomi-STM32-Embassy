@@ -5,7 +5,7 @@
 use crate::boot::ResetCircuit;
 use crate::{
     memory::Reservations,
-    sensors::{ClimateSensor, GasPort},
+    sensors::{ClimateSensor, GasPort, GasSensor},
 };
 use appliance::Evidence;
 use bus_config::{Buses, Clocks, Oscillator};
@@ -56,6 +56,7 @@ macro_rules! segment_buses {
 pub struct HalRoutes {
     motor_supply: MotorSupply,
     reader_probe: Option<crate::sensors::RfidProbe>,
+    measurement: Option<crate::sensors::Sht4xConversion>,
     pub(crate) display: Option<u8>,
     pub(crate) lid: bool,
     pub(crate) gpio: u8,
@@ -119,10 +120,10 @@ pub enum Stages {
 /// acknowledged by its reader. Scanned panels latch a pulse until sampled.
 #[derive(Clone, Copy, Eq, PartialEq, Debug)]
 pub enum KeyLine {
-    /// Controller with its own bus. Rear button sampling is independent.
-    DedicatedInterrupt,
+    /// Rising interrupt on a dedicated bus. Rear button sampling is independent.
+    DedicatedRising,
     /// Active-low interrupt serviced on the shared climate bus.
-    SharedInterrupt,
+    SharedFalling,
     /// Active-low GPIO button.
     ActiveLow,
     /// Active-high GPIO button.
@@ -130,16 +131,19 @@ pub enum KeyLine {
 }
 
 impl KeyLine {
+    /// Rear and auxiliary GPIO keys use the active-low wiring contract.
+    pub const AUXILIARY_GPIO: Self = Self::ActiveLow;
+
     /// Whether an interrupt must be masked until a task rearms it.
     #[must_use]
     pub const fn rearm_after_read(self) -> bool {
-        matches!(self, Self::DedicatedInterrupt)
+        matches!(self, Self::DedicatedRising)
     }
 
     /// Level or interrupt assertion between edges.
     #[must_use]
     pub const fn asserted(self, high: bool) -> bool {
-        high == matches!(self, Self::ActiveHigh | Self::DedicatedInterrupt)
+        high == matches!(self, Self::ActiveHigh | Self::DedicatedRising)
     }
 }
 
@@ -346,7 +350,30 @@ impl Schematic {
     }
 }
 
+/// Number of I2C controller owners available in the buffered execution adapter.
+pub const BUFFERED_I2C_CAPACITY: usize = 2;
+
 impl Board {
+    /// Derive the gas acquisition policy from the attached I²C role.
+    ///
+    /// # Errors
+    /// One acquisition task cannot own both a probe and a fitted device.
+    pub const fn gas_sensor(&self) -> Result<Option<GasSensor>, &'static str> {
+        use crate::devices::{GAS_PROBE, SGP30};
+        match (self.i2c_route(SGP30), self.i2c_route(GAS_PROBE)) {
+            (Some(route), None) => Ok(Some(GasSensor {
+                route,
+                port: GasPort::Fitted,
+            })),
+            (None, Some(route)) => Ok(Some(GasSensor {
+                route,
+                port: GasPort::Optional,
+            })),
+            (None, None) => Ok(None),
+            (Some(_), Some(_)) => Err("declare one SGP30 or optional gas probe"),
+        }
+    }
+
     /// The external oscillator selected by the physical board.
     pub const fn crystal_hz(&self) -> u32 {
         match self.clocks.oscillator {
@@ -419,8 +446,6 @@ pub struct Board {
     pub reservations: Reservations,
     /// Reset flags and retention across loss of main power.
     pub reset: ResetCircuit,
-    /// Gas sensor population and probing policy.
-    pub gas: Option<GasPort>,
     /// Permitted operations on the particle control line, independent of UART TX.
     pub particle_control: ParticleControl,
 }
@@ -501,7 +526,14 @@ impl Board {
         if let Some(route) = self.i2c_route(SHT3X) {
             Some(ClimateSensor::Sht3x(route))
         } else if let Some(route) = self.i2c_route(SHT4X) {
-            Some(ClimateSensor::Sht4x(route))
+            let measurement = match self.routing {
+                Routing::Hal(_, wiring) => wiring.components.measurement,
+                Routing::Segment(pins) => pins.climate().expect("SHT4x bus").measurement,
+            };
+            Some(ClimateSensor::Sht4x {
+                route,
+                conversion: measurement.expect("SHT4x attachment requires a measurement policy"),
+            })
         } else {
             None
         }
@@ -545,6 +577,9 @@ impl Board {
         }
         if let Some(routes) = self.hal_routes() {
             let buses = self.buses.i2c;
+            if buses.len() > BUFFERED_I2C_CAPACITY || routes.i2c.len() > BUFFERED_I2C_CAPACITY {
+                return Err("the buffered adapter can own at most two I2C controllers");
+            }
             let mut i = 0;
             while i < buses.len() {
                 let mut j = 0;
@@ -561,6 +596,9 @@ impl Board {
             }
             if self.i2c_route(crate::devices::RFID).is_some() != routes.reader_probe.is_some() {
                 return Err("RFID attachment and reset pin must be declared together");
+            }
+            if self.i2c_route(crate::devices::SHT4X).is_some() != routes.measurement.is_some() {
+                return Err("SHT4x attachment and measurement policy must be declared together");
             }
         }
         Ok(())

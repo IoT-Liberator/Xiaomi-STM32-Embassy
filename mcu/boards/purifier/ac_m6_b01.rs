@@ -40,10 +40,10 @@ pinout! {
         door: PB4 open High pull None,
     }
     buttons {
-        primary: DedicatedInterrupt pull None,
+        primary: DedicatedRising pull None,
         rear: PC12 active_low no_pull,
     }
-    indicators {
+    indicators initial Off {
         TIM13 (carrier_hz: 10_000, resolution: Prefer(700), duty: Reload) [
             green: PA6 => 1, lamp 0;
         ]
@@ -58,6 +58,7 @@ pinout! {
         output: PC8 on TIM8 channel 3 Gate initial Silent,
     }
     reserved {
+        debug: { swdio: PA13, swclk: PA14, swo: PB3 },
         hold_high_after_inputs: PB9,
         // Electrical role and polarity unconfirmed.
         leave_unconfigured: [PC2],
@@ -98,7 +99,6 @@ board_catalogue! {
         buses: routes::BUSES,
         reservations: Reservations::NONE.with_retention(crate::memory::Retention::StartupSram),
         reset: ResetCircuit::POWER_AND_BROWNOUT,
-        gas: None,
 
         particle_control: ParticleControl::RecoveryOnly { low_ms: 1001 },
     };

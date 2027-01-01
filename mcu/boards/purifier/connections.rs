@@ -31,6 +31,7 @@ macro_rules! bind_schematic {
                 $($device:ident at $address:literal $({
                     $(reset: $rfid_reset:ident initial $rfid_start:ident probe $rfid_probe:ident $reset_order:ident)?
                     $(interrupt: $touch_key:ident)?
+                    $(conversion: $conversion:ident)?
                 })?),+ $(,)?
             ]),+ $(,)?
         }
@@ -45,7 +46,11 @@ macro_rules! bind_schematic {
         deadline: $deadline:ident, timebase: $timebase:ident,
         motor_executor: $executor:ident, motor_tick: $tick:ident, buffer: $buf:literal,
         controlled { $($role:ident: $pad:ident => $signal:ident,)* }
-        reserved { handoff: [$($handoff:ident)?], high: [$($held:ident),*], pulled: [$($pulled:ident)?], untouched: [$($untouched:ident),*] }
+        reserved {
+            debug: [$($swdio:ident, $swclk:ident $(, $swo:ident)?)?],
+            handoff: [$($handoff:ident)?], high: [$($held:ident),*],
+            pulled: [$($pulled:ident)?], untouched: [$($untouched:ident),*]
+        }
         inputs_and_outputs { $($name:ident: $pin:ident,)+ }
     ) => {
         pub(super) mod routes {
@@ -170,7 +175,13 @@ macro_rules! bind_schematic {
 
                     $((stringify!($name), stringify!($pin))),+
                 ],
-                reserved_pads: &[$((stringify!($role), stringify!($pad))),*],
+                reserved_pads: &[
+                    $(
+                        ("SWDIO", stringify!($swdio)), ("SWCLK", stringify!($swclk)),
+                        $(("SWO", stringify!($swo)),)?
+                    )?
+                    $((stringify!($role), stringify!($pad))),*
+                ],
                 key_line: super::super::KeyLine::$key_line,
                 touch_irq: super::super::KeyLine::$key_line.rearm_after_read(),
                 gestures: <[u8]>::first(&[$(instance(stringify!($gestures)))?]).copied(),
@@ -256,6 +267,13 @@ macro_rules! bind_schematic {
             );
 
             pub const HAL: super::super::HalRoutes = super::super::HalRoutes {
+                measurement: <[crate::sensors::Sht4xConversion]>::first(&[
+                    $($($($({
+                        assert!(crate::devices::$device.role.matches(crate::devices::SHT4X.role),
+                            "only an SHT4x attachment selects a single-shot conversion");
+                        crate::sensors::Sht4xConversion::$conversion
+                    },)?)?)+)+
+                ]).copied(),
                 motor_supply: if MOTOR_RELEASE {
                     super::super::MotorSupply::Sequenced
                 } else if MOTOR_RAIL {
@@ -272,7 +290,7 @@ macro_rules! bind_schematic {
                     + (!ATTACHED_KEY.is_empty()) as u8,
                 rear: has_role(&[$(stringify!($name)),+], b"rear_button"),
                 touch_irq: super::super::KeyLine::$key_line.rearm_after_read(),
-                shared_touch_reader: matches!(super::super::KeyLine::$key_line, super::super::KeyLine::SharedInterrupt),
+                shared_touch_reader: matches!(super::super::KeyLine::$key_line, super::super::KeyLine::SharedFalling),
                 i2c: &[$(instance(stringify!($controller))),+],
                 gestures: <[u8]>::first(&[$(instance(stringify!($gestures)))?]).copied(),
             };

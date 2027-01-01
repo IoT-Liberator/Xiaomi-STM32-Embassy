@@ -12,24 +12,32 @@ use crate::devices::{EEPROM, bind_i2c};
 pub(super) const fn pins(keys: [crate::boards::segment_pins::Pin; 2]) -> SegmentPins {
     SegmentPins {
         held_low: Some(Pb(2)),
-        radio_uart: UartPins::on(1, Pb(6), Pb(7), crate::devices::RADIO.baud),
+        radio_uart: segment_route!(uart 1 { tx: Pb(6), rx: Pb(7), baud: crate::devices::RADIO.baud }),
         particles: ParticleConnection::control_high_at_startup(
-            UartPins::on(2, Pa(2), Pa(3), crate::devices::PARTICLES.baud),
+            segment_route!(uart 2 { tx: Pa(2), rx: Pa(3), baud: crate::devices::PARTICLES.baud }),
             Pa(8),
         ),
         // Independent polled clients need separate controllers; sharing requires arbitration.
         i2c: const {
             const DEVICES: &[bus_config::I2cDevice] = &[bind_i2c(EEPROM, 0x50)];
-            &[StandardI2c::pulled_up(2, Pb(10), Pb(11), DEVICES)]
+            &[segment_route!(i2c pulled_up 2 { scl: Pb(10), sda: Pb(11), devices: DEVICES })]
         },
-        panel: Some(PanelBus::gpio_msb_first(Pb(8), Pb(9))),
+        panel: Some(segment_route!(panel msb_first { clock: Pb(8), data: Pb(9) })),
         keys: active_low_keys_with_pullups(keys),
         door: DoorContact::pulled_up(Pb(12), OpenLevel::High),
         motor: MotorConnection::rising_feedback_no_pull(
-            TimerOutput::active_high_idle_low(Pb(0), 3, 3),
+            segment_route!(waveform {
+                pin: Pb(0),
+                timer: 3,
+                channel: 3
+            }),
             Pa(5),
         ),
-        buzzer: TimerOutput::active_high_idle_low(Pa(7), 14, 1),
+        buzzer: segment_route!(waveform {
+            pin: Pa(7),
+            timer: 14,
+            channel: 1
+        }),
         normal_boot_high: None,
     }
 }
@@ -59,9 +67,10 @@ pub(super) const fn assembly(
         processor: &CHIP,
         clocks: CHIP.clocks.resolve(Oscillator::Internal, SYSTEM_CLOCK_HZ),
         buses,
+        // The DMA ring receives radio bytes independently of each cooperative pass.
+        // See the SysTick and IWDG cutoff in ../../apps/purifier/src/runtime/segments/boot.rs.
         reservations: Reservations::NONE.with_radio_dma().with_motor_latch(),
         reset: ResetCircuit::POWER_ON,
-        gas: None,
 
         particle_control: ParticleControl::Fixed,
     }

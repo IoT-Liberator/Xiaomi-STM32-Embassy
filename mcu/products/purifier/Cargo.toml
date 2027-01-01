@@ -24,6 +24,7 @@ wiring-rmb1 = []
 [dependencies]
 processors.workspace = true
 bus-config.workspace = true
+drv-sht4x.workspace = true
 appliance.workspace = true
 purifier-core.workspace = true
 miio-device.workspace = true

@@ -1,19 +1,15 @@
 //! Shared MIIO property bindings and registration helpers.
-#[cfg(any(meb1, mb5, vb4))]
-use miio_device::profile::Bindings;
-#[cfg(any(meb1, mb5, vb4, za1))]
-pub(super) use miio_device::profile::Profile;
-#[cfg(any(meb1, mb5, vb4, za1))]
-pub(super) use miio_device::profile::Startup::VersionFirst;
-pub(super) use miio_device::profile::ranges::Controls;
-#[cfg(any(meb1, mb5, vb4, za1))]
-pub(super) use miio_device::profile::{
+pub use miio_device::profile::Bindings;
+pub use miio_device::profile::Profile;
+pub use miio_device::profile::Startup::VersionFirst;
+pub use miio_device::profile::ranges::Controls;
+pub use miio_device::profile::{
     Dialect, FaultEncoding, Field::*, ModelProperty, Notifications, RadioInfo, ReportStyle,
 };
 use purifier_core::profile::SpeedProfile;
 
-#[cfg(any(meb1, mb5, vb4))]
-pub(super) const PM25_AT_3_4: Bindings = &[
+/// Property group shared by radios with particles at 3:4.
+const PM25_AT_3_4: Bindings = &[
     ((2, 1), Power),
     ((2, 2), Fault),
     ((2, 4), Mode),
@@ -27,8 +23,8 @@ pub(super) const PM25_AT_3_4: Bindings = &[
     ((9, 1), MotorRpm),
     ((13, 2), Brightness),
 ];
-#[cfg(any(mb5, vb4))]
-pub(super) const FOUR: Bindings = &[
+/// Fan, filter and indicator fields shared by the 4 series.
+pub const FOUR: Bindings = &[
     ((2, 5), ModelSpecific(ModelProperty::SpeedBand)),
     ((9, 4), TargetRpm),
     ((9, 5), ModelSpecific(ModelProperty::FavoriteLevel)),
@@ -40,37 +36,9 @@ pub(super) const FOUR: Bindings = &[
     ((9, 2), ModelSpecific(ModelProperty::FavoriteRpm)),
     ((12, 1), ModelSpecific(ModelProperty::TagUid)),
 ];
-#[cfg(vb4)]
-pub(super) const PRO: Bindings = &[
-    FOUR[0],
-    FOUR[1],
-    FOUR[2],
-    FOUR[3],
-    FOUR[4],
-    ((15, 1), ModelSpecific(ModelProperty::FavoriteLevel)),
-    ((2, 6), ModelSpecific(ModelProperty::Ionizer)),
-    ((14, 1), ModelSpecific(ModelProperty::Units)),
-    ((3, 8), ModelSpecific(ModelProperty::Index)),
-    ((3, 9), ModelSpecific(ModelProperty::Band)),
-    ((4, 4), ModelSpecific(ModelProperty::FilterDays)),
-    ((9, 2), ModelSpecific(ModelProperty::FavoriteRpm)),
-    ((12, 1), ModelSpecific(ModelProperty::TagUid)),
-    ((12, 3), ModelSpecific(ModelProperty::TagProduct)),
-];
-#[cfg(meb1)]
-pub(super) const ELITE: Bindings = &[
-    ((2, 5), Preset),
-    ((14, 1), Favorite),
-    ((3, 8), ModelSpecific(ModelProperty::Index)),
-    ((3, 9), ModelSpecific(ModelProperty::Band)),
-    ((2, 6), ModelSpecific(ModelProperty::Plasma)),
-    ((2, 7), ModelSpecific(ModelProperty::Uv)),
-    ((15, 1), ModelSpecific(ModelProperty::Units)),
-];
 
 /// Read but never reported. On 4, tag page 5 is hex as well.
-#[cfg(any(mb5, vb4))]
-pub(super) const FOUR_QUIET: Bindings = &[
+pub const FOUR_QUIET: Bindings = &[
     ((12, 2), ModelSpecific(ModelProperty::TagPage(0))),
     ((12, 3), ModelSpecific(ModelProperty::TagPage(1))),
     ((12, 4), ModelSpecific(ModelProperty::TagPage(2))),
@@ -84,38 +52,9 @@ pub(super) const FOUR_QUIET: Bindings = &[
     ((11, 2), ModelSpecific(ModelProperty::MeanPm25)),
     ((9, 11), ModelSpecific(ModelProperty::Fixed(0))),
 ];
-/// Elite: areas for its fifteen favorite levels.
-#[cfg(meb1)]
-pub(super) const ELITE_AREAS: &str =
-    "7~13,11~19,14~24,16~28,19~33,22~38,25~43,27~47,30~52,33~58,35~61,37~63,38~65,40~69,42~72";
-#[cfg(meb1)]
-pub(super) const ELITE_QUIET: Bindings = &[
-    ((9, 8), ModelSpecific(ModelProperty::ResetCause)),
-    ((9, 10), ModelSpecific(ModelProperty::Fixed(0))),
-    ((9, 11), ModelSpecific(ModelProperty::RadioCountry)),
-    ((9, 12), ModelSpecific(ModelProperty::Text(ELITE_AREAS))),
-    ((10, 1), ModelSpecific(ModelProperty::SetUsedHours)),
-    ((11, 4), ModelSpecific(ModelProperty::AirHold)),
-    ((12, 1), ModelSpecific(ModelProperty::TagUidText)),
-    ((12, 3), ModelSpecific(ModelProperty::TagProduct)),
-];
-#[cfg(vb4)]
-pub(super) const PRO_QUIET: Bindings = &[
-    FOUR_QUIET[0],
-    FOUR_QUIET[2],
-    FOUR_QUIET[3],
-    FOUR_QUIET[4],
-    FOUR_QUIET[5],
-    FOUR_QUIET[6],
-    FOUR_QUIET[7],
-    FOUR_QUIET[8],
-    FOUR_QUIET[9],
-    FOUR_QUIET[10],
-    ((9, 11), ModelSpecific(ModelProperty::Fixed(-1))),
-    ((9, 12), ModelSpecific(ModelProperty::Areas)),
-];
 
-pub(super) const fn controls(speeds: &SpeedProfile, direct_rpm: bool) -> Controls {
+/// Settable ranges derived from the active speed calibration.
+pub const fn controls(speeds: &SpeedProfile, direct_rpm: bool) -> Controls {
     use purifier_core::{FAN_LEVEL_MAX, FAN_LEVEL_MIN, FAVORITE_RPM};
     Controls {
         manual_levels: if speeds.manual_rpm.is_some() {
@@ -134,9 +73,8 @@ pub(super) const fn controls(speeds: &SpeedProfile, direct_rpm: bool) -> Control
     }
 }
 
-// Protocol with power at 2:1, mode at 2:4 and particles at 3:4.
-#[cfg(any(meb1, mb5, vb4))]
-pub(super) const fn mapped(
+/// Protocol with power at 2:1, mode at 2:4 and particles at 3:4.
+pub const fn mapped(
     model: &'static str,
     startup: miio_device::profile::Startup,
     extra: Bindings,

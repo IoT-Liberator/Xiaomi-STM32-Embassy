@@ -286,7 +286,6 @@ mod tests {
                 treatment: f4.treatment,
                 outputs: f4.outputs,
                 filter_lifetime: f4.filter_lifetime,
-                sht4x_conversion: f4.sht4x_conversion,
             };
             let (mut memory, _) = Memory::with_product(&product);
             let app = &mut memory.app;

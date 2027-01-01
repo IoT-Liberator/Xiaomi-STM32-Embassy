@@ -1,6 +1,6 @@
 //! Physical sensors wired to the climate and reader buses. Display art,
 //! EEPROM history, radio properties and motor speeds do not select a driver.
-use crate::Hardware;
+pub use drv_sht4x::Conversion as Sht4xConversion;
 
 /// Installed temperature and humidity sensor and its I²C route.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -8,20 +8,24 @@ pub enum ClimateSensor {
     /// Continuous SHT3x measurements.
     Sht3x(bus_config::I2cRoute),
     /// Single-shot SHT4x measurements.
-    Sht4x(bus_config::I2cRoute),
+    Sht4x {
+        /// Physical controller and seven-bit I²C address.
+        route: bus_config::I2cRoute,
+        /// Driver timing and rounding for this attachment.
+        conversion: Sht4xConversion,
+    },
 }
 
-/// SHT4x acquisition delay and rounding contract. Both variants publish
-/// temperature in tenths of a degree and humidity in permille.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Sht4xConversion {
-    /// Wait 20 ms and preserve sub-percent humidity.
-    MilliUnits,
-    /// Wait 10 ms and report whole-percent humidity.
-    WholePercent,
+impl ClimateSensor {
+    /// Common bus assignment for both acquisition protocols.
+    pub const fn route(self) -> bus_config::I2cRoute {
+        match self {
+            Self::Sht3x(route) | Self::Sht4x { route, .. } => route,
+        }
+    }
 }
 
-/// An SGP30 on the climate bus.
+/// Detection policy for a gas attachment. An optional probe does not establish its identity.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GasPort {
     /// Require a positive feature probe. An empty footprint stays idle.
@@ -48,9 +52,11 @@ pub struct RfidReader {
     pub probe: RfidProbe,
 }
 
-impl Hardware {
-    /// Presence or probing policy for the optional gas sensor.
-    pub const fn gas_port(self) -> Option<GasPort> {
-        self.board().gas
-    }
+/// Gas attachment and the startup policy implied by its I²C role.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GasSensor {
+    /// The controller and address used by the acquisition task.
+    pub route: bus_config::I2cRoute,
+    /// Require one successful probe or retry expected hardware.
+    pub port: GasPort,
 }

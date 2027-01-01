@@ -1,12 +1,12 @@
 //! Values required by the called entry stubs and native header reader.
 //! The application linker and host tools use the same resolved addresses.
+use purifier_profiles::memory::MemoryLayout;
 pub use purifier_profiles::memory::Region;
-use purifier_profiles::{Target, memory::MemoryLayout};
 
 #[cfg(feature = "hal")]
-const TARGET: Target = crate::board::ACTIVE_TARGET;
-#[cfg(not(feature = "hal"))]
-const TARGET: Target = Target::Buffered(purifier_profiles::Model::Mb3.expect_buffered());
+const TARGET: purifier_profiles::Target = crate::board::ACTIVE_TARGET;
+#[cfg(all(test, not(feature = "hal")))]
+use crate::tests::SLOT_FIXTURE as TARGET;
 
 /// Memory assigned to the boot attempt, fault and motor history records.
 pub const LAYOUT: MemoryLayout = TARGET.memory();
@@ -34,9 +34,6 @@ pub const RUNTIME_BASE: u32 = LAYOUT.runtime.start;
 pub const SLOT_LAYOUT: slot_image::Layout = LAYOUT.slot();
 /// Area for the complete received image.
 pub const STAGING_SLOT: Region = TARGET.loader().staging().expect("missing slot staging");
-/// Default release budget for the application, excluding the native header.
-pub const APP_SIZE_BUDGET: u32 = 200 * 1024;
-const _: () = assert!(APP_SIZE_BUDGET <= LAYOUT.program.len);
 const _: () = assert!(
     BOOTLOADER.end() == MODE_FLAG.start
         && MODE_FLAG.end() == PRIMARY_SLOT.start

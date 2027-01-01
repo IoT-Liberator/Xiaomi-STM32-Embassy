@@ -24,7 +24,7 @@ pinout! {
     i2c {
         I2C1 (scl: PB6, sda: PB7) standard slew Low internal_pullups false [
             EEPROM at 0x50,
-            SHT4X at 0x44,
+            SHT4X at 0x44 { conversion: WholePercent },
             RFID at 0x28 { reset: PB8 initial Low probe Clrc663 AfterDisplayPins },
         ],
     }
@@ -34,9 +34,9 @@ pinout! {
     }
     buttons {
         primary: ActiveLow pull Up,
-        keys: [PB10, PB11, PC12],
+        keys: [PB10, PB11 active_low, PC12 active_low],
     }
-    indicators {
+    indicators initial Off {
         TIM3 (carrier_hz: 1000, resolution: Exact(1000), duty: Period) [
             air_light_1: PA6 => 1, lamp 0;
             air_light_2: PA7 => 2, inactive;
@@ -50,6 +50,7 @@ pinout! {
         ionizer: PC13 active_high initial Low,
     }
     reserved {
+        debug: { swdio: PA13, swclk: PA14 },
         hold_high: [PA5, PA11, PC7],
     }
     execution {
@@ -85,7 +86,6 @@ board_catalogue! {
         buses: routes::BUSES,
         reservations: Reservations::NONE.with_retention(crate::memory::Retention::BackupRegisters),
         reset: ResetCircuit::POWER_ON_BACKED,
-        gas: None,
 
         particle_control: ParticleControl::Scheduled {
             recovery_low_ms: Some(1101),

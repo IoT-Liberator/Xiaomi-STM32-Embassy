@@ -15,6 +15,17 @@ name = "drv-pms"
 version = "0.9.5"
 
 [[package]]
+name = "drv-sensirion"
+version = "0.9.5"
+
+[[package]]
+name = "drv-sht4x"
+version = "0.9.5"
+dependencies = [
+ "drv-sensirion",
+]
+
+[[package]]
 name = "miio-device"
 version = "0.9.5"
 
@@ -64,6 +75,7 @@ version = "0.9.5"
 dependencies = [
  "appliance",
  "bus-config",
+ "drv-sht4x",
  "miio-device",
  "processors",
  "purifier-core",
