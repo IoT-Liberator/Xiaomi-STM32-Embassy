@@ -1,14 +1,15 @@
 # Runs on real units
 
 These tables record historical runs and release artifacts. Each result
-applies to the tested build and unit. The 0.9.5 runs used local candidates.
+applies to the tested build and unit. The 0.9.5 record distinguishes the
+qualified files from earlier local candidates.
 The 0.9.4 runs predate the
 [fixed-point interpolation](../apps/purifier/auto-curve.md) in 0.9.5.
 
 | Model | On a real unit | In the simulator |
 |---|---|---|
-| 3H | 0.9.4 and a local 0.9.5 build on two units | [Packed application scenarios](../../sim/cortexsim/README.md) for `mb3` |
-| 4 Pro | 0.9.3, 0.9.4 and a local 0.9.5 build | Packed application scenarios for `vb4` |
+| 3H | 0.9.4 and 0.9.5 on two units | [Packed application scenarios](../../sim/cortexsim/README.md) for `mb3` |
+| 4 Pro | 0.9.3, 0.9.4 and 0.9.5 | Packed application scenarios for `vb4` |
 | Elite, 4, Smartmi, 3C, 4 Lite | Nothing | Packed application scenarios for `meb1`, `mb5`, `za1`, `mb4`, `mb4a` and `rmb1` |
 
 The simulator column describes the [CI jobs](../development/ci.md) for a revision.
@@ -18,6 +19,46 @@ Earlier recovery tests returned a 3H and a 4 Pro to their original firmware
 through the original loader. The [update paths for Elite, 4 and Smartmi](../firmware/update-entry.md#the-file-for-each-model)
 have only been exercised in simulation. Both 3C revisions and the 4 Lite
 refuse MCU updates pending [loader evidence](../../sim/cortexsim/firmware/segmented/README.md).
+
+## Release qualification for 0.9.5, 1 January 2027
+
+Two Mi Air Purifier 3H units and one Xiaomi Smart Air Purifier 4 Pro
+ran the signed packages from [build 296d9aed](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/commit/296d9aed4094ea2319ec8bbb805e4ef0835238a7).
+Each started with MCU `0.9.5+84fb3447` and an existing stock backup.
+
+The radio was updated first using authenticated same-version installation
+of a signed local ESP32 9005 build. The first request on 3H A omitted
+`same_version` and stopped at 0%. The explicit request succeeded.
+After each restart, live Matter reads on endpoint 1, cluster `0xFFF2FC00`,
+listed attributes 53 and 54 and command 11. The two radio builds reported
+the same version. The lists distinguish their interfaces but cannot
+identify the running binary by digest.
+
+Each MCU installation completed with an idle job, 100% transfer, result 0
+and boot 4. All three units reported `0.9.5+296d9aed` on `91:5`. The
+reported backup lengths, power state and mode were unchanged.
+
+| Unit | 91:4 | Hours before MCU update | Hours after boot | Final hours | Life (%) | RPM | Target (RPM) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 3H A | `203700,009e3240` | 658 | 658 | 659 | 81 | 391–399 | 396 |
+| 3H B | `203700,009e3240` | 528 | 528 | 529 | 84 | 398–406 | 400 |
+| 4 Pro | `227324,90967938` | 438 | 438 | 439 | 94 | 490–495 | 495 |
+
+The three runs overlapped for 3,603.9 seconds. All 183 sample sets were
+complete, 61 per unit. Mode stayed at 1, all three motors were running
+at every reading and no unit reported a fault. Each counter advanced by
+one weighted hour. No reset or filter adjustment was requested.
+
+All three reported policy 2 on `91:60` and activated carbon enabled on
+`91:63`. Six individual Matter reads returned `true` for attribute 53
+and `2` for attribute 54. This confirms Bézier availability. The run did
+not change profiles, bindings or carbon settings.
+
+The following SHA-256 digests identify the signed distribution files.
+The [release table](#files-for-a-release) records the native images inside them.
+
+- `mb3.signed.bin` — `d9f871ef2317d09445ee47182e855f9d7c6448ffc754db72a27f581c9c926df3`
+- `vb4.signed.bin` — `b2afedc64f73d27c27b914e0df70b2d4dfc87a789f7483f593cf1840c6bebeaa`
 
 ## Filter clock retest, 1 January 2027
 
@@ -209,12 +250,14 @@ cover all eight profiles independently of release eligibility.
 | 3H | `mb3` | 0.9.4 | `d4c6150b4d4d362eb12e030e5eea318ac4d90fa5` | 202776 | `9214b4f354cc4a3c1b15117d3d492ee0b68bed3717159d4232e2ad394856df68` |
 | 3H | `mb3` | 0.9.4 | `ac58973fc03e2ab472083274deace3fdc3c47f8e` | 202872 | `8404d96d51d111d7add4974a5b1044eb41edd7773ddcd3f466cf146e67caf122` |
 | 3H | `mb3` | 0.9.4 | `f340234a06f30b2acc37f9dd8f4dfa41ebaeb35f` | 203416 | `cce4da5eff54c0704b7a75368d728345fbebd1d4d7efaeeb5422488e9275d468` |
+| 3H | `mb3` | 0.9.5 | `296d9aed4094ea2319ec8bbb805e4ef0835238a7` | 203700 | `9b28f754f51518c0304f923dfe32e5de55f815b0baf6b62d5087b8776c9f866c` |
 | Elite | `meb1` | — | — | — | — |
 | 4 | `mb5` | — | — | — | — |
 | 4 Pro | `vb4` | 0.9.3 | `6a6e8e9ee68297a29b27f7f621ae667bb3b901d0` | 227330 | `323143155f4d4407b4bde273599b84b6914b66135367bdbde1a0702d27e31d1e` |
 | 4 Pro | `vb4` | 0.9.4 | `d4c6150b4d4d362eb12e030e5eea318ac4d90fa5` | 227330 | `d2514ff1e568a6d72bbdb317dc813a4683d6c3caa6609725413a99020ac7ea33` |
 | 4 Pro | `vb4` | 0.9.4 | `ac58973fc03e2ab472083274deace3fdc3c47f8e` | 227330 | `c0130804ac8e3130e86bb13523cfbe14aad50493ffa3feb5958b223fd8e59a46` |
 | 4 Pro | `vb4` | 0.9.4 | `f340234a06f30b2acc37f9dd8f4dfa41ebaeb35f` | 227330 | `3a257d394faed0e5f2122c5a61a40765dc02f1d6fd21c5f2c3ed97211062ad85` |
+| 4 Pro | `vb4` | 0.9.5 | `296d9aed4094ea2319ec8bbb805e4ef0835238a7` | 227330 | `109a4321d75bc6d12fb9f14b8b49c5fc2e2ebba67c5b4cfb7281d1221093a288` |
 | Smartmi | `za1` | — | — | — | — |
 
 - **3H, 0.9.4+d4c6150b**: sent over the local network by the companion to two units with an earlier
