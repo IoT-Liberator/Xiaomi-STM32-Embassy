@@ -91,9 +91,7 @@ pub fn slot_metadata_cannot_change_the_running_version() {
         image[28..32].copy_from_slice(&length.to_le_bytes());
         let crc = crate::harness::crc32(&image[8..]);
         image[..4].copy_from_slice(&crc.to_le_bytes());
-        let layout = purifier_profiles::Target::Buffered(purifier_profiles::BufferedModel::Mb3)
-            .memory()
-            .slot();
+        let layout = purifier_profiles::Model::Mb3.target().memory().slot();
         slot_image::verify(&image, &layout).unwrap();
         // Independent V1 fixture. Only the radio interprets distribution metadata.
         assert_eq!(&image[8..16], b"MSIG\x01\x00\x01\x01");

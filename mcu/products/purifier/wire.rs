@@ -25,6 +25,7 @@ impl Treatment {
 
 /// Independent radio, drive and controller contracts selected at registration.
 /// See `calibration.rs` for the conversion of per-unit speeds to drive demand.
+#[derive(Clone, Copy)]
 pub struct Product {
     /// Key shared with the board and transfer format.
     pub model: crate::BufferedModel,
@@ -81,17 +82,6 @@ impl Product {
         (combined, fine)
     }
 }
-
-#[cfg(mb3)]
-pub use crate::catalogue::controls::mb3::CONTROL as MB3;
-#[cfg(mb5)]
-pub use crate::catalogue::controls::mb5::CONTROL as MB5;
-#[cfg(meb1)]
-pub use crate::catalogue::controls::meb1::CONTROL as MEB1;
-#[cfg(vb4)]
-pub use crate::catalogue::controls::vb4::CONTROL as VB4;
-#[cfg(za1)]
-pub use crate::catalogue::controls::za1::CONTROL as ZA1;
 
 /// Profile selected by the build's model.
 #[must_use]

@@ -68,7 +68,8 @@ fn reference_targets_follow_the_common_curve_at_one_rpm_resolution() {
 #[test]
 fn stored_rpm_endpoints_scale_auto_without_quantizing_manual_or_sleep() {
     use purifier_core::{Controller, CurveSet, Mode, Request, profile::AirSample};
-    use purifier_profiles::wire::MB3;
+    const MB3: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(purifier_profiles::Model::Mb3.expect_buffered());
     let load = |levels| MB3.calibrated_speeds(levels);
     let mut ctl = Controller::new(running(), load([403, 773, 1300, 1539, 1851, 2127]));
     assert_eq!(ctl.anchor_y(), Some([403, 1006, 1356, 1496, 1707, 2127]));

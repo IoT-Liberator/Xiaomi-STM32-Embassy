@@ -3,7 +3,7 @@
 //! For the external board and the simulated peripherals see image.rs and peripherals.rs.
 
 use super::unit::Unit;
-use purifier_profiles::{BufferedModel, Hardware};
+use purifier_profiles::{BufferedModel, Hardware, Model};
 
 /// Which board to simulate, which column to test, and what the device must call itself.
 /// Keep these expectations independent of the application's profile and pin selection.
@@ -17,37 +17,40 @@ pub struct Product {
 }
 
 pub fn product(model: BufferedModel) -> Product {
-    match model {
-        BufferedModel::Mb3 => Product {
+    match model.model() {
+        Model::Mb3 => Product {
             assembly: "mb3",
             board: Hardware::AcM6B01,
             column: "3H",
             model_line: "zhimi.airpurifier.mb3",
         },
-        BufferedModel::Meb1 => Product {
+        Model::Meb1 => Product {
             assembly: "meb1",
             board: Hardware::Meb1Board,
             column: "Elite",
             model_line: "zhimi.airp.meb1",
         },
-        BufferedModel::Mb5 => Product {
+        Model::Mb5 => Product {
             assembly: "mb5",
             board: Hardware::Mb5Board,
             column: "4",
             model_line: "zhimi.airp.mb5",
         },
-        BufferedModel::Vb4 => Product {
+        Model::Vb4 => Product {
             assembly: "vb4",
             board: Hardware::AcM15ScB01,
             column: "4 Pro",
             model_line: "zhimi.airp.vb4",
         },
-        BufferedModel::Za1 => Product {
+        Model::Za1 => Product {
             assembly: "za1",
             board: Hardware::Za1Board,
             column: "Smartmi",
             model_line: "zhimi.airpurifier.za1",
         },
+        Model::Mb4 | Model::Mb4a | Model::Rmb1 => {
+            unreachable!("polled assembly in buffered fixture")
+        }
     }
 }
 

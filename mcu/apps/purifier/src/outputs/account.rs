@@ -68,7 +68,11 @@ mod tests {
         use crate::{Appliance, DEFAULTS, Feedback};
         use drv_pms::{Kind, Reading, encode};
         use purifier_core::{Settings, profile::Rpm};
-        let mut unit = Appliance::new(product_inputs::BufferedModel::Vb4, Default::default(), 0);
+        let mut unit = Appliance::new(
+            purifier_profiles::Model::Vb4.expect_buffered(),
+            Default::default(),
+            0,
+        );
         unit.restore(Some(Settings {
             power: true,
             brightness: 0,

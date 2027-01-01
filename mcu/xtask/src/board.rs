@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn board_names_round_trip() {
-        for board in BufferedModel::ALL {
+        for board in BufferedModel::all() {
             assert_eq!(board.id().parse(), Ok(board));
         }
     }

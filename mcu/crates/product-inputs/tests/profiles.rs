@@ -1,6 +1,7 @@
 //! What each model reads from the frames of its sensors, its filter tag reader and its keys.
 use drv_pms::{Kind, Reading, encode};
-use product_inputs::{BufferedModel::*, *};
+use product_inputs::*;
+use purifier_profiles::Model;
 
 fn frame(kind: Kind, pm: u16, secondary: u16, flag: u8) -> [u8; 32] {
     let mut fields = [0; 13];
@@ -156,7 +157,11 @@ fn all_receivers_reject_a_nonzero_high_length_byte_then_recover() {
 }
 #[test]
 fn each_model_has_its_climate_sensor_delay_and_rounding() {
-    for (model, delay, rh) in [(Meb1, 20, 565), (Mb5, 10, 560), (Vb4, 10, 560)] {
+    for (model, delay, rh) in [
+        (Model::Meb1.expect_buffered(), 20, 565),
+        (Model::Mb5.expect_buffered(), 10, 560),
+        (Model::Vb4.expect_buffered(), 10, 560),
+    ] {
         let sensor = on_request_climate(model).unwrap();
         assert_eq!(sensor.delay_ms(), delay);
         let mut f = drv_sensirion::encode(32768, 32768);
@@ -168,20 +173,25 @@ fn each_model_has_its_climate_sensor_delay_and_rounding() {
             f[idx] ^= 1;
         }
     }
-    for model in [Mb3, Za1] {
+    for model in [Model::Mb3.expect_buffered(), Model::Za1.expect_buffered()] {
         assert_eq!(on_request_climate(model), None);
     }
 }
 #[test]
 fn only_the_elite_may_have_the_alternate_reader() {
-    for model in [Meb1, Mb5, Vb4, Za1] {
+    for model in [
+        Model::Meb1.expect_buffered(),
+        Model::Mb5.expect_buffered(),
+        Model::Vb4.expect_buffered(),
+        Model::Za1.expect_buffered(),
+    ] {
         for version in [0x18, 0x1a] {
             assert_eq!(reader(model, None, Some(version)), Reader::Clrc663);
         }
         assert_eq!(reader(model, None, None), Reader::Unknown);
         assert_eq!(
             reader(model, Some(0xa1), None),
-            if model == Meb1 {
+            if model == Model::Meb1.expect_buffered() {
                 Reader::Alternate
             } else {
                 Reader::Unknown

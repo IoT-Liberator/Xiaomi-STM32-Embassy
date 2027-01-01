@@ -2,10 +2,12 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use display_core::{Brightness, Framebuffer, Panel, Window};
 use embassy_futures::block_on;
+use purifier_profiles::Model;
 use purifier_ui::panel::Screen;
 use purifier_ui::{Status, screens::BrightnessView};
 mod product;
-use purifier_profiles::wire::MB3;
+const MB3: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb3.expect_buffered());
 
 #[path = "../fixtures/online.rs"]
 mod online;
@@ -203,7 +205,14 @@ fn the_latest_snapshot_replaces_a_pending_picture_without_replaying_requests() {
 
 #[test]
 fn the_logo_waits_from_transfer_completion_without_delaying_other_layers() {
-    use purifier_profiles::wire::{MB5, MEB1, VB4, ZA1};
+    const MB5: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Mb5.expect_buffered());
+    const MEB1: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
+    const VB4: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
+    const ZA1: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Za1.expect_buffered());
     use purifier_ui::{Note, Overlay};
 
     for profile in [&MB3, &MEB1, &MB5, &VB4, &ZA1] {

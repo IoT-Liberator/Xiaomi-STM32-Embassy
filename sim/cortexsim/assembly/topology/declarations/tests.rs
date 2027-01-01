@@ -3,9 +3,9 @@ use crate::{
     assembly::{ProductBoard, ProductOptions},
     elf::{Elf, Segment},
 };
-use purifier_profiles::BufferedModel;
+use purifier_profiles::Model;
 
-const SOURCE: &purifier_profiles::Product = BufferedModel::Mb3.product();
+const SOURCE: &purifier_profiles::Product = Model::Mb3.product();
 static HEADLESS: purifier_profiles::Product = purifier_profiles::Product {
     identity: {
         let mut identity = SOURCE.identity;
@@ -61,7 +61,7 @@ fn running(product: &'static Product) -> ProductBoard {
 
 #[test]
 fn primary_key_polarity_follows_the_board_not_the_gesture_profile() {
-    const BASE: &purifier_profiles::Product = BufferedModel::Mb5.product();
+    const BASE: &purifier_profiles::Product = Model::Mb5.product();
     static BOARD: PhysicalBoard = PhysicalBoard {
         host_routing: Some(HostRouting {
             key_line: KeyLine::ActiveHigh,

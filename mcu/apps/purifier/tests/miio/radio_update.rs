@@ -2,9 +2,9 @@
 //! Exercise the lamp command that the board consumes, including the key channels.
 use super::radio::{OLED, Radio};
 use link_service::LINE_OUT;
-use product_inputs::BufferedModel;
 use purifier::Feedback;
 use purifier_core::Request;
+use purifier_profiles::Model;
 
 fn notify(host: &mut Radio, step: u8) -> [u8; 5] {
     let mut buffer = [0; LINE_OUT];
@@ -36,11 +36,12 @@ fn notify(host: &mut Radio, step: u8) -> [u8; 5] {
 fn a_backward_boot_step_changes_only_the_air_lamps() {
     for model in OLED {
         let mut host = Radio::new(model);
-        let red = match model {
-            BufferedModel::Mb3 => [0, 0, 10],
-            BufferedModel::Meb1 => [0, 100, 0],
-            BufferedModel::Mb5 | BufferedModel::Vb4 => [0, 7, 0],
-            BufferedModel::Za1 => [0, 0, 30],
+        let red = match model.model() {
+            Model::Mb3 => [0, 0, 10],
+            Model::Meb1 => [0, 100, 0],
+            Model::Mb5 | Model::Vb4 => [0, 7, 0],
+            Model::Za1 => [0, 0, 30],
+            Model::Mb4 | Model::Mb4a | Model::Rmb1 => unreachable!(),
         };
         for brightness in [2, 1, 0] {
             host.app

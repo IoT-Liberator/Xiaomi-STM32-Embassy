@@ -3,9 +3,9 @@
 //! and reports completed UART writes. All timestamps and data are synthetic.
 
 use drv_pms::{Kind, Reading, encode};
+use purifier_profiles::Model;
 #[path = "support/radio.rs"]
 mod radio;
-use product_inputs::BufferedModel::*;
 use purifier_core::Request;
 use radio::{OLED, Radio};
 
@@ -75,7 +75,7 @@ fn the_radio_never_grants_itself_active_access() {
         r.set(43, "0100000001dc0511011ed0", -4005);
         r.probe();
         let caps = r.binary(40);
-        let pulse = matches!(model, Mb3 | Mb5 | Vb4);
+        let pulse = matches!(model.model(), Model::Mb3 | Model::Mb5 | Model::Vb4);
         assert_eq!(
             caps,
             [1, if pulse { 5 } else { 1 }, 41, 46, 0, 16, 0, 0, 0, 0],
@@ -260,7 +260,13 @@ fn active_identification_is_observable_but_only_measurements_refresh_air() {
 
 #[test]
 fn silence_after_wake_only_pulses_qualified_lines_then_allows_passive_return() {
-    for (model, pulse_ms) in [(Mb3, 1000), (Meb1, 0), (Mb5, 1100), (Vb4, 1100), (Za1, 0)] {
+    for (model, pulse_ms) in [
+        (Model::Mb3.expect_buffered(), 1000),
+        (Model::Meb1.expect_buffered(), 0),
+        (Model::Mb5.expect_buffered(), 1100),
+        (Model::Vb4.expect_buffered(), 1100),
+        (Model::Za1.expect_buffered(), 0),
+    ] {
         let mut r = Radio::new(model);
         r.probe();
         r.set(43, FIRST_CAPTURE, 0);
@@ -319,14 +325,14 @@ fn passive_monitor_preserves_power_policy_and_sleep_wake_order() {
         r.now += 10;
         // The 3H runtime keeps the particle line awake independently of
         // the power setting. The other four use the panel power schedule.
-        if model == Mb3 {
+        if model == Model::Mb3.expect_buffered() {
             let on = r.app.particle_action(r.now, true);
             assert!(on.enabled && on.write.is_none());
             assert_eq!(r.binary(46)[40], 4);
         } else {
-            let lag = match model {
-                Meb1 => 0,
-                Za1 => 2000,
+            let lag = match model.model() {
+                Model::Meb1 => 0,
+                Model::Za1 => 2000,
                 _ => 1000,
             };
             if lag > 0 {
@@ -347,7 +353,7 @@ fn passive_monitor_preserves_power_policy_and_sleep_wake_order() {
             .apply(Request::SetPower(true))
             .unwrap();
         r.now += 10;
-        if model == Mb3 {
+        if model == Model::Mb3.expect_buffered() {
             assert!(r.app.particle_action(r.now, true).write.is_none());
         } else {
             let wake = r.app.control(r.now, 0, Default::default()).outputs;

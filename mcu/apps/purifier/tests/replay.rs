@@ -1,13 +1,14 @@
 //! Synthetic frames and operating points exercise the production control path.
 use drv_pms::{Kind, Reading, encode};
 use link_service::{LINE_OUT, Snapshot};
-use product_inputs::BufferedModel::{self, *};
+use product_inputs::BufferedModel;
 use purifier::{DEFAULTS, Decision, Feedback, Supply, motor, product};
 use purifier_core::{
     Door, Drive, Instant, StallState,
     motor::{RpmSupervisor, Safety},
 };
 use purifier_core::{Mode, Settings, profile::Rpm};
+use purifier_profiles::Model;
 use std::ops::{Deref, DerefMut};
 
 // Drive the same two production state machines synchronously for replay.
@@ -71,7 +72,7 @@ impl ReplayUnit {
             Drive::Stop => None,
             Drive::Run(v) => Some(v),
         };
-        if self.model == Meb1 {
+        if self.model == Model::Meb1.expect_buffered() {
             let ready;
             (d.outputs.rail, self.release, ready) =
                 self.supply.step(ms, d.speed.is_some(), contacts != 0);
@@ -105,7 +106,7 @@ fn frame(a: &mut ReplayUnit, now: u64, pm: u16, index: u16, flag: u16) {
 }
 #[test]
 fn factory_reset_restores_the_stopped_defaults_on_every_panel() {
-    for model in BufferedModel::ALL {
+    for model in BufferedModel::all() {
         for power in [false, true] {
             let mut app = purifier::Appliance::new(model, Default::default(), 0);
             app.restore(Some(Settings {
@@ -124,7 +125,7 @@ fn factory_reset_restores_the_stopped_defaults_on_every_panel() {
 
 #[test]
 fn elite_layout_flag_changes_air_band_then_demand() {
-    let mut a = unit(Meb1, Mode::Auto, 0, 1);
+    let mut a = unit(Model::Meb1.expect_buffered(), Mode::Auto, 0, 1);
     frame(&mut a, 0, 20, 8, 0);
     let first = a.step(0, 0, 0);
     assert_eq!(first.snapshot.pm25, Some(20));
@@ -161,10 +162,20 @@ fn elite_all_25_motor_commands() {
     ];
     for (i, want) in vectors.into_iter().enumerate() {
         let mut a = match i {
-            0..=5 => unit(Meb1, Mode::Auto, 0, 1),
-            6 => unit(Meb1, Mode::Sleep, 0, 1),
-            7..=21 => unit(Meb1, Mode::Favorite, (i - 7) as u8, 1),
-            _ => unit(Meb1, Mode::Manual, 0, (i - 21) as u8),
+            0..=5 => unit(Model::Meb1.expect_buffered(), Mode::Auto, 0, 1),
+            6 => unit(Model::Meb1.expect_buffered(), Mode::Sleep, 0, 1),
+            7..=21 => unit(
+                Model::Meb1.expect_buffered(),
+                Mode::Favorite,
+                (i - 7) as u8,
+                1,
+            ),
+            _ => unit(
+                Model::Meb1.expect_buffered(),
+                Mode::Manual,
+                0,
+                (i - 21) as u8,
+            ),
         };
         // The minimum is the no-reading fallback. Elite clamps a live zero to one.
         let pm = [None, Some(20), Some(35), Some(55), Some(100), Some(150)]
@@ -178,7 +189,10 @@ fn elite_all_25_motor_commands() {
         let first = a.step(300, 0, 0).speed.unwrap();
         let speed = pm.map_or(first, |value| settle(&mut a, value, 1, 0));
         assert_eq!(speed.get(), want);
-        let divider = motor(Meb1).codec.divider(speed).unwrap();
+        let divider = motor(Model::Meb1.expect_buffered())
+            .codec
+            .divider(speed)
+            .unwrap();
         let period = 4_000_000 / u32::from(want);
         assert_eq!(
             (divider.psc, divider.arr, divider.ccr),
@@ -188,20 +202,31 @@ fn elite_all_25_motor_commands() {
 }
 #[test]
 fn fourth_generation_startup_and_maximum_without_tag() {
-    for m in [Mb5, Vb4] {
+    for m in [Model::Mb5.expect_buffered(), Model::Vb4.expect_buffered()] {
         let mut a = unit(m, Mode::Favorite, 11, 1);
         assert_eq!(
             a.step(0, 0, 0).speed.map(Rpm::get),
             Some(product(m).speeds.sleep_rpm)
         );
-        let maximum = if m == Mb5 { 2000 } else { 1650 };
+        let maximum = if m == Model::Mb5.expect_buffered() {
+            2000
+        } else {
+            1650
+        };
         assert_eq!(
             a.step(499, 0, 100).speed.map(Rpm::get),
             Some(product(m).speeds.sleep_rpm)
         );
         assert_eq!(a.step(500, 0, 100).speed.map(Rpm::get), Some(maximum));
         let run = a.step(1000, 0, 225);
-        assert_eq!(run.speed.unwrap().get(), if m == Mb5 { 2000 } else { 1650 });
+        assert_eq!(
+            run.speed.unwrap().get(),
+            if m == Model::Mb5.expect_buffered() {
+                2000
+            } else {
+                1650
+            }
+        );
         assert_eq!(run.snapshot.motor.unwrap().rpm, 900);
         assert!(a.step(1005, 1, 225).speed.is_none());
         assert!(a.step(1010, 0, 225).speed.is_none());
@@ -221,7 +246,7 @@ fn fourth_generation_startup_and_maximum_without_tag() {
 }
 #[test]
 fn speed_band_tracks_the_target_once_during_a_continuous_ramp() {
-    for model in [Mb5, Vb4] {
+    for model in [Model::Mb5.expect_buffered(), Model::Vb4.expect_buffered()] {
         let mut a = unit(model, Mode::Auto, 0, 1);
         for ms in (0..20_000).step_by(100) {
             frame(&mut a, ms, 74, 1, 0);
@@ -238,7 +263,7 @@ fn speed_band_tracks_the_target_once_during_a_continuous_ramp() {
 fn every_pair_of_pro_bands_uses_the_worse_reading() {
     for (i, pm) in [10, 21, 36, 56, 101, 151].into_iter().enumerate() {
         for (j, index) in [4, 9, 17, 25, 33, 42].into_iter().enumerate() {
-            let mut a = unit(Vb4, Mode::Auto, 0, 1);
+            let mut a = unit(Model::Vb4.expect_buffered(), Mode::Auto, 0, 1);
             frame(&mut a, 0, pm, index, 0);
             a.step(0, 0, 0);
             assert_eq!(a.link().model_state.band, Some(i.max(j) as u8));
@@ -258,7 +283,7 @@ fn every_pair_of_pro_bands_uses_the_worse_reading() {
 }
 #[test]
 fn no_start_before_storage_and_no_zero_as_pwm() {
-    for m in BufferedModel::ALL {
+    for m in BufferedModel::all() {
         let mut a = ReplayUnit::new(m, Default::default(), 0);
         a.controller_mut()
             .apply(purifier_core::Request::SetPower(true))
@@ -271,14 +296,14 @@ fn no_start_before_storage_and_no_zero_as_pwm() {
 
 #[test]
 fn filter_identity_never_limits_motor_demand() {
-    for model in BufferedModel::ALL {
+    for model in BufferedModel::all() {
         for (mode, level) in [
             (Mode::Auto, 1),
             (Mode::Manual, 3),
             (Mode::Favorite, 1),
             (Mode::Sleep, 1),
         ] {
-            if mode == Mode::Manual && model == Za1 {
+            if mode == Mode::Manual && model == Model::Za1.expect_buffered() {
                 // The Smartmi panel and radio offer no Manual speed levels.
                 continue;
             }
@@ -314,10 +339,10 @@ fn filter_identity_never_limits_motor_demand() {
 #[test]
 fn four_switches_off_at_an_open_door_and_stays_off() {
     for (m, contact, rail) in [
-        (Mb5, 1, true),
-        (Vb4, 1, true),
-        (Mb5, 2, false),
-        (Vb4, 2, false),
+        (Model::Mb5.expect_buffered(), 1, true),
+        (Model::Vb4.expect_buffered(), 1, true),
+        (Model::Mb5.expect_buffered(), 2, false),
+        (Model::Vb4.expect_buffered(), 2, false),
     ] {
         let mut a = unit(m, Mode::Auto, 0, 1);
         a.tag_read([1; 7], 0);
@@ -353,9 +378,9 @@ fn four_switches_off_at_an_open_door_and_stays_off() {
 
 #[test]
 fn only_the_bare_update_request_is_common_to_all_radio_dialects() {
-    for m in BufferedModel::ALL {
+    for m in BufferedModel::all() {
         // The v17 dialect accepts only the bare verb.
-        let worded = m != Mb3;
+        let worded = m != Model::Mb3.expect_buffered();
         for (line, taken) in [
             (b"down update_fw auto\r".as_slice(), worded),
             (b"down update_fw force\r", worded),
@@ -410,7 +435,7 @@ fn ext(a: &mut ReplayUnit, now: u64, snap: Snapshot, piid: u16) -> String {
 
 #[test]
 fn every_oled_profile_reports_the_installed_particle_sensor() {
-    for model in BufferedModel::ALL {
+    for model in BufferedModel::all() {
         let mut a = unit(model, Mode::Auto, 0, 1);
         let snap = a.step(0, 0, 0).snapshot;
         assert_eq!(ext(&mut a, 1000, snap, 14), "-4004");
@@ -434,7 +459,7 @@ fn every_oled_profile_reports_the_installed_particle_sensor() {
 
 #[test]
 fn particle_uart_error_cannot_complete_a_frame_across_the_gap() {
-    for model in BufferedModel::ALL {
+    for model in BufferedModel::all() {
         let mut a = unit(model, Mode::Auto, 0, 1);
         a.step(0, 0, 0);
         // Start after wake-up, while the power schedule expects fresh data.
@@ -474,7 +499,7 @@ fn particle_uart_error_cannot_complete_a_frame_across_the_gap() {
 
 #[test]
 fn power_off_does_not_extend_the_auto_index_or_raw_word_lifetime() {
-    for model in BufferedModel::ALL {
+    for model in BufferedModel::all() {
         let mut a = unit(model, Mode::Auto, 0, 1);
         a.controller_mut()
             .apply(purifier_core::Request::SetPower(false))
@@ -494,7 +519,7 @@ fn power_off_does_not_extend_the_auto_index_or_raw_word_lifetime() {
 
 #[test]
 fn displayed_pm10_requires_a_fresh_frame_of_the_right_kind() {
-    for model in BufferedModel::ALL {
+    for model in BufferedModel::all() {
         let mut a = unit(model, Mode::Auto, 0, 1);
         a.controller_mut()
             .apply(purifier_core::Request::SetPower(false))
@@ -518,17 +543,18 @@ fn displayed_pm10_requires_a_fresh_frame_of_the_right_kind() {
 // Expected initial standby cutoff and first frame deadline when powered on.
 // The continuous sensor has no standby cutoff or wake-up grace period.
 fn particle_timing_ms(model: BufferedModel) -> (Option<u64>, u64) {
-    match model {
-        Mb3 => (None, 5_000),
-        Meb1 => (Some(0), 14_000),
-        Za1 => (Some(2_000), 14_000),
-        Mb5 | Vb4 => (Some(4_500), 14_000),
+    match model.model() {
+        Model::Mb3 => (None, 5_000),
+        Model::Meb1 => (Some(0), 14_000),
+        Model::Za1 => (Some(2_000), 14_000),
+        Model::Mb5 | Model::Vb4 => (Some(4_500), 14_000),
+        Model::Mb4 | Model::Mb4a | Model::Rmb1 => unreachable!(),
     }
 }
 
 #[test]
 fn standby_keeps_sensor_identity_and_holds_only_pm25_when_frames_are_not_due() {
-    for model in BufferedModel::ALL {
+    for model in BufferedModel::all() {
         let mut a = unit(model, Mode::Auto, 0, 1);
         a.controller_mut()
             .apply(purifier_core::Request::SetPower(false))
@@ -553,7 +579,7 @@ fn standby_keeps_sensor_identity_and_holds_only_pm25_when_frames_are_not_due() {
 
 #[test]
 fn a_written_curve_drives_every_board() {
-    for model in BufferedModel::ALL {
+    for model in BufferedModel::all() {
         let mut a = unit(model, Mode::Auto, 0, 1);
         let params = purifier_core::curve::CurveParams {
             gamma_x100: 150,
@@ -584,15 +610,23 @@ fn a_written_curve_drives_every_board() {
 
 #[test]
 fn short_openings_inhibit_drive_and_only_edge_latched_contacts_cancel_power() {
-    for model in BufferedModel::ALL {
+    for model in BufferedModel::all() {
         let mut unit = unit(model, Mode::Auto, 0, 1);
         unit.step(0, 0, 0);
-        let open = unit.step(1000, if matches!(model, Mb5 | Vb4) { 2 } else { 1 }, 200);
+        let open = unit.step(
+            1000,
+            if matches!(model.model(), Model::Mb5 | Model::Vb4) {
+                2
+            } else {
+                1
+            },
+            200,
+        );
         assert!(open.speed.is_none(), "{model:?}");
         let closed = unit.step(1005, 0, 200);
         // The 3H interlock cuts drive immediately. Its motor supervisor
         // requires a sustained 250 ms opening to withdraw the power request.
-        if model == Mb3 {
+        if model == Model::Mb3.expect_buffered() {
             assert!(unit.settings().power);
             continue;
         }
@@ -600,7 +634,7 @@ fn short_openings_inhibit_drive_and_only_edge_latched_contacts_cancel_power() {
             !unit.settings().power,
             "{model:?}: short opening was forgotten"
         );
-        if matches!(model, Mb5 | Vb4) {
+        if matches!(model.model(), Model::Mb5 | Model::Vb4) {
             assert!(
                 !closed.outputs.rail,
                 "the grille opening must also drop the rail"
@@ -612,7 +646,7 @@ fn short_openings_inhibit_drive_and_only_edge_latched_contacts_cancel_power() {
 
 #[test]
 fn the_radio_hold_ends_at_the_first_frame_deadline() {
-    for model in BufferedModel::ALL {
+    for model in BufferedModel::all() {
         let mut a = unit(model, Mode::Auto, 0, 1);
         frame(&mut a, 0, 20, 8, 1);
         assert_eq!(a.control(0, 0, Feedback::default()).snapshot.pm25, Some(20));

@@ -38,7 +38,7 @@ pub fn new_link() -> HostLink {
             last_stop: None,
         },
         0,
-        purifier_profiles::BufferedModel::Mb3,
+        purifier_profiles::Model::Mb3.expect_buffered(),
     )
 }
 

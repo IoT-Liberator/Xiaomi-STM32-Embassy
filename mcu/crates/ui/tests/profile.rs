@@ -1,6 +1,16 @@
 //! Check the keys, modes and pictures available on each panel.
 #![allow(clippy::unwrap_used, missing_docs)]
-use purifier_profiles::wire::{MB3, MB5, MEB1, VB4, ZA1};
+const MB3: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb3.expect_buffered());
+const MB5: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb5.expect_buffered());
+const MEB1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
+const VB4: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
+const ZA1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Za1.expect_buffered());
+use purifier_profiles::Model;
 use purifier_ui::{Profile, screens::ModeView::*};
 
 #[test]

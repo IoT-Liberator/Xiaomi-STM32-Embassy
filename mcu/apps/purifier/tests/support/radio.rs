@@ -1,10 +1,17 @@
 //! A synthetic companion that waits for get_down and acknowledges each UART result.
 use link_service::{FwVersion, Identity, LINE_OUT, Snapshot};
-use product_inputs::BufferedModel::{self, *};
+use product_inputs::BufferedModel;
 use purifier::{Appliance, DEFAULTS};
 use purifier_core::{Mode, Settings};
+use purifier_profiles::Model;
 
-pub const OLED: [BufferedModel; 5] = [Mb3, Meb1, Mb5, Vb4, Za1];
+pub const OLED: [BufferedModel; 5] = [
+    Model::Mb3.expect_buffered(),
+    Model::Meb1.expect_buffered(),
+    Model::Mb5.expect_buffered(),
+    Model::Vb4.expect_buffered(),
+    Model::Za1.expect_buffered(),
+];
 pub struct Radio {
     pub app: Appliance,
     pub snap: Snapshot,

@@ -7,7 +7,16 @@ mod product;
 use link_service::HostLink;
 use product::{KeyRig, panel, settings};
 use purifier_core::Request;
-use purifier_profiles::wire::{MB5, MEB1, Product, VB4, ZA1};
+use purifier_profiles::Model;
+use purifier_profiles::wire::Product;
+const MB5: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb5.expect_buffered());
+const MEB1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
+const VB4: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
+const ZA1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Za1.expect_buffered());
 use purifier_ui::panel::{Controls, Effect, Input, status};
 use purifier_ui::{
     HoldAction, Overlay,

@@ -1,5 +1,5 @@
 //! Reads and writes of single fields leave every other byte as it was.
-use purifier_profiles::BufferedModel::*;
+use purifier_profiles::Model;
 use purifier_storage::{Codec, layout::*};
 
 fn patterned() -> [u8; 0x300] {
@@ -8,7 +8,7 @@ fn patterned() -> [u8; 0x300] {
 
 #[test]
 fn elite_settings_side_by_side_change_alone() {
-    let map = Layout::new(Meb1);
+    let map = Layout::new(Model::Meb1.expect_buffered());
     let mut image = patterned();
     let mut expected = image;
     assert_eq!(map.bytes(&image, 14), Some(&image[0x120..0x134]));
@@ -35,7 +35,7 @@ fn elite_settings_side_by_side_change_alone() {
 
 #[test]
 fn elite_and_smartmi_reject_foreign_markers_even_in_a_short_prefix() {
-    for model in [Meb1, Za1] {
+    for model in [Model::Meb1.expect_buffered(), Model::Za1.expect_buffered()] {
         let map = Layout::new(model);
         let mut bytes = patterned();
         let image = &mut bytes[..map.prefix_len()];
@@ -50,7 +50,7 @@ fn elite_and_smartmi_reject_foreign_markers_even_in_a_short_prefix() {
 
 #[test]
 fn the_4_and_4_pro_need_their_marker_and_keep_unknown_bytes() {
-    for model in [Mb5, Vb4] {
+    for model in [Model::Mb5.expect_buffered(), Model::Vb4.expect_buffered()] {
         let map = Layout::new(model);
         let mut image = patterned();
         for marker in [*b"smartmi_air_ma4\0", *b"smartmi_air_va2X"] {
@@ -105,7 +105,7 @@ fn the_4_and_4_pro_store_the_manual_levels_in_reverse() {
 
 #[test]
 fn smartmi_writes_its_gesture_switch_and_gas_state_without_touching_the_rest() {
-    let map = Layout::new(Za1);
+    let map = Layout::new(Model::Za1.expect_buffered());
     let mut image = patterned();
     let mut expected = image;
     assert!(map.write(&mut image, GESTURE_ENABLE, 1));
@@ -118,7 +118,7 @@ fn smartmi_writes_its_gesture_switch_and_gas_state_without_touching_the_rest() {
     for (i, &slot) in GAS_SLOTS.iter().enumerate() {
         assert_eq!(map.bytes(&image, slot), Some(&state[4 * i..4 * i + 4]));
     }
-    assert!(!Layout::new(Meb1).write_gas_state(&mut image, &[0; 24]));
+    assert!(!Layout::new(Model::Meb1.expect_buffered()).write_gas_state(&mut image, &[0; 24]));
     assert!(!map.write_gas_state(&mut image[..0x2f7], &[0; 24]));
     assert!(!map.write(&mut image, 0x77, 0));
     assert_eq!(expected, image);
@@ -137,7 +137,7 @@ fn stored_properties_use_the_documented_words_for_each_board() {
     ];
     for (model, expected) in [
         (
-            Mb3,
+            Model::Mb3.expect_buffered(),
             [
                 Some(0x248),
                 None,
@@ -147,11 +147,11 @@ fn stored_properties_use_the_documented_words_for_each_board() {
                 Some(0x2e0),
             ],
         ),
-        (Meb1, [None; 6]),
-        (Mb5, four),
-        (Vb4, four),
+        (Model::Meb1.expect_buffered(), [None; 6]),
+        (Model::Mb5.expect_buffered(), four),
+        (Model::Vb4.expect_buffered(), four),
         (
-            Za1,
+            Model::Za1.expect_buffered(),
             [
                 Some(0x248),
                 Some(0x24c),
@@ -186,11 +186,11 @@ fn stored_properties_use_the_documented_words_for_each_board() {
 #[test]
 fn transfer_lengths_and_slot_ranges_include_sparse_and_read_only_fields() {
     for (model, bytes, slots) in [
-        (Mb3, 8192, 34),
-        (Meb1, 368, 15),
-        (Mb5, 256, 42),
-        (Vb4, 256, 42),
-        (Za1, 768, 64),
+        (Model::Mb3.expect_buffered(), 8192, 34),
+        (Model::Meb1.expect_buffered(), 368, 15),
+        (Model::Mb5.expect_buffered(), 256, 42),
+        (Model::Vb4.expect_buffered(), 256, 42),
+        (Model::Za1.expect_buffered(), 768, 64),
     ] {
         let map = Layout::new(model);
         assert_eq!(map.read_len(), bytes, "{model:?}");
@@ -203,7 +203,7 @@ fn transfer_lengths_and_slot_ranges_include_sparse_and_read_only_fields() {
             }
         }
     }
-    let gas = Layout::new(Za1);
+    let gas = Layout::new(Model::Za1.expect_buffered());
     assert_eq!(gas.field(0x3f).unwrap().address, 0x1e0);
     assert_eq!(
         gas.record(0x38),

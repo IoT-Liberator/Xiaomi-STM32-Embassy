@@ -13,6 +13,8 @@ const _: () = {
     assert!(*FILTER_MAX_H.end() == FilterAccount::LIFE_MAX_HOURS as i32);
 };
 use purifier_core::profile::SpeedProfile;
+#[cfg(test)]
+use purifier_profiles::Model;
 use purifier_profiles::wire::Product;
 /// Position of [`EepromValues::speeds`] entries: 10:1 … 10:7.
 pub const SPEED_FAVORITE: usize = 6;
@@ -147,7 +149,7 @@ mod tests {
             aqi_samples: 0,
         };
         assert_eq!(values.level_speeds(), level);
-        let product = &purifier_profiles::wire::MB3;
+        let product = purifier_profiles::wire::product(Model::Mb3.expect_buffered());
         assert_eq!(
             product.speeds.favorite_index(values.favorite_rpm()),
             Some(14)
@@ -172,7 +174,7 @@ mod tests {
         assert_eq!(values.favorite_demand(product), None);
         assert_eq!(values.favorite_rpm(), u32::MAX);
 
-        let other = &purifier_profiles::wire::VB4;
+        let other = purifier_profiles::wire::product(Model::Vb4.expect_buffered());
         values.speeds.fill(u32::MAX);
         assert_eq!(
             values.for_radio(other.speeds).speeds,

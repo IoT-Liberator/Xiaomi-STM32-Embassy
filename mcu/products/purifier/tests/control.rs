@@ -4,6 +4,7 @@ use purifier_core::{
     panel::next_mode_for,
     profile::{AirSample, Rpm, SpeedProfile},
 };
+use purifier_profiles::Model;
 use purifier_profiles::catalogue;
 
 fn initial(mode: Mode) -> Settings {
@@ -61,10 +62,7 @@ fn every_favorite_level_has_its_speed_and_air_volume_and_none_exists_beyond() {
 
 #[test]
 fn brightness_limits_are_preserved_on_restore_and_command() {
-    use purifier_profiles::{
-        catalogue::{self, Ui},
-        wire,
-    };
+    use purifier_profiles::catalogue::{self, Ui};
     let brightness = |ui| match ui {
         Ui::Segmented { brightness_max, .. } => brightness_max,
         _ => panic!("expected segment display"),
@@ -72,27 +70,42 @@ fn brightness_limits_are_preserved_on_restore_and_command() {
     for (profile, maximum, limit) in [
         (
             catalogue::mb3::PRODUCT.motor,
-            wire::MB3.wire.controls.brightness_max,
+            purifier_profiles::wire::product(Model::Mb3.expect_buffered())
+                .wire
+                .controls
+                .brightness_max,
             2,
         ),
         (
             catalogue::meb1::PRODUCT.motor,
-            wire::MEB1.wire.controls.brightness_max,
+            purifier_profiles::wire::product(Model::Meb1.expect_buffered())
+                .wire
+                .controls
+                .brightness_max,
             2,
         ),
         (
             catalogue::mb5::PRODUCT.motor,
-            wire::MB5.wire.controls.brightness_max,
+            purifier_profiles::wire::product(Model::Mb5.expect_buffered())
+                .wire
+                .controls
+                .brightness_max,
             2,
         ),
         (
             catalogue::vb4::PRODUCT.motor,
-            wire::VB4.wire.controls.brightness_max,
+            purifier_profiles::wire::product(Model::Vb4.expect_buffered())
+                .wire
+                .controls
+                .brightness_max,
             2,
         ),
         (
             catalogue::za1::PRODUCT.motor,
-            wire::ZA1.wire.controls.brightness_max,
+            purifier_profiles::wire::product(Model::Za1.expect_buffered())
+                .wire
+                .controls
+                .brightness_max,
             2,
         ),
         (
@@ -273,15 +286,21 @@ fn coarse_floors_are_model_specific_and_include_each_upper_limit() {
             assert_eq!(purifier_core::profile::coarse_band(sample.coarse), None);
         }
     }
-    use purifier_profiles::wire;
     let sample = AirSample {
         pm25: None,
         coarse: Some(100),
     };
-    for product in [&wire::MB3, &wire::MB5, &wire::ZA1] {
+    for product in [
+        purifier_profiles::wire::product(Model::Mb3.expect_buffered()),
+        purifier_profiles::wire::product(Model::Mb5.expect_buffered()),
+        purifier_profiles::wire::product(Model::Za1.expect_buffered()),
+    ] {
         assert_eq!(product.reported_bands(sample), (None, None));
     }
-    for product in [&wire::MEB1, &wire::VB4] {
+    for product in [
+        purifier_profiles::wire::product(Model::Meb1.expect_buffered()),
+        purifier_profiles::wire::product(Model::Vb4.expect_buffered()),
+    ] {
         assert_eq!(product.reported_bands(sample), (Some(5), None));
     }
 }

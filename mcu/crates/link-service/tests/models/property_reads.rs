@@ -1,6 +1,7 @@
 //! Factory GET replies with a blank settings prefix. Keep the controller's
 //! fallback separate from what the radio sees before an explicit SET.
 use super::{MB5, MEB1, VB4, ZA1, link_of, pull};
+use purifier_profiles::Model;
 
 #[test]
 fn v17_reports_the_clock_and_mapped_fields_keep_nominal_rpm() {
@@ -101,10 +102,7 @@ fn erased_settings_affect_reads_only_until_the_first_valid_write() {
         let rpm = ctl.favorite_rpm();
         link.model_state.favorite_unset = true;
         link.model_state.favorite_rpm = rpm;
-        link.model_state.unit_unset = matches!(
-            product.model,
-            purifier_profiles::BufferedModel::Mb5 | purifier_profiles::BufferedModel::Vb4
-        );
+        link.model_state.unit_unset = matches!(product.model.model(), Model::Mb5 | Model::Vb4);
         let read = format!("down get_properties {request}\r");
         let mut now = 1;
         link.on_bytes(now, read.as_bytes(), &mut ctl);

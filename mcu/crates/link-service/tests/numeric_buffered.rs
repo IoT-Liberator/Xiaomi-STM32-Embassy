@@ -5,7 +5,9 @@ use common::{ctl, deliver_down, fw, pull};
 use link_service::{HostLink, Identity, LINE_OUT, Snapshot};
 use purifier_core::{Controller, Mode};
 use purifier_profiles::numeric::{NumericProperties, PropertyLayout, RadioInfo};
-use purifier_profiles::wire::{MB3, Product};
+use purifier_profiles::wire::Product;
+const MB3: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(purifier_profiles::Model::Mb3.expect_buffered());
 
 static DIRECT: Product = Product {
     wire: NumericProperties {

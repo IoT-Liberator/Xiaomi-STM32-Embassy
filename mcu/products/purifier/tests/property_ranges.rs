@@ -2,7 +2,17 @@
 use miio_device::profile::{Profile, Tag};
 use miio_device::range::{Domain, Query};
 use miio_device::{DeviceState, Service91, V17Values};
-use purifier_profiles::wire::{MB3, MB5, MEB1, VB4, ZA1};
+use purifier_profiles::Model;
+const MB3: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb3.expect_buffered());
+const MB5: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb5.expect_buffered());
+const MEB1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
+const VB4: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
+const ZA1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Za1.expect_buffered());
 
 fn range(
     profile: &Profile,

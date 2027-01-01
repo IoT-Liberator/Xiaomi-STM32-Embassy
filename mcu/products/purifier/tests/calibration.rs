@@ -4,9 +4,9 @@ use purifier_core::{
     profile::{Rpm, SpeedProfile},
 };
 use purifier_profiles::{
-    catalogue,
+    Model, catalogue,
     motor::{self, MotorProfile},
-    wire::{self, Product},
+    wire::Product,
 };
 
 #[test]
@@ -16,9 +16,9 @@ fn installing_six_levels_cannot_add_a_manual_mode() {
         ..*catalogue::za1::PRODUCT.motor
     };
     let active = Product {
-        wire: wire::MB3.wire,
+        wire: purifier_profiles::wire::product(Model::Mb3.expect_buffered()).wire,
         speeds: &PROFILE,
-        ..wire::ZA1
+        ..*purifier_profiles::wire::product(Model::Za1.expect_buffered())
     };
     let table = active
         .calibrated_speeds([420, 641, 1250, 1410, 1700, 2150])
@@ -35,12 +35,16 @@ fn a_calibrated_motor_uses_its_own_limits_presets_and_delivery() {
         ..*catalogue::mb5::PRODUCT.motor
     };
     let product = Product {
-        wire: wire::MB3.wire,
+        wire: purifier_profiles::wire::product(Model::Mb3.expect_buffered()).wire,
         speeds: &SPEEDS,
-        ..wire::MB5
+        ..*purifier_profiles::wire::product(Model::Mb5.expect_buffered())
     };
     let levels = [300, 771, 1301, 1507, 1711, 2200];
-    assert!(wire::MB5.calibrated_speeds(levels).is_none());
+    assert!(
+        purifier_profiles::wire::product(Model::Mb5.expect_buffered())
+            .calibrated_speeds(levels)
+            .is_none()
+    );
     let table = product.calibrated_speeds(levels).unwrap();
     assert_eq!(table.sleep_rpm, 450);
     assert_eq!(table.manual_rpm, Some([771, 1507, 1711]));
@@ -98,9 +102,9 @@ fn explicit_drive_limits_supersede_the_factory_range_without_replacing_the_table
             limits: Some(limits),
             ..motor::MEB1
         },
-        wire: wire::MB3.wire,
+        wire: purifier_profiles::wire::product(Model::Mb3.expect_buffered()).wire,
         speeds: &SPEEDS,
-        ..wire::MEB1
+        ..*purifier_profiles::wire::product(Model::Meb1.expect_buffered())
     };
     let levels = [305, 770, 1111, 1235, 1513, 2151];
     let product = active(limits);

@@ -31,13 +31,12 @@ use boot::Transfer;
 
 mod registry;
 mod selectors;
-pub use selectors::{BufferedModel, Hardware, PolledModel};
+pub use selectors::{BufferedModel, Hardware, Model, PolledModel};
 
 impl core::str::FromStr for BufferedModel {
     type Err = &'static str;
     fn from_str(id: &str) -> Result<Self, Self::Err> {
-        Self::ALL
-            .into_iter()
+        Self::all()
             .find(|board| board.id() == id)
             .ok_or("unknown buffered product selector")
     }
@@ -96,30 +95,48 @@ pub enum Target {
 impl Target {
     /// All packable controllers, including unqualified images.
     pub fn all() -> impl Iterator<Item = Self> {
-        BufferedModel::ALL
-            .into_iter()
-            .map(Self::Buffered)
-            .chain(Self::POLLED)
+        Model::ALL.iter().copied().map(Model::target)
     }
 
-    /// Resolve a build selector at compile time. The same catalogue backs
-    /// both adapters, so a new product needs no separate runtime match.
+    /// Resolve a registered selector at compile time.
     pub const fn selected(id: &str) -> Option<Self> {
-        let mut buffered = BufferedModel::ALL.as_slice();
-        while let [model, rest @ ..] = buffered {
-            if model.id().eq_ignore_ascii_case(id) {
-                return Some(Self::Buffered(*model));
+        let mut models = Model::ALL;
+        while let [model, rest @ ..] = models {
+            if model.product().identity.id.eq_ignore_ascii_case(id) {
+                return Some(model.target());
             }
-            buffered = rest;
-        }
-        let mut polled = Self::POLLED.as_slice();
-        while let [target, rest @ ..] = polled {
-            if target.id().eq_ignore_ascii_case(id) {
-                return Some(*target);
-            }
-            polled = rest;
+            models = rest;
         }
         None
+    }
+
+    /// Identity independent of the electrical adapter.
+    pub const fn model(self) -> Model {
+        match self {
+            Self::Buffered(model) => model.model(),
+            Self::Polled(model) => model.model(),
+        }
+    }
+
+    /// Product specification for this target.
+    pub const fn product(self) -> &'static Product {
+        self.model().product()
+    }
+
+    /// Narrow to a target with buffered peripheral handles.
+    pub const fn buffered(self) -> Option<BufferedModel> {
+        match self {
+            Self::Buffered(model) => Some(model),
+            Self::Polled(_) => None,
+        }
+    }
+
+    /// Narrow to a target with directly polled peripheral registers.
+    pub const fn polled(self) -> Option<PolledModel> {
+        match self {
+            Self::Buffered(_) => None,
+            Self::Polled(model) => Some(model),
+        }
     }
 
     /// The build identity, file stem and CortexSim product selector.

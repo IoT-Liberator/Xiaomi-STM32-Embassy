@@ -233,12 +233,13 @@ fn an_original_memory_without_a_filter_id_keeps_its_layout() {
 
 #[test]
 fn only_the_layout_selects_the_ordered_filter_record() {
-    use purifier_profiles::BufferedModel::{Mb3, Meb1};
+    const MB3: purifier_profiles::BufferedModel = purifier_profiles::Model::Mb3.expect_buffered();
+    const MEB1: purifier_profiles::BufferedModel = purifier_profiles::Model::Meb1.expect_buffered();
     block_on(async {
         let mut bus = Eeprom::new();
         // An extra unused slot must not disable the ordered transaction.
         let padded: Storage<Layout, 35> =
-            Storage::new(Ee24::new(0x50, 8192).unwrap(), Layout::new(Mb3));
+            Storage::new(Ee24::new(0x50, 8192).unwrap(), Layout::new(MB3));
         assert_eq!(padded.load(&mut bus, &mut [0; 8192]).await, Ok(true));
         assert_eq!(padded.filter_id(), Some(FilterId::Known(OLD_FILTER_ID)));
         assert!(
@@ -254,7 +255,7 @@ fn only_the_layout_selects_the_ordered_filter_record() {
         bus.writes.clear();
         bus.bytes.fill(0xff);
         let elite: Storage<Layout, 34> =
-            Storage::new(Ee24::new(0x50, 368).unwrap(), Layout::new(Meb1));
+            Storage::new(Ee24::new(0x50, 368).unwrap(), Layout::new(MEB1));
         assert_eq!(elite.load(&mut bus, &mut [0; 368]).await, Ok(true));
         assert_eq!(elite.filter_id(), None);
         assert!(

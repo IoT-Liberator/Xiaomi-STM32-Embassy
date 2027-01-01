@@ -157,10 +157,9 @@ pub fn scenarios(
 /// Module names refer to the product under test. Two products may share a PCB
 /// without sharing protocol or calibration expectations.
 pub(super) fn is_for(board: BufferedModel, name: &str) -> bool {
-    BufferedModel::ALL
-        .iter()
+    BufferedModel::all()
         .find(|b| name.split("::").any(|part| part == b.id()))
-        .is_none_or(|b| *b == board)
+        .is_none_or(|b| b == board)
 }
 
 /// How many scenarios passed, from the summaries of the test programs.
@@ -220,7 +219,8 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use BufferedModel::{Mb5, Vb4};
+    const MB5: purifier_profiles::BufferedModel = purifier_profiles::Model::Mb5.expect_buffered();
+    const VB4: purifier_profiles::BufferedModel = purifier_profiles::Model::Vb4.expect_buffered();
 
     #[test]
     fn every_test_file_has_its_boards() {
@@ -241,8 +241,8 @@ mod tests {
 
     #[test]
     fn a_scenario_in_the_module_of_a_board_is_for_that_board() {
-        assert!(is_for(Mb5, "mb5::starts") && !is_for(Vb4, "mb5::starts"));
-        assert!(BufferedModel::ALL.iter().all(|b| is_for(*b, "starts")));
+        assert!(is_for(MB5, "mb5::starts") && !is_for(VB4, "mb5::starts"));
+        assert!(BufferedModel::all().all(|b| is_for(b, "starts")));
     }
 
     #[test]

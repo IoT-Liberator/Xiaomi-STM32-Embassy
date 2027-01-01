@@ -91,7 +91,7 @@ fn registered_settings_have_a_matching_layout_and_motor_adapter() {
     use miio_device::profile::Dialect;
     use purifier_storage::layout::{Layout, full_records::Cell};
 
-    for model in product_inputs::BufferedModel::ALL {
+    for model in product_inputs::BufferedModel::all() {
         let product = purifier::product(model);
         if product.wire.dialect == Dialect::V17 {
             let layout = Layout::new(model);
@@ -129,8 +129,10 @@ fn registered_settings_have_a_matching_layout_and_motor_adapter() {
 
 #[test]
 fn the_factory_fault_mapping_selects_whether_a_missing_tag_is_reported() {
-    use product_inputs::BufferedModel::{Mb5, Meb1, Vb4};
-    for (model, expected) in [(Meb1, 0), (Mb5, 4), (Vb4, 4)] {
+    const MB5: purifier_profiles::BufferedModel = purifier_profiles::Model::Mb5.expect_buffered();
+    const MEB1: purifier_profiles::BufferedModel = purifier_profiles::Model::Meb1.expect_buffered();
+    const VB4: purifier_profiles::BufferedModel = purifier_profiles::Model::Vb4.expect_buffered();
+    for (model, expected) in [(MEB1, 0), (MB5, 4), (VB4, 4)] {
         let mut host = radio::Radio::new(model);
         host.app.tag_missing();
         host.snap = host.app.control(1, 0, Default::default()).snapshot;
@@ -144,8 +146,11 @@ fn the_factory_fault_mapping_selects_whether_a_missing_tag_is_reported() {
 
 #[test]
 fn mapped_filter_adjustments_require_a_current_counter_even_with_a_known_uid() {
-    use product_inputs::BufferedModel::{Mb5, Meb1, Vb4, Za1};
-    for (model, address) in [(Meb1, "10 1"), (Mb5, "10 1"), (Vb4, "10 1"), (Za1, "9 2")] {
+    const MB5: purifier_profiles::BufferedModel = purifier_profiles::Model::Mb5.expect_buffered();
+    const MEB1: purifier_profiles::BufferedModel = purifier_profiles::Model::Meb1.expect_buffered();
+    const VB4: purifier_profiles::BufferedModel = purifier_profiles::Model::Vb4.expect_buffered();
+    const ZA1: purifier_profiles::BufferedModel = purifier_profiles::Model::Za1.expect_buffered();
+    for (model, address) in [(MEB1, "10 1"), (MB5, "10 1"), (VB4, "10 1"), (ZA1, "9 2")] {
         let mut host = radio::Radio::new(model);
         host.app.tag_read([1; 7], 7200);
         host.snap = host.app.control(1, 0, Default::default()).snapshot;
@@ -155,7 +160,7 @@ fn mapped_filter_adjustments_require_a_current_counter_even_with_a_known_uid() {
         let change = format!("set_properties {address} 1");
         assert_eq!(host.request(&probe), "result 91 62 -4004\r", "{model:?}");
         assert_eq!(host.request(&change), format!("result {address} -4004\r"));
-        if matches!(model, Mb5 | Vb4) {
+        if matches!(model, MB5 | VB4) {
             assert_eq!(host.request("action 4 1"), "result 4 1 -4004\r");
         }
         assert_eq!(host.app.link().model_state.filter_set, None);

@@ -9,7 +9,11 @@
 #[path = "../fixtures/online.rs"]
 mod online;
 use online::status as st;
-use purifier_profiles::wire::{MB3, ZA1};
+use purifier_profiles::Model;
+const MB3: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb3.expect_buffered());
+const ZA1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Za1.expect_buffered());
 use purifier_ui::keys::{Controls, Effect, Input, Key};
 use purifier_ui::screens::{BrightnessView, ModeView};
 use purifier_ui::{ConfirmAction, HoldAction, Note, Overlay, Profile, Status, Ui};

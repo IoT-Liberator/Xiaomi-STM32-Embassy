@@ -36,7 +36,7 @@ fn active_panel(model: BufferedModel, probe: bool) -> (HostLink, Controller, u64
 #[test]
 fn silence_dismisses_direct_panel_commands_with_or_without_a_probe() {
     let mut failures = Vec::new();
-    for model in BufferedModel::ALL {
+    for model in BufferedModel::all() {
         for probe in [false, true] {
             let (mut link, ctl, deadline) = active_panel(model, probe);
             for now in [deadline - 1, deadline, deadline + 1] {
@@ -87,7 +87,7 @@ fn finish_set(
 
 #[test]
 fn a_command_completed_at_expiry_starts_fresh_panel_feedback() {
-    for model in BufferedModel::ALL {
+    for model in BufferedModel::all() {
         for probe in [false, true] {
             for offset in [-1, 0, 1] {
                 let expired = offset >= 0;
@@ -108,7 +108,7 @@ fn a_command_completed_at_expiry_starts_fresh_panel_feedback() {
 
 #[test]
 fn only_a_downlink_can_answer_a_poll_and_renew_the_peer() {
-    for model in BufferedModel::ALL {
+    for model in BufferedModel::all() {
         for probe in [false, true] {
             for stray in [b"ok\r".as_slice(), b"\r", b"error\r", b"unrelated\r"] {
                 for timely_down in [false, true] {

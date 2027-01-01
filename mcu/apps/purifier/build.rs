@@ -34,16 +34,7 @@ fn main() {
     if let Err(reason) = product.check_bindings() {
         panic!("{} on {}: {reason}", target.id(), product.board.id);
     }
-    let buffered = matches!(
-        product.board.routing,
-        purifier_profiles::boards::Routing::Hal(_)
-    );
-    assert_eq!(
-        buffered,
-        matches!(target, Target::Buffered(_)),
-        "registered peripheral adapter does not match the I/O handles on {}",
-        product.board.id
-    );
+    let buffered = target.buffered().is_some();
     assert!(
         enabled("BOARD") == buffered && enabled("SEGMENTS") != buffered,
         "select the declared peripheral bindings through cargo xtask build --board {}",

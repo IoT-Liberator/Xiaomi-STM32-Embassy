@@ -1,8 +1,6 @@
 //! Register a purifier here. Each row gives the variant and product directory.
 //!
-//! Choose the I/O group from the board's Routing in boards/purifier/mod.rs.
-//! - Hal: buffered peripheral handles (BufferedModel in selectors.rs).
-//! - Segment: polled peripheral registers (PolledModel).
+//! The declared board routing determines the I/O adapter.
 //!
 //! The product's mod.rs alone chooses Execution. A buffered board may run
 //! either schedule, as exercised by sim/cortexsim/configuration_trial.sh.
@@ -29,17 +27,14 @@
 macro_rules! products {
     ($consumer:ident) => {
         $consumer! {
-            buffered_io:
-                Mb3 => mb3,
-                Meb1 => meb1,
-                Mb5 => mb5,
-                Vb4 => vb4,
-                Za1 => za1,
-            ;
-            polled_io:
-                Mb4 => mb4,
-                Mb4a => mb4a,
-                Rmb1 => rmb1,
+            Mb3 => mb3,
+            Meb1 => meb1,
+            Mb5 => mb5,
+            Vb4 => vb4,
+            Za1 => za1,
+            Mb4 => mb4,
+            Mb4a => mb4a,
+            Rmb1 => rmb1,
         }
     };
 }

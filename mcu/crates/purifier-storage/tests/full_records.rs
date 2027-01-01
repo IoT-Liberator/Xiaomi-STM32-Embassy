@@ -1,5 +1,5 @@
 //! Independent address expectations from `docs/apps/purifier/eeprom-layout.md`.
-use purifier_profiles::BufferedModel;
+use purifier_profiles::Model;
 use purifier_storage::layout::{
     Layout, UsageCounter,
     full_records::{COLA, Cell},
@@ -47,7 +47,7 @@ fn each_cell_is_the_word_of_the_layout_document() {
 
 #[test]
 fn legacy_counters_and_settings_resolve_only_in_their_own_map() {
-    let v17 = Layout::new(BufferedModel::Mb3);
+    let v17 = Layout::new(Model::Mb3.expect_buffered());
     for (counter, cell) in [
         (UsageCounter::ClimateBusOutages, Cell::I2C_ERRORS),
         (UsageCounter::RunningSeconds, Cell::USE_TIME),
@@ -57,10 +57,10 @@ fn legacy_counters_and_settings_resolve_only_in_their_own_map() {
     ] {
         assert_eq!(v17.usage_counter(counter), Some(cell.index()));
         for model in [
-            BufferedModel::Meb1,
-            BufferedModel::Mb5,
-            BufferedModel::Vb4,
-            BufferedModel::Za1,
+            Model::Meb1.expect_buffered(),
+            Model::Mb5.expect_buffered(),
+            Model::Vb4.expect_buffered(),
+            Model::Za1.expect_buffered(),
         ] {
             let other = Layout::new(model);
             assert_eq!(other.usage_counter(counter), None);

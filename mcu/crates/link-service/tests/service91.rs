@@ -83,7 +83,7 @@ impl Rig {
                     last_stop: None,
                 },
                 0,
-                purifier_profiles::BufferedModel::Mb3,
+                purifier_profiles::Model::Mb3.expect_buffered(),
             ),
             ctl: controller(active),
             now: 0,

@@ -2,7 +2,18 @@
 #![allow(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
 
 use miio_device::{Device, DeviceState, LINE_MAX, REPLY_MS};
-use purifier_profiles::wire::{MB3, MB5, MEB1, Product, VB4, ZA1};
+use purifier_profiles::Model;
+use purifier_profiles::wire::Product;
+const MB3: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb3.expect_buffered());
+const MB5: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb5.expect_buffered());
+const MEB1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
+const VB4: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
+const ZA1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Za1.expect_buffered());
 
 fn pull(device: &mut Device, now: u64, view: &DeviceState) -> Vec<u8> {
     let mut out = [0; LINE_MAX + 1];

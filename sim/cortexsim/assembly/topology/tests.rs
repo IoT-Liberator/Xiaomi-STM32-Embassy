@@ -346,10 +346,10 @@ fn moved_reader_uses_its_own_controller_and_address() {
     use cortexsim_core::f4::I2cRef;
     use purifier_profiles::{
         devices::{EEPROM, RFID, SHT3X, TOUCH},
-        BufferedModel,
+        Model,
     };
     use std::rc::Rc;
-    const SOURCE: &purifier_profiles::Product = BufferedModel::Mb3.product();
+    const SOURCE: &purifier_profiles::Product = Model::Mb3.product();
     static WIRING: PhysicalBoard = PhysicalBoard {
         buses: bus_config::Buses {
             i2c: &[

@@ -6,7 +6,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use drv_ssd1327::{Framebuffer, HEIGHT, WIDTH};
-use purifier_profiles::wire::MB3;
+const MB3: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(purifier_profiles::Model::Mb3.expect_buffered());
 use purifier_ui::keys::{
     CODE_MS, COMBO_FACTORY_MS, COMBO_PAIR_MS, Controls, FILTER_MS, Input, Key, POWER_MS,
     RESTART_MS, SHORT_MS, SOUND_MS,

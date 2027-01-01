@@ -1,28 +1,30 @@
 //! Independent, synthetic combinations of capabilities. None is a board selector.
 use drv_pms::{Kind, Reading, encode};
-use product_inputs::BufferedModel::{Mb3, Meb1, Za1};
+const MB3: purifier_profiles::BufferedModel = purifier_profiles::Model::Mb3.expect_buffered();
+const MEB1: purifier_profiles::BufferedModel = purifier_profiles::Model::Meb1.expect_buffered();
+const ZA1: purifier_profiles::BufferedModel = purifier_profiles::Model::Za1.expect_buffered();
 use purifier::{Appliance, DEFAULTS, product};
 use purifier_core::{Mode, Settings};
-use purifier_profiles::wire::{MB3, Product};
+use purifier_profiles::wire::Product;
 use purifier_storage::layout::{Layout, Stored};
 use purifier_ui::{Profile, art, panel::ProductPanel};
 
 const fn panel_with_keys(model: product_inputs::BufferedModel) -> Product {
     Product {
         panel: model.panel(),
-        ..MB3
+        ..*product(MB3)
     }
 }
 
-static SMARTMI_PANEL: Product = panel_with_keys(Za1);
+static SMARTMI_PANEL: Product = panel_with_keys(ZA1);
 
 #[test]
 fn the_storage_map_and_panel_art_cannot_replace_the_drive_or_particle_parser() {
     // Use Elite EEPROM bytes, the 3H controller and motor, Smartmi artwork,
     // and the direct H44 coarse word observed by the 4 Pro protocol.
-    let mut image = vec![0xff; Layout::new(Meb1).read_len()];
+    let mut image = vec![0xff; Layout::new(MEB1).read_len()];
     image[0..4].copy_from_slice(&[1, 0, 3, 2]);
-    let stored = Stored::decode(Meb1, &image, Stored::from_settings(DEFAULTS)).unwrap();
+    let stored = Stored::decode(MEB1, &image, Stored::from_settings(DEFAULTS)).unwrap();
     assert!(stored.settings.power);
     assert_eq!(stored.settings.favorite_level, 3);
     assert_eq!(stored.settings.mode, Mode::Auto);
@@ -30,7 +32,7 @@ fn the_storage_map_and_panel_art_cannot_replace_the_drive_or_particle_parser() {
     words[..4].copy_from_slice(&[0, 20, 80, 39]);
     let frame = encode(Reading::from_words(Kind::H44, words));
     let run = |settings: Settings, panel_product: &'static Product, expected_art: &art::Art| {
-        let mut unit = Appliance::new(Mb3, Default::default(), 0);
+        let mut unit = Appliance::new(MB3, Default::default(), 0);
         unit.restore(Some(settings));
         let mut panel = ProductPanel::new(panel_product);
         let ui = panel.ui();
@@ -38,7 +40,7 @@ fn the_storage_map_and_panel_art_cannot_replace_the_drive_or_particle_parser() {
         assert!(std::ptr::eq(ui.profile().art, expected_art));
         assert_eq!(
             ui.profile().cycle(),
-            Profile::for_product(product(Mb3)).cycle()
+            Profile::for_product(product(MB3)).cycle()
         );
         unit.particle_batch(10, &frame);
         let first = unit.control(10, 0, Default::default());
@@ -55,7 +57,7 @@ fn the_storage_map_and_panel_art_cannot_replace_the_drive_or_particle_parser() {
         (target, first.speed, open.speed)
     };
     let initial = run(stored.settings, &SMARTMI_PANEL, &art::SMARTMI);
-    let same_panel = run(stored.settings, &MB3, &art::THREE_H);
+    let same_panel = run(stored.settings, product(MB3), &art::THREE_H);
     assert_eq!(initial, same_panel);
     let independent = run(
         Settings {
@@ -68,8 +70,8 @@ fn the_storage_map_and_panel_art_cannot_replace_the_drive_or_particle_parser() {
     assert_eq!(initial, independent);
     let mut saved = stored;
     saved.settings.brightness = 1;
-    assert!(saved.update(Meb1, &mut image, &stored));
-    let restored = Stored::decode(Meb1, &image, Stored::from_settings(DEFAULTS)).unwrap();
+    assert!(saved.update(MEB1, &mut image, &stored));
+    let restored = Stored::decode(MEB1, &image, Stored::from_settings(DEFAULTS)).unwrap();
     assert_eq!(restored.settings, saved.settings);
     assert_eq!(
         run(restored.settings, &SMARTMI_PANEL, &art::SMARTMI),
@@ -79,16 +81,17 @@ fn the_storage_map_and_panel_art_cannot_replace_the_drive_or_particle_parser() {
 
 #[test]
 fn treatment_follows_the_controller_when_only_the_panel_changes() {
-    use product_inputs::BufferedModel::{Mb5, Vb4};
-    static ELITE_PANEL: Product = panel_with_keys(Meb1);
-    static FOUR_PANEL: Product = panel_with_keys(Mb5);
-    static PRO_PANEL: Product = panel_with_keys(Vb4);
+    const MB5: purifier_profiles::BufferedModel = purifier_profiles::Model::Mb5.expect_buffered();
+    const VB4: purifier_profiles::BufferedModel = purifier_profiles::Model::Vb4.expect_buffered();
+    static ELITE_PANEL: Product = panel_with_keys(MEB1);
+    static FOUR_PANEL: Product = panel_with_keys(MB5);
+    static PRO_PANEL: Product = panel_with_keys(VB4);
     for (model, ionizer, plasma, uv) in [
-        (Meb1, false, true, true),
-        (Mb5, true, false, false),
-        (Vb4, true, false, false),
-        (Za1, false, false, false),
-        (Mb3, false, false, false),
+        (MEB1, false, true, true),
+        (MB5, true, false, false),
+        (VB4, true, false, false),
+        (ZA1, false, false, false),
+        (MB3, false, false, false),
     ] {
         let initial = Appliance::new(model, Default::default(), 0);
         let state = &initial.link().model_state;
@@ -96,7 +99,13 @@ fn treatment_follows_the_controller_when_only_the_panel_changes() {
             (state.ionizer, state.plasma.on, state.uv),
             (ionizer, plasma, uv)
         );
-        for board in [&MB3, &SMARTMI_PANEL, &ELITE_PANEL, &FOUR_PANEL, &PRO_PANEL] {
+        for board in [
+            product(MB3),
+            &SMARTMI_PANEL,
+            &ELITE_PANEL,
+            &FOUR_PANEL,
+            &PRO_PANEL,
+        ] {
             let mut panel = ProductPanel::new(board);
             // Unsupported flags must stay invisible, even with synthetic stale settings.
             for (ion_on, plasma_on, uv_on, mode, in_sleep) in [

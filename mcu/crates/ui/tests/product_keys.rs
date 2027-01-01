@@ -6,7 +6,17 @@ mod product;
 use link_service::Snapshot;
 use product::{KeyRig, settings};
 use purifier_core::{FilterLife, Mode, Request};
-use purifier_profiles::wire::{MB3, MB5, MEB1, VB4, ZA1};
+use purifier_profiles::Model;
+const MB3: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb3.expect_buffered());
+const MB5: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb5.expect_buffered());
+const MEB1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
+const VB4: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
+const ZA1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Za1.expect_buffered());
 use purifier_ui::panel::{Effect, Input};
 use purifier_ui::{Note, Overlay};
 
@@ -77,14 +87,14 @@ fn a_delayed_snapshot_cannot_restart_mode_feedback() {
 
 #[test]
 fn changing_artwork_does_not_change_key_roles() {
-    use purifier_profiles::{BufferedModel, catalogue, wire::Product};
+    use purifier_profiles::{catalogue, wire::Product};
     use purifier_ui::art;
 
     static APPLIANCE: catalogue::Product = catalogue::Product {
         ui: catalogue::Ui::Oled(catalogue::Artwork::Elite),
-        ..*BufferedModel::Mb3.product()
+        ..*Model::Mb3.expect_buffered().product()
     };
-    static CONTROL: Product = APPLIANCE.control(BufferedModel::Mb3);
+    static CONTROL: Product = APPLIANCE.control(Model::Mb3.expect_buffered());
 
     let (_, mut ctl) = product::session(&CONTROL, settings());
     let mut keys = KeyRig::new(&CONTROL);
@@ -97,13 +107,13 @@ fn changing_artwork_does_not_change_key_roles() {
 
 #[test]
 fn the_same_touch_and_rear_keys_work_without_a_display() {
-    use purifier_profiles::{BufferedModel, catalogue, wire::Product};
+    use purifier_profiles::{catalogue, wire::Product};
 
     static APPLIANCE: catalogue::Product = catalogue::Product {
         ui: catalogue::Ui::None,
-        ..*BufferedModel::Mb3.product()
+        ..*Model::Mb3.expect_buffered().product()
     };
-    static CONTROL: Product = APPLIANCE.control(BufferedModel::Mb3);
+    static CONTROL: Product = APPLIANCE.control(Model::Mb3.expect_buffered());
     let mut keys = KeyRig::new(&CONTROL);
     let (_, mut ctl) = product::session(&CONTROL, settings());
     assert!(!keys.panel.has_display());

@@ -25,10 +25,17 @@ use drv_ssd1327::{Brightness, Framebuffer, HEIGHT, WIDTH};
 use external_air::{Channel, Sources};
 use link_service::Snapshot;
 use purifier_core::freshness::PM_STALE_MS;
-use purifier_profiles::{
-    Hardware,
-    wire::{MB3, MB5, MEB1, Product, VB4, ZA1},
-};
+use purifier_profiles::{Hardware, Model, wire::Product};
+const MB3: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb3.expect_buffered());
+const MEB1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
+const MB5: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb5.expect_buffered());
+const VB4: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
+const ZA1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Za1.expect_buffered());
 use purifier_ui::ring::STEPS;
 use purifier_ui::screens::{BrightnessView, Functions, ModeView, TempUnit};
 use purifier_ui::{

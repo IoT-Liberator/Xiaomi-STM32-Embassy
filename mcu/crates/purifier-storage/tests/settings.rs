@@ -1,9 +1,9 @@
 //! Round-trip synthetic settings through product slots and check all untouched bytes.
 use purifier_core::{Mode, Settings};
-use purifier_profiles::{
-    BufferedModel::{self, Vb4, Za1},
-    Hardware,
-};
+use purifier_profiles::{BufferedModel, Hardware, Model};
+const VB4: BufferedModel = Model::Vb4.expect_buffered();
+const ZA1: BufferedModel = Model::Za1.expect_buffered();
+
 use purifier_storage::layout::{FOUR_MARKER, Layout, Stored, full_records};
 
 const DEFAULT: Stored = Stored {
@@ -25,9 +25,7 @@ const DEFAULT: Stored = Stored {
 };
 
 fn small_images() -> impl Iterator<Item = BufferedModel> {
-    BufferedModel::ALL
-        .into_iter()
-        .filter(|model| model.hardware() != Hardware::AcM6B01)
+    BufferedModel::all().filter(|model| model.hardware() != Hardware::AcM6B01)
 }
 
 fn has_four_layout(model: BufferedModel) -> bool {
@@ -70,19 +68,17 @@ fn requested(model: BufferedModel) -> Stored {
 #[test]
 fn brightness_words_follow_the_eeprom_map_in_both_directions() {
     for (model, slot, words) in [
-        (BufferedModel::Mb3, 3, [2, 1, 0]),
-        (BufferedModel::Meb1, 4, [0, 1, 2]),
-        (BufferedModel::Mb5, 34, [0, 1, 2]),
-        (BufferedModel::Vb4, 34, [0, 1, 2]),
-        (BufferedModel::Za1, 0x1c, [2, 1, 0]),
+        (Model::Mb3.expect_buffered(), 3, [2, 1, 0]),
+        (Model::Meb1.expect_buffered(), 4, [0, 1, 2]),
+        (Model::Mb5.expect_buffered(), 34, [0, 1, 2]),
+        (Model::Vb4.expect_buffered(), 34, [0, 1, 2]),
+        (Model::Za1.expect_buffered(), 0x1c, [2, 1, 0]),
     ] {
         let map = Layout::new(model);
         let mut image = [0xff; full_records::SIZE];
-        match model {
-            BufferedModel::Mb3 => image[0x20..0x30].copy_from_slice(b"smartmi_air_ma4\0"),
-            BufferedModel::Mb5 | BufferedModel::Vb4 => {
-                image[0x20..0x30].copy_from_slice(&FOUR_MARKER)
-            }
+        match model.model() {
+            Model::Mb3 => image[0x20..0x30].copy_from_slice(b"smartmi_air_ma4\0"),
+            Model::Mb5 | Model::Vb4 => image[0x20..0x30].copy_from_slice(&FOUR_MARKER),
             _ => {}
         }
         let mut before = DEFAULT;
@@ -249,9 +245,9 @@ fn favorite_speed_outside_the_range_is_ignored() {
         (70_000, None),
         (u32::MAX, None),
     ] {
-        let mut image = unknown(Vb4);
-        assert!(Layout::new(Vb4).write(&mut image, 15, stored));
-        let read = Stored::decode(Vb4, &image, DEFAULT).unwrap();
+        let mut image = unknown(VB4);
+        assert!(Layout::new(VB4).write(&mut image, 15, stored));
+        let read = Stored::decode(VB4, &image, DEFAULT).unwrap();
         assert_eq!(read.favorite_rpm, kept, "{stored}");
         assert_eq!(
             read.settings.favorite_level,
@@ -276,14 +272,14 @@ fn a_new_level_in_manual_rewrites_the_stored_mode() {
 }
 #[test]
 fn an_invalid_value_falls_back_alone_and_is_not_repaired() {
-    let mut image = unknown(Vb4);
-    let map = Layout::new(Vb4);
+    let mut image = unknown(VB4);
+    let map = Layout::new(VB4);
     assert!(map.write(&mut image, 0, 6));
     assert!(map.write(&mut image, 1, 77));
     assert!(map.write(&mut image, 5, 1));
     assert!(map.write(&mut image, 15, 1450)); // valid only for the other model
     assert!(map.write(&mut image, 34, 8));
-    let before = Stored::decode(Vb4, &image, DEFAULT).unwrap();
+    let before = Stored::decode(VB4, &image, DEFAULT).unwrap();
     assert_eq!(
         before.settings,
         Settings {
@@ -298,14 +294,14 @@ fn an_invalid_value_falls_back_alone_and_is_not_repaired() {
     next.ionizer = true;
     let mut expected = image;
     expected[0xc4..0xc8].copy_from_slice(&1u32.to_le_bytes());
-    assert!(next.update(Vb4, &mut image, &before));
+    assert!(next.update(VB4, &mut image, &before));
     assert_eq!(image, expected);
     image[0x2f] = 1;
-    assert!(Stored::decode(Vb4, &image, DEFAULT).is_none());
-    assert!(!DEFAULT.update(Vb4, &mut image, &next));
+    assert!(Stored::decode(VB4, &image, DEFAULT).is_none());
+    assert!(!DEFAULT.update(VB4, &mut image, &next));
     let mut bad = DEFAULT;
     bad.settings.mode = Mode::Manual;
-    assert!(!bad.update(Za1, &mut unknown(Za1), &DEFAULT));
+    assert!(!bad.update(ZA1, &mut unknown(ZA1), &DEFAULT));
 }
 
 #[test]
@@ -321,10 +317,7 @@ fn three_h_v17_words_survive_while_power_and_manual_level_change() {
     ] {
         image[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     }
-    for model in BufferedModel::ALL
-        .into_iter()
-        .filter(|m| m.hardware() == Hardware::AcM6B01)
-    {
+    for model in BufferedModel::all().filter(|m| m.hardware() == Hardware::AcM6B01) {
         let mut image = image;
         let before = Stored::decode(model, &image, DEFAULT).unwrap();
         assert_eq!(before.settings.mode, Mode::Manual);
@@ -352,7 +345,7 @@ fn three_h_v17_words_survive_while_power_and_manual_level_change() {
 /// This models complete field writes, without assuming multi-field atomicity.
 #[test]
 fn a_restart_between_power_and_buzzer_writes_preserves_each_completed_field() {
-    for model in BufferedModel::ALL {
+    for model in BufferedModel::all() {
         let mut initial = [0xff; full_records::SIZE];
         let len = Layout::new(model).prefix_len();
         let initial = &mut initial[..len];
@@ -391,13 +384,13 @@ fn a_restart_between_power_and_buzzer_writes_preserves_each_completed_field() {
 
 #[test]
 fn an_indexed_favorite_cannot_inherit_the_boot_profiles_rpm_override() {
-    for model in [BufferedModel::Meb1, BufferedModel::Za1] {
+    for model in [Model::Meb1.expect_buffered(), Model::Za1.expect_buffered()] {
         let defaults = Stored {
             favorite_rpm: Some(470),
             ..DEFAULT
         };
         let mut bytes = unknown(model);
-        let address = if model == BufferedModel::Meb1 {
+        let address = if model == Model::Meb1.expect_buffered() {
             2
         } else {
             0x44

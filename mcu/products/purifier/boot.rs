@@ -186,7 +186,7 @@ mod tests {
     #[test]
     fn cold_start_releases_stall_but_preserves_a_backed_contact_stop() {
         let cold = 1 << 27;
-        for model in BufferedModel::ALL {
+        for model in BufferedModel::all() {
             let boot = Target::Buffered(model).boot().unwrap();
             for flags in [0, WATCHDOG_RESET, 1 << 28] {
                 assert_eq!(
@@ -209,14 +209,14 @@ mod tests {
         }
         let brownout = 1 << 25;
         assert!(
-            Target::Buffered(BufferedModel::Mb3)
+            Target::Buffered(crate::Model::Mb3.expect_buffered())
                 .boot()
                 .unwrap()
                 .recovery(brownout)
                 .cold
         );
         assert!(
-            !Target::Buffered(BufferedModel::Meb1)
+            !Target::Buffered(crate::Model::Meb1.expect_buffered())
                 .boot()
                 .unwrap()
                 .recovery(brownout)
@@ -226,7 +226,9 @@ mod tests {
 
     #[test]
     fn power_mask_only_qualifies_software_reset() {
-        let board = Target::Buffered(BufferedModel::Mb3).boot().unwrap();
+        let board = Target::Buffered(crate::Model::Mb3.expect_buffered())
+            .boot()
+            .unwrap();
         let other = Boot {
             power_mask: 1 << 27,
             ..board

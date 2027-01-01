@@ -2,6 +2,7 @@
 use super::TagAccount;
 use crate::{Appliance, Feedback};
 use product_inputs::BufferedModel;
+use purifier_profiles::Model;
 use purifier_profiles::catalogue::vb4::PRODUCT as FOUR_PRO;
 use purifier_sensors::rfid::WriteIntent;
 
@@ -43,11 +44,11 @@ fn a_checkpoint_keeps_the_greater_use_of_the_same_filter() {
 #[test]
 fn rereading_the_same_filter_preserves_half_seconds_after_invalidation() {
     for model in [
-        BufferedModel::Mb3,
-        BufferedModel::Meb1,
-        BufferedModel::Mb5,
-        BufferedModel::Vb4,
-        BufferedModel::Za1,
+        Model::Mb3.expect_buffered(),
+        Model::Meb1.expect_buffered(),
+        Model::Mb5.expect_buffered(),
+        Model::Vb4.expect_buffered(),
+        Model::Za1.expect_buffered(),
     ] {
         let mut f = TagAccount::new(model.product().filter_lifetime);
         assert!(!f.read([1; 7], 3600));
@@ -102,13 +103,13 @@ fn life_is_a_share_of_7000_hours() {
 #[test]
 fn each_model_rounds_the_rest_of_its_filter_as_its_original() {
     for (model, used, percent, days) in [
-        (BufferedModel::Mb3, 1000, 71, 104),
-        (BufferedModel::Meb1, 1000, 88, 300),
-        (BufferedModel::Meb1, 8000, 3, 8),
-        (BufferedModel::Vb4, 1000, 86, 250),
-        (BufferedModel::Mb5, 10, 100, 291),
-        (BufferedModel::Za1, 10, 99, 145),
-        (BufferedModel::Za1, 4000, 0, 0),
+        (Model::Mb3.expect_buffered(), 1000, 71, 104),
+        (Model::Meb1.expect_buffered(), 1000, 88, 300),
+        (Model::Meb1.expect_buffered(), 8000, 3, 8),
+        (Model::Vb4.expect_buffered(), 1000, 86, 250),
+        (Model::Mb5.expect_buffered(), 10, 100, 291),
+        (Model::Za1.expect_buffered(), 10, 99, 145),
+        (Model::Za1.expect_buffered(), 4000, 0, 0),
     ] {
         for mirrored in [true, false] {
             let mut app = Appliance::new(model, Default::default(), 0);
@@ -137,7 +138,7 @@ fn each_model_rounds_the_rest_of_its_filter_as_its_original() {
 
 #[test]
 fn v17_lifetime_updates_change_the_snapshot_and_days_without_resetting_wear() {
-    let mut app = appliance_with_current_tag(BufferedModel::Mb3);
+    let mut app = appliance_with_current_tag(Model::Mb3.expect_buffered());
     app.set_filter_use(1000 * 3600 + 3599);
     for (hours, percent, days) in [
         (2000, 50, 41),
@@ -217,11 +218,11 @@ fn appliance_with_current_tag(model: BufferedModel) -> Appliance {
 #[test]
 fn a_mirror_is_applied_before_tag_writes_and_never_transfers_a_reset() {
     for model in [
-        BufferedModel::Mb3,
-        BufferedModel::Meb1,
-        BufferedModel::Mb5,
-        BufferedModel::Vb4,
-        BufferedModel::Za1,
+        Model::Mb3.expect_buffered(),
+        Model::Meb1.expect_buffered(),
+        Model::Mb5.expect_buffered(),
+        Model::Vb4.expect_buffered(),
+        Model::Za1.expect_buffered(),
     ] {
         let mut app = Appliance::new(model, Default::default(), 0);
         app.restore(None);
@@ -243,11 +244,11 @@ fn a_mirror_is_applied_before_tag_writes_and_never_transfers_a_reset() {
 #[test]
 fn an_open_cover_revokes_the_explicit_write_before_the_next_scan() {
     for model in [
-        BufferedModel::Mb3,
-        BufferedModel::Meb1,
-        BufferedModel::Mb5,
-        BufferedModel::Vb4,
-        BufferedModel::Za1,
+        Model::Mb3.expect_buffered(),
+        Model::Meb1.expect_buffered(),
+        Model::Mb5.expect_buffered(),
+        Model::Vb4.expect_buffered(),
+        Model::Za1.expect_buffered(),
     ] {
         let mut app = appliance_with_current_tag(model);
         app.link_mut().model_state.filter_set = Some(1);
@@ -281,7 +282,7 @@ fn an_open_cover_revokes_the_explicit_write_before_the_next_scan() {
 
 #[test]
 fn an_observed_tag_loss_or_swap_revokes_queued_hours_before_control() {
-    let mut app = appliance_with_current_tag(BufferedModel::Vb4);
+    let mut app = appliance_with_current_tag(Model::Vb4.expect_buffered());
     app.link_mut().model_state.filter_set = Some(0);
     app.tag_read([2; 7], 5000);
     assert!(app.link_mut().model_state.filter_set.is_none());
@@ -329,8 +330,14 @@ fn one_window(model: BufferedModel, mirrored: bool, demand: u16) -> (u32, u8) {
 #[test]
 fn the_mirror_does_not_choose_delivery_or_life_rounding() {
     for mirror in [true, false] {
-        assert_eq!(one_window(BufferedModel::Vb4, mirror, 1650), (41, 100));
-        assert_eq!(one_window(BufferedModel::Meb1, mirror, 1650), (0, 100));
+        assert_eq!(
+            one_window(Model::Vb4.expect_buffered(), mirror, 1650),
+            (41, 100)
+        );
+        assert_eq!(
+            one_window(Model::Meb1.expect_buffered(), mirror, 1650),
+            (0, 100)
+        );
     }
 }
 
@@ -338,19 +345,22 @@ fn the_mirror_does_not_choose_delivery_or_life_rounding() {
 fn the_timer_cannot_merge_adjacent_delivery_points() {
     // At 769 and 770 RPM the command clock is the same. Interpolated
     // delivery is 107 and 108 m³/h, respectively, before window rounding.
-    assert_eq!(one_window(BufferedModel::Mb3, true, 769), (8, 99));
-    assert_eq!(one_window(BufferedModel::Mb3, true, 770), (9, 99));
-    assert_eq!(one_window(BufferedModel::Mb3, false, 2150), (33, 99));
-    assert_eq!(one_window(BufferedModel::Mb3, true, 1000).0, 12);
-    assert_eq!(one_window(BufferedModel::Mb3, true, 1632).0, 24);
-    assert_eq!(one_window(BufferedModel::Mb3, true, 0).0, 0);
+    assert_eq!(one_window(Model::Mb3.expect_buffered(), true, 769), (8, 99));
+    assert_eq!(one_window(Model::Mb3.expect_buffered(), true, 770), (9, 99));
+    assert_eq!(
+        one_window(Model::Mb3.expect_buffered(), false, 2150),
+        (33, 99)
+    );
+    assert_eq!(one_window(Model::Mb3.expect_buffered(), true, 1000).0, 12);
+    assert_eq!(one_window(Model::Mb3.expect_buffered(), true, 1632).0, 24);
+    assert_eq!(one_window(Model::Mb3.expect_buffered(), true, 0).0, 0);
 }
 
 #[test]
 fn an_unavailable_tag_does_not_suspend_machine_statistics() {
     use purifier_core::profile::{AirSample, Rpm};
     for interrupted in [true, false] {
-        let mut unit = Appliance::new(BufferedModel::Mb3, Default::default(), 0);
+        let mut unit = Appliance::new(Model::Mb3.expect_buffered(), Default::default(), 0);
         unit.restore(None);
         if interrupted {
             unit.restore_filter_mirror(None, 1800, true);
@@ -382,7 +392,7 @@ fn an_unavailable_tag_does_not_suspend_machine_statistics() {
 
 #[test]
 fn missing_filter_and_favorite_are_observable_without_a_switched_supply() {
-    for model in BufferedModel::ALL {
+    for model in BufferedModel::all() {
         let mut unit = Appliance::new(model, Default::default(), 0);
         unit.restore(None);
         unit.tag_missing();
@@ -395,7 +405,7 @@ fn missing_filter_and_favorite_are_observable_without_a_switched_supply() {
 
 #[test]
 fn a_stale_sample_cannot_trigger_an_early_tag_checkpoint() {
-    for model in BufferedModel::ALL {
+    for model in BufferedModel::all() {
         let mut app = Appliance::new(model, Default::default(), 0);
         let account = &mut app.io.filter;
         let speeds = crate::product(model).speeds;

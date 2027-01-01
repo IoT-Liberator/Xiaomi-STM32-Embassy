@@ -377,20 +377,8 @@ pub(crate) const EXTENDED_FILTER_HOURS: u16 = 7000;
 // Each registry entry is both a module declaration and a typed selector.
 // A missing registration cannot leave a second selectable copy behind.
 macro_rules! declarations {
-    (buffered_io: $($name:ident => $module:ident,)* ;
-     polled_io: $($short:ident => $segment:ident,)*) => {
+    ($($name:ident => $module:ident,)*) => {
         $(#[cfg($module)] pub mod $module;)*
-        $(#[cfg($segment)] pub mod $segment;)*
-
-        // Derive the control identity from the same row that declares the product.
-        pub(crate) mod controls {
-            $(#[cfg($module)]
-            pub mod $module {
-                /// Runtime projection for the control loop and host protocol.
-                pub static CONTROL: crate::wire::Product =
-                    super::super::$module::PRODUCT.control(crate::BufferedModel::$name);
-            })*
-        }
     };
 }
 crate::registry::products!(declarations);

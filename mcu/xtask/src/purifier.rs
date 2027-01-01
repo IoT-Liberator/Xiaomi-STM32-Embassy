@@ -198,7 +198,7 @@ mod tests {
 
     #[test]
     fn every_external_irq_in_the_remapped_table_must_stop_drive() {
-        for t in Target::POLLED {
+        for t in Target::all().filter(|target| target.polled().is_some()) {
             let stop = (t.base() + 0x101).to_le_bytes();
             let mut table = [[0u8; 4]; 48];
             table[3] = stop;

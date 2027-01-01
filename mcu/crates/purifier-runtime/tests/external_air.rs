@@ -5,7 +5,8 @@ use purifier_core::{
     Controller, Mode, Settings,
     freshness::{PM_STALE_MS, TH_STALE_MS},
 };
-use purifier_profiles::wire::MB5;
+const MB5: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(purifier_profiles::Model::Mb5.expect_buffered());
 use purifier_runtime::{BufferedInputs, Inputs};
 
 fn setup() -> (BufferedInputs, Controller, HostLink) {

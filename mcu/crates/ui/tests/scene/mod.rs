@@ -17,7 +17,7 @@ pub const PAYLOAD: &str = "MT:Y.K9042C00KA0648G00";
 pub const MANUAL: &str = "34970112332";
 
 pub fn products() -> impl Iterator<Item = &'static Product> {
-    BufferedModel::ALL.into_iter().map(product)
+    BufferedModel::all().map(product)
 }
 
 /// Render common scenes with each product's actual artwork and mode list.

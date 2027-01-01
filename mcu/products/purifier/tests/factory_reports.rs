@@ -2,7 +2,14 @@
 #![allow(clippy::arithmetic_side_effects, clippy::expect_used)]
 
 use miio_device::{Device, DeviceState, LINE_MAX, NetState, PEER_LOST_MS, REPLY_MS, profile::Tag};
-use purifier_profiles::wire::{MB3, MEB1, Product, VB4};
+use purifier_profiles::Model;
+use purifier_profiles::wire::Product;
+const MB3: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb3.expect_buffered());
+const MEB1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
+const VB4: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
 
 const FILTER_TAG: Tag = Tag {
     uid: [1, 2, 3, 4, 5, 6, 7],

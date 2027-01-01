@@ -1,6 +1,7 @@
 //! Replay ordering at the link task boundary.
 use link_service::{HostLink, Identity, LINE_OUT, Snapshot};
 use purifier_core::{Controller, Instant, Request};
+use purifier_profiles::Model;
 use purifier_runtime::{BufferedInputs, Inputs};
 
 fn setup() -> (BufferedInputs, Controller, HostLink) {
@@ -9,7 +10,8 @@ fn setup() -> (BufferedInputs, Controller, HostLink) {
             power: true,
             ..purifier_core::Settings::FACTORY
         },
-        purifier_profiles::wire::MB3.calibrated_speeds([390, 770, 1300, 1600, 1900, 2150]),
+        purifier_profiles::wire::product(Model::Mb3.expect_buffered())
+            .calibrated_speeds([390, 770, 1300, 1600, 1900, 2150]),
     );
     (
         BufferedInputs::new(
@@ -18,11 +20,7 @@ fn setup() -> (BufferedInputs, Controller, HostLink) {
             purifier_core::freshness::TH_STALE_MS,
         ),
         ctl,
-        HostLink::new(
-            Identity::default(),
-            0,
-            purifier_profiles::BufferedModel::Mb3,
-        ),
+        HostLink::new(Identity::default(), 0, Model::Mb3.expect_buffered()),
     )
 }
 fn ready(now_ms: u64) -> Inputs {
@@ -137,7 +135,14 @@ fn an_update_request_stops_a_running_fan() {
 fn each_model_sleeps_at_its_own_speed_and_the_coarse_index_expires_alone() {
     use drv_pms::CoarseIndex;
     use purifier_core::{Mode, profile::Rpm};
-    use purifier_profiles::wire::{MB5, MEB1, VB4, ZA1};
+    const MB5: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Mb5.expect_buffered());
+    const MEB1: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
+    const VB4: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
+    const ZA1: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Za1.expect_buffered());
     for (product, sleep) in [(&MEB1, 470), (&MB5, 450), (&VB4, 490), (&ZA1, 420)] {
         let mut initial = purifier_core::Settings::FACTORY;
         initial.mode = Mode::Sleep;
@@ -268,7 +273,8 @@ fn restored_fault_blocks_the_3h_motor_until_local_acknowledgement() {
 #[test]
 fn auto_uses_fresh_pm_during_warmup_then_uses_the_mean_and_recovers_after_silence() {
     use purifier_core::{Mode, Settings};
-    use purifier_profiles::wire::MEB1;
+    const MEB1: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
 
     let mut ctl = Controller::for_profile(
         Settings {
@@ -352,7 +358,8 @@ fn held_display_readings_do_not_keep_auto_above_its_silence_target() {
 fn a_new_fine_only_frame_drops_the_coarse_floor_immediately() {
     use drv_pms::CoarseIndex;
     use purifier_core::{Mode, Settings};
-    use purifier_profiles::wire::VB4;
+    const VB4: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
 
     let mut ctl = Controller::for_profile(
         Settings {
@@ -396,7 +403,16 @@ fn a_new_fine_only_frame_drops_the_coarse_floor_immediately() {
 
 #[test]
 fn the_same_fine_measurement_has_the_same_indicator_on_every_oled_product() {
-    use purifier_profiles::wire::{MB3, MB5, MEB1, VB4, ZA1};
+    const MB3: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Mb3.expect_buffered());
+    const MB5: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Mb5.expect_buffered());
+    const MEB1: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
+    const VB4: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
+    const ZA1: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Za1.expect_buffered());
 
     let settings = purifier_core::Settings {
         power: true,

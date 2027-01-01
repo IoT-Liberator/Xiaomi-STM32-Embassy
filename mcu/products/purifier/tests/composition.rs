@@ -3,7 +3,7 @@
 use appliance::{Evidence, Execution, Identity};
 use purifier_core::{Controller, Mode, Settings};
 use purifier_profiles::{
-    Target,
+    Model, Target,
     catalogue::{Product, Protocol, Ui, mb3, mb5, meb1, vb4},
     memory::MemoryLayout,
 };
@@ -54,9 +54,9 @@ fn replacing_a_radio_and_speed_table_does_not_change_the_board_or_loader() {
 fn the_selected_protocol_announces_itself_and_the_selected_table_drives_the_motor() {
     use miio_device::{Device, DeviceState};
     use purifier_core::Request;
-    use purifier_profiles::BufferedModel;
 
-    static ACTIVE: purifier_profiles::wire::Product = TEST_PRODUCT.control(BufferedModel::Mb5);
+    static ACTIVE: purifier_profiles::wire::Product =
+        TEST_PRODUCT.control(Model::Mb5.expect_buffered());
     let mut device = Device::with_profile(0, *b"0100", &ACTIVE.wire);
     let mut out = [0; 512];
     let mut announced = false;
@@ -172,7 +172,6 @@ fn the_polled_adapter_requires_an_exclusive_controller_for_each_i2c_owner() {
 #[test]
 fn presentation_radio_and_drive_are_independent_consumers() {
     use purifier_profiles::{
-        BufferedModel,
         catalogue::{Artwork, SettingsMap, Storage, mb4},
         motor::Drive,
     };
@@ -203,8 +202,8 @@ fn presentation_radio_and_drive_are_independent_consumers() {
         ui: Ui::None,
         ..PULSE
     };
-    let nominal = mb3::PRODUCT.control(BufferedModel::Mb3);
-    let numeric = NUMERIC.control(BufferedModel::Mb3);
+    let nominal = mb3::PRODUCT.control(Model::Mb3.expect_buffered());
+    let numeric = NUMERIC.control(Model::Mb3.expect_buffered());
     assert_eq!(numeric.wire.model, "example.airpurifier.synth");
     assert_eq!(numeric.motor, nominal.motor);
     assert_eq!(numeric.panel, nominal.panel);
@@ -218,7 +217,7 @@ fn presentation_radio_and_drive_are_independent_consumers() {
             product.storage,
             Storage::Records(SettingsMap::FullRecords)
         ));
-        let projected = product.control(BufferedModel::Mb3);
+        let projected = product.control(Model::Mb3.expect_buffered());
         assert_eq!(projected.wire.model, numeric.wire.model);
         assert_eq!(projected.panel.controls, nominal.panel.controls);
         assert_eq!(projected.motor.limits, Some(*pulse.limits));
@@ -268,13 +267,13 @@ fn diagnostics_name_the_missing_peripheral_instead_of_the_product() {
 
 #[test]
 fn reusing_a_radio_map_rebinds_only_the_active_speed_domains() {
-    use purifier_profiles::{BufferedModel, catalogue::za1};
+    use purifier_profiles::catalogue::za1;
     let compact = Product {
         motor: za1::PRODUCT.motor,
         ..mb5::PRODUCT
     };
-    let original = mb5::PRODUCT.control(BufferedModel::Mb5);
-    let alternative = compact.control(BufferedModel::Mb5);
+    let original = mb5::PRODUCT.control(Model::Mb5.expect_buffered());
+    let alternative = compact.control(Model::Mb5.expect_buffered());
     assert!(original.wire.controls.manual_levels.is_some());
     assert_eq!(alternative.wire.controls.manual_levels, None);
     assert_eq!(
@@ -465,7 +464,6 @@ fn a_recovery_pulse_does_not_authorize_a_particle_duty_cycle() {
 #[test]
 fn factory_radio_composes_with_a_buffered_product_and_full_records() {
     use purifier_profiles::{
-        BufferedModel,
         catalogue::{Storage, mb4, rmb1},
         numeric::Session,
     };
@@ -480,7 +478,7 @@ fn factory_radio_composes_with_a_buffered_product_and_full_records() {
             assert_eq!(product.check_bindings(), Ok(()));
             assert!(matches!(product.storage, Storage::Records(_)));
             assert!(std::ptr::eq(product.board, mb3::PRODUCT.board));
-            let control = product.control(BufferedModel::Mb3);
+            let control = product.control(Model::Mb3.expect_buffered());
             assert_eq!(control.wire.model, radio.radio_id);
             assert_eq!(control.motor, drive.buffered(mb3::PRODUCT.board));
         }
@@ -495,4 +493,20 @@ fn factory_radio_composes_with_a_buffered_product_and_full_records() {
         sparse.check_bindings(),
         Err("sparse records require the individually addressed EEPROM driver")
     );
+}
+
+#[test]
+fn registered_targets_narrow_to_only_the_fitted_adapter() {
+    // Independent expectations for all fitted boards. These also catch a
+    // declaration accidentally pointed at the other adapter's board.
+    for model in [Model::Mb3, Model::Meb1, Model::Mb5, Model::Vb4, Model::Za1] {
+        let target = model.target();
+        assert_eq!(target.buffered().unwrap().model(), model);
+        assert!(target.polled().is_none());
+    }
+    for model in [Model::Mb4, Model::Mb4a, Model::Rmb1] {
+        let target = model.target();
+        assert_eq!(target.polled().unwrap().model(), model);
+        assert!(target.buffered().is_none());
+    }
 }

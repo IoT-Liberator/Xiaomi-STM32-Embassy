@@ -5,6 +5,7 @@ use crate::{
     signature::{P256, hex, public_key, sha256, verify},
 };
 use anyhow::{Context, Result, bail, ensure};
+use purifier_profiles::Model;
 use purifier_profiles::boot::Transfer;
 use std::{fs, io::Write, path::Path};
 
@@ -40,11 +41,11 @@ impl Package<'_> {
 /// Distribution identifiers have a stable wire order independent of the catalogue.
 fn product(kind: u8) -> Result<BufferedModel> {
     Ok(match kind {
-        1 => BufferedModel::Mb3,
-        2 => BufferedModel::Meb1,
-        3 => BufferedModel::Mb5,
-        4 => BufferedModel::Vb4,
-        5 => BufferedModel::Za1,
+        1 => Model::Mb3.expect_buffered(),
+        2 => Model::Meb1.expect_buffered(),
+        3 => Model::Mb5.expect_buffered(),
+        4 => Model::Vb4.expect_buffered(),
+        5 => Model::Za1.expect_buffered(),
         _ => bail!("signed for an unknown kind of file: {kind}"),
     })
 }
@@ -98,7 +99,7 @@ pub fn authenticate<'a>(signed: &'a [u8], key: &[u8]) -> Result<Package<'a>> {
             );
         } else {
             // Different products can have identical vector ranges and CRCs.
-            for candidate in BufferedModel::ALL {
+            for candidate in BufferedModel::all() {
                 if Target::Buffered(candidate).transfer() == Transfer::Slot {
                     continue;
                 }

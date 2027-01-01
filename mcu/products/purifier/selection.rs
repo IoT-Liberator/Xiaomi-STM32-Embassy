@@ -7,9 +7,8 @@ mod registry;
 
 pub fn select() -> Option<&'static str> {
     macro_rules! names {
-        (buffered_io: $($name:ident => $module:ident,)* ;
-         polled_io: $($short:ident => $segment:ident,)*) => {
-            [ $(stringify!($module),)* $(stringify!($segment),)* ]
+        ($($name:ident => $module:ident,)*) => {
+            [ $(stringify!($module),)* ]
         };
     }
     let ids = registry::products!(names);

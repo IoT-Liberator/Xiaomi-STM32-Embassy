@@ -10,7 +10,16 @@ mod property_reads;
 use common::{ctl, deliver_down, fw, pull};
 use link_service::{HostLink, Identity, LINE_OUT, Snapshot};
 use purifier_core::{Controller, Mode};
-use purifier_profiles::wire::{MB5, MEB1, Product, VB4, ZA1};
+use purifier_profiles::Model;
+use purifier_profiles::wire::Product;
+static MB5: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb5.expect_buffered());
+static MEB1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
+static VB4: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
+static ZA1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Za1.expect_buffered());
 
 fn link_of(p: &'static Product) -> (HostLink, Controller) {
     let mut link = HostLink::new(

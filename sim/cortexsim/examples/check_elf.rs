@@ -27,12 +27,18 @@ fn main() {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => {
-                let ids = BufferedModel::ALL.map(BufferedModel::id);
+                let ids = BufferedModel::all()
+                    .map(BufferedModel::id)
+                    .collect::<Vec<_>>();
                 println!("Usage: check_elf [--target-dir DIR] [MODEL ...]");
                 println!("Default motor and clock probes: {}", ids.join(" "));
                 println!(
                     "Explicit clock probes: {}",
-                    Target::POLLED.map(Target::id).join(" ")
+                    Target::all()
+                        .filter(|target| target.polled().is_some())
+                        .map(Target::id)
+                        .collect::<Vec<_>>()
+                        .join(" ")
                 );
                 return;
             }
@@ -41,7 +47,7 @@ fn main() {
         }
     }
     if models.is_empty() {
-        models.extend(BufferedModel::ALL.map(Target::Buffered));
+        models.extend(BufferedModel::all().map(Target::Buffered));
     }
     let mut nm = None;
     for target in models {

@@ -231,7 +231,7 @@ mod tests {
 
     fn appliance() -> Appliance {
         Appliance::new(
-            product_inputs::BufferedModel::Mb3,
+            purifier_profiles::Model::Mb3.expect_buffered(),
             link_service::Identity::default(),
             0,
         )

@@ -1,7 +1,11 @@
 //! Identical UART input must reach control unchanged by the radio dialect.
 use drv_pms::{Kind, Reading, encode};
 use external_air::Channel;
-use product_inputs::BufferedModel::{Mb3, Mb5, Meb1, Vb4, Za1};
+const MB3: purifier_profiles::BufferedModel = purifier_profiles::Model::Mb3.expect_buffered();
+const MB5: purifier_profiles::BufferedModel = purifier_profiles::Model::Mb5.expect_buffered();
+const MEB1: purifier_profiles::BufferedModel = purifier_profiles::Model::Meb1.expect_buffered();
+const VB4: purifier_profiles::BufferedModel = purifier_profiles::Model::Vb4.expect_buffered();
+const ZA1: purifier_profiles::BufferedModel = purifier_profiles::Model::Za1.expect_buffered();
 use purifier::Polling;
 use purifier::{Appliance, DEFAULTS};
 
@@ -22,7 +26,7 @@ fn the_same_frame_has_one_control_value_across_uart_adapters() {
         let sum = malformed[..30].iter().copied().map(u16::from).sum::<u16>();
         malformed[30..].copy_from_slice(&sum.to_be_bytes());
         let mut inputs = Polling::new(false);
-        for model in [Mb3, Meb1, Mb5, Vb4, Za1] {
+        for model in [MB3, MEB1, MB5, VB4, ZA1] {
             let mut app = Appliance::new(model, Default::default(), 0);
             app.restore(Some(DEFAULTS));
             app.particle_batch(10, &malformed);
@@ -61,7 +65,7 @@ fn the_same_frame_has_one_control_value_across_uart_adapters() {
 
 #[test]
 fn acquisition_publishes_all_local_channels_without_waiting_for_control() {
-    let mut app = Appliance::new(Mb3, Default::default(), 0);
+    let mut app = Appliance::new(MB3, Default::default(), 0);
     app.restore(Some(DEFAULTS));
     let acquired = 17;
     app.particle_batch(acquired, &encode(Reading::new(Kind::H43, 0)));
@@ -83,7 +87,7 @@ fn acquisition_publishes_all_local_channels_without_waiting_for_control() {
 
 #[test]
 fn the_next_frame_replaces_physical_mass_and_coarse_independently() {
-    for model in [Mb3, Meb1, Mb5, Vb4, Za1] {
+    for model in [MB3, MEB1, MB5, VB4, ZA1] {
         let mut app = Appliance::new(model, Default::default(), 0);
         app.restore(Some(DEFAULTS));
         for (index, (kind, words, expected)) in [
@@ -112,7 +116,7 @@ fn the_next_frame_replaces_physical_mass_and_coarse_independently() {
 
 #[test]
 fn oled_radio_hold_does_not_republish_an_expired_local_observation() {
-    for model in [Mb5, Vb4] {
+    for model in [MB5, VB4] {
         let mut app = Appliance::new(model, Default::default(), 0);
         app.restore(Some(DEFAULTS));
         app.controller_mut()

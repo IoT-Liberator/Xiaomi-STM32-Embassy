@@ -106,12 +106,11 @@ independently. The [contract](../protocols/service-91/README.md#numeric-domains)
    [register example](../../mcu/products/purifier/rmb1/mod.rs). Reference
    the existing board, loader, motor calibration, radio profile, controls
    and storage. Share common tables [as both 3C revisions do](../../mcu/products/purifier/three_c.rs).
-2. Add one [registry row](../../mcu/products/purifier/registry.rs). Match
-   the board's [physical routing](../../mcu/boards/purifier/mod.rs).
-   HAL handles use the `buffered_io` group. Direct register drivers use the
-   `polled_io` group. Neither selects a task scheduler. The [selectors](../../mcu/products/purifier/selectors.rs)
-   and [build selection](../../mcu/products/purifier/selection.rs) derive
-   the enabled modules from this row.
+2. Add one [registry row](../../mcu/products/purifier/registry.rs). The
+   [selectors](../../mcu/products/purifier/selectors.rs) derive the I/O adapter
+   from the declared [board routing](../../mcu/boards/purifier/mod.rs).
+   [Build selection](../../mcu/products/purifier/selection.rs) compiles
+   only the module named by that row for a firmware target.
 
 The product chooses its schedule once, in `execution`. The
 [configuration trial](../../sim/cortexsim/configuration_trial.sh) runs both

@@ -166,7 +166,7 @@ mod tests {
     }
     fn pack(segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
         crate::purifier::native_image(
-            Target::Buffered(purifier_profiles::BufferedModel::Mb3),
+            Target::Buffered(purifier_profiles::Model::Mb3.expect_buffered()),
             segments,
         )
     }

@@ -3,7 +3,8 @@
 mod radio;
 use drv_pms::{Kind, Reading, encode};
 use external_air::{Channel, Sources, State};
-use product_inputs::BufferedModel::{Mb3, Vb4};
+const MB3: purifier_profiles::BufferedModel = purifier_profiles::Model::Mb3.expect_buffered();
+const VB4: purifier_profiles::BufferedModel = purifier_profiles::Model::Vb4.expect_buffered();
 use radio::{OLED, Radio};
 const TRACE: &str = include_str!("../../../../docs/protocols/service-91/external-air-v1.tsv");
 
@@ -143,7 +144,7 @@ fn private_verb_and_negotiation_are_both_required() {
 
 #[test]
 fn full_name_and_atomic_observations_reject_stale_pages_and_partial_data() {
-    let mut r = Radio::new(Mb3);
+    let mut r = Radio::new(MB3);
     r.start();
     let mut source = vec![7, 0, 63];
     source.extend_from_slice("Țară".as_bytes());
@@ -195,7 +196,7 @@ fn full_name_and_atomic_observations_reject_stale_pages_and_partial_data() {
 
 #[test]
 fn the_two_purifiers_export_only_their_own_readings_when_the_third_source_leaves() {
-    let (mut h, mut pro) = (Radio::new(Mb3), Radio::new(Vb4));
+    let (mut h, mut pro) = (Radio::new(MB3), Radio::new(VB4));
     for r in [&mut h, &mut pro] {
         r.start();
         r.write(51, 2, &[1, 0, 1, b'P'], 0);
@@ -244,7 +245,7 @@ fn the_two_purifiers_export_only_their_own_readings_when_the_third_source_leaves
 
 #[test]
 fn eighth_source_is_available_and_an_extra_registration_never_replaces_one() {
-    let mut r = Radio::new(Vb4);
+    let mut r = Radio::new(VB4);
     r.start();
     for id in 1..=8u8 {
         r.write(51, u32::from(id) + 1, &[id, 0, 1, b'X'], 0);
@@ -329,7 +330,7 @@ fn panel_resets_discard_sources_before_the_radio_restarts() {
 
 #[test]
 fn private_write_errors_count_even_for_read_only_properties() {
-    let mut r = Radio::new(Mb3);
+    let mut r = Radio::new(MB3);
     r.start();
     r.write(54, 2, &[], -4002);
     let status = r.read(58);

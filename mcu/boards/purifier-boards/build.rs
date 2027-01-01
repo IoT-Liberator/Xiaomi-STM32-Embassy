@@ -2,7 +2,7 @@
 #[path = "build/boot.rs"]
 mod boot;
 use processors::PeripheralMap;
-use std::{env, fs, path::PathBuf};
+use std::env;
 #[path = "../../products/purifier/selection.rs"]
 mod selection;
 
@@ -47,12 +47,5 @@ fn main() {
             panic!("the F030 peripheral map uses the direct register adapter")
         }
     }
-    let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
-    fs::write(
-        out.join("active_target.rs"),
-        format!(
-            "const ACTIVE_MODEL: purifier_profiles::BufferedModel = purifier_profiles::BufferedModel::{model:?};"
-        ),
-    )
-    .expect("write selected board target");
+    println!("cargo:rustc-env=PURIFIER_BOARD_PRODUCT={}", model.id());
 }

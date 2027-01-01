@@ -9,7 +9,17 @@ use link_service::{LINE_OUT, Snapshot};
 use product::{panel, settings};
 use purifier_boards::OledPanel;
 use purifier_core::{FilterLife, Request};
-use purifier_profiles::wire::{MB3, MB5, MEB1, VB4, ZA1};
+use purifier_profiles::Model;
+const MB3: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb3.expect_buffered());
+const MB5: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb5.expect_buffered());
+const MEB1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
+const VB4: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
+const ZA1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Za1.expect_buffered());
 use purifier_ui::panel::Screen;
 use purifier_ui::panel::{Effect, ProductPanel, status};
 use purifier_ui::{
@@ -321,13 +331,13 @@ fn disconnecting_the_host_clears_the_code_and_stops_identify() {
 
 #[test]
 fn identify_remains_audible_without_a_display() {
-    use purifier_profiles::{BufferedModel, catalogue, wire::Product};
+    use purifier_profiles::{catalogue, wire::Product};
 
     static APPLIANCE: catalogue::Product = catalogue::Product {
         ui: catalogue::Ui::None,
-        ..*BufferedModel::Mb3.product()
+        ..*Model::Mb3.expect_buffered().product()
     };
-    static CONTROL: Product = APPLIANCE.control(BufferedModel::Mb3);
+    static CONTROL: Product = APPLIANCE.control(Model::Mb3.expect_buffered());
     let mut panel = panel(&CONTROL);
     let (mut link, mut ctl) = product::session(&CONTROL, settings());
     let mut output = [0; LINE_OUT];

@@ -30,7 +30,11 @@ pub const MB4A: BoardProfile = BoardProfile::bind(&purifier_profiles::catalogue:
 pub const RMB1: BoardProfile = BoardProfile::bind(&purifier_profiles::catalogue::rmb1::PRODUCT);
 
 #[cfg(feature = "hal")]
-include!(concat!(env!("OUT_DIR"), "/active_target.rs"));
+const ACTIVE_MODEL: purifier_profiles::BufferedModel =
+    match purifier_profiles::Target::selected(env!("PURIFIER_BOARD_PRODUCT")) {
+        Some(purifier_profiles::Target::Buffered(model)) => model,
+        _ => panic!("HAL pin handles require a product with buffered peripheral bindings"),
+    };
 
 #[cfg(feature = "hal")]
 pub(crate) const ACTIVE_TARGET: purifier_profiles::Target =

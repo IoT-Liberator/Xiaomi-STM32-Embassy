@@ -7,6 +7,8 @@ pub(crate) use account::Account;
 pub use account::Stats;
 pub(crate) use lights::{LAMPS, lights};
 pub(crate) use particles::SensorPower;
+#[cfg(test)]
+use purifier_profiles::Model;
 use purifier_profiles::tone::Tone;
 
 /// Electrical outputs of one pass. Boards without them ignore these.
@@ -32,11 +34,13 @@ pub struct Outputs {
 mod tests {
     use super::*;
     use crate::{Appliance, Feedback};
-    use product_inputs::BufferedModel;
 
     #[test]
     fn the_sensor_follows_the_unit_and_wakes_now_and_then() {
-        let mut s = SensorPower::new(crate::model::outputs(BufferedModel::Vb4).sensor, 500);
+        let mut s = SensorPower::new(
+            crate::model::outputs(Model::Vb4.expect_buffered()).sensor,
+            500,
+        );
         assert!(s.step(4999, false, true));
         assert!(!s.step(5000, false, true));
         assert!(!s.step(604_999, false, true));
@@ -60,7 +64,10 @@ mod tests {
 
     #[test]
     fn two_silent_wakes_mark_the_sensor_dead_and_a_frame_clears_it() {
-        let mut s = SensorPower::new(crate::model::outputs(BufferedModel::Vb4).sensor, 0);
+        let mut s = SensorPower::new(
+            crate::model::outputs(Model::Vb4.expect_buffered()).sensor,
+            0,
+        );
         s.step(0, true, true);
         s.frame();
         // Dark from here on: asleep after a second, awake 8 s in 128.
@@ -89,20 +96,29 @@ mod tests {
 
     #[test]
     fn the_lights_need_power_brightness_and_a_reading() {
-        use BufferedModel::{Mb3, Mb5, Meb1, Vb4, Za1};
+        const MB3: purifier_profiles::BufferedModel =
+            purifier_profiles::Model::Mb3.expect_buffered();
+        const MB5: purifier_profiles::BufferedModel =
+            purifier_profiles::Model::Mb5.expect_buffered();
+        const MEB1: purifier_profiles::BufferedModel =
+            purifier_profiles::Model::Meb1.expect_buffered();
+        const VB4: purifier_profiles::BufferedModel =
+            purifier_profiles::Model::Vb4.expect_buffered();
+        const ZA1: purifier_profiles::BufferedModel =
+            purifier_profiles::Model::Za1.expect_buffered();
         for (model, band, bright, dim) in [
-            (Mb3, 0, [10, 0, 0, 0, 0], [3, 0, 0, 0, 0]),
-            (Mb3, 2, [0, 10, 0, 0, 0], [0, 3, 0, 0, 0]),
-            (Mb3, 4, [0, 0, 10, 0, 0], [0, 0, 3, 0, 0]),
-            (Mb5, 1, [6, 9, 0, 0, 0], [2, 3, 0, 0, 0]),
-            (Vb4, 5, [0, 7, 0, 0, 0], [0, 3, 0, 0, 0]),
-            (Meb1, 0, [0, 0, 70, 100, 100], [0, 0, 14, 10, 10]),
-            (Meb1, 1, [100, 50, 40, 100, 100], [20, 10, 8, 10, 10]),
-            (Meb1, 2, [100, 15, 5, 100, 100], [20, 3, 1, 10, 10]),
-            (Meb1, 4, [0, 100, 0, 100, 100], [0, 20, 0, 10, 10]),
-            (Za1, 1, [30, 0, 0, 70, 0], [15, 0, 0, 50, 0]),
-            (Za1, 2, [0, 30, 0, 70, 0], [0, 15, 0, 50, 0]),
-            (Za1, 5, [0, 0, 30, 70, 0], [0, 0, 15, 50, 0]),
+            (MB3, 0, [10, 0, 0, 0, 0], [3, 0, 0, 0, 0]),
+            (MB3, 2, [0, 10, 0, 0, 0], [0, 3, 0, 0, 0]),
+            (MB3, 4, [0, 0, 10, 0, 0], [0, 0, 3, 0, 0]),
+            (MB5, 1, [6, 9, 0, 0, 0], [2, 3, 0, 0, 0]),
+            (VB4, 5, [0, 7, 0, 0, 0], [0, 3, 0, 0, 0]),
+            (MEB1, 0, [0, 0, 70, 100, 100], [0, 0, 14, 10, 10]),
+            (MEB1, 1, [100, 50, 40, 100, 100], [20, 10, 8, 10, 10]),
+            (MEB1, 2, [100, 15, 5, 100, 100], [20, 3, 1, 10, 10]),
+            (MEB1, 4, [0, 100, 0, 100, 100], [0, 20, 0, 10, 10]),
+            (ZA1, 1, [30, 0, 0, 70, 0], [15, 0, 0, 50, 0]),
+            (ZA1, 2, [0, 30, 0, 70, 0], [0, 15, 0, 50, 0]),
+            (ZA1, 5, [0, 0, 30, 70, 0], [0, 0, 15, 50, 0]),
         ] {
             let layout = crate::model::outputs(model).indicators.unwrap();
             assert_eq!(
@@ -114,15 +130,15 @@ mod tests {
         }
         // Display dark, no reading, off: at most the keys glow.
         for (model, dark, none, off) in [
-            (Mb3, [0; 5], [0; 5], [0; 5]),
-            (Vb4, [0; 5], [0; 5], [0; 5]),
+            (MB3, [0; 5], [0; 5], [0; 5]),
+            (VB4, [0; 5], [0; 5], [0; 5]),
             (
-                Meb1,
+                MEB1,
                 [0, 0, 0, 10, 10],
                 [0, 0, 0, 100, 100],
                 [0, 0, 0, 0, 10],
             ),
-            (Za1, [0, 0, 0, 10, 0], [0, 0, 0, 70, 0], [0, 0, 0, 10, 0]),
+            (ZA1, [0, 0, 0, 10, 0], [0, 0, 0, 70, 0], [0, 0, 0, 10, 0]),
         ] {
             let layout = crate::model::outputs(model).indicators.unwrap();
             assert_eq!(lights(layout, true, 0, Some(1), false), dark);
@@ -134,11 +150,11 @@ mod tests {
     #[test]
     fn early_key_chirps_once_before_settings_are_ready() {
         for model in [
-            BufferedModel::Mb3,
-            BufferedModel::Meb1,
-            BufferedModel::Mb5,
-            BufferedModel::Vb4,
-            BufferedModel::Za1,
+            Model::Mb3.expect_buffered(),
+            Model::Meb1.expect_buffered(),
+            Model::Mb5.expect_buffered(),
+            Model::Vb4.expect_buffered(),
+            Model::Za1.expect_buffered(),
         ] {
             let mut app = Appliance::new(model, Default::default(), 0);
             app.key_pressed();
@@ -151,12 +167,18 @@ mod tests {
 
     #[test]
     fn elite_and_smartmi_run_their_sensor_with_the_unit() {
-        let mut elite = SensorPower::new(crate::model::outputs(BufferedModel::Meb1).sensor, 0);
+        let mut elite = SensorPower::new(
+            crate::model::outputs(Model::Meb1.expect_buffered()).sensor,
+            0,
+        );
         assert!(!elite.step(0, false, true));
         assert!(elite.step(10, true, false));
         assert!(!elite.awaited(14_009) && elite.awaited(14_010));
         assert!(!elite.step(20_000, false, true) && !elite.awaited(60_000));
-        let mut smartmi = SensorPower::new(crate::model::outputs(BufferedModel::Za1).sensor, 0);
+        let mut smartmi = SensorPower::new(
+            crate::model::outputs(Model::Za1.expect_buffered()).sensor,
+            0,
+        );
         assert!(smartmi.step(1990, false, true) && !smartmi.step(2000, false, true));
         assert!(smartmi.step(5000, true, true) && smartmi.step(6000, false, true));
         assert!(smartmi.step(7990, false, true) && !smartmi.step(8000, false, true));

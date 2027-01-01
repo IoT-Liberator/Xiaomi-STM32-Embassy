@@ -7,9 +7,9 @@ use purifier_core::{
     profile::{Rpm, SpeedProfile},
 };
 use purifier_profiles::{
-    catalogue,
+    Model, catalogue,
     motor::{self, Edge, MotorProfile},
-    wire::{self, Product},
+    wire::Product,
 };
 use std::cell::RefCell;
 
@@ -106,8 +106,16 @@ fn every_model_drives_its_timer_reads_its_speed_and_stops() {
 
 #[test]
 fn reported_speed_follows_the_protocol_even_on_timers_with_whole_hz_resolution() {
-    assert_eq!(wire::MB3.reported_target(1199), 1196);
-    for product in [&wire::MEB1, &wire::MB5, &wire::VB4, &wire::ZA1] {
+    assert_eq!(
+        purifier_profiles::wire::product(Model::Mb3.expect_buffered()).reported_target(1199),
+        1196
+    );
+    for product in [
+        purifier_profiles::wire::product(Model::Meb1.expect_buffered()),
+        purifier_profiles::wire::product(Model::Mb5.expect_buffered()),
+        purifier_profiles::wire::product(Model::Vb4.expect_buffered()),
+        purifier_profiles::wire::product(Model::Za1.expect_buffered()),
+    ] {
         assert_eq!(product.reported_target(1199), 1199);
     }
 }
@@ -115,11 +123,26 @@ fn reported_speed_follows_the_protocol_even_on_timers_with_whole_hz_resolution()
 #[test]
 fn nominal_updates_follow_the_timer_step_without_delaying_a_real_change() {
     for (product, whole_hz) in [
-        (&wire::MB3, true),
-        (&wire::MEB1, false),
-        (&wire::MB5, true),
-        (&wire::VB4, true),
-        (&wire::ZA1, true),
+        (
+            purifier_profiles::wire::product(Model::Mb3.expect_buffered()),
+            true,
+        ),
+        (
+            purifier_profiles::wire::product(Model::Meb1.expect_buffered()),
+            false,
+        ),
+        (
+            purifier_profiles::wire::product(Model::Mb5.expect_buffered()),
+            true,
+        ),
+        (
+            purifier_profiles::wire::product(Model::Vb4.expect_buffered()),
+            true,
+        ),
+        (
+            purifier_profiles::wire::product(Model::Za1.expect_buffered()),
+            true,
+        ),
     ] {
         let motor = product.motor;
         let mut safety = motor.supervisor(product.speeds);
@@ -162,7 +185,13 @@ fn nominal_updates_follow_the_timer_step_without_delaying_a_real_change() {
 
 #[test]
 fn each_distinct_timer_period_is_rate_limited_including_adjacent_hz_aliases() {
-    for product in [&wire::MB3, &wire::MEB1, &wire::MB5, &wire::VB4, &wire::ZA1] {
+    for product in [
+        purifier_profiles::wire::product(Model::Mb3.expect_buffered()),
+        purifier_profiles::wire::product(Model::Meb1.expect_buffered()),
+        purifier_profiles::wire::product(Model::Mb5.expect_buffered()),
+        purifier_profiles::wire::product(Model::Vb4.expect_buffered()),
+        purifier_profiles::wire::product(Model::Za1.expect_buffered()),
+    ] {
         let motor = product.motor;
         let limits = motor.limits_for(product.speeds).unwrap();
         let timer = Timer::default();
@@ -217,29 +246,35 @@ fn changing_only_the_timer_keeps_the_radio_contract() {
     use miio_device::profile::{Dialect, Profile};
     let target = Rpm::new(1199).unwrap();
     let other_timer = Product {
-        wire: wire::MB3.wire,
+        wire: purifier_profiles::wire::product(Model::Mb3.expect_buffered()).wire,
         motor: MotorProfile {
             codec: motor::MEB1.codec,
             ..motor::MB3
         },
-        ..wire::MB3
+        ..*purifier_profiles::wire::product(Model::Mb3.expect_buffered())
     };
     assert_eq!(other_timer.reported_target(target.get()), 1196);
     assert_ne!(
         other_timer.motor.codec.divider(target),
-        wire::MB3.motor.codec.divider(target)
+        purifier_profiles::wire::product(Model::Mb3.expect_buffered())
+            .motor
+            .codec
+            .divider(target)
     );
     let other_radio = Product {
         wire: Profile {
             dialect: Dialect::Mapped,
-            ..wire::MB3.wire
+            ..purifier_profiles::wire::product(Model::Mb3.expect_buffered()).wire
         },
-        ..wire::MB3
+        ..*purifier_profiles::wire::product(Model::Mb3.expect_buffered())
     };
     assert_eq!(other_radio.reported_target(target.get()), 1199);
     assert_eq!(
         other_radio.motor.codec.divider(target),
-        wire::MB3.motor.codec.divider(target)
+        purifier_profiles::wire::product(Model::Mb3.expect_buffered())
+            .motor
+            .codec
+            .divider(target)
     );
     assert_eq!(other_radio.reported_target(0), 0);
     assert_eq!(other_timer.reported_target(0), 0);

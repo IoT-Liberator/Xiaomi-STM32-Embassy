@@ -1,16 +1,11 @@
 //! Project registered firmware products into the protocol-1 board list.
-use super::{fixture::MB5A, resolve, Outputs, Product, Target};
-use purifier_profiles::BufferedModel;
+use super::{fixture::MB5A, resolve, Outputs, Product};
+use purifier_profiles::Model;
 
-const BUFFERED: usize = BufferedModel::ALL.len();
-const REGISTERED: usize = BUFFERED + Target::POLLED.len();
+const REGISTERED: usize = Model::ALL.len();
 
 const fn registered(index: usize) -> &'static purifier_profiles::Product {
-    if index < BUFFERED {
-        BufferedModel::ALL[index].product()
-    } else {
-        Target::POLLED[index - BUFFERED].product()
-    }
+    Model::ALL[index].product()
 }
 
 static OUTPUTS: [Outputs; REGISTERED] = {
@@ -72,8 +67,7 @@ pub static MB4: Product = assembly("mb4");
 pub static MB4A: Product = assembly("mb4a");
 pub static RMB1: Product = assembly("rmb1");
 
-// Protocol 1 originally introduced Elite just after 3H. Preserve
-// those first two positions; subsequent entries are alphabetical.
+// Protocol 1 fixes the first two positions. Sort the rest by identifier.
 const fn protocol_rank(id: &str) -> u8 {
     match id.as_bytes() {
         b"mb3" => 0,

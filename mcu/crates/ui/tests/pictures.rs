@@ -10,7 +10,13 @@ mod scene;
 
 use drv_ssd1327::{Brightness, Framebuffer};
 use proptest::prelude::*;
-use purifier_profiles::wire::{MB5, MEB1, VB4};
+use purifier_profiles::Model;
+const MB5: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb5.expect_buffered());
+const MEB1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
+const VB4: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
 use purifier_ui::ring::{Ring, STEPS, steps_for};
 use purifier_ui::screens::{ModeView, NetIcon};
 use purifier_ui::ui::{BOOT_MS, net_icon};

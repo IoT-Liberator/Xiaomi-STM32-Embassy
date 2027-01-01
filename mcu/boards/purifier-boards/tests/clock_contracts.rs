@@ -21,7 +21,9 @@ fn the_oscillators_feed_the_expected_domains() {
         assert_eq!(ticks(reload.ccr), sys / 200);
     }
     assert_eq!(
-        purifier_profiles::wire::MB3.motor.codec,
+        purifier_profiles::wire::product(purifier_profiles::Model::Mb3.expect_buffered())
+            .motor
+            .codec,
         purifier_core::fan::RpmTimer::WholeHz32 {
             timer_hz: AC_M6_B01.clocks.timer
         }
