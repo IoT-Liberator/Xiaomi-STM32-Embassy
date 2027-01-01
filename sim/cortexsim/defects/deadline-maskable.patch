@@ -9,8 +9,8 @@ Fails: the_deadline_preempts_a_stalled_critical_section: {board}: IRQ
 
 --- a/mcu/boards/purifier-boards/src/board/pinout.rs
 +++ b/mcu/boards/purifier-boards/src/board/pinout.rs
-@@ -105,3 +105,3 @@
+@@ -295,3 +295,3 @@
              use interrupt::typelevel as irq;
 -            irq::$deadline::set_priority(crate::drivers::critical::UNMASKED);
 +            irq::$deadline::set_priority(crate::drivers::critical::MASKED_FROM);
-             irq::$uart::set_priority(Priority::P7);
+             irq::$uart::set_priority(Priority::$input_irq);

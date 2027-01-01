@@ -1,11 +1,15 @@
 // Smartmi Air Purifier · za1 (provisional).
 
 pinout! {
-    fan: TIM2, PA1, 2, ITR3,
+    motor {
+        drive: PA1 on TIM2 channel 2 ActiveHigh slew Low start_hz 225,
+        feedback: PA0 Falling no_pull,
+        cutoff: hardware_gate on TIM4,
+    }
     spi {
         SPI2 (sck: PB13, mosi: PB15) pads processors::gd32f30x::SPI_10MHZ;
-        display SSD1320 { cs: PB12, dc: PB14, reset: PC6 }
-        dma DMA1_CH5, irq DMA1_CHANNEL5
+        display SSD1320 { cs: PB12 active_low, dc: PB14 command_low, reset: PC6 active_low, geometry: (128, 96), sequence: Clear, reset_ms: (10, 20) }
+        transfer DmaTx
     }
     serial {
         USART2 (tx: PA2, rx: PA3) radio pads Tx2MHz,
@@ -24,26 +28,31 @@ pinout! {
             SGP30 at 0x58,
         ],
     }
-    hal {
-        buzzer: TIM8, PC8, 3,
-        reserve(p, tone_pin) [
-            @air_light_1: PA6 => af(air_light_1),
-            @air_light_2: PA7 => af(air_light_2),
-            @air_light_3: PB0 => af(air_light_3),
-            @key_light_1: PB1 => af(key_light_1),
-            af(tone_pin),
-            latch(p.PC2, High),
-            latch(p.PC12, High),
-        ],
-        key_line: ActiveHigh,
-        deadline: TIM4, timebase: TIM5,
-        motor_executor: SPI3, motor_tick: SDIO,
-        pins {
-            tach: PA0,
-            contact: PB4,
-            key: PC7,
-            key2: PC15,
-        }
+    interlocks {
+        door: PB4 open High pull None,
+    }
+    buttons {
+        primary: ActiveHigh pull None,
+        keys: [PC7, PC15],
+    }
+    indicators {
+        TIM3 (carrier_hz: 1000, resolution: Exact(1000), duty: Period) [
+            air_light_1: PA6 => 1, lamp 0;
+            air_light_2: PA7 => 2, lamp 1;
+            air_light_3: PB0 => 3, lamp 2;
+            key_light_1: PB1 => 4, lamp 3;
+        ]
+    }
+    buzzer {
+        output: PC8 on TIM8 channel 3 Sequenced initial Silent,
+    }
+    reserved {
+        hold_high: [PC2, PC12],
+    }
+    execution {
+        timebase: TIM5,
+        software_vectors: { dispatch: SDIO, executor: SPI3 },
+        radio_buffer_bytes: 512,
     }
 }
 
@@ -60,16 +69,11 @@ board_catalogue! {
         id: "za1 (provisional)",
         revision: Evidence::Unknown,
         marking: Evidence::Unknown,
-        routing: Routing::Hal(crate::Hardware::Za1Board),
-        #[cfg(not(target_arch = "arm"))]
-        host_routing: Some(routes::HOST),
-        contacts: Contacts {
-            door: OpenLevel::High,
-            lid: None,
-        },
-        buzzer: Buzzer::Sequenced,
-        stages: Stages::None,
-        indicator_channels: (3, 2),
+        routing: Routing::Hal(crate::Hardware::Za1Board, &routes::SCHEMATIC),
+        contacts: routes::CONTACTS,
+        buzzer: routes::BUZZER,
+        stages: routes::STAGES,
+        indicators: routes::INDICATORS,
         motor_timer: routes::MOTOR_TIMER,
         processor: &CHIP,
         clocks: CHIP.clocks.resolve(Oscillator::Internal, SYSTEM_CLOCK_HZ),

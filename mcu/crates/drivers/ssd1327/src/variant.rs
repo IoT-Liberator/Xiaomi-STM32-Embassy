@@ -6,14 +6,13 @@ use crate::{
     CONTRAST_DIM,
 };
 
-/// Timed start-up and contrast of the panels of Elite, 4 and 4 Pro.
-/// The 3H has its own in `lib.rs`.
+/// Timed initialization variants for SSD1327 panels.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Variant {
-    /// Set display offset before segment remap.
-    Elite,
-    /// 4 and 4 Pro share their controller command set.
-    Fourth,
+    /// Display offset before segment remap, with the wider contrast range.
+    OffsetThenRemap,
+    /// Segment remap before display offset, with a final settling delay.
+    RemapThenOffset,
 }
 
 const PREFIX: &[&[u8]] = &[
@@ -47,8 +46,8 @@ impl Variant {
     /// Returns the first command error without continuing the sequence.
     pub async fn initialize<I: Interface>(self, bus: &mut I) -> Result<(), I::Error> {
         let geometry = match self {
-            Self::Elite => [OFFSET, REMAP],
-            Self::Fourth => [REMAP, OFFSET],
+            Self::OffsetThenRemap => [OFFSET, REMAP],
+            Self::RemapThenOffset => [REMAP, OFFSET],
         };
         for packet in PREFIX.iter().chain(&geometry).chain(SETTINGS) {
             bus.command(packet).await?;
@@ -56,7 +55,7 @@ impl Variant {
         bus.delay_ms(10).await;
         bus.command(&[CMD_DISPLAY_ON]).await?;
         bus.command(&[0xcb]).await?;
-        if self == Self::Fourth {
+        if self == Self::RemapThenOffset {
             bus.delay_ms(1).await;
         }
         Ok(())
@@ -73,8 +72,8 @@ impl Variant {
         level: Brightness,
     ) -> Result<(), I::Error> {
         let contrast = match self {
-            Self::Elite => level.levels(0x40, 0xff),
-            Self::Fourth => level.levels(CONTRAST_DIM, CONTRAST_BRIGHT),
+            Self::OffsetThenRemap => level.levels(0x40, 0xff),
+            Self::RemapThenOffset => level.levels(CONTRAST_DIM, CONTRAST_BRIGHT),
         };
         if let Some(value) = contrast {
             bus.command(&[CMD_DISPLAY_ON]).await?;

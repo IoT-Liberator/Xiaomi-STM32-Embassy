@@ -3,11 +3,16 @@
 // Pulse length includes one extra millisecond for timestamp truncation.
 
 pinout! {
-    fan: TIM2, PA1, 2, ITR3,
+    motor {
+        drive: PA1 on TIM2 channel 2 ActiveHigh slew Low start_hz 225,
+        feedback: PA0 Falling no_pull,
+        rail: PC3 initial High,
+        cutoff: hardware_gate on TIM4,
+    }
     spi {
         SPI2 (sck: PB13, mosi: PB15) pads processors::gd32f30x::SPI_10MHZ;
-        display SSD1327 { cs: PB12, dc: PB14, reset: PC6 }
-        dma DMA1_CH5, irq DMA1_CHANNEL5
+        display SSD1327 { cs: PB12 active_low, dc: PB14 command_low, reset: PC6 active_low, geometry: (128, 96), sequence: RemapThenOffset, reset_ms: (10, 20) }
+        transfer DmaTx
     }
     serial {
         @reserved USART2 (tx: PA2, rx: PA3) diagnostic low_tx_floating_rx,
@@ -23,30 +28,34 @@ pinout! {
             RFID at 0x28 { reset: PB8 initial Low probe Clrc663 AfterDisplayPins },
         ],
     }
-    hal {
-        buzzer: TIM8, PC8, 3,
-        reserve(p, tone_pin) [
-            @air_light_1: PA6 => af(air_light_1),
-            @air_light_2: PA7 => af(air_light_2),
-            @air_light_3: PB0 => af(air_light_3),
-            af(tone_pin),
-            latch(p.PA5, High),
-            latch(p.PA11, High),
-            latch(p.PC7, High),
-            @ionizer: PC13 => IONIZER.claim(ionizer),
-        ],
-        key_line: ActiveLow,
-        deadline: TIM4, timebase: TIM5,
-        motor_executor: SPI3, motor_tick: SDIO,
-        pins {
-            rail: PC3,
-            tach: PA0,
-            contact: PB4,
-            lid: PD2,
-            key: PB10,
-            key2: PB11,
-            key3: PC12,
-        }
+    interlocks {
+        door: PB4 open High pull Up,
+        lid: PD2 open High pull Up,
+    }
+    buttons {
+        primary: ActiveLow pull Up,
+        keys: [PB10, PB11, PC12],
+    }
+    indicators {
+        TIM3 (carrier_hz: 1000, resolution: Exact(1000), duty: Period) [
+            air_light_1: PA6 => 1, lamp 0;
+            air_light_2: PA7 => 2, inactive;
+            air_light_3: PB0 => 3, lamp 1;
+        ]
+    }
+    buzzer {
+        output: PC8 on TIM8 channel 3 Sequenced initial Silent,
+    }
+    treatment {
+        ionizer: PC13 active_high initial Low,
+    }
+    reserved {
+        hold_high: [PA5, PA11, PC7],
+    }
+    execution {
+        timebase: TIM5,
+        software_vectors: { dispatch: SDIO, executor: SPI3 },
+        radio_buffer_bytes: 512,
     }
 }
 
@@ -63,16 +72,11 @@ board_catalogue! {
         id: "mb5 (provisional)",
         revision: Evidence::Unknown,
         marking: Evidence::Unknown,
-        routing: Routing::Hal(crate::Hardware::Mb5Board),
-        #[cfg(not(target_arch = "arm"))]
-        host_routing: Some(routes::HOST),
-        contacts: Contacts {
-            door: OpenLevel::High,
-            lid: Some(OpenLevel::High),
-        },
-        buzzer: Buzzer::Sequenced,
-        stages: Stages::Ionizer,
-        indicator_channels: (2, 0),
+        routing: Routing::Hal(crate::Hardware::Mb5Board, &routes::SCHEMATIC),
+        contacts: routes::CONTACTS,
+        buzzer: routes::BUZZER,
+        stages: routes::STAGES,
+        indicators: routes::INDICATORS,
         motor_timer: routes::MOTOR_TIMER,
         processor: &CHIP,
         clocks: CHIP

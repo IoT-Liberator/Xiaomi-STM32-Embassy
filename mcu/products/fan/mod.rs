@@ -4,6 +4,7 @@ use crate::Mode;
 use appliance::{Execution, Identity};
 use fan_boards::Board;
 use smartmi_link::{Protocol, Revision};
+pub mod resources;
 
 pub(crate) mod wind;
 pub mod za3;
@@ -37,6 +38,10 @@ impl ProductSpec {
     }
 
     pub(crate) const fn checked(self) -> Self {
+        assert!(
+            self.resolve_resources().is_ok(),
+            "invalid observed board resource plan"
+        );
         assert!(
             matches!(self.execution, Execution::Cooperative),
             "fan requires cooperative request processing"

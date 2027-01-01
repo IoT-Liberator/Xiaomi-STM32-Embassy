@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 appliance.workspace = true
+processors.workspace = true
 smartmi-link.workspace = true
 fan-boards = { path = "../../boards/fan" }
 

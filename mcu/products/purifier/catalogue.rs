@@ -190,7 +190,7 @@ impl Product {
                 return Err(reason);
             }
         }
-        let buffered = matches!(self.board.routing, Routing::Hal(_));
+        let buffered = matches!(self.board.routing, Routing::Hal(..));
         if self.drive.pulses_per_rev() == 0 {
             return Err("tachometer requires at least one edge per revolution");
         }
@@ -273,7 +273,7 @@ impl Product {
     /// Check the channels actually requested by this product. A board can
     /// leave any indicator group or high-voltage output unused.
     const fn check_outputs(&self) -> Result<(), &'static str> {
-        use crate::boards::{Buzzer, Stages};
+        use crate::boards::{Buzzer, Stages, indicators};
         use crate::outputs::{AirLamps, SensorSchedule};
         use crate::tone::SoundSet;
 
@@ -282,9 +282,25 @@ impl Product {
                 AirLamps::TwoChannelMix(_) => 2,
                 AirLamps::OneOfThree { .. } | AirLamps::ThreeChannelMix(_) => 3,
             };
-            let (air, keys) = self.board.indicator_channels;
-            if air < channels || (keys < 2 && lamps.keys.is_some()) {
-                return Err("insufficient PWM channels for the requested indicator calibration");
+            let mut slot = 0;
+            while slot < channels {
+                if !indicators::drives(self.board.indicators, slot) {
+                    return Err("air indicator calibration requires an unassigned PWM channel");
+                }
+                slot += 1;
+            }
+            if let Some(keys) = lamps.keys {
+                let mut key = 0;
+                while key < keys.bright.len() {
+                    let lit = keys.standby[key] != 0
+                        || keys.dark[key] != 0
+                        || keys.dim[key] != 0
+                        || keys.bright[key] != 0;
+                    if lit && !indicators::drives(self.board.indicators, 3 + key) {
+                        return Err("key indicator calibration requires an unassigned PWM channel");
+                    }
+                    key += 1;
+                }
             }
         }
         match (self.board.buzzer, self.outputs.sounds) {
@@ -383,6 +399,8 @@ impl Product {
             model,
             panel,
             motor: self.drive.buffered(self.board),
+            supply: self.board.motor_supply(),
+            outputs: self.outputs,
             treatment: self.treatment,
             wire: wire.with_display(panel.artwork.is_some()),
             speeds: self.motor,

@@ -49,6 +49,9 @@ struct Args {
 enum Task {
     /// Describe a product. Supply the firmware ELF to measure linked resources.
     Inspect {
+        /// Explain peripheral divisors, resource assignments and their constraints.
+        #[arg(long)]
+        explain: bool,
         #[arg(long)]
         elf: Option<std::path::PathBuf>,
         /// Supplied by a matching simulator stack probe. Never a worst-case bound.
@@ -154,6 +157,7 @@ fn main() -> Result<()> {
     let board = || product()?.native();
     match args.command {
         Task::Inspect {
+            explain,
             elf,
             observed_stack_bytes,
         } => inspect::run(
@@ -162,6 +166,7 @@ fn main() -> Result<()> {
                 .context("choose --product <selector>")?,
             elf.as_deref(),
             observed_stack_bytes,
+            explain,
         )?,
         Task::CheckBoard => board::check(board()?, opts)?,
         Task::Build | Task::Size { .. } | Task::Faults => product()?.build(&args.command, opts)?,

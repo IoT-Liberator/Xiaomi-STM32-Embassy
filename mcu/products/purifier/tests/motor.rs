@@ -92,14 +92,40 @@ fn every_model_drives_its_timer_reads_its_speed_and_stops() {
         ],
         1,
     );
-    for (profile, low, edge) in [
-        (motor::MB3, false, Edge::Rising),
-        (motor::MEB1, true, Edge::Falling),
-        (motor::MB5, false, Edge::Falling),
-        (motor::VB4, false, Edge::Falling),
-        (motor::ZA1, false, Edge::Falling),
+    for (profile, board, low, edge) in [
+        (
+            motor::MB3,
+            catalogue::mb3::PRODUCT.board,
+            false,
+            Edge::Rising,
+        ),
+        (
+            motor::MEB1,
+            catalogue::meb1::PRODUCT.board,
+            true,
+            Edge::Falling,
+        ),
+        (
+            motor::MB5,
+            catalogue::mb5::PRODUCT.board,
+            false,
+            Edge::Falling,
+        ),
+        (
+            motor::VB4,
+            catalogue::vb4::PRODUCT.board,
+            false,
+            Edge::Falling,
+        ),
+        (
+            motor::ZA1,
+            catalogue::za1::PRODUCT.board,
+            false,
+            Edge::Falling,
+        ),
     ] {
-        assert_eq!((profile.active_low, profile.tach), (low, edge));
+        let pins = board.schematic().unwrap();
+        assert_eq!((pins.motor_active_low, pins.feedback), (low, edge));
         assert!(profile.codec.divider(Rpm::new(1).unwrap()).is_none());
     }
 }

@@ -102,15 +102,10 @@ pub fn restore_motor_latch() -> (bool, u8) {
 pub fn arm() {
     write(WATCHDOG, 0xcccc);
     write(WATCHDOG, 0x5555);
-    write(WATCHDOG + 4, BOARD.clocks.watchdog(200).pr);
-    write(WATCHDOG + 8, BOARD.clocks.watchdog(200).rlr);
+    write(WATCHDOG + 4, BOARD.resources.safety.watchdog.pr);
+    write(WATCHDOG + 8, BOARD.resources.safety.watchdog.rlr);
     while read(WATCHDOG + 12) & 3 != 0 {}
-    write(
-        SYSTICK + 4,
-        BOARD
-            .clocks
-            .systick(purifier_core::deadline::SUPERVISOR_DEADLINE_MS),
-    );
+    write(SYSTICK + 4, BOARD.resources.safety.systick_reload);
     feed();
     write(SYSTICK, 7);
     // SAFETY: all external IRQs are disabled, the deadline vector is live.

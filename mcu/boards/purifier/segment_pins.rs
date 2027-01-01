@@ -6,12 +6,21 @@ pub use stm32f0_wiring::{Pin, STOCK_APPLICATION_BASE, UartPins};
 pub struct TimerOutput {
     /// Output pad.
     pub pin: Pin,
-    /// GPIO alternate function.
-    pub alternate_function: u8,
     /// Peripheral number.
     pub timer: u8,
     /// Output compare channel.
     pub channel: u8,
+}
+
+impl TimerOutput {
+    /// PWM output with an active-high pulse and an inactive GPIO low.
+    pub const fn active_high_idle_low(pin: Pin, timer: u8, channel: u8) -> Self {
+        Self {
+            pin,
+            timer,
+            channel,
+        }
+    }
 }
 
 /// The 3C writes MSB first. The 4 Lite adds a strobe and shifts LSB first.
@@ -23,6 +32,91 @@ pub struct PanelBus {
     pub data: Pin,
     /// Active-low strobe on the three-wire controller.
     pub strobe: Option<Pin>,
+}
+
+impl PanelBus {
+    /// Push-pull GPIO clock/data, MSB first, with framing on the data line.
+    pub const fn gpio_msb_first(clock: Pin, data: Pin) -> Self {
+        Self {
+            clock,
+            data,
+            strobe: None,
+        }
+    }
+
+    /// Push-pull GPIO clock/data, LSB first, with an active-low strobe.
+    pub const fn gpio_lsb_first(clock: Pin, data: Pin, active_low_strobe: Pin) -> Self {
+        Self {
+            clock,
+            data,
+            strobe: Some(active_low_strobe),
+        }
+    }
+}
+
+/// Sensor UART and optional control line driven high at startup.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ParticleConnection {
+    /// Command and measurement link, viewed from the MCU.
+    pub uart: UartPins,
+    /// Output driven high before UART initialization, if routed.
+    pub control: Option<Pin>,
+}
+
+impl ParticleConnection {
+    /// UART sensor with a control line driven high before UART startup.
+    pub const fn control_high_at_startup(uart: UartPins, control: Pin) -> Self {
+        Self {
+            uart,
+            control: Some(control),
+        }
+    }
+
+    /// UART sensor without a confirmed control line.
+    pub const fn uart_only(uart: UartPins) -> Self {
+        Self {
+            uart,
+            control: None,
+        }
+    }
+}
+
+/// Filter contact with an internal pull-up.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DoorContact {
+    /// Input pad.
+    pub pin: Pin,
+    /// Level reported while the filter compartment is open.
+    pub open: super::OpenLevel,
+}
+
+impl DoorContact {
+    /// Filter compartment contact with an internal pull-up.
+    pub const fn pulled_up(pin: Pin, open: super::OpenLevel) -> Self {
+        Self { pin, open }
+    }
+}
+
+/// Active-high timer waveform, initially low. Feedback is an unpulled GPIO
+/// whose rising edges are counted by the cooperative loop.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MotorConnection {
+    /// Timer route selected for the drive waveform.
+    pub drive: TimerOutput,
+    /// Rising-edge tachometer pad.
+    pub feedback: Pin,
+}
+
+impl MotorConnection {
+    /// Polled rising-edge feedback on an unpulled input.
+    pub const fn rising_feedback_no_pull(drive: TimerOutput, feedback: Pin) -> Self {
+        Self { drive, feedback }
+    }
+}
+
+/// Two active-low keys with internal pull-ups, in application order.
+pub const fn active_low_keys_with_pullups(keys: [Pin; 2]) -> [Pin; 2] {
+    keys
 }
 
 /// GPIO electrical configuration of a hardware I²C connection.
@@ -52,6 +146,60 @@ pub struct StandardI2c {
 }
 
 impl StandardI2c {
+    /// Standard-mode open-drain bus with internal pull-ups and derived mux.
+    pub const fn pulled_up(
+        instance: u8,
+        scl: Pin,
+        sda: Pin,
+        devices: &'static [bus_config::I2cDevice],
+    ) -> Self {
+        Self {
+            instance,
+            scl,
+            sda,
+            pin_mux: stm32f0_wiring::I2cPinMux::alternate(instance, scl, sda),
+            pads: I2cPads::OpenDrainWithInternalPullUps,
+            devices,
+        }
+    }
+
+    /// Standard-mode open-drain bus whose observed route needs no AFR writes.
+    pub const fn pulled_up_fixed_pads(
+        instance: u8,
+        scl: Pin,
+        sda: Pin,
+        devices: &'static [bus_config::I2cDevice],
+    ) -> Self {
+        Self {
+            instance,
+            scl,
+            sda,
+            pin_mux: stm32f0_wiring::I2cPinMux::Fixed,
+            pads: I2cPads::OpenDrainWithInternalPullUps,
+            devices,
+        }
+    }
+
+    /// Name the cooperative client that owns this controller.
+    ///
+    /// # Errors
+    /// Shared controllers require transaction arbitration. An unknown
+    /// target cannot use the EEPROM or climate adapter.
+    pub const fn client(self) -> Result<&'static str, &'static str> {
+        let [device] = self.devices else {
+            return Err(
+                "each polled I2C controller needs one client; shared controllers require transaction arbitration",
+            );
+        };
+        if device.role.matches(crate::devices::EEPROM.role) {
+            Ok("EEPROM")
+        } else if device.role.matches(crate::devices::SHT4X.role) {
+            Ok("ambient sensor")
+        } else {
+            Err("polled I2C has no client for the attached target role")
+        }
+    }
+
     /// Resolve the pins and timing used by both nonblocking I²C clients.
     pub const fn setup(&self, clocks: bus_config::Clocks) -> stm32f0_wiring::I2cSetup {
         stm32f0_wiring::I2cSetup::resolve(clocks, self.instance, self.scl, self.sda, self.pin_mux)
@@ -66,26 +214,22 @@ impl StandardI2c {
 /// Mechanical and electrical routing for a segment panel controller.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SegmentPins {
-    /// Output observed high with a running particle sensor.
-    pub particle_enable: Option<Pin>,
     /// Output observed low on the two 3C revisions. Electrical role unconfirmed.
     pub held_low: Option<Pin>,
     /// Link to the radio module.
     pub radio_uart: UartPins,
     /// Particle measurement frames.
-    pub pms_uart: UartPins,
+    pub particles: ParticleConnection,
     /// Physical Standard-mode buses and their attachments.
     pub i2c: &'static [StandardI2c],
     /// Segmented display link.
     pub panel: Option<PanelBus>,
-    /// Active-low primary and secondary keys, in application order.
+    /// Active-low primary and secondary keys with internal pull-ups.
     pub keys: [Pin; 2],
     /// Filter compartment contact. Its open level is declared by the board.
-    pub door: Pin,
-    /// Fan feedback, counted on rising edges.
-    pub fg: Pin,
-    /// Observed fan command timer.
-    pub fan_clock: TimerOutput,
+    pub door: DoorContact,
+    /// Motor command and feedback connections.
+    pub motor: MotorConnection,
     /// Observed buzzer timer.
     pub buzzer: TimerOutput,
     /// Holding this input high avoided the factory test at startup.
@@ -124,17 +268,8 @@ impl SegmentPins {
     pub const fn check_i2c_ownership(&self) -> Result<(), &'static str> {
         let mut bus = 0;
         while bus < self.i2c.len() {
-            let devices = self.i2c[bus].devices;
-            if devices.len() != 1 {
-                return Err(
-                    "each polled I2C controller needs one client; shared controllers require transaction arbitration",
-                );
-            }
-            let role = devices[0].role;
-            if !role.matches(crate::devices::EEPROM.role)
-                && !role.matches(crate::devices::SHT4X.role)
-            {
-                return Err("polled I2C has no client for the attached target role");
+            if let Err(reason) = self.i2c[bus].client() {
+                return Err(reason);
             }
             bus += 1;
         }

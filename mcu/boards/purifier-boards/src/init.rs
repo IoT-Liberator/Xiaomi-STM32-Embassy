@@ -202,12 +202,6 @@ pub fn init() -> Ports {
         _idle_high: idle_high,
         #[cfg(wired = "sensor_aux")]
         _sensor_aux: sensor_aux,
-        light: lights::Light::new(
-            #[cfg(wired = "red_timer")]
-            lights::Channels {
-                _timers: (p.red_timer, p.green_timer, p.orange_timer),
-                _pins: (p.green, p.orange, p.red),
-            },
-        ),
+        light: lights::Light::new(p.indicators),
     }
 }

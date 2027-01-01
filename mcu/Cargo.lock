@@ -792,6 +792,7 @@ version = "0.9.5"
 dependencies = [
  "appliance",
  "fan-boards",
+ "processors",
  "smartmi-link",
 ]
 
@@ -902,6 +903,7 @@ dependencies = [
  "appliance",
  "fan",
  "humidifier-boards",
+ "processors",
  "smartmi-link",
 ]
 

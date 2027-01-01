@@ -1,6 +1,7 @@
 //! Select the EXTI vectors required by the board's GPIO inputs.
+use processors::resources::ExtiRoute;
 #[cfg(not(test))]
-use purifier_profiles::boards::HostRouting;
+use purifier_profiles::resources::Buffered;
 
 const GROUPS: [(u16, &str); 7] = [
     (1 << 0, "0"),
@@ -22,11 +23,18 @@ struct Edges {
 }
 
 #[cfg(not(test))]
-pub fn emit(routes: &HostRouting) {
+pub fn emit(plan: &Buffered) {
     println!(
         "cargo:rustc-check-cfg=cfg(contact_exti, values(\"0\", \"1\", \"2\", \"3\", \"4\", \"9_5\", \"15_10\"))"
     );
-    let edges = resolve(|role| routes.pin(role)).unwrap_or_else(|reason| panic!("{reason}"));
+    let edges = resolve(|role| match role {
+        "tach" => Some(plan.feedback),
+        "contact" => Some(plan.door),
+        "key" => Some(plan.key),
+        "lid" => plan.lid,
+        _ => None,
+    })
+    .unwrap_or_else(|reason| panic!("{reason}"));
     for (mask, group) in GROUPS {
         if edges.mask & mask != 0 {
             println!("cargo:rustc-cfg=contact_exti={group:?}");
@@ -34,14 +42,24 @@ pub fn emit(routes: &HostRouting) {
     }
 
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo build directory"));
+    let display = match plan.display {
+        Some(route) => format!(
+            "DMA{}_CH{}, {}",
+            route.channel.controller,
+            route.channel.channel,
+            route.irq_name()
+        ),
+        None => String::new(),
+    };
+    use purifier_profiles::resources::{DISPATCH, EXECUTOR, INPUT};
     let binding = format!(
-        "macro_rules! pinout {{ ($($board:tt)*) => {{ super::pinout::bind_board! {{ {}; $($board)* }} }}; }}",
-        edges.channels
+        "macro_rules! bind_schematic {{ ($($board:tt)*) => {{ super::pinout::bind_board! {{ {}; display: [{display}]; gate: ITR{}; priorities: P{INPUT}, P{DISPATCH}, P{EXECUTOR}; $($board)* }} }}; }}",
+        edges.channels, plan.cutoff.trigger
     );
     std::fs::write(out.join("exti.rs"), binding).expect("write interrupt channel bindings");
 }
 
-fn resolve(pad: impl Fn(&str) -> Option<&'static str>) -> Result<Edges, String> {
+fn resolve(pad: impl Fn(&str) -> Option<ExtiRoute>) -> Result<Edges, String> {
     let mut occupied = [None; 16];
     let mut lines = 0;
     let mut channels = Vec::new();
@@ -51,20 +69,12 @@ fn resolve(pad: impl Fn(&str) -> Option<&'static str>) -> Result<Edges, String> 
             None if role == "lid" => continue,
             None => return Err(format!("missing GPIO pad for EXTI role {role}")),
         };
-        let number = match pin.as_bytes() {
-            [b'P', b'A'..=b'K', b'0'..=b'9', ..] => pin[2..]
-                .parse::<usize>()
-                .ok()
-                .filter(|&value| value < occupied.len()),
-            _ => None,
-        };
-        let Some(number) = number else {
-            return Err(format!("invalid EXTI pad {pin} for {role}"));
-        };
+        let number = usize::from(pin.line);
+        if number >= occupied.len() {
+            return Err(format!("invalid EXTI line {number} for {role}"));
+        }
         if let Some(other) = occupied[number].replace(role) {
-            return Err(format!(
-                "EXTI{number} is shared by {other} and {role} ({pin})"
-            ));
+            return Err(format!("EXTI{number} is shared by {other} and {role}"));
         }
         let bit = 1 << number;
         lines |= bit;
@@ -80,13 +90,20 @@ fn resolve(pad: impl Fn(&str) -> Option<&'static str>) -> Result<Edges, String> 
 mod tests {
     use super::*;
 
+    fn line(line: u8) -> Option<ExtiRoute> {
+        Some(ExtiRoute {
+            line,
+            irq: processors::resources::Irq(0),
+        })
+    }
+
     #[test]
     fn individual_and_shared_vectors_follow_the_pins() {
         let pads = |role: &str| match role {
-            "tach" => Some("PA0"),
-            "contact" => Some("PC4"),
-            "key" => Some("PB7"),
-            "lid" => Some("PA5"),
+            "tach" => line(0),
+            "contact" => line(4),
+            "key" => line(7),
+            "lid" => line(5),
             _ => None,
         };
         let edges = resolve(pads).unwrap();
@@ -104,25 +121,22 @@ mod tests {
     #[test]
     fn different_ports_cannot_share_the_same_exti_line() {
         let error = resolve(|role| match role {
-            "tach" => Some("PA4"),
-            "contact" => Some("PB4"),
-            _ => Some("PC7"),
+            "tach" => line(4),
+            "contact" => line(4),
+            _ => line(7),
         });
-        assert_eq!(
-            error.unwrap_err(),
-            "EXTI4 is shared by tach and contact (PB4)"
-        );
+        assert_eq!(error.unwrap_err(), "EXTI4 is shared by tach and contact");
     }
 
     #[test]
     fn validates_required_pads_and_accepts_an_absent_lid() {
         assert!(resolve(|_| None).unwrap_err().contains("missing"));
-        assert!(resolve(|_| Some("PA16")).unwrap_err().contains("invalid"));
+        assert!(resolve(|_| line(16)).unwrap_err().contains("invalid"));
         assert!(
             resolve(|role| match role {
-                "tach" => Some("PA0"),
-                "contact" => Some("PB4"),
-                "key" => Some("PC10"),
+                "tach" => line(0),
+                "contact" => line(4),
+                "key" => line(10),
                 _ => None,
             })
             .is_ok()

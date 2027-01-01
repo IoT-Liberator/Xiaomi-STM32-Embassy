@@ -10,6 +10,7 @@
 
 mod ca4;
 pub use ca4::CA4_BOARD;
+pub use stm32f0_wiring::UartTiming;
 use stm32f0_wiring::{Clocks, I2cBus, Pin, UartPins};
 
 /// The three-wire, least-significant-bit first display connection.
@@ -52,6 +53,18 @@ pub struct Board {
     pub pulse_input: Pin,
     /// Audible PWM in the stock application.
     pub audible_pwm: Pin,
+}
+
+impl Board {
+    /// Expected radio divider under the compatible STM32F0 clock model.
+    pub const fn radio_timing(&self) -> UartTiming {
+        stm32f0_wiring::uart_timing(self.clocks, self.radio_uart)
+    }
+
+    /// Expected auxiliary divider under the compatible STM32F0 clock model.
+    pub const fn auxiliary_timing(&self) -> UartTiming {
+        stm32f0_wiring::uart_timing(self.clocks, self.auxiliary_uart)
+    }
 }
 
 #[cfg(test)]

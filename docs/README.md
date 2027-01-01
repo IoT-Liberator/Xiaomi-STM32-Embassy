@@ -4,8 +4,8 @@
 
 Start with the exact model reported by the radio. Each product page links
 to its declaration, pin map, processor and validation evidence. Run
-`cargo xtask inspect --product mb3` from `mcu/` to inspect a configuration
-without connecting a device.
+`cargo xtask inspect --product mb3 --explain` from `mcu/` to inspect the
+[resource plan](architecture/resources.md) without connecting a device.
 
 | Question | Start here |
 | --- | --- |

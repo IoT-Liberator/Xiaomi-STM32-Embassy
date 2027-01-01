@@ -32,3 +32,12 @@ these GPIOs to a motor or buzzer driver. Motor functions, polarity,
 safe-off levels, electrical interfaces and interlocks need device
 qualification before adding an output adapter. The profile only builds as a
 library and supplies no image or HAL initialization.
+
+Use `cargo xtask inspect --product ca4 --explain` from `mcu/` to see the
+checked probe resources. The product resolver checks GPIO and USART
+ownership against the STM32F030C8 register-map model and derives nominal
+radio and auxiliary dividers. Both observed software I²C buses reserve
+their actual pads without assuming a hardware controller or electrical
+timing. The auxiliary DMA lane, NVIC priority, audible PWM timer and
+actuator ownership remain unconfirmed. The register-map check establishes
+compatibility of the observed subset.

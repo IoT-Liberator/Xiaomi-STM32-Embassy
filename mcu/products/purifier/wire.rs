@@ -35,6 +35,10 @@ pub struct Product {
     pub wire: Profile,
     /// Electrical drive and safety envelope, independent of wire units.
     pub motor: crate::motor::MotorProfile,
+    /// Switched drive power, independently of the RPM calibration.
+    pub supply: crate::boards::MotorSupply,
+    /// Effective lamp levels, sounds and sensor schedule.
+    pub outputs: crate::outputs::OutputProfile,
     /// Fitted stages. Their enable settings can change at runtime.
     pub treatment: Treatment,
     /// Nominal controller speeds.

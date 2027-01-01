@@ -61,11 +61,22 @@ impl Interface for Bus<'_> {
 }
 
 use purifier_boards::DisplayWiring;
+use purifier_profiles::boards::display::DisplayStartup;
 use purifier_profiles::wire::Product;
+
+const fn startup_contract(product: &Product) -> DisplayStartup {
+    let Some(schematic) = product.model.hardware().board().schematic() else {
+        panic!("OLED test product requires a schematic");
+    };
+    let Some(startup) = schematic.display_startup else {
+        panic!("OLED test product requires a fitted display");
+    };
+    startup
+}
 
 macro_rules! check_display {
     ($check:ident, $board:ident $(, $arg:expr)*) => {
-        $check::<OledPanel<{ $board.model.hardware() as u8 }>>(&$board $(, $arg)*)
+        $check::<OledPanel<{ startup_contract(&$board).sequence as u8 }>>(&$board $(, $arg)*)
     };
 }
 
@@ -88,7 +99,10 @@ fn startup<W: DisplayWiring>(
     let mut bus = W::attach(Bus(&trace));
     let mut panel = panel(product);
     let mut output = Screen::new();
-    assert_eq!(W::RESET_MS, if startup == 114 { (1, 10) } else { (10, 20) });
+    assert_eq!(
+        startup_contract(product).reset_ms,
+        if startup == 114 { (1, 10) } else { (10, 20) }
+    );
     let mut st = status(settings());
     st.pm25 = Some(37);
     block_on(output.tick(&mut bus, &mut panel.snapshot(st), || 0)).unwrap();

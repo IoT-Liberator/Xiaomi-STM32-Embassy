@@ -12,7 +12,7 @@ pub static SPEEDS: SpeedProfile = SpeedProfile {
     per_unit_calibration: false,
 };
 
-use crate::motor::{COUNTER_HZ, Edge, MotorProfile, OpeningPolicy, RestartPolicy};
+use crate::motor::{COUNTER_HZ, MotorProfile, OpeningPolicy, RestartPolicy};
 use purifier_core::fan::RpmTimer;
 /// Preserve half-Hz setpoints with an active-low pulse train.
 pub const fn drive(board: &crate::Board) -> MotorProfile {
@@ -25,8 +25,6 @@ pub const fn drive(board: &crate::Board) -> MotorProfile {
             psc: board.clocks.prescaler(COUNTER_HZ),
             counter_hz: COUNTER_HZ,
         },
-        active_low: true,
-        tach: Edge::Falling,
         pulses_per_rev: 15,
     }
 }

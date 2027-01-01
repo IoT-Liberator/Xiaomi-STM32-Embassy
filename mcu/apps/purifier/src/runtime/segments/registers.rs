@@ -3,6 +3,7 @@ use super::BOARD;
 use crate::stm32f030::gpio;
 pub use crate::stm32f030::{RCC, alternate_function, clocks, read, update, write};
 use purifier_boards::Pin;
+use purifier_profiles::segment_resources::{TIMEBASE_HZ, WAVEFORM_HZ, Waveform};
 use stm32f0_wiring::{I2cPinMux, I2cSetup};
 
 pub fn input(pin: Pin, pull_up: bool) {
@@ -22,28 +23,26 @@ pub fn output(pin: Pin, high: bool) {
     update(port, 3 << (2 * n), 1 << (2 * n));
 }
 
-pub const TICKS_PER_SECOND: u32 = 1000;
+pub const TICKS_PER_SECOND: u32 = TIMEBASE_HZ;
 
 /// TIM6 is free-running at 1 kHz. A pass always takes less than a full wrap.
 pub fn timer() {
-    update(RCC + 0x1c, 0, 1 << 4);
-    write(0x40001028, BOARD.clocks.prescaler(TICKS_PER_SECOND).into());
-    write(0x4000102c, 65535);
-    write(0x40001014, 1);
-    write(0x40001000, 1);
+    let route = BOARD.resources.safety;
+    let base = route.timebase_base;
+    update(RCC + 0x1c, 0, route.timebase_enable);
+    write(base + 0x28, route.timebase_prescaler.into());
+    write(base + 0x2c, route.timebase_reload.into());
+    write(base + 0x14, 1);
+    write(base, 1);
 }
 pub fn ticks() -> u16 {
-    read(0x40001024) as u16
+    read(BOARD.resources.safety.timebase_base + 0x24) as u16
 }
 
-pub fn waveform(route: purifier_boards::TimerOutput, hz: u16) {
-    let (base, gate) = match route.timer {
-        3 => (0x40000400, 1),
-        14 => (0x40002000, 8),
-        _ => panic!(),
-    };
-    update(RCC + 0x1c, 0, 1 << gate);
-    let ch = route.channel - 1;
+pub fn waveform(route: Waveform, hz: u16) {
+    let base = route.base;
+    update(RCC + 0x1c, 0, route.enable);
+    let ch = route.timer.channel - 1;
     if hz == 0 {
         write(base + 0x20, 0);
         write(base, 0);
@@ -51,14 +50,13 @@ pub fn waveform(route: purifier_boards::TimerOutput, hz: u16) {
         return;
     }
     // The timer counts at 1 MHz. Use the closest whole period.
-    const COUNTER_HZ: u32 = 1_000_000;
-    let period = (COUNTER_HZ + u32::from(hz) / 2) / u32::from(hz);
+    let period = (WAVEFORM_HZ + u32::from(hz) / 2) / u32::from(hz);
     // Buffer the period and duty together. Restarting the timer on every
     // ramp tick would repeatedly put the rotor back into its start delay.
     let running = read(base) & 1 != 0;
     if !running {
         write(base, 1 << 7); // ARPE
-        write(base + 0x28, BOARD.clocks.prescaler(COUNTER_HZ).into());
+        write(base + 0x28, route.prescaler.into());
         write(base + 0x18 + 4 * u32::from(ch / 2), 0x68 << (8 * (ch % 2)));
     }
     write(base + 0x2c, period - 1);

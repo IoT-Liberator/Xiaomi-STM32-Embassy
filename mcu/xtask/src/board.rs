@@ -14,10 +14,17 @@ const BOARDS: &str = "purifier-boards";
 pub fn features(product: &purifier_profiles::Product) -> String {
     use purifier_profiles::{boards::Routing, boot::Entry};
     let transport = match product.board.routing {
-        Routing::Hal(_) => "board",
+        Routing::Hal(..) => "board",
         Routing::Segment(_) => "segments",
     };
     let mut features = format!("{transport},{BOARDS}/wiring-{}", product.board.key);
+    if let Some(schematic) = product.board.schematic() {
+        let map = product.board.processor.hal.to_string().to_ascii_lowercase();
+        features.push_str(&format!(
+            ",{BOARDS}/map-{map},{BOARDS}/timebase-tim{}",
+            schematic.timebase
+        ));
+    }
     if matches!(product.loader.handoff(), Some((Entry::Reset, _))) {
         features.push_str(",direct-reset");
     }
@@ -95,7 +102,7 @@ mod tests {
         };
         assert_eq!(
             features(&mb3::PRODUCT),
-            "board,purifier-boards/wiring-ac-m6-b01"
+            "board,purifier-boards/wiring-ac-m6-b01,purifier-boards/map-stm32f412re,purifier-boards/timebase-tim2"
         );
         let alternate = Product {
             loader: meb1::PRODUCT.loader,
@@ -103,7 +110,7 @@ mod tests {
         };
         assert_eq!(
             features(&alternate),
-            "board,purifier-boards/wiring-ac-m6-b01,direct-reset"
+            "board,purifier-boards/wiring-ac-m6-b01,purifier-boards/map-stm32f412re,purifier-boards/timebase-tim2,direct-reset"
         );
         let other = Product {
             board: mb3::PRODUCT.board,
@@ -111,7 +118,7 @@ mod tests {
         };
         assert_eq!(
             features(&other),
-            "board,purifier-boards/wiring-ac-m6-b01,direct-reset"
+            "board,purifier-boards/wiring-ac-m6-b01,purifier-boards/map-stm32f412re,purifier-boards/timebase-tim2,direct-reset"
         );
     }
 

@@ -1,8 +1,8 @@
 # Read a product declaration
 
-From `mcu/`, run `cargo xtask inspect --product mb3`. This resolves the
-commercial name, radio identity, board, clocks, buses and native image
-layout. It also works for `ca4` and `za3` through `za5`, which describe
+From `mcu/`, run `cargo xtask inspect --product mb3 --explain`. This resolves the
+commercial name, radio identity, board, clocks, buses, peripheral
+assignments and native image layout. It also works for `ca4` and `za3` through `za5`, which describe
 simulation probes. Only the eight purifier configurations have packable
 applications.
 
@@ -13,10 +13,12 @@ flowchart TD
     Spec --> PCB["Board and processor"]
     Spec --> Application["Application settings"]
     PCB --> Buses["Physical buses, pins and attachments"]
-    Buses --> Constraints["Resolve clocks, timings and resources"]
-    Drivers["Component constraints"] --> Constraints
-    Protocol["Serial protocol parameters"] --> Constraints
-    Constraints --> Peripherals["HAL handles or direct I/O"]
+    Buses --> Timings["Resolve clocks and bus timings"]
+    Drivers["Component constraints"] --> Timings
+    Protocol["Serial protocol parameters"] --> Timings
+    Timings & Buses --> Plan["Resolve one active peripheral plan"]
+    Plan --> Peripherals["Apply typed HAL or register bindings"]
+    Plan --> Inspect["xtask inspect"]
     Buses --> Virtual["Virtual assembly"]
     Application --> Profile["Control and presentation"]
     Spec --> Loader["Loader and startup"]
@@ -31,8 +33,8 @@ flowchart TD
 | --- | --- |
 | Which Mi Air Purifier 3H is this? | [mb3/mod.rs](../../mcu/products/purifier/mb3/mod.rs) selects the appliance and its AC-M6-B01 assembly. The [protocol profile](../../mcu/products/purifier/mb3/protocol.rs) supplies the factory radio contract. |
 | What does it do? | [Motor speeds and airflow](../../mcu/products/purifier/mb3/motor.rs), [outputs](../../mcu/products/purifier/mb3/outputs.rs) and [key roles](../../mcu/crates/ui/src/keys/layout.rs) describe the choices used by the [control pass](execution.md). |
-| What is connected? | The [board declaration](../../mcu/boards/purifier/ac_m6_b01.rs) lists the I²C, SPI and USART controllers with their pins, attached devices and control signals. |
-| What is derived? | [Bus clocks](clock-tree.md) and [memory layout](memory-layout.md) are shared by the build and inspection tools. |
+| What is connected? | The [board declaration](../../mcu/boards/purifier/ac_m6_b01.rs) groups buses, fitted parts, motor and cutoff, buttons, interlocks, indicators and reserved pins. |
+| What is derived? | [Bus clocks](clock-tree.md), the [resource plan](resources.md) and [memory layout](memory-layout.md) are shared by the build and inspection tools. |
 
 ## Read the electrical schematic
 
@@ -44,12 +46,13 @@ See [3H](../../mcu/boards/purifier/ac_m6_b01.rs) and
 The [3C assemblies](../../mcu/boards/purifier/three_c.rs) share a schematic
 with revision-specific key order. [4 Lite](../../mcu/boards/purifier/rmb1_board.rs)
 declares separate I²C controllers for storage and climate. The segmented
-panel links use GPIO. The [fan](../../mcu/boards/fan/README.md) and
-[humidifier](../../mcu/boards/humidifier/README.md) declarations record
+panel links use GPIO. The [fan](../boards/fan/README.md) and
+[humidifier](../boards/humidifier/ca4.md) declarations record
 observed connections and keep unidentified peers explicit.
 
-The OLED `pinout!` declaration supplies board adapter bindings and portable
-bus descriptions. [Drivers](../../mcu/crates/drivers/timing.rs) describe
+The OLED schematic supplies typed board bindings and portable electrical
+connections. The [resource plan](resources.md) distinguishes physical
+ownership, the selected electrical function and the adapter binding. [Drivers](../../mcu/crates/drivers/timing.rs) describe
 device constraints and supported addresses. The attachment selects the
 seven-bit address. The [I²C resolver](../../mcu/crates/bus-config/src/i2c.rs)
 checks the controller and address together. An address can be reused on a

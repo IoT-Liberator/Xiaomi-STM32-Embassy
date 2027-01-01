@@ -8,6 +8,7 @@
 use bus_config::ClockTree;
 pub mod gd32f30x;
 pub mod memory;
+pub mod resources;
 pub mod stm32f030;
 pub mod stm32f412;
 

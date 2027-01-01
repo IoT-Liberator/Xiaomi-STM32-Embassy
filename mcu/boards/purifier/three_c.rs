@@ -3,63 +3,33 @@ use super::*;
 use processors::stm32f030::STM32F030C8 as CHIP;
 
 use crate::boards::segment_pins::{
-    I2cPads::OpenDrainWithInternalPullUps,
-    PanelBus,
+    DoorContact, MotorConnection, PanelBus, ParticleConnection,
     Pin::{Pa, Pb},
-    SegmentPins, StandardI2c, TimerOutput, UartPins,
+    SegmentPins, StandardI2c, TimerOutput, UartPins, active_low_keys_with_pullups,
 };
 use crate::devices::{EEPROM, bind_i2c};
 
 pub(super) const fn pins(keys: [crate::boards::segment_pins::Pin; 2]) -> SegmentPins {
     SegmentPins {
         held_low: Some(Pb(2)),
-        radio_uart: UartPins {
-            instance: 1,
-            tx: Pb(6),
-            rx: Pb(7),
-            alternate_function: 0,
-            baud: crate::devices::RADIO.baud,
-        },
-        pms_uart: UartPins {
-            instance: 2,
-            tx: Pa(2),
-            rx: Pa(3),
-            alternate_function: 1,
-            baud: crate::devices::PARTICLES.baud,
-        },
-        particle_enable: Some(Pa(8)),
+        radio_uart: UartPins::on(1, Pb(6), Pb(7), crate::devices::RADIO.baud),
+        particles: ParticleConnection::control_high_at_startup(
+            UartPins::on(2, Pa(2), Pa(3), crate::devices::PARTICLES.baud),
+            Pa(8),
+        ),
         // Independent polled clients need separate controllers; sharing requires arbitration.
         i2c: const {
-            &[StandardI2c {
-                scl: Pb(10),
-                sda: Pb(11),
-                instance: 2,
-                pin_mux: stm32f0_wiring::I2cPinMux::Alternate(1),
-                pads: OpenDrainWithInternalPullUps,
-                devices: &[bind_i2c(EEPROM, 0x50)],
-            }]
+            const DEVICES: &[bus_config::I2cDevice] = &[bind_i2c(EEPROM, 0x50)];
+            &[StandardI2c::pulled_up(2, Pb(10), Pb(11), DEVICES)]
         },
-        // GPIO display link. No hardware SPI controller drives this panel.
-        panel: Some(PanelBus {
-            clock: Pb(8),
-            data: Pb(9),
-            strobe: None,
-        }),
-        keys,
-        door: Pb(12),
-        fg: Pa(5),
-        fan_clock: TimerOutput {
-            pin: Pb(0),
-            alternate_function: 1,
-            timer: 3,
-            channel: 3,
-        },
-        buzzer: TimerOutput {
-            pin: Pa(7),
-            alternate_function: 4,
-            timer: 14,
-            channel: 1,
-        },
+        panel: Some(PanelBus::gpio_msb_first(Pb(8), Pb(9))),
+        keys: active_low_keys_with_pullups(keys),
+        door: DoorContact::pulled_up(Pb(12), OpenLevel::High),
+        motor: MotorConnection::rising_feedback_no_pull(
+            TimerOutput::active_high_idle_low(Pb(0), 3, 3),
+            Pa(5),
+        ),
+        buzzer: TimerOutput::active_high_idle_low(Pa(7), 14, 1),
         normal_boot_high: None,
     }
 }
@@ -78,16 +48,14 @@ pub(super) const fn assembly(
         revision: Evidence::Unknown,
         marking: Evidence::Unknown,
         routing: Routing::Segment(pins),
-        #[cfg(not(target_arch = "arm"))]
-        host_routing: None,
         contacts: Contacts {
-            door: OpenLevel::High,
+            door: pins.door.open,
             lid: None,
         },
         buzzer: Buzzer::Gate,
         stages: Stages::None,
-        indicator_channels: (0, 0),
-        motor_timer: pins.fan_clock.timer,
+        indicators: &[],
+        motor_timer: pins.motor.drive.timer,
         processor: &CHIP,
         clocks: CHIP.clocks.resolve(Oscillator::Internal, SYSTEM_CLOCK_HZ),
         buses,

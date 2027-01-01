@@ -27,29 +27,23 @@ fn run() -> ! {
     boot::route_vectors();
     let (mut latched, reset_cause) = boot::restore_motor_latch();
     registers::timer();
-    waveform(BOARD.pins.fan_clock, 0);
-    waveform(BOARD.pins.buzzer, 0);
+    waveform(BOARD.resources.motor, 0);
+    waveform(BOARD.resources.buzzer, 0);
     let mut chirp_end = None;
     let mut feedback_settled = false;
     for key in BOARD.pins.keys {
         registers::input(key, true);
     }
-    registers::input(BOARD.pins.door, true);
-    registers::input(BOARD.pins.fg, false);
-    if let Some(pin) = BOARD.pins.particle_enable {
+    registers::input(BOARD.pins.door.pin, true);
+    registers::input(BOARD.pins.motor.feedback, false);
+    if let Some(pin) = BOARD.pins.particles.control {
         registers::output(pin, true);
     }
     if let Some(pin) = BOARD.pins.held_low {
         registers::output(pin, false);
     }
-    let mut radio_uart = radio::buffered(Uart::start(
-        BOARD.pins.radio_uart,
-        const { stm32f0_wiring::uart_timing(BOARD.clocks, BOARD.pins.radio_uart) },
-    ));
-    let particle_uart = Uart::start(
-        BOARD.pins.pms_uart,
-        const { stm32f0_wiring::uart_timing(BOARD.clocks, BOARD.pins.pms_uart) },
-    );
+    let mut radio_uart = radio::buffered(Uart::start(BOARD.pins.radio_uart, BOARD.resources.radio));
+    let particle_uart = Uart::start(BOARD.pins.particles.uart, BOARD.resources.particles);
     let mut state = Appliance::selected_segments();
     state.set_reset_cause(reset_cause);
     if latched {
@@ -63,7 +57,7 @@ fn run() -> ! {
     let mut reports = Reports::new(&state);
     let mut now = 0u64;
     let mut previous = ticks();
-    let mut inputs = Polling::new(high(BOARD.pins.fg));
+    let mut inputs = Polling::new(high(BOARD.pins.motor.feedback));
     let mut hz = 0;
     let mut image = boot::ImageCheck::new();
     boot::arm();
@@ -95,14 +89,14 @@ fn run() -> ! {
         }
         if demand != hz {
             hz = demand;
-            waveform(BOARD.pins.fan_clock, hz);
+            waveform(BOARD.resources.motor, hz);
         }
         if cue.is_some() {
             let (pitch, length) = BOARD.tone;
-            waveform(BOARD.pins.buzzer, pitch);
+            waveform(BOARD.resources.buzzer, pitch);
             chirp_end = Some(now + u64::from(length));
         } else if chirp_end.is_some_and(|end| now >= end) {
-            waveform(BOARD.pins.buzzer, 0);
+            waveform(BOARD.resources.buzzer, 0);
             chirp_end = None;
         }
         if let Some(bus) = BOARD.display_bus() {
@@ -124,7 +118,7 @@ struct PolledPass<'a> {
     now: u64,
     state: &'a mut Appliance<purifier::Numeric>,
     inputs: &'a mut Polling,
-    radio: &'a mut crate::stm32f030::uart::dma::Buffered,
+    radio: &'a mut radio::RadioPort,
     reports: &'a mut Reports<Appliance<purifier::Numeric>>,
     link: &'a mut miot_session::Link,
     settings: &'a mut settings::Memory,
@@ -146,7 +140,7 @@ impl purifier_runtime::pass::Adapter for PolledPass<'_> {
     }
 
     fn contacts(&mut self) -> u8 {
-        u8::from(BOARD.door_open_level.is_open(high(BOARD.pins.door)))
+        u8::from(BOARD.pins.door.open.is_open(high(BOARD.pins.door.pin)))
     }
 
     fn host(&mut self, open: u8) {
@@ -190,7 +184,7 @@ impl purifier_runtime::pass::Adapter for PolledPass<'_> {
         *self.feedback_settled = ready;
         (
             self.inputs
-                .drive_hz(self.state, self.now, high(BOARD.pins.fg), ready),
+                .drive_hz(self.state, self.now, high(BOARD.pins.motor.feedback), ready),
             self.state
                 .feedback(self.before, self.was_open, ready, first_settled, self.key),
         )
@@ -198,7 +192,7 @@ impl purifier_runtime::pass::Adapter for PolledPass<'_> {
 }
 
 pub(super) fn stop() -> ! {
-    waveform(BOARD.pins.fan_clock, 0);
+    waveform(BOARD.resources.motor, 0);
     loop {
         core::hint::spin_loop()
     }

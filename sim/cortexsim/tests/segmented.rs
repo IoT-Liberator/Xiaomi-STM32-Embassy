@@ -575,3 +575,6 @@ fn power_key_held_at_boot_requires_a_new_press(id: &str) {
     ask(&mut board, "get_properties 2 1", "result 2 1 0 true");
     assert_eq!(board.fan.borrow().run_episodes, 1, "fresh press was lost");
 }
+
+#[path = "segmented/resource_registers.rs"]
+mod resource_registers;

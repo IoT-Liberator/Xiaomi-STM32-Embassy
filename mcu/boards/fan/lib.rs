@@ -12,6 +12,7 @@ pub use za3_za4::{ZA3_BOARD, ZA4_BOARD};
 pub use za5::ZA5_BOARD;
 
 pub use stm32f0_wiring::I2cRole;
+pub use stm32f0_wiring::UartTiming;
 use stm32f0_wiring::{Clocks, I2cBus, Pin, UartPins, internal_clock};
 
 /// An observed timer channel and its GPIO alternate function.
@@ -99,6 +100,13 @@ const fn wiring(id: &'static str, parts: &Components) -> Board {
         oscillation_pins: OSCILLATION_PINS,
         timer_outputs: parts.timer_outputs,
         timer_capture: TIM15_CH2,
+    }
+}
+
+impl Board {
+    /// Expected radio divider under the compatible STM32F0 clock model.
+    pub const fn radio_timing(&self) -> UartTiming {
+        stm32f0_wiring::uart_timing(self.clocks, self.radio_uart)
     }
 }
 

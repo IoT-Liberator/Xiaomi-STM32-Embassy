@@ -275,11 +275,15 @@ impl Target {
 
     /// Layout used by all consumers of this product.
     pub const fn memory(self) -> MemoryLayout {
-        let layout = MemoryLayout::resolve(
-            self.processor(),
-            self.loader(),
-            self.product().board.reservations,
-        );
+        self.product().memory_layout()
+    }
+}
+
+impl crate::Product {
+    /// Resolve loader partitions and the board's startup and DMA reservations.
+    pub const fn memory_layout(&self) -> MemoryLayout {
+        let layout =
+            MemoryLayout::resolve(self.board.processor, self.loader, self.board.reservations);
         assert!(
             layout.radio_rx.len == 0
                 || layout

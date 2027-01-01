@@ -1,5 +1,5 @@
 //! Only claim a peripheral or retain a GPIO when it is physically routed.
-use purifier_profiles::boards::{HostRouting, KeyLine};
+use purifier_profiles::boards::{KeyLine, Schematic};
 
 const ROUTED_PADS: &[&str] = &[
     "rail",
@@ -7,9 +7,12 @@ const ROUTED_PADS: &[&str] = &[
     "lid",
     "buzzer_enable",
     "ionizer",
+    "strike",
+    "pulled_high",
+    "floating_diagnostic",
+    "high_speed_diagnostic",
     "plasma",
     "uv",
-    "red_timer",
     "idle_high",
     "sensor_aux",
     "key2",
@@ -24,11 +27,32 @@ pub fn register() {
     }
 }
 
-pub fn emit(routes: &HostRouting) {
+pub fn emit(routes: &Schematic) {
     for role in ROUTED_PADS {
         if routes.pin(role).is_some() {
             println!("cargo:rustc-cfg=wired={role:?}");
         }
+    }
+    if routes.pulled_high.is_some() {
+        println!("cargo:rustc-cfg=wired=\"pulled_high\"");
+    }
+    if let Some(style) = routes.diagnostic_style {
+        let binding = match style {
+            "very_high_af8" => "high_speed_diagnostic",
+            "low_tx_floating_rx" => "floating_diagnostic",
+            _ => panic!("unknown diagnostic port pad style {style}"),
+        };
+        println!("cargo:rustc-cfg=wired={binding:?}");
+    }
+    if routes.gestures.is_some() {
+        println!("cargo:rustc-cfg=wired=\"gestures_tx\"");
+    }
+    if routes.serial.iter().any(|uart| {
+        uart.control
+            .iter()
+            .any(|&(signal, _)| signal == "auxiliary")
+    }) {
+        println!("cargo:rustc-cfg=wired=\"sensor_aux\"");
     }
     let dedicated = matches!(routes.key_line, KeyLine::DedicatedInterrupt);
     assert_eq!(
@@ -48,21 +72,4 @@ pub fn emit(routes: &HostRouting) {
     if routes.reader_before_display {
         println!("cargo:rustc-cfg=reader_before_display");
     }
-
-    let timers = [
-        "red_timer",
-        "green_timer",
-        "orange_timer",
-        "red",
-        "green",
-        "orange",
-    ];
-    let count = timers
-        .iter()
-        .filter(|role| routes.pin(role).is_some())
-        .count();
-    assert!(
-        count == 0 || count == timers.len(),
-        "a direct three-colour indicator requires three timers and three pins"
-    );
 }

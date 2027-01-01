@@ -49,6 +49,8 @@
 > Drivers own component capabilities and constraints. The build system derives the effective configuration from the processor, board and attached devices.
 >
 > A reader must be able to reconstruct the physical topology of a board from its declaration alone, without following aliases, inspecting driver implementations or consulting generated output.
+>
+> Allocate internal resources automatically wherever the choice preserves the physical and timing contracts. Declare a validated constraint at the component that requires it. Keep the physical owner, the active electrical function and the HAL binding separate. Resolve one exclusive static plan before any peripheral is claimed. Two simultaneous claims conflict even when they have the same owner.
 
 ## Physical and virtual assemblies
 

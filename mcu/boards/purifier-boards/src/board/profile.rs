@@ -27,8 +27,8 @@ pub struct BoardProfile {
     pub storage: purifier_profiles::storage::SparseLayout,
     /// Electrical routes, kept together for board revision substitutions.
     pub pins: SegmentPins,
-    /// Electrical assertion level of the filter compartment contact.
-    pub door_open_level: purifier_profiles::boards::OpenLevel,
+    /// Resources resolved jointly for inspection and the register adapter.
+    pub resources: purifier_profiles::segment_resources::SegmentResources,
     /// Fixed gate waveform selected by the fitted speaker and product output.
     pub tone: purifier_profiles::tone::Note,
     /// Clocks used by the selected PCB and every register adapter.
@@ -88,8 +88,14 @@ impl BoardProfile {
         let tone = product
             .gate_note()
             .expect("register speaker requires a fixed gate waveform");
+        let Ok(resolved) = product.resolve_resources() else {
+            panic!("segment resource resolution failed")
+        };
+        let Some(resources) = resolved.segment() else {
+            panic!("segment adapter requires resolved cooperative resources")
+        };
         Self {
-            door_open_level: product.board.contacts.door,
+            resources,
             key_layout,
             brightness_max,
             speeds: product.motor,

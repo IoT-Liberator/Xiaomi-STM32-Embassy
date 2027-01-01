@@ -4,10 +4,10 @@ Fails: protection::unexpected_external_irq::{board}: external IRQ did not stop d
 
 --- a/mcu/apps/purifier/src/runtime/segments/mod.rs
 +++ b/mcu/apps/purifier/src/runtime/segments/mod.rs
-@@ -126,3 +126,5 @@
+@@ -194,3 +194,5 @@
  pub(super) fn stop() -> ! {
--    waveform(BOARD.pins.fan_clock, 0);
+-    waveform(BOARD.resources.motor, 0);
 +    if registers::read(0xe000_ed04) & 0x1ff < 16 { // ICSR.VECTACTIVE
-+        waveform(BOARD.pins.fan_clock, 0);
++        waveform(BOARD.resources.motor, 0);
 +    }
      loop {

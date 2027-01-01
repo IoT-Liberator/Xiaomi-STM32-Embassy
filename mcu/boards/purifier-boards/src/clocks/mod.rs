@@ -73,8 +73,9 @@ fn config() -> hal::Config {
 
 #[cfg(all(feature = "hal", not(stm32f4)))]
 fn gd32_internal_pll() {
+    use crate::board::wiring::TIMEBASE;
     use crate::timing::irc_pll_config;
-    use hal::pac::{PWR, RCC, TIM5, timer::vals::Urs};
+    use hal::pac::{PWR, RCC, timer::vals::Urs};
 
     // PMU_CTL LDOVS, HDEN, HDS. The F103 PAC has no names for the GD32 fields.
     const LDOVS: u32 = 3 << 14;
@@ -82,9 +83,9 @@ fn gd32_internal_pll() {
     const HDS: u32 = 1 << 17;
 
     cortex_m::interrupt::free(|_| {
-        // TIM5 belongs to Embassy. No alarm has been scheduled and no
+        // The monotonic timer belongs to Embassy. No alarm has been scheduled and no
         // timestamp has been exposed yet. Preserve ARR, compare and IRQ setup.
-        TIM5.cr1().modify(|w| w.set_cen(false));
+        TIMEBASE.cr1().modify(|w| w.set_cen(false));
         RCC.cr().modify(|w| w.set_pllon(false));
         while RCC.cr().read().pllrdy() {}
         PWR.cr().modify(|w| w.0 |= LDOVS);
@@ -98,10 +99,10 @@ fn gd32_internal_pll() {
         RCC.cfgr().modify(|w| w.set_sw(Sysclk::PLL1_P));
         while RCC.cfgr().read().sws() != Sysclk::PLL1_P {}
 
-        TIM5.psc().write_value(CLOCKS.prescaler(1_000_000));
-        TIM5.cr1().modify(|w| w.set_urs(Urs::COUNTER_ONLY));
-        TIM5.egr().write(|w| w.set_ug(true));
-        TIM5.cr1().modify(|w| {
+        TIMEBASE.psc().write_value(CLOCKS.prescaler(1_000_000));
+        TIMEBASE.cr1().modify(|w| w.set_urs(Urs::COUNTER_ONLY));
+        TIMEBASE.egr().write(|w| w.set_ug(true));
+        TIMEBASE.cr1().modify(|w| {
             w.set_urs(Urs::ANY_EVENT);
             w.set_cen(true);
         });

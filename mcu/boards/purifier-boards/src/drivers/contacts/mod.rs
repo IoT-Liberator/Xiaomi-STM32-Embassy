@@ -25,7 +25,7 @@ pub(crate) type Line = embassy_stm32::exti::ExtiInput<'static, embassy_stm32::mo
 #[cfg(feature = "hal")]
 pub(crate) fn tach_edge() -> TriggerEdge {
     use purifier_profiles::motor::Edge;
-    match wiring::MOTOR.tach {
+    match wiring::FEEDBACK {
         Edge::Rising => TriggerEdge::Rising,
         Edge::Falling => TriggerEdge::Falling,
     }

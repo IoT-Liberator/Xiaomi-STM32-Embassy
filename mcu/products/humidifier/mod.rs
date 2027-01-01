@@ -3,6 +3,7 @@
 use appliance::{Execution, Identity};
 use humidifier_boards::Board;
 use smartmi_link::{Dialect, Protocol};
+pub mod resources;
 
 pub mod ca4;
 
@@ -28,6 +29,10 @@ pub struct ProductSpec {
 
 impl ProductSpec {
     pub(crate) const fn checked(self) -> Self {
+        assert!(
+            self.resolve_resources().is_ok(),
+            "invalid observed board resource plan"
+        );
         assert!(
             matches!(self.execution, Execution::Cooperative),
             "humidifier requires cooperative request processing"

@@ -22,8 +22,9 @@ flowchart TD
     APB1 & APB2 --> Serial["UART baud divisors"]
     Protocol["Serial protocol baud rates"] --> Serial
     APB1 & APB2 --> Timers["Timer input clocks"]
-    Timers --> PWM["Motor, buzzer and LEDs"]
-    Timers --> Deadline["Independent motor deadline"]
+    Timers --> Plan["Resource plan"]
+    Plan --> PWM["Motor, buzzer and indicator timers"]
+    Plan --> Deadline["Independent motor deadline"]
     LSI["Low-speed internal oscillator"] --> Watchdog["Independent watchdog"]
 ```
 
@@ -78,8 +79,9 @@ Elite I²C1 uses 400 kHz for storage and the reader. Its I²C3 stays at
 rise times or installed alternatives are unqualified for Fast mode.
 The EEPROM's internal page write time still applies after the bus is free.
 
-Run `cargo xtask inspect --product mb3` from `mcu/` for rates, addresses,
-BRR values and signed baud errors. To exercise 48 and 96 MHz without
+Run `cargo xtask inspect --product mb3 --explain` from `mcu/` for rates,
+addresses, BRR values, signed baud errors and the binding to the
+[peripheral resource plan](resources.md). To exercise 48 and 96 MHz without
 changing the production declaration, run the [clock experiment](../../sim/cortexsim/configuration_trial.sh)
 from the repository root with an existing scratch directory. The fixture
 checks the configured registers independently from the resolver.
@@ -95,9 +97,9 @@ to `0x30E33A3B`. The two SCL phases span 59 and 60 prescaled ticks at
 /4. Two kernel cycles per transition limit the zero-delay model to
 100 kHz. Synchronization, filters and edge times lengthen the period.
 See [ST AN4235 §2.2.4](https://www.st.com/resource/en/application_note/dm00074956-i2c-timing-configuration-tool-for-stm32f3xxxx-and-stm32f0xxxx-microcontrollers-stmicroelectronics.pdf#page=11).
-The [segmented runtime](../../mcu/apps/purifier/src/runtime/segments/)
-derives its 1 kHz foreground clock, 1 MHz waveform counters and 20 ms
-motor deadline from that same plan. The independent watchdog keeps
+The [cooperative resource plan](../../mcu/products/purifier/segment_resources.rs)
+supplies the 1 kHz foreground clock, 1 MHz waveform counters and 20 ms
+motor deadline to the [segmented runtime](../../mcu/apps/purifier/src/runtime/segments/). The independent watchdog keeps
 its timeout through the separate LSI clock. TIM6 paces the 20 Hz
 segment display sampling. The foreground shifts one byte per pass
 with instruction-paced edges. Panel edge limits remain unverified.

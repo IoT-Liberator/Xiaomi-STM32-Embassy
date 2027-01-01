@@ -46,12 +46,8 @@ pub fn alternate_function(pin: Pin, af: u8) {
 }
 
 pub fn gpio(pin: Pin) -> (u32, u8) {
-    let (port, n) = match pin {
-        Pin::Pa(n) => (0, n),
-        Pin::Pb(n) => (1, n),
-        Pin::Pc(n) => (2, n),
-        Pin::Pf(n) => (5, n),
-    };
+    let (port, n) = pin.port_pad();
+    let port = u32::from(port);
     update(RCC + 0x14, 0, 1 << (17 + port));
     (GPIO_A + 1024 * port, n)
 }

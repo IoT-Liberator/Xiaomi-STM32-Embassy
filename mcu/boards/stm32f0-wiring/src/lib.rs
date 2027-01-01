@@ -26,6 +26,18 @@ pub enum Pin {
     Pf(u8),
 }
 
+impl Pin {
+    /// GPIO port index and pad used by both the resolver and register adapter.
+    pub const fn port_pad(self) -> (u8, u8) {
+        match self {
+            Self::Pa(pad) => (0, pad),
+            Self::Pb(pad) => (1, pad),
+            Self::Pc(pad) => (2, pad),
+            Self::Pf(pad) => (5, pad),
+        }
+    }
+}
+
 /// Observed UART pinmux and bit rate. The profiled UARTs use 8N1 framing.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct UartPins {
@@ -42,15 +54,28 @@ pub struct UartPins {
 }
 
 impl UartPins {
-    /// USART routes from the STM32F030C8 pin metadata (stm32-metapac).
-    /// The register adapter sets a common AF for TX and RX.
-    pub const fn checked(self) -> Self {
+    /// Derive the common TX and RX mux from the STM32F030C8 pin metadata.
+    pub const fn on(instance: u8, tx: Pin, rx: Pin, baud: u32) -> Self {
         use Pin::{Pa, Pb};
+        let alternate_function = match (instance, tx, rx) {
+            (1, Pb(6), Pb(7)) => 0,
+            (1, Pa(9), Pa(10)) | (2, Pa(2 | 14), Pa(3 | 15)) => 1,
+            _ => panic!("USART TX/RX pins do not match the selected controller and mux"),
+        };
+        Self {
+            instance,
+            tx,
+            rx,
+            alternate_function,
+            baud,
+        }
+    }
+
+    /// Validate a mux explicitly supplied by a register probe.
+    pub const fn checked(self) -> Self {
+        let resolved = Self::on(self.instance, self.tx, self.rx, self.baud);
         assert!(
-            matches!(
-                (self.instance, self.tx, self.rx, self.alternate_function),
-                (1, Pa(9), Pa(10), 1) | (1, Pb(6), Pb(7), 0) | (2, Pa(2 | 14), Pa(3 | 15), 1)
-            ),
+            self.alternate_function == resolved.alternate_function,
             "USART TX/RX pins do not match the selected controller and mux"
         );
         self
@@ -131,20 +156,35 @@ pub enum I2cPinMux {
     Fixed,
 }
 
+impl I2cPinMux {
+    /// Programmable route for these pads on the selected I²C controller.
+    pub const fn alternate(instance: u8, scl: Pin, sda: Pin) -> Self {
+        let Some(af) = i2c_alternate(instance, scl, sda) else {
+            panic!("I2C pins do not match the selected controller and mux");
+        };
+        Self::Alternate(af)
+    }
+}
+
 /// SCL and SDA multiplexers supported by the STM32F030C8 register model.
 /// Each signal can use either of its controller's legal pads.
+const fn i2c_alternate(instance: u8, scl: Pin, sda: Pin) -> Option<u8> {
+    use Pin::Pb;
+    match (instance, scl, sda) {
+        (1, Pb(6 | 8), Pb(7 | 9)) | (2, Pb(10), Pb(11)) => Some(1),
+        _ => None,
+    }
+}
+
 const fn check_i2c_pins(instance: u8, scl: Pin, sda: Pin, pin_mux: I2cPinMux) {
-    use Pin::{Pb, Pf};
+    use Pin::Pf;
     match pin_mux {
         I2cPinMux::Fixed => assert!(
             matches!((instance, scl, sda), (2, Pf(6), Pf(7))),
             "fixed STM32F030 route requires I2C2 on PF6/PF7"
         ),
         I2cPinMux::Alternate(af) => assert!(
-            matches!(
-                (instance, scl, sda, af),
-                (1, Pb(6 | 8), Pb(7 | 9), 1) | (2, Pb(10), Pb(11), 1)
-            ),
+            matches!(i2c_alternate(instance, scl, sda), Some(route) if route == af),
             "I2C pins do not match the selected controller and mux"
         ),
     }

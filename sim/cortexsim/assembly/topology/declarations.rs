@@ -2,7 +2,7 @@
 use super::*;
 
 use purifier_profiles::{
-    boards::{HostUart, KeyLine},
+    boards::{KeyLine, UartConnection},
     catalogue::Ui,
 };
 
@@ -23,14 +23,14 @@ const fn port_pad(name: &str) -> Pin {
     }
 }
 
-const fn optional_pin(routing: HostRouting, role: &str) -> Option<Pin> {
+const fn optional_pin(routing: Schematic, role: &str) -> Option<Pin> {
     match routing.pin(role) {
         Some(name) => Some(port_pad(name)),
         None => None,
     }
 }
 
-const fn pin(routing: HostRouting, role: &str) -> Pin {
+const fn pin(routing: Schematic, role: &str) -> Pin {
     optional_pin(routing, role).expect("required GPIO role missing")
 }
 
@@ -69,7 +69,7 @@ const fn transfer(loader: &Loader) -> Transfer {
     }
 }
 
-const fn i2c(routing: HostRouting) -> [Option<BusPins>; 3] {
+const fn i2c(routing: Schematic) -> [Option<BusPins>; 3] {
     let mut connections = [None; 3];
     let mut i = 0;
     while i < routing.i2c.len() {
@@ -85,7 +85,7 @@ const fn i2c(routing: HostRouting) -> [Option<BusPins>; 3] {
 }
 
 // The host projection carries the pads alongside the UART controller number.
-const fn uart(routing: HostRouting, instance: u8) -> HostUart {
+const fn uart(routing: Schematic, instance: u8) -> UartConnection {
     let mut i = 0;
     while i < routing.serial.len() {
         let wire = routing.serial[i];
@@ -97,14 +97,14 @@ const fn uart(routing: HostRouting, instance: u8) -> HostUart {
     panic!("declared UART has no host pad attachment")
 }
 
-const fn uart_pins(wire: HostUart) -> UartPins {
+const fn uart_pins(wire: UartConnection) -> UartPins {
     UartPins {
         tx: port_pad(wire.tx),
         rx: port_pad(wire.rx),
     }
 }
 
-const fn particle_control(wire: HostUart) -> Pin {
+const fn particle_control(wire: UartConnection) -> Pin {
     let mut i = 0;
     while i < wire.control.len() {
         let (role, pad) = wire.control[i];
@@ -149,8 +149,8 @@ impl Outputs {
                     out.held_count = 1;
                 }
             }
-            Routing::Hal(_) => {
-                let routing = source.board.host_routing.expect("HAL topology");
+            Routing::Hal(..) => {
+                let routing = source.board.schematic().expect("HAL topology");
                 let primary = routing.key_line;
                 let roles = [
                     ("rear_button", false),
@@ -171,24 +171,17 @@ impl Outputs {
                     }
                     i += 1;
                 }
-                // The three independent light channels are named by colour.
-                let lamp_roles = [
-                    "air_light_1",
-                    "air_light_2",
-                    "air_light_3",
-                    "key_light_1",
-                    "key_light_2",
-                    "green",
-                    "orange",
-                    "red",
-                ];
-                let mut i = 0;
-                while i < lamp_roles.len() {
-                    if let Some(pad) = optional_pin(routing, lamp_roles[i]) {
-                        out.indicators[out.indicator_count] = pad;
+                let banks = source.board.indicators;
+                let mut bank = 0;
+                while bank < banks.len() {
+                    let pads = banks[bank].outputs;
+                    let mut i = 0;
+                    while i < pads.len() {
+                        out.indicators[out.indicator_count] = port_pad(pads[i].pin);
                         out.indicator_count += 1;
+                        i += 1;
                     }
-                    i += 1;
+                    bank += 1;
                 }
                 let stages = source.treatment;
                 let treatment = [
@@ -217,7 +210,7 @@ const fn buffered(
 ) -> Product {
     let wiring = source.board;
     let loader = source.loader;
-    let routing = wiring.host_routing.expect("HAL topology");
+    let routing = wiring.schematic().expect("HAL topology");
     use purifier_profiles::devices::{CKS05T, TOUCH};
     let radio = uart(routing, routing.radio);
     let particles = uart(routing, routing.particles);
@@ -375,18 +368,18 @@ const fn polled(
         transfer: transfer(loader),
         hse_hz: wiring.crystal_hz(),
         miio: pins.radio_uart.instance as usize,
-        particles: pins.pms_uart.instance as usize,
+        particles: pins.particles.uart.instance as usize,
         gestures: None,
         panel,
         reader_reset: NONE,
         pulses_per_rev: source.drive.pulses_per_rev(),
-        fan_clock: segment_pin(pins.fan_clock.pin),
-        fan_fg: segment_pin(pins.fg),
+        fan_clock: segment_pin(pins.motor.drive.pin),
+        fan_fg: segment_pin(pins.motor.feedback),
         fan_brake: fixture_brake(wiring),
-        guard: segment_pin(pins.door),
+        guard: segment_pin(pins.door.pin),
         lid: None,
         keys: outputs.keys.split_at(outputs.key_count).0,
-        particle_control: match pins.particle_enable {
+        particle_control: match pins.particles.control {
             Some(pad) => segment_pin(pad),
             None => NONE,
         },
@@ -404,7 +397,7 @@ const fn polled(
         i2c: buses,
         uart_pins: [
             Some(to_uart(pins.radio_uart.tx, pins.radio_uart.rx)),
-            Some(to_uart(pins.pms_uart.tx, pins.pms_uart.rx)),
+            Some(to_uart(pins.particles.uart.tx, pins.particles.uart.rx)),
             None,
         ],
     }
@@ -414,8 +407,18 @@ pub(super) const fn resolve(
     source: &'static purifier_profiles::Product,
     outputs: &'static Outputs,
 ) -> Product {
-    match source.board.routing {
-        Routing::Hal(_) => buffered(source, outputs),
-        Routing::Segment(pins) => polled(source, outputs, pins),
+    // Validate the same active routes even for a host-only synthetic assembly.
+    // Hardware expectations remain independent in wiring_reference.
+    let Ok(resources) = source.resolve_resources() else {
+        panic!("incompatible virtual board resource claims");
+    };
+    match (
+        source.board.routing,
+        resources.buffered(),
+        resources.segment(),
+    ) {
+        (Routing::Hal(..), Some(_), None) => buffered(source, outputs),
+        (Routing::Segment(pins), None, Some(_)) => polled(source, outputs, pins),
+        _ => panic!("missing board resource plan"),
     }
 }

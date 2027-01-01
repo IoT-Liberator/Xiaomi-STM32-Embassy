@@ -22,7 +22,19 @@ use humidifier::products::ca4::PRODUCT as CA4;
 use radio::Radio;
 use registers::MAILBOX;
 use smartmi_link::{Link, Reference, Reports};
-use stm32f0_wiring::{Clocks, UartPins, uart_timing};
+use stm32f0_wiring::{Clocks, UartPins, UartTiming};
+
+/// Resolve only the declared probe resources before the simulator selects a product.
+macro_rules! resources {
+    ($product:expr) => {
+        const {
+            match $product.resolve_resources() {
+                Ok(plan) => plan,
+                Err(_) => panic!("invalid probe resource plan"),
+            }
+        }
+    };
+}
 
 // Simulator-owned words above the RAM vectors. The host chooses the board
 // before reset and advances the application clock independently of UART time.
@@ -40,7 +52,7 @@ pub extern "C" fn probe() -> ! {
             serve(
                 reference,
                 &CA4.board.clocks,
-                CA4.board.radio_uart,
+                (CA4.board.radio_uart, resources!(CA4).radio),
                 None,
                 Humidifier::for_revision(&CA4, reference).unwrap(),
                 Humidifier::elapse,
@@ -48,18 +60,18 @@ pub extern "C" fn probe() -> ! {
             )
         }
         id @ (2..=4 | 8 | 9) => {
-            let (product, version) = match id {
-                2 => (&ZA3, "0013"),
-                3 => (&ZA4, "0014"),
-                4 => (&ZA5, "0024"),
-                8 => (&ZA4, "0013"),
-                _ => (&ZA5, "0018"),
+            let (product, version, plan) = match id {
+                2 => (&ZA3, "0013", resources!(ZA3)),
+                3 => (&ZA4, "0014", resources!(ZA4)),
+                4 => (&ZA5, "0024", resources!(ZA5)),
+                8 => (&ZA4, "0013", resources!(ZA4)),
+                _ => (&ZA5, "0018", resources!(ZA5)),
             };
             serve(
                 product.protocol.reference(version).unwrap(),
                 &product.board.clocks,
-                product.board.radio_uart,
-                Some(product.board.timer_capture),
+                (product.board.radio_uart, plan.radio),
+                Some(plan.capture),
                 Fan::new(product),
                 Fan::elapse,
                 climate::sample,
@@ -72,7 +84,7 @@ pub extern "C" fn probe() -> ! {
 fn serve<A: decision::Simulated + storage::Settings>(
     reference: Reference,
     clocks: &Clocks,
-    pins: UartPins,
+    radio: (UartPins, UartTiming),
     channel: Option<fan_boards::TimerChannel>,
     mut appliance: A,
     advance: impl Fn(&mut A, u64),
@@ -83,7 +95,7 @@ fn serve<A: decision::Simulated + storage::Settings>(
     let mut link = Link::simulate(reference);
     let mut reports = Reports::new(&appliance);
     stm32f030::clocks(*clocks);
-    let mut uart = Radio::start(pins, uart_timing(*clocks, pins));
+    let mut uart = Radio::start(radio.0, radio.1);
     let mut capture = capture::Capture::new(channel, clocks.prescaler(1_000_000));
     let mut now = 0_u64;
     ca4_bus::reset();

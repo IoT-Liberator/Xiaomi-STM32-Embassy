@@ -1,14 +1,7 @@
 //! HAL bindings for the physical assemblies in mcu/boards/purifier.
 //! Each HAL adapter consumes its assembly's schematic. The pinout macro
 //! supplies peripheral ownership, EXTI masks and timer routes.
-#[cfg(all(feature = "ports", not(feature = "wiring-ac-m6-b01")))]
-use embassy_stm32::gpio::Level;
-#[cfg(any(
-    feature = "wiring-meb1",
-    feature = "wiring-mb5",
-    feature = "wiring-ac-m15-sc-b01",
-    feature = "wiring-za1"
-))]
+#[cfg(all(feature = "hal", not(fixed_buzzer_gate)))]
 pub(crate) mod idle;
 #[cfg(feature = "hal")]
 mod pinout;
@@ -41,6 +34,13 @@ pub(crate) const ACTIVE_TARGET: purifier_profiles::Target =
     purifier_profiles::Target::Buffered(ACTIVE_MODEL);
 
 #[cfg(feature = "hal")]
+pub(crate) const RESOURCES: purifier_profiles::resources::Resources =
+    match ACTIVE_TARGET.product().resolve_resources() {
+        Ok(plan) => plan,
+        Err(_) => panic!("incompatible board resources"),
+    };
+
+#[cfg(feature = "hal")]
 pub(crate) const ACTIVE_MOTOR: purifier_profiles::motor::MotorProfile =
     purifier_profiles::wire::product(ACTIVE_MODEL).motor;
 
@@ -48,39 +48,17 @@ pub(crate) const ACTIVE_MOTOR: purifier_profiles::motor::MotorProfile =
 pub(crate) const ACTIVE_CONTACTS: purifier_profiles::boards::Contacts =
     ACTIVE_TARGET.product().board.contacts;
 
-// Every linked installer image selects exactly one HAL pin map.
-const SELECTED: usize = cfg!(feature = "wiring-ac-m6-b01") as usize
-    + cfg!(feature = "wiring-meb1") as usize
-    + cfg!(feature = "wiring-mb5") as usize
-    + cfg!(feature = "wiring-ac-m15-sc-b01") as usize
-    + cfg!(feature = "wiring-za1") as usize;
-const _: () = assert!(matches!(SELECTED, 0 | 1), "select one board per ELF");
-
-#[cfg(feature = "wiring-ac-m6-b01")]
-#[path = "../../../purifier/ac_m6_b01/pins.rs"]
-pub(crate) mod ac_m6_b01;
-#[cfg(feature = "wiring-ac-m6-b01")]
-pub(crate) use ac_m6_b01 as wiring;
-#[cfg(feature = "wiring-meb1")]
-#[path = "../../../purifier/meb1_board/pins.rs"]
-pub(crate) mod meb1_board;
-#[cfg(feature = "wiring-meb1")]
-pub(crate) use meb1_board as wiring;
-#[cfg(feature = "wiring-mb5")]
-#[path = "../../../purifier/mb5_board/pins.rs"]
-pub(crate) mod mb5_board;
-#[cfg(feature = "wiring-mb5")]
-pub(crate) use mb5_board as wiring;
-#[cfg(feature = "wiring-ac-m15-sc-b01")]
-#[path = "../../../purifier/ac_m15_sc_b01/pins.rs"]
-pub(crate) mod ac_m15_sc_b01;
-#[cfg(feature = "wiring-ac-m15-sc-b01")]
-pub(crate) use ac_m15_sc_b01 as wiring;
-#[cfg(feature = "wiring-za1")]
-#[path = "../../../purifier/za1_board/pins.rs"]
-pub(crate) mod za1_board;
-#[cfg(feature = "wiring-za1")]
-pub(crate) use za1_board as wiring;
+// The schematic is also the typed pin binding. Build-time selection uses the
+// physical assembly file, not a second list of products.
+#[cfg(feature = "hal")]
+pub(crate) mod wiring {
+    use super::pinout::{bind_schematic, board_catalogue, pinout};
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../purifier/",
+        env!("PURIFIER_BOARD_FILE")
+    ));
+}
 
 // Apply a pin substitution without borrowing the second PCB's key or wire contracts.
 #[cfg(test)]

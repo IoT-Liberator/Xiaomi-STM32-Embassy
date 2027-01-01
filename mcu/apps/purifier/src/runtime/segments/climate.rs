@@ -5,12 +5,8 @@ use drv_sht4x::{Conversion, FRAME_LEN, MEASURE};
 use purifier::{Appliance, Numeric};
 use stm32f0_wiring::I2cSetup;
 
-const ROUTE: Option<(I2cSetup, u32, purifier_boards::I2cPads)> = match BOARD.pins.climate() {
-    Some(route) => Some((
-        route.setup(BOARD.clocks),
-        (route.devices[0].address as u32) << 1,
-        route.pads,
-    )),
+const ROUTE: Option<(I2cSetup, u32, purifier_boards::I2cPads)> = match BOARD.resources.climate {
+    Some(route) => Some((route.setup, (route.address as u32) << 1, route.pads)),
     None => None,
 };
 

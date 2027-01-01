@@ -17,9 +17,9 @@ bytes** at the configured clock, excluding commands, setup and scheduling.
 | Product | Controller path | D/C | Reset | Mode | SPI clock | Frame | Transfer |
 |---|---|---|---|---:|---:|---:|---|
 | 3H (mb3) | SSD1327 | PB14 | PC6 | 0 | 3.5 MHz | 14.04 ms | DMA1 stream 4 |
-| Elite (meb1) | SSD1327 Elite | PC6 | PB14 | 0 | 4.5 MHz | 10.92 ms | DMA1 stream 4 |
-| 4 (mb5) | SSD1327 Fourth | PB14 | PC6 | 0 | 4.5 MHz | 10.92 ms | DMA1 channel 5 |
-| 4 Pro (vb4) | SSD1327 Fourth | PC6 | PC7 | 0 | 4.5 MHz | 10.92 ms | DMA1 channel 5 |
+| Elite (meb1) | SSD1327, offset before remap | PC6 | PB14 | 0 | 4.5 MHz | 10.92 ms | DMA1 stream 4 |
+| 4 (mb5) | SSD1327, remap before offset | PB14 | PC6 | 0 | 4.5 MHz | 10.92 ms | DMA1 channel 5 |
+| 4 Pro (vb4) | SSD1327, remap before offset | PC6 | PC7 | 0 | 4.5 MHz | 10.92 ms | DMA1 channel 5 |
 | Smartmi (za1) | SSD1320 | PB14 | PC6 | 3 | 7.5 MHz | 6.55 ms | DMA1 channel 5 |
 
 The [SPI resolver](../../../mcu/crates/bus-config/src/spi.rs) uses the fastest
@@ -31,10 +31,11 @@ to whole CPU cycles. See the [clock calculation](../../architecture/clock-tree.m
 for the 3H example and the limits on each assembly. These are derived
 rates. Edge timing and display recovery still require measurements.
 
-The board's [DisplayWiring](../../../mcu/boards/purifier-boards/src/drivers/display.rs)
-selects one controller type and its reset timing. The 3H holds reset low for
+Each board declares the initialization sequence and reset timing beside
+the display connection. [DisplayWiring](../../../mcu/boards/purifier-boards/src/drivers/display.rs)
+binds that sequence to one controller type. The 3H holds reset low for
 1 ms and waits 10 ms after release. The other four use 10 ms low and 20 ms
-after release. A new board needs an explicit binding. All five use the
+after release. All five use the
 [OLED transport](../../../mcu/boards/purifier-boards/src/drivers/oled.rs).
 [Peripheral setup](../../../mcu/boards/purifier-boards/src/drivers/io.rs) selects
 the bus configuration. DMA frees the CPU

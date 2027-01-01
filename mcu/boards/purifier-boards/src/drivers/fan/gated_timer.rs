@@ -1,5 +1,4 @@
 //! Program the selected PWM channel and keep its counter gated by the deadline timer.
-//! The 3H uses TIM5 on PA1. PC2 stays an input because its role and polarity are unknown.
 use super::{Divider, FanDrive, FanHw, FanOutput};
 use crate::board::wiring::{
     FAN_CHANNEL as CHANNEL, FAN_TIMER as TIMER, FAN_TRIGGER, FanPin, FanTimer, MOTOR,
@@ -30,9 +29,9 @@ pub(crate) fn new(timer: Peri<'static, FanTimer>, pin: Peri<'static, FanPin>) ->
     };
     #[cfg(stm32f4)]
     let pin = PwmPin::new_with_config(pin, config);
-    #[cfg(any(feature = "wiring-mb5", feature = "wiring-za1"))]
+    #[cfg(drive_remap = "value")]
     let pin = PwmPin::<_, _, embassy_stm32::gpio::AfioRemap<0>>::new_with_config(pin, config);
-    #[cfg(feature = "wiring-ac-m15-sc-b01")]
+    #[cfg(drive_remap = "bit")]
     let pin =
         PwmPin::<_, _, embassy_stm32::gpio::AfioRemapBool<false>>::new_with_config(pin, config);
 
@@ -48,7 +47,7 @@ pub(crate) fn new(timer: Peri<'static, FanTimer>, pin: Peri<'static, FanPin>) ->
     );
     TIMER
         .ccer()
-        .modify(|w| w.set_ccp(CHANNEL, MOTOR.active_low));
+        .modify(|w| w.set_ccp(CHANNEL, crate::board::wiring::FAN_ACTIVE_LOW));
     // The trigger routes the deadline timer's running state to this counter.
     // Even masked interrupts cannot keep the output clock running past expiry.
     TIMER.smcr().write(|w| {

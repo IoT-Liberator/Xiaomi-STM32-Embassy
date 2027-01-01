@@ -62,11 +62,12 @@ fn running(product: &'static Product) -> ProductBoard {
 #[test]
 fn primary_key_polarity_follows_the_board_not_the_gesture_profile() {
     const BASE: &purifier_profiles::Product = Model::Mb5.product();
+    static TEST_WIRING: Schematic = Schematic {
+        key_line: KeyLine::ActiveHigh,
+        ..BASE.board.schematic().unwrap()
+    };
     static BOARD: PhysicalBoard = PhysicalBoard {
-        host_routing: Some(HostRouting {
-            key_line: KeyLine::ActiveHigh,
-            ..BASE.board.host_routing.unwrap()
-        }),
+        routing: BASE.board.routing.with_schematic(&TEST_WIRING),
         ..*BASE.board
     };
     static CANDIDATE: purifier_profiles::Product = purifier_profiles::Product {
@@ -190,22 +191,23 @@ fn door_polarity_changes_only_its_virtual_switch() {
 
 #[test]
 fn virtual_uart_pads_and_control_come_from_the_controller_attachments() {
-    const ROUTES: HostRouting = SOURCE.board.host_routing.unwrap();
+    const ROUTES: Schematic = SOURCE.board.schematic().unwrap();
+    static TEST_WIRING: Schematic = Schematic {
+        serial: &[
+            // Reverse the record order to ensure lookup uses the controller
+            // number. The conflicting pads below must fail joint resolution.
+            UartConnection {
+                tx: "PC6",
+                rx: "PC7",
+                control: &[("auxiliary", "PA15"), ("control", "PB9")],
+                ..ROUTES.serial[1]
+            },
+            ROUTES.serial[0],
+        ],
+        ..ROUTES
+    };
     static BOARD: PhysicalBoard = PhysicalBoard {
-        host_routing: Some(HostRouting {
-            serial: &[
-                // Reverse the record order to ensure lookup uses the controller
-                // number. Keep the legacy pin aliases as conflicting witnesses.
-                HostUart {
-                    tx: "PC6",
-                    rx: "PC7",
-                    control: &[("auxiliary", "PA15"), ("control", "PB9")],
-                    ..ROUTES.serial[1]
-                },
-                ROUTES.serial[0],
-            ],
-            ..ROUTES
-        }),
+        routing: SOURCE.board.routing.with_schematic(&TEST_WIRING),
         ..*SOURCE.board
     };
     static PRODUCT: purifier_profiles::Product = purifier_profiles::Product {
@@ -213,7 +215,13 @@ fn virtual_uart_pads_and_control_come_from_the_controller_attachments() {
         ..*SOURCE
     };
     static OUTPUTS: Outputs = Outputs::new(&PRODUCT);
-    static WIRED: Product = resolve(&PRODUCT, &OUTPUTS);
+    // Projection can be inspected independently. These pads are already
+    // claimed by the display and touch controller on the full assembly.
+    static WIRED: Product = buffered(&PRODUCT, &OUTPUTS);
+    assert!(matches!(
+        PRODUCT.resolve_resources(),
+        Err(processors::resources::ResourceError::Conflict { .. })
+    ));
 
     assert_eq!((WIRED.miio, WIRED.particles), (1, 6));
     assert_eq!(WIRED.uart_pins[0], MB3.uart_pins[0]);

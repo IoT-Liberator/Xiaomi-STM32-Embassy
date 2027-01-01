@@ -61,28 +61,36 @@ extern "C" fn prepare() {
     }
 }
 
-/// Every block of this part that a firmware of this board uses, in the
-/// peripheral reset registers.
-/// Not the backup registers' block: they keep the notes of the last run.
-#[cfg(feature = "wiring-ac-m15-sc-b01")]
+// The handoff requires a peripheral reset with one output continuously
+// high. Preserve the entire port, set the latch first and return all its
+// other pads to floating inputs. Backup registers retain the boot record.
+#[cfg(reset_around_held_pad)]
+const HANDOFF: (u8, u8) = processors::resources::gpio(
+    crate::board::ACTIVE_TARGET
+        .product()
+        .board
+        .schematic()
+        .unwrap()
+        .handoff_high
+        .unwrap(),
+);
+#[cfg(reset_around_held_pad)]
 const APB1_BLOCKS: u32 = 0x107e_c83f;
-/// Not GPIOC: PC8 stays high from the loader on.
-#[cfg(feature = "wiring-ac-m15-sc-b01")]
-const APB2_BLOCKS: u32 = 0x0000_ffed;
+#[cfg(reset_around_held_pad)]
+const APB2_BLOCKS: u32 = 0x0000_fffd & !(1 << (HANDOFF.0 + 2));
 
-/// PC8 most likely feeds the Wi-Fi module: low even for a moment, it starts
-/// again. Drive it before anything else, and put the other pins of the port
-/// back to inputs, as their reset does.
-#[cfg(feature = "wiring-ac-m15-sc-b01")]
-fn hold_wifi() {
-    RCC.apb2enr().modify(|w| w.set_gpiocen(true));
-    pac::GPIOC.bsrr().write(|w| w.set_bs(8, true));
-    pac::GPIOC
-        .cr(1)
-        .write_value(pac::gpio::regs::Cr(0x4444_4442));
-    pac::GPIOC
-        .cr(0)
-        .write_value(pac::gpio::regs::Cr(0x4444_4444));
+#[cfg(reset_around_held_pad)]
+fn hold_across_reset() {
+    const BANK: usize = HANDOFF.0 as usize;
+    const PAD: usize = HANDOFF.1 as usize;
+    const FLOATING: u32 = 0x4444_4444;
+    const HIGH: u32 = FLOATING ^ (0x6 << (4 * (PAD % 8)));
+    RCC.apb2enr().modify(|w| w.0 |= 1 << (BANK + 2));
+    let bank = [pac::GPIOA, pac::GPIOB, pac::GPIOC, pac::GPIOD][BANK];
+    bank.bsrr().write(|w| w.set_bs(PAD, true));
+    bank.cr(PAD / 8).write_value(pac::gpio::regs::Cr(HIGH));
+    bank.cr(1 - PAD / 8)
+        .write_value(pac::gpio::regs::Cr(FLOATING));
 }
 
 /// Interrupt lines, 32 in each register.
@@ -92,8 +100,8 @@ const LINES: usize = crate::board::ACTIVE_TARGET
     .div_ceil(u32::BITS) as usize;
 
 /// Disable SysTick and inherited interrupts. GD32 boards return to the
-/// internal oscillator before changing the PLL. Only the 4 Pro also resets
-/// DMA and peripheral blocks while keeping the Wi-Fi supply asserted.
+/// internal oscillator before changing the PLL. The handoff contract can require
+/// resetting DMA and peripherals around a continuously asserted output.
 /// The watchdog stays active. A failed clock switch aborts startup.
 unsafe fn clean_up() -> bool {
     // SAFETY: the caller has the core and the peripherals to itself.
@@ -106,15 +114,15 @@ unsafe fn clean_up() -> bool {
         .iter()
         .take(LINES)
         .for_each(|r| unsafe { r.write(u32::MAX) });
-    #[cfg(feature = "wiring-ac-m15-sc-b01")]
-    hold_wifi();
+    #[cfg(reset_around_held_pad)]
+    hold_across_reset();
     // GD32 accepts a new multiplier only with the PLL off. Switch before
-    // either the HAL clock setup or the 4 Pro's power block reset.
+    // either HAL clock setup or a peripheral block reset.
     #[cfg(not(stm32f4))]
     if !on_internal_clock() {
         return false;
     }
-    #[cfg(feature = "wiring-ac-m15-sc-b01")]
+    #[cfg(reset_around_held_pad)]
     reset_peripherals();
     // SAFETY: as above; pending PendSV and SysTick go too.
     unsafe {
@@ -124,7 +132,7 @@ unsafe fn clean_up() -> bool {
     true
 }
 
-#[cfg(feature = "wiring-ac-m15-sc-b01")]
+#[cfg(reset_around_held_pad)]
 fn reset_peripherals() {
     RCC.ahbenr().modify(|w| {
         w.set_dma1en(true);

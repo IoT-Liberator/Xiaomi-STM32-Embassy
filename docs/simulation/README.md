@@ -71,7 +71,9 @@ check routes, pin assignments and key polarity before either side of a
 UART comparison. A [separate suite](../../sim/cortexsim/assembly/topology/tests.rs)
 checks the mounted devices, transfer layouts and reset state. Clock
 frequencies follow from the firmware's RCC writes, pins from its GPIO
-configuration, and interrupts from the EXTI and peripheral registers. The Rust
+configuration, and interrupts from the EXTI and peripheral registers. The [buffered startup](../../sim/cortexsim/tests/startup/resource_registers.rs)
+and [cooperative startup](../../sim/cortexsim/tests/segmented/resource_registers.rs)
+checks read the programmed registers against independent expectations. The Rust
 application scenarios reject accesses to unmodelled registers or addresses.
 
 | Board | Chip and clock | Fan command | Update behaviour |

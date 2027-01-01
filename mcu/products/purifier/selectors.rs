@@ -41,7 +41,7 @@ impl Model {
     /// Select the adapter required by the product's physical routing.
     pub const fn target(self) -> Target {
         match self.product().board.routing {
-            Routing::Hal(_) => Target::Buffered(BufferedModel(self)),
+            Routing::Hal(..) => Target::Buffered(BufferedModel(self)),
             Routing::Segment(_) => Target::Polled(PolledModel(self)),
         }
     }
@@ -91,7 +91,7 @@ impl BufferedModel {
     }
 
     pub(crate) const fn outputs(self) -> OutputProfile {
-        self.product().outputs
+        self.control().outputs
     }
 }
 

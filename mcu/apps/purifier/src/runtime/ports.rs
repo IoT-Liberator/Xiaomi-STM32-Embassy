@@ -26,27 +26,51 @@ pub(crate) async fn start(spawner: Spawner) {
         first.map(|(instance, bus)| (instance, shared_bus::share!(bus))),
         second.map(|(instance, bus)| (instance, shared_bus::share!(bus))),
     ];
-    let product = crate::MODEL.product();
-    let board = product.board;
-    let device_bus = |device| {
-        board
-            .i2c_route(device)
-            .map(|route| shared_bus::controller(&buses, route.instance))
-    };
-    let storage_bus = device_bus(EEPROM).expect("declared EEPROM bus");
-    let touch_bus = match product.inputs {
-        Inputs::Panel(Controls::TouchAndRear) => device_bus(TOUCH),
-        Inputs::Panel(Controls::FourKeys) => device_bus(CKS05T),
-        _ => None,
-    };
+    // Resolve addresses and bus ownership at build time. Keep only the
+    // selected controller numbers in the task, never the full schematic.
+    const BOARD: &purifier_profiles::Board = crate::MODEL.product().board;
+    let controller = |instance| shared_bus::controller(&buses, instance);
+    let storage_bus = controller(const { BOARD.i2c_route(EEPROM).expect("EEPROM").instance });
+    let touch_bus = const {
+        match crate::MODEL.product().inputs {
+            Inputs::Panel(Controls::TouchAndRear) => BOARD.i2c_route(TOUCH),
+            Inputs::Panel(Controls::FourKeys) => BOARD.i2c_route(CKS05T),
+            _ => None,
+        }
+    }
+    .map(|route| controller(route.instance));
     #[cfg(climate_sensor = "sht3x")]
-    let climate_bus = device_bus(purifier_profiles::devices::SHT3X).expect("declared SHT3x bus");
+    let climate_bus = controller(
+        const {
+            BOARD
+                .i2c_route(purifier_profiles::devices::SHT3X)
+                .expect("SHT3x")
+                .instance
+        },
+    );
     #[cfg(climate_sensor = "sht4x")]
-    let climate_bus = device_bus(purifier_profiles::devices::SHT4X).expect("declared SHT4x bus");
+    let climate_bus = controller(
+        const {
+            BOARD
+                .i2c_route(purifier_profiles::devices::SHT4X)
+                .expect("SHT4x")
+                .instance
+        },
+    );
     #[cfg(sgp30)]
-    let gas_bus = device_bus(purifier_profiles::devices::SGP30)
-        .or_else(|| device_bus(purifier_profiles::devices::GAS_PROBE))
-        .expect("declared gas sensor bus");
+    let gas_bus = controller(
+        const {
+            match BOARD.i2c_route(purifier_profiles::devices::SGP30) {
+                Some(route) => route.instance,
+                None => {
+                    BOARD
+                        .i2c_route(purifier_profiles::devices::GAS_PROBE)
+                        .expect("gas probe")
+                        .instance
+                }
+            }
+        },
+    );
 
     let mut app = purifier::Appliance::stopped(
         crate::MODEL,

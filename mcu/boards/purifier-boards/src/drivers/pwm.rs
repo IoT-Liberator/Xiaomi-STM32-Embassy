@@ -4,7 +4,7 @@
 use embassy_stm32::pac::timer::regs;
 
 /// Period and compare registers. The PAC gives those of the 32-bit timers as plain words.
-pub(super) trait Word {
+pub(crate) trait Word {
     fn put(&mut self, value: u32);
 }
 impl Word for u32 {
@@ -36,11 +36,11 @@ macro_rules! channel {
         $timer.ccer().$access(|w| w.set_cce($channel, true));
     };
 }
-pub(super) use channel;
+pub(crate) use channel;
 
 /// Switch a group of pins in one alternate-function register to their timer
 /// after it has started with zero duty.
-#[cfg(wired = "red_timer")]
+#[cfg(fixed_buzzer_gate)]
 pub(super) fn connect<const N: usize>(
     gpio: embassy_stm32::pac::gpio::Gpio,
     pins: [usize; N],

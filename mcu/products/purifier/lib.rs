@@ -14,6 +14,8 @@ pub mod boot;
 #[path = "../../crates/drivers/timing.rs"]
 pub mod devices;
 pub mod memory;
+pub mod resources;
+pub mod segment_resources;
 pub mod sensors;
 pub use boards::Board;
 #[path = "catalogue.rs"]

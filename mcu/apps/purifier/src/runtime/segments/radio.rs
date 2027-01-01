@@ -1,9 +1,11 @@
 //! Nonblocking reply transmission keeps the contact sampling loop running.
 use crate::stm32f030::uart::{Uart, dma::Buffered};
+
+pub type RadioPort = Buffered<{ super::BOARD.resources.radio_dma_channel }>;
 use miot_session::{Link, Reports};
 use purifier::{Appliance, Numeric};
 
-pub fn buffered(uart: Uart) -> Buffered {
+pub fn buffered(uart: Uart) -> RadioPort {
     unsafe extern "C" {
         static mut _radio_rx: [u8; stm32f0_wiring::RADIO_DMA_BYTES as usize];
     }
@@ -18,7 +20,7 @@ pub fn buffered(uart: Uart) -> Buffered {
 /// the consumed RX buffer until transmission finishes.
 #[inline(never)]
 pub fn service(
-    radio: &mut Buffered,
+    radio: &mut RadioPort,
     link: &mut Link,
     reports: &mut Reports<Appliance<Numeric>>,
     now: u64,

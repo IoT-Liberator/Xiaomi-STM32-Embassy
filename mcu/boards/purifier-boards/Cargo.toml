@@ -13,12 +13,17 @@ wiring-mb4 = ["purifier-profiles/wiring-mb4"]
 wiring-mb4a = ["purifier-profiles/wiring-mb4a"]
 wiring-rmb1 = ["purifier-profiles/wiring-rmb1"]
 # Each board picks a chip and a free timebase. The fan owns TIM5 on mb3.
-wiring-meb1 = ["purifier-profiles/wiring-meb1", "ports", "embassy-stm32/stm32f412re", "embassy-stm32/time-driver-tim5"]
-wiring-mb5 = ["purifier-profiles/wiring-mb5", "ports", "embassy-stm32/stm32f103rc", "embassy-stm32/time-driver-tim5"]
-wiring-ac-m15-sc-b01 = ["purifier-profiles/wiring-ac-m15-sc-b01", "ports", "embassy-stm32/stm32f103rc", "embassy-stm32/time-driver-tim5"]
-wiring-za1 = ["purifier-profiles/wiring-za1", "ports", "embassy-stm32/stm32f103re", "embassy-stm32/time-driver-tim5"]
-wiring-ac-m6-b01 = ["purifier-profiles/wiring-ac-m6-b01", "ports", "embassy-stm32/stm32f412re", "embassy-stm32/time-driver-tim2"]
-# Only the PWM note driver needs an interrupt and a pin routed before start.
+wiring-meb1 = ["purifier-profiles/wiring-meb1", "ports"]
+wiring-mb5 = ["purifier-profiles/wiring-mb5", "ports"]
+wiring-ac-m15-sc-b01 = ["purifier-profiles/wiring-ac-m15-sc-b01", "ports"]
+wiring-za1 = ["purifier-profiles/wiring-za1", "ports"]
+wiring-ac-m6-b01 = ["purifier-profiles/wiring-ac-m6-b01", "ports"]
+# xtask selects the PAC and the Embassy timer from the resolved schematic.
+map-stm32f412re = ["embassy-stm32/stm32f412re"]
+map-stm32f103rc = ["embassy-stm32/stm32f103rc"]
+map-stm32f103re = ["embassy-stm32/stm32f103re"]
+timebase-tim2 = ["embassy-stm32/time-driver-tim2"]
+timebase-tim5 = ["embassy-stm32/time-driver-tim5"]
 ports = ["hal", "oled", "dep:defmt"]
 oled = ["dep:display-core", "dep:drv-ssd1327", "dep:drv-ssd1320"]
 hal = ["dep:embedded-io", "dep:embassy-sync", "dep:embassy-executor", "dep:display-core", "dep:embassy-stm32", "dep:embassy-time", "dep:cortex-m", "dep:critical-section", "dep:drv-i2c-v1"]
@@ -28,6 +33,7 @@ processors.workspace = true
 purifier-profiles.workspace = true
 
 [dependencies]
+processors.workspace = true
 bus-config.workspace = true
 defmt = { workspace = true, optional = true }
 stm32f0-wiring.workspace = true

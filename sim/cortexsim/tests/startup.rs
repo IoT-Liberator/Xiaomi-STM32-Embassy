@@ -399,3 +399,6 @@ fn physical_taps_are_applied_once_during_a_delayed_radio_reply() {
 
 #[path = "startup/bus_pads.rs"]
 mod bus_pads;
+
+#[path = "startup/resource_registers.rs"]
+mod resource_registers;

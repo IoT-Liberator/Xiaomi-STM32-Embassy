@@ -11,13 +11,13 @@ const ERROR: u32 = 8;
 const SIZE: u32 = stm32f0_wiring::RADIO_DMA_BYTES;
 
 /// One radio port. Only DMA reads the USART receive register.
-pub struct Buffered {
+pub struct Buffered<const CHANNEL: u8> {
     uart: Uart,
     buffer: *mut u8,
     next: u32,
 }
 
-impl Buffered {
+impl<const CHANNEL: u8> Buffered<CHANNEL> {
     /// Enable the default DMA1 request mapping from RM0360. USART1 RX
     /// uses channel 3, USART2 RX channel 5. The sensor port stays polled.
     ///
@@ -38,16 +38,12 @@ impl Buffered {
         port
     }
 
-    fn channel(&self) -> u32 {
-        if self.uart.0 == USART1 { 3 } else { 5 }
-    }
-
     fn control(&self) -> u32 {
-        DMA + 8 + (self.channel() - 1) * 20
+        DMA + 8 + (u32::from(CHANNEL) - 1) * 20
     }
 
     fn shift(&self) -> u32 {
-        (self.channel() - 1) * 4
+        (u32::from(CHANNEL) - 1) * 4
     }
 
     fn restart(&mut self) {

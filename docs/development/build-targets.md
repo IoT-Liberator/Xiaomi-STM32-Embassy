@@ -37,18 +37,21 @@ before interpreting a result. The exact silicon and loader require physical evid
 ## Inspect a declaration
 
 Use the selector from the [product directory](../products/README.md). The
-[inspection tool](../../mcu/xtask/src/inspect.rs) reads the same declarations
-as the build. Inspecting a fan or humidifier reports a probe-only profile.
+[inspection tool](../../mcu/xtask/src/inspect.rs) uses the same
+[resource plan](../architecture/resources.md) as the firmware. Inspecting a
+fan or humidifier reports observed probe wiring and an unverified loader.
 
 ```sh
-cargo xtask inspect --product mb3
-cargo xtask inspect --product rmb1
+cargo xtask inspect --product mb3 --explain
+cargo xtask inspect --product rmb1 --explain
 cargo xtask inspect --product za5
 ```
 
-For a purifier, the clock tree, device limits, serial baud errors and
-resolved memory regions are available without an image. With a matching
-ELF from the build command below, inspect linked usage as well.
+For a purifier, the report includes clock rates, devices and addresses,
+serial timing, timer and PWM assignments, DMA lanes, interrupts, cutoff
+routes and memory regions. Use `--explain` for the divisor arithmetic and
+the constraints behind the bindings. With a matching ELF from the build
+command below, inspect linked usage as well.
 
 ```sh
 cargo xtask inspect --product mb3 --elf target/mb3/thumbv7em-none-eabihf/release/purifier

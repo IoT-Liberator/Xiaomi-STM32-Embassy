@@ -53,11 +53,13 @@ async fn sample_keys(ports: &mut Scanned, touch: &mut Touch) -> Option<u8> {
     let mut raw = [0];
     let status = Shared(touch.bus.expect("declared shared touch bus"))
         .write_read(
-            crate::MODEL
-                .product()
-                .board
-                .i2c_address(purifier_profiles::devices::CKS05T)
-                .expect("shared touch controller must be declared"),
+            const {
+                crate::MODEL
+                    .product()
+                    .board
+                    .i2c_address(purifier_profiles::devices::CKS05T)
+            }
+            .expect("shared touch controller must be declared"),
             &[product_inputs::ELITE_TOUCH_STATUS],
             &mut raw,
         )

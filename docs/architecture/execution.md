@@ -161,8 +161,9 @@ flowchart LR
     Intent --> Digits["Segment I/O"]
 ```
 
-The board supplies the I/O adapter. The product selects when the control
-pass runs. On a buffered board the production schedule waits for an input
+The board supplies the I/O adapter. Both adapters apply the
+[static resource plan](resources.md) before the product starts its control
+schedule. On a buffered board the production schedule waits for an input
 event or the next deadline, with a five millisecond ceiling. The
 [configuration trial](../../sim/cortexsim/configuration_trial.sh) changes
 only that schedule to cooperative polling at 56 MHz. It samples the same
@@ -212,7 +213,9 @@ flowchart TB
     Watchdog["Independent watchdog"] --> Recovery
 ```
 
-The timing path does not wait for a screen transfer or a radio transaction.
+The timing path runs independently of display and radio transfers. The
+[peripheral bindings](resources.md#inspect-the-plan) keep the buffered
+timer gate and the cooperative SysTick cutoff tied to their validated routes.
 [Motor supervision](../apps/purifier/motor-supervision.md) defines the contact and
 feedback rules. [Deadline tests](../apps/purifier/motor-deadlines.md) cover
 foreground stalls and interrupt handling.

@@ -124,7 +124,7 @@ enum Phase {
     Stop,
 }
 
-const SETUP: I2cSetup = BOARD.pins.eeprom().setup(BOARD.clocks);
+const SETUP: I2cSetup = BOARD.resources.eeprom.setup;
 
 struct Bus {
     phase: Phase,
@@ -133,7 +133,7 @@ struct Bus {
 
 impl Bus {
     fn new() -> Self {
-        init_i2c(SETUP, BOARD.pins.eeprom().pads);
+        init_i2c(SETUP, BOARD.resources.eeprom.pads);
         Self {
             phase: Phase::Idle,
             started: 0,
@@ -142,7 +142,7 @@ impl Bus {
 
     fn transfer(&mut self, now: u32, offset: u16, data: &[u8], out: &mut [u8]) -> Poll<bool> {
         let base = SETUP.base;
-        const ADDRESS: u32 = (BOARD.pins.eeprom().devices[0].address as u32) << 1;
+        const ADDRESS: u32 = (BOARD.resources.eeprom.address as u32) << 1;
         let send_len = 2 + data.len();
         let elapsed = now.wrapping_sub(self.started);
         if matches!(self.phase, Phase::Idle | Phase::Programming) {

@@ -2,7 +2,7 @@
 
 [4 Lite product](../../products/purifier/rmb1.md) · [Board declaration](../../../mcu/boards/purifier/rmb1_board.rs) · [Processor profiles](../../processors/README.md)
 
-[Documentation](../../README.md) · [3C mb4](mb4-board.md) · [3C mb4a](mb4a-board.md)
+[Documentation](../../README.md) · [3C mb4](mb4-board.md) · [3C mb4a](mb4a-board.md) · [Cooperative resource plan](../../architecture/resources.md#inspect-the-plan)
 
 ## Scope and evidence
 

@@ -261,23 +261,10 @@ impl Clocks {
     /// Highest duty resolution up to the panel's nominal number of steps,
     /// with an exact PWM carrier. Returns the prescaler and steps per cycle.
     pub const fn pwm(self, hz: u32, steps: u32) -> (u16, u32) {
-        assert!(
-            hz > 0 && self.timer.is_multiple_of(hz),
-            "PWM carrier requires an integral timer period"
-        );
-        assert!(
-            steps > 1 && steps <= 65_536,
-            "PWM duty resolution exceeds 16-bit timer range"
-        );
-        let period = self.timer / hz;
-        let mut divisor = period.div_ceil(steps);
-        while divisor <= 65_536 && divisor <= period / 2 {
-            if period.is_multiple_of(divisor) {
-                return ((divisor - 1) as u16, period / divisor);
-            }
-            divisor += 1;
+        match pwm_period(self.timer, hz, steps, false) {
+            Some(period) => period,
+            None => panic!("PWM prescaler cannot supply the requested carrier and duty resolution"),
         }
-        panic!("PWM prescaler cannot supply the requested carrier")
     }
 
     /// Down-counter reload for a deadline in core-clocked SysTick ticks.
@@ -299,4 +286,40 @@ impl Clocks {
     pub const fn cycles_for_ns(self, ns: u32) -> u32 {
         (self.sys as u64 * ns as u64).div_ceil(1_000_000_000) as u32
     }
+}
+
+/// Find a 16-bit compatible PWM period as `(PSC, ARR + 1)`.
+///
+/// The carrier is exact. With `exact_steps` set, the duty resolution must
+/// equal `steps`. Otherwise it may decrease to fit the timer clock.
+pub const fn pwm_period(
+    timer_hz: u32,
+    carrier_hz: u32,
+    steps: u32,
+    exact_steps: bool,
+) -> Option<(u16, u32)> {
+    if timer_hz == 0
+        || carrier_hz == 0
+        || !timer_hz.is_multiple_of(carrier_hz)
+        || steps < 2
+        || steps > 65_536
+    {
+        return None;
+    }
+    let period = timer_hz / carrier_hz;
+    let mut divisor = period.div_ceil(steps);
+    if exact_steps {
+        return if period.is_multiple_of(steps) && divisor <= 65_536 {
+            Some(((divisor - 1) as u16, steps))
+        } else {
+            None
+        };
+    }
+    while divisor <= 65_536 && divisor <= period / 2 {
+        if period.is_multiple_of(divisor) {
+            return Some(((divisor - 1) as u16, period / divisor));
+        }
+        divisor += 1;
+    }
+    None
 }

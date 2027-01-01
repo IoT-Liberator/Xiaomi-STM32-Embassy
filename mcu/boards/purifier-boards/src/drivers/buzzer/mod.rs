@@ -25,9 +25,9 @@ const COUNTER_HZ: u32 = CLOCKS.timer;
 const COUNTER_HZ: u32 = 1_000_000;
 
 fn configure() {
-    #[cfg(feature = "wiring-meb1")]
+    #[cfg(tone_timer = "14")]
     pac::RCC.apb1enr().modify(|w| w.set_tim14en(true));
-    #[cfg(not(feature = "wiring-meb1"))]
+    #[cfg(not(tone_timer = "14"))]
     pac::RCC.apb2enr().modify(|w| w.set_tim8en(true));
 
     #[cfg(fixed_buzzer_gate)]
@@ -46,7 +46,7 @@ fn configure() {
     #[cfg(not(fixed_buzzer_gate))]
     {
         pwm::channel!(TIMER, CHANNEL, modify);
-        #[cfg(not(feature = "wiring-meb1"))]
+        #[cfg(not(tone_timer = "14"))]
         TIMER.bdtr().modify(|w| w.set_moe(true));
     }
 }

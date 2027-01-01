@@ -14,6 +14,9 @@ mod selection;
 
 fn main() {
     wiring::register();
+    println!("cargo:rustc-check-cfg=cfg(reset_around_held_pad)");
+    println!("cargo:rustc-check-cfg=cfg(drive_remap, values(\"value\", \"bit\"))");
+    println!("cargo:rustc-check-cfg=cfg(tone_timer, values(\"8\", \"14\"))");
     let target = selection::select().and_then(purifier_profiles::Target::selected);
     println!("cargo:rustc-check-cfg=cfg(stm32f4)");
     println!("cargo:rustc-check-cfg=cfg(fixed_buzzer_gate)");
@@ -58,9 +61,37 @@ fn main() {
         panic!("HAL pin handles require a product with buffered peripheral bindings")
     };
     let board = model.product().board;
-    let routes = board.host_routing.expect("HAL target requires a pin map");
+    let routes = board.schematic().expect("HAL target requires a pin map");
+    let plan = model
+        .product()
+        .resolve_resources()
+        .unwrap_or_else(|error| panic!("{}: {error:?}", model.id()))
+        .buffered()
+        .expect("HAL target requires buffered resources");
+    let source = std::path::Path::new(routes.definition).file_name().unwrap();
+    println!(
+        "cargo:rustc-env=PURIFIER_BOARD_FILE={}",
+        source.to_string_lossy()
+    );
+    if routes.handoff_high.is_some() {
+        println!("cargo:rustc-cfg=reset_around_held_pad");
+    }
+    let timebase = routes.timebase;
+    assert!(
+        env::var_os(format!("CARGO_FEATURE_TIMEBASE_TIM{timebase}")).is_some(),
+        "the controller requires the TIM{timebase} time driver"
+    );
+    println!("cargo:rustc-cfg=tone_timer=\"{}\"", plan.buzzer.timer.timer);
+    if !matches!(board.processor.hal, PeripheralMap::Stm32f412re) {
+        let remap = match plan.motor.timer.timer {
+            2 => "value",
+            4 => "bit",
+            _ => panic!("missing AFIO adapter for {:?}", plan.motor.timer),
+        };
+        println!("cargo:rustc-cfg=drive_remap={remap:?}");
+    }
     wiring::emit(&routes);
-    exti::emit(&routes);
+    exti::emit(&plan);
     let processor = board.processor;
     match processor.hal {
         PeripheralMap::Stm32f412re => println!("cargo:rustc-cfg=stm32f4"),

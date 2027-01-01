@@ -9,7 +9,7 @@ pub(crate) use attachments::I2cDevices;
 use cortexsim_core::chip::{ChipDesc, Model, GD32F303RC, GD32F303RE, STM32F030C8, STM32F412RE};
 use cortexsim_core::f0;
 use purifier_profiles::boards::segment_pins::{Pin as SegmentPin, SegmentPins};
-use purifier_profiles::boards::{Board as PhysicalBoard, HostRouting, Routing};
+use purifier_profiles::boards::{Board as PhysicalBoard, Routing, Schematic};
 use purifier_profiles::boot::{Loader, Transfer as LoaderTransfer};
 use purifier_profiles::Target;
 

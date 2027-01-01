@@ -35,6 +35,9 @@ fn main() {
         appliance::Execution::AsyncTasks => "async_tasks",
         appliance::Execution::Cooperative => "cooperative",
     };
+    let resources = product
+        .resolve_resources()
+        .unwrap_or_else(|error| panic!("{} on {}: {error:?}", target.id(), product.board.id));
     if let Err(reason) = product.check_bindings() {
         panic!("{} on {}: {reason}", target.id(), product.board.id);
     }
@@ -73,7 +76,7 @@ fn main() {
     println!("cargo:rustc-link-search={}", out.display());
     if product.board.routing.traps_external_irqs() {
         assert!(
-            target.memory().vector_ram.len != 0,
+            resources.memory.vector_ram.len != 0,
             "register startup needs SRAM aliasing for its interrupt table"
         );
         // The processor aliases SRAM at zero. This startup does not use cortex-m-rt.

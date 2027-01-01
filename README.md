@@ -37,7 +37,7 @@ cd mcu
 cargo install flip-link --version 0.1.12 --locked
 export XTASK_LOCKED=1
 product=vb4
-cargo xtask inspect --product "$product"
+cargo xtask inspect --product "$product" --explain
 cargo xtask test
 cargo xtask build --board "$product"
 cargo xtask sim --board "$product"

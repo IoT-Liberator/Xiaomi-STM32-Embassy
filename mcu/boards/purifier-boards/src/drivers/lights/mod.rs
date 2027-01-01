@@ -1,140 +1,127 @@
-//! Timer channels for air-quality and key lights. Every panel publishes
-//! up to five levels. Each timer below uses only its routed channels.
-use super::pwm::{self, Word};
-#[cfg(not(wired = "red_timer"))]
-use crate::clocks::CLOCKS;
-use embassy_stm32::pac::{self, RCC};
+//! Apply panel brightness levels to the PWM channels in the board schematic.
 
-#[cfg(wired = "red_timer")]
-mod indicator;
-#[cfg(wired = "red_timer")]
-pub(crate) use indicator::Channels;
-
-// The dedicated TIM13/TIM14/TIM3 indicators start dark before connecting
-// their pins. Other maps already route their channels in board/idle.rs.
-const LAMPS: usize = 5;
-
-// The PAC exposes a different register type for each timer class.
-// Indices on the left are zero-based PAC channels, those on the right
-// select the corresponding brightness in the panel update.
-macro_rules! channels {
-    (period: $steps:expr, full: $full:expr, access: $access:ident;
-     $($timer:ident($psc:expr) [$($channel:literal => $lamp:literal),+] $(, $main:ident)?;)+) => {
-        fn configure() {
-            $(
-                let timer = pac::$timer;
-                #[cfg(wired = "red_timer")]
-                {
-                    timer.cr1().write(|_| {});
-                    timer.dier().write(|_| {});
-                }
-                timer.psc().write_value($psc);
-                timer.arr().write(|w| w.put($steps - 1));
-                $(pwm::channel!(timer, $channel, $access);)+
-                $(timer.bdtr().modify(|w| w.$main(true));)?
-                timer.egr().write(|w| w.set_ug(true));
-                timer.cr1().$access(|w| w.set_cen(true));
-            )+
-        }
-
-        fn apply(lamps: [u8; LAMPS]) {
-            $($(
-                pac::$timer.ccr($channel).write(|w| {
-                    w.put($full * u32::from(lamps[$lamp].min(100)) / 100);
-                });
-            )+)+
-        }
-    };
-}
-
-// Separate counters on PA6, PA7 and PB0. The selected counter gives 10 kHz
-// PWM and the duty calculation scales by the reload value.
-#[cfg(wired = "red_timer")]
-channels! {
-    period: indicator::STEPS, full: indicator::STEPS - 1, access: write;
-    TIM13(indicator::PSC) [0 => 0];
-    TIM14(indicator::PSC) [0 => 1];
-    TIM3(indicator::PSC) [2 => 2];
-}
-// PA9, PC7 and PC8 at 100 Hz, the keys on PA15 and PB10 at 200 Hz.
-#[cfg(feature = "wiring-meb1")]
-channels! {
-    period: 1000, full: 1000, access: modify;
-    TIM1(CLOCKS.prescaler(100_000)) [1 => 0], set_moe;
-    TIM8(CLOCKS.prescaler(100_000)) [1 => 1, 2 => 2], set_moe;
-    TIM2(CLOCKS.prescaler(200_000)) [0 => 3, 2 => 4];
-}
-// PA6 and PB0.
-#[cfg(feature = "wiring-mb5")]
-channels! {
-    period: 1000, full: 1000, access: modify;
-    TIM3(CLOCKS.prescaler(1_000_000)) [0 => 0, 2 => 1];
-}
-// PA10 and PA11.
-#[cfg(feature = "wiring-ac-m15-sc-b01")]
-channels! {
-    period: 1000, full: 1000, access: modify;
-    TIM1(CLOCKS.prescaler(1_000_000)) [2 => 0, 3 => 1], set_moe;
-}
-// PA6, PA7 and PB0, the keys on PB1.
-#[cfg(feature = "wiring-za1")]
-channels! {
-    period: 1000, full: 1000, access: modify;
-    TIM3(CLOCKS.prescaler(1_000_000)) [0 => 0, 1 => 1, 2 => 2, 3 => 3];
-}
-
-fn enable_clocks() {
-    #[cfg(wired = "red_timer")]
-    {
-        RCC.apb1enr().modify(|w| {
-            w.set_tim3en(true);
-            w.set_tim13en(true);
-            w.set_tim14en(true);
-        });
-        RCC.ahb1enr().modify(|w| {
-            w.set_gpioaen(true);
-            w.set_gpioben(true);
-        });
-    }
-    #[cfg(feature = "wiring-meb1")]
-    {
-        RCC.apb2enr().modify(|w| {
-            w.set_tim1en(true);
-            w.set_tim8en(true);
-        });
-        RCC.apb1enr().modify(|w| w.set_tim2en(true));
-    }
-    #[cfg(any(feature = "wiring-mb5", feature = "wiring-za1"))]
-    RCC.apb1enr().modify(|w| w.set_tim3en(true));
-    #[cfg(feature = "wiring-ac-m15-sc-b01")]
-    RCC.apb2enr().modify(|w| w.set_tim1en(true));
-}
+pub(crate) use super::pwm::{Word, channel};
+use crate::board::wiring;
+use embassy_stm32::{
+    Peri,
+    gpio::{AfType, Flex, OutputType, Pin, Speed},
+};
+use purifier_profiles::boards::indicators::LAMPS;
 
 pub(crate) struct Light {
-    #[cfg(wired = "red_timer")]
-    _channels: indicator::Channels,
+    _pads: wiring::IndicatorPads,
     shown: [u8; LAMPS],
 }
 
 impl Light {
-    pub(crate) fn new(#[cfg(wired = "red_timer")] channels: indicator::Channels) -> Self {
-        enable_clocks();
-        configure();
-        let shown = [0; LAMPS];
-        // Keep the three channels dark before connecting their pins.
-        #[cfg(wired = "red_timer")]
-        apply(shown);
+    pub(crate) fn new(pins: wiring::IndicatorPins) -> Self {
         Self {
-            #[cfg(wired = "red_timer")]
-            _channels: channels.connect(),
-            shown,
+            _pads: wiring::configure_indicators(pins),
+            shown: [0; LAMPS],
         }
     }
 
     pub(crate) fn show(&mut self, lamps: [u8; LAMPS]) {
         if self.shown != lamps {
             self.shown = lamps;
-            apply(lamps);
+            wiring::apply_indicators(lamps);
         }
     }
 }
+
+pub(crate) fn connect(pin: Peri<'static, impl Pin>, _af: u8) -> Flex<'static> {
+    let mut pin = Flex::new(pin);
+    let output = AfType::output(OutputType::PushPull, Speed::Low);
+    #[cfg(stm32f4)]
+    pin.set_as_af_unchecked(_af, output);
+    #[cfg(not(stm32f4))]
+    pin.set_as_af_unchecked(output);
+    pin
+}
+
+macro_rules! pad_type {
+    ($pin:ident) => { embassy_stm32::gpio::Flex<'static> };
+}
+pub(crate) use pad_type;
+
+macro_rules! enable_main_output {
+    (TIM1, $timer:expr) => {
+        $timer.bdtr().modify(|w| w.set_moe(true));
+    };
+    (TIM8, $timer:expr) => {
+        $timer.bdtr().modify(|w| w.set_moe(true));
+    };
+    ($instance:ident, $timer:expr) => {};
+}
+pub(crate) use enable_main_output;
+
+macro_rules! configure_channel {
+    ($timer:expr, $channel:expr, inactive) => {
+        $timer.ccer().modify(|w| w.set_cce($channel, false));
+    };
+    ($timer:expr, $channel:expr, lamp $lamp:literal) => {
+        $timer.ccr($channel).write(|w| w.put(0));
+        crate::drivers::lights::channel!($timer, $channel, modify);
+    };
+}
+pub(crate) use configure_channel;
+
+macro_rules! apply_channel {
+    ($timer:expr, $channel:expr, $full:expr, $lamps:expr, inactive) => {};
+    ($timer:expr, $channel:expr, $full:expr, $lamps:expr, lamp $lamp:literal) => {
+        $timer.ccr($channel).write(|w| {
+            w.put($full * u32::from($lamps[$lamp].min(100)) / 100);
+        });
+    };
+}
+pub(crate) use apply_channel;
+
+macro_rules! bind_indicators {
+    ($($timer:ident [$($role:ident : $pin:ident => $channel:literal, $state:ident $($lamp:literal)?;)+])+) => {
+        pub(crate) type IndicatorPins = ($(
+            (Peri<'static, peripherals::$timer>, $(Peri<'static, peripherals::$pin>,)+),
+        )+);
+        pub(crate) type IndicatorPads = ($(
+            ($(crate::drivers::lights::pad_type!($pin),)+),
+        )+);
+
+        pub(crate) fn configure_indicators(pins: IndicatorPins) -> IndicatorPads {
+            use crate::drivers::lights;
+            use crate::drivers::lights::Word;
+            use purifier_profiles::boards::indicators::instance;
+            use embassy_stm32::rcc;
+            #[allow(non_snake_case)]
+            let ($(($timer, $($role,)+),)+) = pins;
+            ($({
+                const BANK: purifier_profiles::boards::indicators::Timer = crate::board::RESOURCES
+                    .indicators.timer(instance(stringify!($timer))).expect("resolved indicator PWM bank");
+                critical_section::with(rcc::enable_with_cs::<peripherals::$timer>);
+                let _owned_timer = $timer;
+                let timer = pac::$timer;
+                timer.cr1().write(|_| {});
+                timer.dier().write(|_| {});
+                timer.psc().write_value(BANK.period.prescaler);
+                timer.arr().write(|w| w.put(BANK.period.steps - 1));
+                $(lights::configure_channel!(timer, $channel - 1, $state $($lamp)?);)+
+                lights::enable_main_output!($timer, timer);
+                timer.egr().write(|w| w.set_ug(true));
+                timer.cr1().modify(|w| w.set_cen(true));
+                // Program every channel dark before connecting any pad.
+                ($(lights::connect($role, const { BANK.af($channel) }),)+)
+            },)+)
+        }
+
+        pub(crate) fn apply_indicators(lamps: [u8; purifier_profiles::boards::indicators::LAMPS]) {
+            use crate::drivers::lights;
+            use crate::drivers::lights::Word;
+            use purifier_profiles::boards::indicators::instance;
+            $({
+                const BANK: purifier_profiles::boards::indicators::Timer = crate::board::RESOURCES
+                    .indicators.timer(instance(stringify!($timer))).expect("resolved indicator PWM bank");
+                const FULL: u32 = BANK.duty.full_scale(BANK.period.steps);
+                $(lights::apply_channel!(pac::$timer, $channel - 1, FULL, lamps, $state $($lamp)?);)+
+            })+
+        }
+    };
+}
+pub(crate) use bind_indicators;

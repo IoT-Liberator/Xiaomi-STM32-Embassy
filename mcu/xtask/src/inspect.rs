@@ -13,6 +13,8 @@ use purifier_profiles::{
 };
 use std::{fs, path::Path};
 
+mod resources;
+
 fn identity(i: Identity, family: &str, execution: Execution) {
     println!("{} ({})", i.name, i.id);
     match i.model_number {
@@ -70,10 +72,11 @@ macro_rules! observed_i2c {
     }};
 }
 
-pub fn run(id: &str, elf: Option<&Path>, stack: Option<u32>) -> Result<()> {
+pub fn run(id: &str, elf: Option<&Path>, stack: Option<u32>, explain: bool) -> Result<()> {
     macro_rules! describe_spec {
-        ($spec:expr, $family:literal) => {{
+        ($spec:expr, $family:literal, $plan:expr) => {{
             let p = $spec;
+            let plan = $plan;
             ensure!(elf.is_none(), "no installable firmware contract for {id}");
             identity(p.identity, $family, p.execution);
             let b = p.board;
@@ -86,6 +89,16 @@ pub fn run(id: &str, elf: Option<&Path>, stack: Option<u32>) -> Result<()> {
             print_usart_wiring(b.radio_uart);
             println!("  Revisions     {:?}", p.protocol.revisions);
             println!("  Loader        unverified, probe only");
+            if explain {
+                println!(
+                    "  Resources     observed ownership checked against {} (compatibility model)",
+                    plan.reference_map
+                );
+                println!(
+                    "                Radio BRR {} at nominal clock, error {} ppm",
+                    plan.radio.brr, plan.radio.error_ppm
+                );
+            }
         }};
     }
     match Product::select(id)? {
@@ -93,7 +106,14 @@ pub fn run(id: &str, elf: Option<&Path>, stack: Option<u32>) -> Result<()> {
             if let Err(reason) = target.product().check_bindings() {
                 anyhow::bail!("{} on {}: {reason}", target.id(), target.product().board.id);
             }
-            describe(target);
+            let plan = target.product().resolve_resources().map_err(|error| {
+                anyhow::anyhow!(
+                    "{} on {}: {error:?}",
+                    target.id(),
+                    target.product().board.id
+                )
+            })?;
+            describe(target, &plan, explain)?;
             if let Some(path) = elf {
                 measure(target, path, stack)?;
             } else {
@@ -101,25 +121,58 @@ pub fn run(id: &str, elf: Option<&Path>, stack: Option<u32>) -> Result<()> {
             }
         }
         Product::Fan(spec) => {
-            describe_spec!(spec, "fan");
+            let plan = spec
+                .resolve_resources()
+                .map_err(|error| anyhow::anyhow!("{id} on {}: {error:?}", spec.board.id))?;
+            describe_spec!(spec, "fan", plan);
             let board = spec.board;
             if board.radio_uart_dma {
-                println!("                DMA configured");
+                println!("                DMA observed; lane and IRQ unconfirmed");
             }
             observed_i2c!("main bus", board.main_i2c);
             if let Some(bus) = board.display_i2c.value() {
                 observed_i2c!("display", bus);
             }
+            for route in board.timer_outputs {
+                println!(
+                    "  Observed mux  TIM{}.CH{} {} AF{}, load unconfirmed",
+                    route.timer,
+                    route.channel,
+                    pin_name(route.pin),
+                    route.alternate_function
+                );
+            }
+            let capture = plan.capture;
+            println!(
+                "  Capture       TIM{}.CH{} {} AF{}, source and scale unconfirmed",
+                capture.timer,
+                capture.channel,
+                pin_name(capture.pin),
+                capture.alternate_function
+            );
+            if explain {
+                println!("                Bus electrical timing, drive and IRQ setup unqualified");
+            }
         }
         Product::Humidifier(spec) => {
-            describe_spec!(spec, "humidifier");
+            let plan = spec
+                .resolve_resources()
+                .map_err(|error| anyhow::anyhow!("{id} on {}: {error:?}", spec.board.id))?;
+            describe_spec!(spec, "humidifier", plan);
             let board = spec.board;
             println!("  Auxiliary     USART peer unconfirmed");
             print_usart_wiring(board.auxiliary_uart);
+            println!("                RX DMA observed; lane and IRQ unconfirmed");
+            if explain {
+                println!(
+                    "                Auxiliary BRR {} at nominal clock, error {} ppm",
+                    plan.auxiliary.brr, plan.auxiliary.error_ppm
+                );
+            }
             observed_i2c!("storage and climate probes", board.climate_and_eeprom);
             observed_i2c!("unidentified device", board.auxiliary_i2c);
             println!(
-                "                IRQ GPIO {}, association with I2C target unconfirmed",
+                "                IRQ GPIO {}, priority and association with I2C target unconfirmed",
                 pin_name(board.auxiliary_interrupt)
             );
             let display = board.display;
@@ -134,16 +187,22 @@ pub fn run(id: &str, elf: Option<&Path>, stack: Option<u32>) -> Result<()> {
     Ok(())
 }
 
-fn describe(target: Target) {
+fn describe(
+    target: Target,
+    plan: &purifier_profiles::resources::Resources,
+    explain: bool,
+) -> Result<()> {
     let product = target.product();
     describe_product(product);
     describe_clocks(product.board);
     println!("Bus wiring (MCU directions, I2C addresses are 7-bit)");
-    describe_spi(product.board);
-    describe_i2c(product.board);
-    describe_serial(product.board);
+    describe_spi(product.board, explain);
+    describe_i2c(product.board, explain);
+    describe_serial(product.board, plan.segment(), explain);
     describe_gpio_display(product.board);
+    resources::describe(product, plan, explain)?;
     describe_memory(target);
+    Ok(())
 }
 
 fn describe_product(p: &purifier_profiles::Product) {
@@ -176,7 +235,7 @@ fn describe_clocks(board: &Board) {
     );
 }
 
-fn describe_spi(board: &Board) {
+fn describe_spi(board: &Board, explain: bool) {
     if let Some(port) = board.buses.spi {
         let r = port.resolve(board.clocks);
         let (bus, kernel) = port.source(board.clocks);
@@ -184,22 +243,24 @@ fn describe_spi(board: &Board) {
             "  SPI{}          {}  {} Hz /{}  limit {} Hz ({})",
             port.instance, port.device.name, r.hz, r.divider, r.limit_hz, r.limiter
         );
-        println!(
-            "                {bus} {kernel} Hz / {} = {} Hz, minimum device cycle {} ns",
-            r.divider, r.hz, port.device.cycle_ns
-        );
+        if explain {
+            println!(
+                "                {bus} {kernel} Hz / {} = {} Hz, minimum device cycle {} ns",
+                r.divider, r.hz, port.device.cycle_ns
+            );
+        }
         println!(
             "                {:?}, pad slew {:?}, max signal transition {} ns",
             port.device.mode, port.pads.slew, port.pads.signal_ns
         );
-        if let Some(wiring) = board.host_routing {
+        if let Some(wiring) = board.schematic() {
             print!("                ");
             for (label, role) in [
                 ("SCK", "oled_sck"),
                 ("MOSI", "oled_mosi"),
-                ("CS", "oled_cs"),
-                ("DC", "oled_dc"),
-                ("reset", "oled_rst"),
+                ("CS (active low)", "oled_cs"),
+                ("DC (command low)", "oled_dc"),
+                ("reset (active low)", "oled_rst"),
             ] {
                 if let Some(pad) = wiring.pin(role) {
                     print!("{label} {pad}  ");
@@ -210,7 +271,7 @@ fn describe_spi(board: &Board) {
             }
             println!();
         }
-        if r.divider > 2 {
+        if explain && r.divider > 2 {
             let faster = r.divider / 2;
             println!(
                 "                /{faster} would need {} Hz, above the {} limit",
@@ -221,7 +282,7 @@ fn describe_spi(board: &Board) {
     }
 }
 
-fn describe_i2c(board: &Board) {
+fn describe_i2c(board: &Board, explain: bool) {
     for bus in board.buses.i2c {
         println!(
             "  I2C{}          {} Hz limited by {}",
@@ -230,7 +291,7 @@ fn describe_i2c(board: &Board) {
             bus.limiter()
         );
         let hal = board
-            .host_routing
+            .schematic()
             .and_then(|wiring| wiring.i2c.iter().find(|pins| pins.instance == bus.instance));
         if let Some(pins) = hal {
             let pullups = if pins.internal_pullups {
@@ -262,6 +323,9 @@ fn describe_i2c(board: &Board) {
         }
         for d in bus.devices {
             println!("                0x{:02x} {}", d.address, d.name);
+            if explain {
+                println!("                  driver limit {} Hz", d.max_hz);
+            }
             if let Some(pins) = hal {
                 for control in pins.controls.iter().filter(|pin| pin.address == d.address) {
                     println!("                  {} {}", control.signal, control.pin);
@@ -271,8 +335,12 @@ fn describe_i2c(board: &Board) {
     }
 }
 
-fn describe_serial(board: &Board) {
-    if let Some(routes) = board.host_routing
+fn describe_serial(
+    board: &Board,
+    segment: Option<purifier_profiles::segment_resources::SegmentResources>,
+    explain: bool,
+) {
+    if let Some(routes) = board.schematic()
         && let Some(controller) = routes.diagnostic
     {
         println!(
@@ -282,12 +350,25 @@ fn describe_serial(board: &Board) {
         );
     }
     for port in board.buses.serial {
-        let u = port.resolve(board.clocks);
+        let u = match (segment, board.routing) {
+            (Some(plan), Routing::Segment(pins)) if port.instance == pins.radio_uart.instance => {
+                plan.radio
+            }
+            (Some(plan), Routing::Segment(_)) => plan.particles,
+            _ => port.resolve(board.clocks),
+        };
         println!(
             "  UART{}         {} {} baud, BRR {}, actual {} ({:+} ppm)",
             port.instance, port.device.name, port.device.baud, u.brr, u.actual_baud, u.error_ppm
         );
-        if let Some(pins) = board.host_routing.and_then(|wiring| {
+        if explain {
+            let (domain, kernel) = port.source(board.clocks);
+            println!(
+                "                {domain} {kernel} Hz / {} = {} baud (rounded)",
+                u.brr, u.actual_baud
+            );
+        }
+        if let Some(pins) = board.schematic().and_then(|wiring| {
             wiring
                 .serial
                 .iter()
@@ -302,11 +383,11 @@ fn describe_serial(board: &Board) {
             }
         }
         if let Routing::Segment(pins) = board.routing {
-            for uart in [pins.radio_uart, pins.pms_uart] {
+            for uart in [pins.radio_uart, pins.particles.uart] {
                 if uart.instance == port.instance {
                     print_usart_wiring(uart);
-                    if uart == pins.pms_uart
-                        && let Some(control) = pins.particle_enable
+                    if uart == pins.particles.uart
+                        && let Some(control) = pins.particles.control
                     {
                         println!("                  control {}", pin_name(control));
                     }
@@ -326,7 +407,9 @@ fn describe_gpio_display(board: &Board) {
             pin_name(panel.data)
         );
         if let Some(strobe) = panel.strobe {
-            print!(" strobe {} (active low)", pin_name(strobe));
+            print!(" strobe {} (active low), LSB first", pin_name(strobe));
+        } else {
+            print!(", MSB first, framing on data");
         }
         println!();
     }

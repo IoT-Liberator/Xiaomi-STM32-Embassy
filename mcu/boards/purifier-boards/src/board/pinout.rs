@@ -4,6 +4,8 @@
 //! checks pin routing when `purifier-boards/src/init.rs` consumes Pins.
 // build/exti.rs supplies the PAC channel for each declared input.
 include!(concat!(env!("OUT_DIR"), "/exti.rs"));
+pub(crate) use bind_schematic;
+include!("../../../purifier/schematic.rs");
 pub(crate) use pinout;
 
 // Early faults can precede timer initialization. Only touch a clocked timer.
@@ -70,16 +72,6 @@ const _: () = {
     assert!(display_bus_matches("SPI2", 2));
     assert!(!display_bus_matches("SPI1", 2));
 };
-
-// A labelled reserved pad is consumed here, and the same declaration
-// exposes the role to host tools without another wiring table.
-macro_rules! reserved_pads {
-    ($p:ident, (),) => { () };
-    ($p:ident, [$($(@ $role:ident : $pad:ident =>)? $init:expr),* $(,)?], $($diag:ident: $tx:ident, $rx:ident)?) => {
-        [$($tx, $rx,)? $({ $(let $role = $p.$pad;)? $init }),*]
-    };
-}
-pub(crate) use reserved_pads;
 
 // The catalogue instantiates Board from these items. This view only owns
 // the typed peripherals declared by the same schematic.
@@ -204,12 +196,15 @@ macro_rules! bind_board {
     (
      tach: $tach:ident = $fg_mask:literal, contact: $contact:ident = $contact_mask:literal,
      key: $key:ident = $key_mask:literal $(, lid: $lid:ident = $lid_mask:literal)?;
-     fan: $timer:ident, $pwm:ident, $channel:tt, $trigger:ident,
+     display: [$($dma:ident, $dma_irq:ident)?];
+     gate: $trigger:ident;
+     priorities: $input_irq:ident, $dispatch_irq:ident, $executor_irq:ident;
+     motor: $timer:ident, $pwm:ident, $channel:tt, $polarity:ident, $edge:ident, $fan_slew:ident, $start_hz:literal,
      $(
          spi {
              $spi:ident (sck: $sck:ident, mosi: $mosi:ident) pads $pads:path;
-             display $panel:ident { cs: $cs:ident, dc: $dc:ident, reset: $display_reset:ident } $(pulls { cs: $pull_cs:ident, sck: $pull_sck:ident })?
-             dma $dma:ident, irq $dma_irq:ident
+             display $panel:ident { cs: $cs:ident active_low, dc: $dc:ident command_low, reset: $display_reset:ident active_low, geometry: ($width:literal, $height:literal), sequence: $sequence:ident, reset_ms: ($reset_low:literal, $settle:literal) } $(pulls { cs: $pull_cs:ident, sck: $pull_sck:ident })?
+             transfer DmaTx
          }
      )?
      serial {
@@ -229,14 +224,19 @@ macro_rules! bind_board {
              })?),+ $(,)?
          ]),+ $(,)?
      }
-     hal {
-         buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal,
-         reserve($p:ident, $tone:ident) $reserved:tt,
-         key_line: $key_line:ident,
-             deadline: $deadline:ident, timebase: $timebase:ident,
-         motor_executor: $executor:ident, motor_tick: $tick:ident,
-         pins { $($name:ident: $pin:ident),+ $(,)? }
+     indicators {
+         $($led_timer:ident (carrier_hz: $led_rate:literal, resolution: $led_resolution:ident($led_steps:literal), duty: $led_duty:ident)
+             [$($led_role:ident : $led_pad:ident => $led_channel:literal, $led_state:ident $($led_lamp:literal)?;)+]
+         )+
      }
+     buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal, $circuit:ident,
+        levels: $door_level:ident $(, $lid_level:ident)?; pull $pull:ident, rail [$($rail_level:ident)?],
+        key_line: $key_line:ident, pull $key_pull:ident,
+        deadline: $deadline:ident, timebase: $timebase:ident,
+        motor_executor: $executor:ident, motor_tick: $tick:ident, buffer: $buf:literal,
+        controlled { $($role:ident: $pad:ident => $signal:ident,)* }
+        reserved { handoff: [$($handoff:ident)?], high: [$($held:ident),*], pulled: [$($pulled:ident)?], untouched: [$($untouched:ident),*] }
+        inputs_and_outputs { $($name:ident: $pin:ident,)+ }
     ) => {
         use embassy_stm32::{Peri, interrupt, pac, peripherals};
         use embassy_stm32::interrupt::{Priority, typelevel::Interrupt as _};
@@ -246,6 +246,26 @@ macro_rules! bind_board {
         #[cfg(not(dedicated_touch))]
         pub use crate::resources::keys::Scanned as KeyInputs;
 
+        pub(crate) const CONTACT_PULL: embassy_stm32::gpio::Pull = embassy_stm32::gpio::Pull::$pull;
+        pub(crate) const KEY_PULL: embassy_stm32::gpio::Pull = embassy_stm32::gpio::Pull::$key_pull;
+        $(pub(crate) const RAIL_START: embassy_stm32::gpio::Level = embassy_stm32::gpio::Level::$rail_level;)?
+        pub(crate) const HOST_BUFFER: usize = $buf;
+        pub(crate) const FAN_START_HZ: u32 = $start_hz;
+        pub(crate) const FAN_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::$fan_slew;
+        pub(crate) const FAN_ACTIVE_LOW: bool = super::ACTIVE_TARGET.product().board.schematic().unwrap().motor_active_low;
+        pub(crate) const FEEDBACK: purifier_profiles::motor::Edge = super::ACTIVE_TARGET.product().board.schematic().unwrap().feedback;
+        #[cfg(stm32f4)]
+        pub(crate) const BUZZER_AF: u8 = super::RESOURCES.buffered().unwrap().buzzer.af;
+        #[cfg(fixed_buzzer_gate)]
+        pub(crate) use peripherals::{$tone_pin as BuzzerPin, $tone_timer as BuzzerTimer};
+        $(pub(crate) const $signal: super::idle::ActiveHigh =
+            super::idle::ActiveHigh(processors::resources::gpio(stringify!($pad)));)*
+        pub(crate) type Reserved = [embassy_stm32::gpio::Flex<'static>;
+            <[&str]>::len(&[
+                $(stringify!($dtx), stringify!($drx),)?
+                #[cfg(not(fixed_buzzer_gate))] stringify!($tone_pin),
+                $(stringify!($pad),)* $(stringify!($handoff),)? $(stringify!($held),)* $(stringify!($pulled),)?
+            ])];
         pub(crate) const KEY_LINE: crate::KeyLine = crate::KeyLine::$key_line;
         pub(crate) const KEY_EDGE: embassy_stm32::exti::TriggerEdge = if KEY_LINE.asserted(true) {
             embassy_stm32::exti::TriggerEdge::Rising
@@ -266,19 +286,21 @@ macro_rules! bind_board {
         pub(crate) use interrupt::$tick as MOTOR_TICK_IRQ;
         pub(crate) use pac::$deadline as DEADLINE_TIMER;
         pub(crate) use peripherals::$deadline as DeadlineTimer;
+        #[cfg(any(not(stm32f4), update_receiver = "application"))]
+        pub(crate) use pac::$timebase as TIMEBASE;
         #[cfg(update_receiver = "application")]
-        pub(crate) use pac::{$timebase as TIMEBASE, $uart as RADIO_UART};
+        pub(crate) use pac::$uart as RADIO_UART;
 
         pub(crate) fn prioritize_motor_interrupts() {
             use interrupt::typelevel as irq;
             irq::$deadline::set_priority(crate::drivers::critical::UNMASKED);
-            irq::$uart::set_priority(Priority::P7);
-            irq::$pm::set_priority(Priority::P7);
-            $(irq::$gestures::set_priority(Priority::P7);)?
+            irq::$uart::set_priority(Priority::$input_irq);
+            irq::$pm::set_priority(Priority::$input_irq);
+            $(irq::$gestures::set_priority(Priority::$input_irq);)?
             #[cfg(dedicated_touch)]
-            <peripherals::$key as embassy_stm32::exti::Channel>::IRQ::set_priority(Priority::P7);
-            irq::$tick::set_priority(Priority::P5);
-            irq::$executor::set_priority(Priority::P6);
+            <peripherals::$key as embassy_stm32::exti::Channel>::IRQ::set_priority(Priority::$input_irq);
+            irq::$tick::set_priority(Priority::$dispatch_irq);
+            irq::$executor::set_priority(Priority::$executor_irq);
         }
 
         #[interrupt]
@@ -361,7 +383,12 @@ macro_rules! bind_board {
             },)+)
         }
 
+        crate::drivers::lights::bind_indicators! {
+            $($led_timer [$($led_role : $led_pad => $led_channel, $led_state $($led_lamp)?;)+])+
+        }
+
         pub(crate) struct Pins {
+            pub(crate) indicators: IndicatorPins,
             pub(crate) fan_pwm: Peri<'static, FanPin>,
             pub(crate) tach_irq: Peri<'static, peripherals::$tach>,
             pub(crate) contact_irq: Peri<'static, peripherals::$contact>,
@@ -432,50 +459,60 @@ macro_rules! bind_board {
             }
         }
 
-        pub(crate) fn pins($p: embassy_stm32::Peripherals) -> Pins {
-            // Sequenced tones use a preconfigured pin. The 3H waits
-            // until its fixed timer is running silently before connecting the pin.
-            let $tone = $p.$tone_pin;
+        pub(crate) fn pins(p: embassy_stm32::Peripherals) -> Pins {
+            // A fixed gate connects its pad only after the timer is silent.
+            let tone = p.$tone_pin;
             $(
                 #[cfg(stm32f4)]
-                let (diagnostic_tx, diagnostic_rx) = super::idle::$idle::<peripherals::$diag>($p.$dtx, $p.$drx);
+                let (diagnostic_tx, diagnostic_rx) = super::idle::$idle::<peripherals::$diag>(p.$dtx, p.$drx);
                 #[cfg(not(stm32f4))]
-                let (diagnostic_tx, diagnostic_rx) = super::idle::$idle::<peripherals::$diag, _>($p.$dtx, $p.$drx);
+                let (diagnostic_tx, diagnostic_rx) = super::idle::$idle::<peripherals::$diag, _>(p.$dtx, p.$drx);
             )?
             Pins {
+                indicators: ($(( p.$led_timer, $(p.$led_pad,)+ ),)+),
                 #[cfg(fixed_buzzer_gate)]
-                buzzer_timer: $p.$tone_timer,
+                buzzer_timer: p.$tone_timer,
                 #[cfg(fixed_buzzer_gate)]
-                buzzer: $tone,
-                reserved: super::pinout::reserved_pads!($p, $reserved, $($diag: diagnostic_tx, diagnostic_rx)?),
-                fan_pwm: $p.$pwm,
-                tach_irq: $p.$tach,
-                contact_irq: $p.$contact,
-                key_irq: $p.$key,
-                $(lid_irq: $p.$lid,)?
-                fan_timer: $p.$timer,
-                deadline: $p.$deadline,
-                pm: $p.$pm,
-                $(gestures: $p.$gestures,)?
-                display: ($($p.$spi, $p.$sck, $p.$mosi, $p.$cs, $p.$dc, $p.$display_reset, $p.$dma,)?),
-                miio: $p.$uart,
-                i2c: ($(($p.$controller, $p.$scl, $p.$sda),)+),
-                miio_tx: $p.$radio_tx,
-                miio_rx: $p.$radio_rx,
-                pm_tx: $p.$pm_tx,
-                pm_rx: $p.$pm_rx,
-                sensor: $p.$sensor,
-                $(sensor_aux: $p.$sensor_aux,)?
-                $(gestures_tx: $p.$gestures_tx, gestures_rx: $p.$gestures_rx,)?
+                buzzer: tone,
+                reserved: [
+                    $({ let _ = stringify!($diag); diagnostic_tx }, diagnostic_rx,)?
+                    #[cfg(all(not(fixed_buzzer_gate), stm32f4))]
+                    super::idle::af(tone, BUZZER_AF),
+                    #[cfg(all(not(fixed_buzzer_gate), not(stm32f4)))]
+                    super::idle::af(tone),
+                    $(super::idle::latch(p.$handoff, embassy_stm32::gpio::Level::High),)?
+                    $(super::idle::latch(p.$held, embassy_stm32::gpio::Level::High),)*
+                    $(super::idle::latch_pulled_high(p.$pulled),)?
+                    $(super::idle::latch(p.$pad, embassy_stm32::gpio::Level::Low),)*
+                ],
+                fan_pwm: p.$pwm,
+                tach_irq: p.$tach,
+                contact_irq: p.$contact,
+                key_irq: p.$key,
+                $(lid_irq: p.$lid,)?
+                fan_timer: p.$timer,
+                deadline: p.$deadline,
+                pm: p.$pm,
+                $(gestures: p.$gestures,)?
+                display: ($(p.$spi, p.$sck, p.$mosi, p.$cs, p.$dc, p.$display_reset, p.$dma,)?),
+                miio: p.$uart,
+                i2c: ($((p.$controller, p.$scl, p.$sda),)+),
+                miio_tx: p.$radio_tx,
+                miio_rx: p.$radio_rx,
+                pm_tx: p.$pm_tx,
+                pm_rx: p.$pm_rx,
+                sensor: p.$sensor,
+                $(sensor_aux: p.$sensor_aux,)?
+                $(gestures_tx: p.$gestures_tx, gestures_rx: p.$gestures_rx,)?
                 reader_reset: [
                     $($($($(
-                        ($p.$rfid_reset.into(), embassy_stm32::gpio::Level::$rfid_start),
+                        (p.$rfid_reset.into(), embassy_stm32::gpio::Level::$rfid_start),
                     )?)?)+)+
                 ].into_iter().next(),
                 $($($(
-                    $(key: $p.$touch_key,)?
+                    $(key: p.$touch_key,)?
                 )?)+)+
-                $($name: $p.$pin,)+
+                $($name: p.$pin,)+
             }
         }
     };

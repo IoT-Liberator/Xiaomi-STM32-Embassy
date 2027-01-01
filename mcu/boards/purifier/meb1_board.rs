@@ -1,11 +1,17 @@
 // Xiaomi Smart Air Purifier Elite · meb1 (provisional).
 
 pinout! {
-    fan: TIM3, PB5, 2, ITR3,
+    motor {
+        drive: PB5 on TIM3 channel 2 ActiveLow slew Low start_hz 225,
+        feedback: PB4 Falling no_pull,
+        rail: PD2 initial Low,
+        release: PC0 initial High,
+        cutoff: hardware_gate on TIM4,
+    }
     spi {
         SPI2 (sck: PB13, mosi: PB15) pads processors::stm32f412::SPI_HIGH;
-        display SSD1327 { cs: PB12, dc: PC6, reset: PB14 } pulls { cs: PULL_UP, sck: FLOATING }
-        dma DMA1_CH4, irq DMA1_STREAM4
+        display SSD1327 { cs: PB12 active_low, dc: PC6 command_low, reset: PB14 active_low, geometry: (128, 96), sequence: OffsetThenRemap, reset_ms: (10, 20) } pulls { cs: PULL_UP, sck: FLOATING }
+        transfer DmaTx
     }
     serial {
         @reserved USART6 (tx: PA11, rx: PA12) diagnostic very_high_af8,
@@ -26,32 +32,40 @@ pinout! {
             GAS_PROBE at 0x58,
         ],
     }
-    hal {
-        buzzer: TIM14, PA7, 1,
-        reserve(p, tone_pin) [
-            af(tone_pin, 9),
-            @air_light_1: PA9 => af(air_light_1, 1),
-            @key_light_1: PA15 => af(key_light_1, 1),
-            @key_light_2: PB10 => af(key_light_2, 1),
-            @air_light_2: PC7 => af(air_light_2, 3),
-            @air_light_3: PC8 => af(air_light_3, 3),
-            @strike: PA1 => CHIME_STRIKE.claim(strike),
-            latch(p.PB1, High),
-            latch(p.PC10, High),
-            latch(p.PC13, High),
-            super::idle::latch_pulled_high(p.PC14),
-            @uv: PB3 => UV.claim(uv),
-            @plasma: PC11 => PLASMA.claim(plasma),
-        ],
-        key_line: SharedInterrupt,
-        deadline: TIM4, timebase: TIM5,
-        motor_executor: SPI4, motor_tick: SDIO,
-        pins {
-            rail: PD2,
-            release: PC0,
-            tach: PB4,
-            contact: PA5,
-        }
+    interlocks {
+        door: PA5 open High pull Up,
+    }
+    buttons {
+        primary: SharedInterrupt pull None,
+    }
+    indicators {
+        TIM1 (carrier_hz: 100, resolution: Exact(1000), duty: Period) [
+            air_light_1: PA9 => 2, lamp 0;
+        ]
+        TIM8 (carrier_hz: 100, resolution: Exact(1000), duty: Period) [
+            air_light_2: PC7 => 2, lamp 1;
+            air_light_3: PC8 => 3, lamp 2;
+        ]
+        TIM2 (carrier_hz: 200, resolution: Exact(1000), duty: Period) [
+            key_light_1: PA15 => 1, lamp 3;
+            key_light_2: PB10 => 3, lamp 4;
+        ]
+    }
+    buzzer {
+        output: PA7 on TIM14 channel 1 Chime initial Silent,
+        strike: PA1 active_high initial Low,
+    }
+    treatment {
+        plasma: PC11 active_high initial Low, uv: PB3 active_high initial Low,
+    }
+    reserved {
+        hold_high: [PB1, PC10, PC13],
+        pull_and_hold_high: PC14,
+    }
+    execution {
+        timebase: TIM5,
+        software_vectors: { dispatch: SDIO, executor: SPI4 },
+        radio_buffer_bytes: 512,
     }
 }
 
@@ -68,16 +82,11 @@ board_catalogue! {
         id: "meb1 (provisional)",
         revision: Evidence::Unknown,
         marking: Evidence::Unknown,
-        routing: Routing::Hal(crate::Hardware::Meb1Board),
-        #[cfg(not(target_arch = "arm"))]
-        host_routing: Some(routes::HOST),
-        contacts: Contacts {
-            door: OpenLevel::High,
-            lid: None,
-        },
-        buzzer: Buzzer::Chime,
-        stages: Stages::PlasmaAndUv,
-        indicator_channels: (3, 2),
+        routing: Routing::Hal(crate::Hardware::Meb1Board, &routes::SCHEMATIC),
+        contacts: routes::CONTACTS,
+        buzzer: routes::BUZZER,
+        stages: routes::STAGES,
+        indicators: routes::INDICATORS,
         motor_timer: routes::MOTOR_TIMER,
         processor: &CHIP,
         clocks: CHIP.clocks.resolve(Oscillator::Internal, SYSTEM_CLOCK_HZ),

@@ -94,8 +94,6 @@ impl Drive {
                 codec: RpmTimer::WholeHz32 {
                     timer_hz: board.clocks.timer,
                 },
-                active_low: false,
-                tach: Edge::Rising,
                 pulses_per_rev: pulse.pulses_per_rev,
             },
         }
@@ -116,10 +114,6 @@ pub struct MotorProfile {
     pub restart: RestartPolicy,
     /// Nominal RPM to register conversion.
     pub codec: RpmTimer,
-    /// True for inverted PWM1.
-    pub active_low: bool,
-    /// Selected feedback edge.
-    pub tach: Edge,
     /// Counted edges per revolution.
     pub pulses_per_rev: u32,
 }
@@ -191,8 +185,6 @@ pub(crate) const fn truncated_drive(codec: RpmTimer) -> MotorProfile {
         open: OpeningPolicy::StopOnEdge,
         restart: RestartPolicy::ConfirmationOrPower,
         codec,
-        active_low: false,
-        tach: Edge::Falling,
         pulses_per_rev: 15,
     }
 }

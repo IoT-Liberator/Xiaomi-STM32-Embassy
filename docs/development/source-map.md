@@ -7,12 +7,13 @@
 Begin with a [product](../products/README.md). For example, the
 [Mi Air Purifier 3H](../../mcu/products/purifier/mb3/mod.rs) selects
 [AC-M6-B01](../../mcu/boards/purifier/ac_m6_b01.rs). The
-board declaration lists the physical buses and their attachments. Its [processor](../../mcu/processors/stm32f412/mod.rs)
+board declaration groups the buses, devices and other signals by physical component. Its [processor](../../mcu/processors/stm32f412/mod.rs)
 defines the clock limits and memory banks.
 
 | Question | Follow |
 | --- | --- |
-| What frequency drives the display? | [Timing limits](../../mcu/crates/drivers/timing.rs) → [SPI divider](../../mcu/crates/bus-config/src/spi.rs) → [HAL configuration](../../mcu/boards/purifier-boards/src/drivers/io.rs) → [resolved rates](../drivers/displays/oled.md) |
+| What frequency drives the display? | [Timing limits](../../mcu/crates/drivers/timing.rs) → [SPI divider](../../mcu/crates/bus-config/src/spi.rs) → [HAL configuration](../../mcu/boards/purifier-boards/src/board/pinout.rs) → [resolved rates](../drivers/displays/oled.md) |
+| How are pins and peripherals claimed? | [Board schematic](../../mcu/boards/purifier/ac_m6_b01.rs) → [product resource composer](../../mcu/products/purifier/resources.rs) → [resolver](../../mcu/processors/resources/mod.rs) → [HAL binding](../../mcu/boards/purifier-boards/src/board/pinout.rs) or [register settings](../../mcu/products/purifier/segment_resources.rs) |
 | What determines the timer clocks? | [Board oscillator and requested frequency](../../mcu/boards/purifier/ac_m6_b01.rs) → [clock resolver](../../mcu/crates/bus-config/src/clock.rs) → [board adapter](../../mcu/boards/purifier-boards/src/clocks/mod.rs) |
 | Where do the vectors go? | [Loader](../../mcu/loaders/purifier.rs) → [memory layout](../../mcu/products/purifier/memory.rs) → [linker generation](../../mcu/apps/purifier/build/linker.rs) |
 | Where are RPM and airflow calibrated? | [3H tables](../../mcu/products/purifier/mb3/motor.rs) → [per-unit calibration](../../mcu/products/purifier/calibration.rs) → [filter accounting](../../mcu/apps/purifier/src/filter/account.rs) |
@@ -125,7 +126,8 @@ The product chooses its schedule once, in `execution`. The
 schedules with the same buffered hardware. The [build tool](../../mcu/xtask/src/board.rs)
 selects the wiring and entry features. The [build script](../../mcu/apps/purifier/build.rs)
 checks the bindings before linking. Existing components need no Cargo
-manifest edits. From `mcu/` run `cargo xtask inspect --product <id>`.
+manifest edits. From `mcu/` run `cargo xtask inspect --product <id> --explain`
+to see the [resolved resource plan](../architecture/resources.md).
 
 ### Independent checks and distribution
 

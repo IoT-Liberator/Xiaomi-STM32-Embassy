@@ -25,13 +25,18 @@ impl UartPort {
         Self { instance, device }
     }
 
-    /// USART1 and USART6 use APB2. Other active serial ports use APB1.
-    pub const fn resolve(self, clocks: Clocks) -> Uart {
-        let hz = match self.instance {
-            1 | 6 => clocks.apb2,
-            2..=5 => clocks.apb1,
+    /// Clock domain and kernel rate feeding the UART baud-rate generator.
+    pub const fn source(self, clocks: Clocks) -> (&'static str, u32) {
+        match self.instance {
+            1 | 6 => ("APB2", clocks.apb2),
+            2..=5 => ("APB1", clocks.apb1),
             _ => panic!("UART instance has no configured clock domain"),
-        };
+        }
+    }
+
+    /// Resolve the baud-rate generator for the selected kernel clock.
+    pub const fn resolve(self, clocks: Clocks) -> Uart {
+        let (_, hz) = self.source(clocks);
         Uart::resolve(hz, self.device.baud)
     }
 }

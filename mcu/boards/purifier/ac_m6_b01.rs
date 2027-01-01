@@ -6,11 +6,15 @@
 // Pulse length includes one extra millisecond for timestamp truncation.
 
 pinout! {
-    fan: TIM5, PA1, 2, ITR2,
+    motor {
+        drive: PA1 on TIM5 channel 2 ActiveHigh slew VeryHigh start_hz 1000,
+        feedback: PA0 Rising no_pull,
+        cutoff: hardware_gate on TIM4,
+    }
     spi {
         SPI2 (sck: PB13, mosi: PB15) pads processors::stm32f412::SPI_VERY_HIGH;
-        display SSD1327 { cs: PB12, dc: PB14, reset: PC6 }
-        dma DMA1_CH4, irq DMA1_STREAM4
+        display SSD1327 { cs: PB12 active_low, dc: PB14 command_low, reset: PC6 active_low, geometry: (128, 96), sequence: Clear, reset_ms: (1, 10) }
+        transfer DmaTx
     }
     serial {
         USART1 (tx: PA9, rx: PA10) radio pads Hal,
@@ -32,24 +36,36 @@ pinout! {
             TOUCH at 0x10 { interrupt: PC7 },
         ],
     }
-    hal {
-        buzzer: TIM8, PC8, 3,
-        reserve(p, tone_pin) (),
-        key_line: DedicatedInterrupt,
-        deadline: TIM4, timebase: TIM2,
-        motor_executor: SPI4, motor_tick: SDIO,
-        pins {
-            idle_high: PB9,
-            tach: PA0,
-            contact: PB4,
-            rear_button: PC12,
-            red_timer: TIM3,
-            green_timer: TIM13,
-            orange_timer: TIM14,
-            green: PA6,
-            orange: PA7,
-            red: PB0,
-        }
+    interlocks {
+        door: PB4 open High pull None,
+    }
+    buttons {
+        primary: DedicatedInterrupt pull None,
+        rear: PC12 active_low no_pull,
+    }
+    indicators {
+        TIM13 (carrier_hz: 10_000, resolution: Prefer(700), duty: Reload) [
+            green: PA6 => 1, lamp 0;
+        ]
+        TIM14 (carrier_hz: 10_000, resolution: Prefer(700), duty: Reload) [
+            orange: PA7 => 1, lamp 1;
+        ]
+        TIM3 (carrier_hz: 10_000, resolution: Prefer(700), duty: Reload) [
+            red: PB0 => 3, lamp 2;
+        ]
+    }
+    buzzer {
+        output: PC8 on TIM8 channel 3 Gate initial Silent,
+    }
+    reserved {
+        hold_high_after_inputs: PB9,
+        // Electrical role and polarity unconfirmed.
+        leave_unconfigured: [PC2],
+    }
+    execution {
+        timebase: TIM2,
+        software_vectors: { dispatch: SDIO, executor: SPI4 },
+        radio_buffer_bytes: 1024,
     }
 }
 
@@ -68,16 +84,11 @@ board_catalogue! {
         id: "AC-M6-B01",
         revision: Evidence::Confirmed("REV 3-XR"),
         marking: Evidence::Confirmed("STM32F412RET6"),
-        routing: Routing::Hal(crate::Hardware::AcM6B01),
-        #[cfg(not(target_arch = "arm"))]
-        host_routing: Some(routes::HOST),
-        contacts: Contacts {
-            door: OpenLevel::High,
-            lid: None,
-        },
-        buzzer: Buzzer::Gate,
-        stages: Stages::None,
-        indicator_channels: (3, 0),
+        routing: Routing::Hal(crate::Hardware::AcM6B01, &routes::SCHEMATIC),
+        contacts: routes::CONTACTS,
+        buzzer: routes::BUZZER,
+        stages: routes::STAGES,
+        indicators: routes::INDICATORS,
         motor_timer: routes::MOTOR_TIMER,
         processor: &CHIP,
         clocks: CHIP

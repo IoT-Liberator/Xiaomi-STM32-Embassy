@@ -2,11 +2,16 @@
 // Pulse length includes one extra millisecond for timestamp truncation.
 
 pinout! {
-    fan: TIM4, PB8, 3, ITR2,
+    motor {
+        drive: PB8 on TIM4 channel 3 ActiveHigh slew Low start_hz 225,
+        feedback: PB9 Falling no_pull,
+        rail: PB5 initial High,
+        cutoff: hardware_gate on TIM3,
+    }
     spi {
         SPI2 (sck: PB13, mosi: PB15) pads processors::gd32f30x::SPI_10MHZ;
-        display SSD1327 { cs: PB12, dc: PC6, reset: PC7 }
-        dma DMA1_CH5, irq DMA1_CHANNEL5
+        display SSD1327 { cs: PB12 active_low, dc: PC6 command_low, reset: PC7 active_low, geometry: (128, 96), sequence: RemapThenOffset, reset_ms: (10, 20) }
+        transfer DmaTx
     }
     serial {
         @reserved UART5 (tx: PC12, rx: PD2) diagnostic low_tx_floating_rx,
@@ -22,31 +27,38 @@ pinout! {
             RFID at 0x28 { reset: PB2 initial Low probe Clrc663 AfterDisplayPins },
         ],
     }
-    hal {
-        buzzer: TIM8, PC9, 4,
-        reserve(p, tone_pin) [
-            @air_light_1: PA9 => af(air_light_1),
-            @air_light_2: PA10 => af(air_light_2),
-            @air_light_3: PA11 => af(air_light_3),
-            af(tone_pin),
-            latch(p.PA15, High),
-            latch(p.PC8, High),
-            latch(p.PB4, High),
-            @ionizer: PC13 => IONIZER.claim(ionizer),
-        ],
-        key_line: ActiveLow,
-        deadline: TIM3, timebase: TIM5,
-        motor_executor: SPI3, motor_tick: SDIO,
-        pins {
-            rail: PB5,
-            buzzer_enable: PB14, // Supply enable, independent of the tone.
-            tach: PB9,
-            contact: PC4,
-            lid: PA5,
-            key: PB7,
-            key2: PB6,
-            key3: PB0,
-        }
+    interlocks {
+        door: PC4 open High pull Up,
+        lid: PA5 open High pull Up,
+    }
+    buttons {
+        primary: ActiveLow pull Up,
+        keys: [PB7, PB6, PB0],
+    }
+    indicators {
+        TIM1 (carrier_hz: 1000, resolution: Exact(1000), duty: Period) [
+            air_light_1: PA9 => 2, inactive;
+            air_light_2: PA10 => 3, lamp 0;
+            air_light_3: PA11 => 4, lamp 1;
+        ]
+    }
+    buzzer {
+        output: PC9 on TIM8 channel 4 Sequenced initial Silent,
+        enable: PB14 initial Low,
+    }
+    treatment {
+        ionizer: PC13 active_high initial Low,
+    }
+    reserved {
+        // Dropping PC8 across loader handoff restarts the radio. Its exact
+        // supply function is inferred. Reset the peripheral blocks around it.
+        handoff: reset_peripherals_holding_high PC8,
+        hold_high: [PA15, PB4],
+    }
+    execution {
+        timebase: TIM5,
+        software_vectors: { dispatch: SDIO, executor: SPI3 },
+        radio_buffer_bytes: 512,
     }
 }
 
@@ -63,16 +75,11 @@ board_catalogue! {
         id: "AC-M15-SC_B01",
         revision: Evidence::Confirmed("1.5"),
         marking: Evidence::Confirmed("GD32F303RCT6"),
-        routing: Routing::Hal(crate::Hardware::AcM15ScB01),
-        #[cfg(not(target_arch = "arm"))]
-        host_routing: Some(routes::HOST),
-        contacts: Contacts {
-            door: OpenLevel::High,
-            lid: Some(OpenLevel::High),
-        },
-        buzzer: Buzzer::Sequenced,
-        stages: Stages::Ionizer,
-        indicator_channels: (2, 0),
+        routing: Routing::Hal(crate::Hardware::AcM15ScB01, &routes::SCHEMATIC),
+        contacts: routes::CONTACTS,
+        buzzer: routes::BUZZER,
+        stages: routes::STAGES,
+        indicators: routes::INDICATORS,
         motor_timer: routes::MOTOR_TIMER,
         processor: &CHIP,
         clocks: CHIP.clocks.resolve(Oscillator::Internal, SYSTEM_CLOCK_HZ),

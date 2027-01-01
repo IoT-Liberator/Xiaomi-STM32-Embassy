@@ -101,9 +101,14 @@ Additional package connections outside the 29 configured GPIOs follow.
 
 The stock PWM mode 1 setup uses a 7 MHz counter.
 It sets `ARR = floor(7000000 / Hz) − 1` and `CCR = floor(ARR × duty / 100)`.
-The [LED driver](../../../mcu/boards/purifier-boards/src/drivers/lights/mod.rs) uses the three
-observed colors. The [buzzer](../../drivers/inputs/buzzer.md) has its own channel.
-Rust assigns the Embassy time driver to TIM2 and the supervisor to TIM4.
+The [board declaration](../../../mcu/boards/purifier/ac_m6_b01.rs) groups the
+three indicator PWM routes and requests a 10 kHz carrier with 700 preferred
+steps. At 56 MHz the [resource plan](../../architecture/resources.md)
+sets PSC to 7 and ARR to 699. The
+[LED driver](../../../mcu/boards/purifier-boards/src/drivers/lights/mod.rs)
+sets zero compare before connecting the pads. The
+[buzzer](../../drivers/inputs/buzzer.md) has its own channel. The Embassy time
+driver uses TIM2 and the supervisor uses TIM4.
 
 ### 4.2 UARTs
 

@@ -643,7 +643,7 @@ fn reserved_uart_pads_have_a_direction_and_no_live_serial_consumer() {
         (mb5::PRODUCT, 2, "PA2", "PA3"),
         (vb4::PRODUCT, 5, "PC12", "PD2"),
     ] {
-        let routes = product.board.host_routing.unwrap();
+        let routes = product.board.schematic().unwrap();
         assert_eq!(routes.pin("diagnostic_tx"), Some(tx));
         assert_eq!(routes.pin("diagnostic_rx"), Some(rx));
         assert!(routes.serial.iter().all(|port| port.instance != instance));

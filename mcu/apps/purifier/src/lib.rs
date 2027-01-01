@@ -471,9 +471,7 @@ impl Appliance {
         }
         self.io.contacts = contacts;
         self.io.link.model_state.filter_missing = self.io.filter.missing();
-        if self.io.model().product().board.motor_supply()
-            == purifier_profiles::boards::MotorSupply::Latched
-        {
+        if product(self.io.model()).supply == purifier_profiles::boards::MotorSupply::Latched {
             if settings.power {
                 self.io.rail = true;
             }

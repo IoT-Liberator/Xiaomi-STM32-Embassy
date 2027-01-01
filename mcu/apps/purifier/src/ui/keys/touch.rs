@@ -32,11 +32,13 @@ async fn read_touched(i2c: &SharedBus, address: u8) -> Result<bool, ()> {
 
 #[embassy_executor::task]
 pub(super) async fn touch_task(i2c: &'static SharedBus, mut irq: TouchInput) {
-    let address = crate::MODEL
-        .product()
-        .board
-        .i2c_address(purifier_profiles::devices::TOUCH)
-        .expect("IRQ touch controller must be declared");
+    let address = const {
+        crate::MODEL
+            .product()
+            .board
+            .i2c_address(purifier_profiles::devices::TOUCH)
+    }
+    .expect("IRQ touch controller must be declared");
     let mut key = KeyInput::new(purifier_ui::keys::Key::Touch, purifier_boards::keys::TOUCH);
     let mut errors = 0u32;
     // The first sample only sets the starting state, so a key held at start is not a press.
