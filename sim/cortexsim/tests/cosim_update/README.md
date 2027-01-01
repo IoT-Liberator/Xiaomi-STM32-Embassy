@@ -6,7 +6,7 @@ locally under the test's virtual clock. The tests use no manufacturer
 binaries, radios, devices or production signing keys.
 
 Build the current repository's bootloader and stock application stand-ins
-under `sim/standin`. Build the desired CortexSim revision's stdio server
+under `sim/standin`. Build this repository's [board server](../../../../docs/simulation/paired-controllers.md#start-the-board-server)
 and the ESP32 repository's `sim/e2e/build-host.sh` helper. Build an unsigned
 3H application in this repository and sign it with the companion's usual
 development signing tooling. Supply the complete signed distribution file
@@ -19,7 +19,7 @@ Run from `sim/cortexsim` with these inputs:
 
 | Variable | Required input |
 | --- | --- |
-| `CORTEXSIM_COSIM` | Path to the protocol-1 stdio server executable |
+| `CORTEXSIM_COSIM` | Path to `release/ambassador-cosim` or the reference protocol-1 server |
 | `PEMU_E2E_STANDIN_DIR` | Directory containing `boot-standin` and `stock-app-standin` ELF files |
 | `PEMU_E2E_APP_SLOT` | Signed development package for the 3H application |
 | `PEMU_E2E_APP_KEY` | File containing the 130 hex characters of the public point, or those characters |

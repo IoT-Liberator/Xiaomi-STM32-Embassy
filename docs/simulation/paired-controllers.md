@@ -34,10 +34,49 @@ Separately, [the CortexSim loader suite](../../sim/stock-bootloader/README.md) c
 original bootloader with a local capture to check its behavior against
 the model.
 
+## Start the board server
+
+Build the appliance registry in the STM32 checkout. This requires the
+[firmware toolchain](../validation/README.md) and `jq` for the probe test.
+The MCU application itself does not link the simulator.
+
+```sh
+sim/cortexsim/build-server.sh sim/cortexsim/target
+sim/cortexsim/test-server.sh
+cd sim/cortexsim/target/release
+cat boards.json
+printf '%s\n' '{"op":"hello"}' '{"op":"quit"}' | ./ambassador-cosim
+```
+
+[The server](../../sim/cortexsim/runner/server.rs) uses CortexSim's
+[protocol 1](https://github.com/IoT-Liberator/CortexSim/blob/a2e2691c578e735b02f9d3115fd5b36b555decda/docs/COSIM.md)
+over standard input and output, one JSON request and reply per line.
+`hello` lists the registered names and application vectors. The
+[board list](../../sim/cortexsim/assembly/topology.rs) in `boards.json`
+has schema version 1 and numeric `app_vectors`, `link_uart` and `pm_uart`
+per entry. `mb3` identifies the 3H. A client comparing older servers can
+negotiate `3h` when that is the only name offered. `mb5a` is a reference
+assembly without a firmware target.
+
+For a local comparison, set `CORTEXSIM_ROOT` to a clean checkout of the
+[locked revision](../../sim/cortexsim/Cargo.toml) and pass a separate
+output directory to the build script. The application, simulation and
+reference runs can then reuse identical firmware bytes.
+
+A client selects a board with `open` and loads an ELF or addressed binary.
+Use the returned `link_uart` for the host. The initial EEPROM contents come
+from the assembly. Only request `eeprom_blank` or `eeprom_write` if the test
+requires a different starting state. Advance virtual time with `run` and
+retain UART timestamps across each step. An application started without its
+loader halts on a reset by default. A power cut also resets volatile devices
+and preserves committed EEPROM bytes. The [server tests](../../sim/cortexsim/tests/cosim_server.rs)
+exercise these contracts. The [Rust update tests](../../sim/cortexsim/tests/cosim_update/README.md)
+also need a companion sender, stand-ins and a signed development package.
+
 ## Run the paired tests
 
 The [companion repository](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
-owns `sim/cortexsim/`, `sim/e2e/`, the ESP32 application, host build, ESP32 image fixtures
+owns its own `sim/cortexsim/` launch scripts, `sim/e2e/`, the ESP32 application, host build, ESP32 image fixtures
 and launchers. It records the tested MCU revision in
 [`mcu-revision.txt`](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/main/mcu-revision.txt).
 Compare that revision with the MCU checkout before interpreting results.

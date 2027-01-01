@@ -62,8 +62,9 @@ cargo run --release --locked --bin ambassador-run -- \
 and a ninth assembly, `mb5a`, for which there is no installation profile.
 [Inputs](docs/INPUTS.md) lists the optional probes. [Timing](docs/SCENARIO_TIMING.md)
 explains virtual time, clock changes and what the tests measure.
-[Co-simulation](tests/cosim_update/README.md) connects a separately built
-radio host to the synthetic loader, including interrupted transfers.
+[Run the board server](../../docs/simulation/paired-controllers.md#start-the-board-server)
+for a companion or attach an [update host](tests/cosim_update/README.md)
+to test interrupted transfers through the synthetic loader.
 
 ## Where to start
 

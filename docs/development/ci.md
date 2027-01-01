@@ -50,6 +50,8 @@ The [3H loader tests](../../sim/stock-bootloader/README.md#public-tests)
 share the `bootloader` target. The MCU workflow selects `application::`
 on the freshly packed slot. The stock bootloader workflow skips this group
 and runs the other public tests with [stand-ins](../../sim/standin/README.md).
+The loader job also runs the [stdio registry tests](../../sim/cortexsim/test-server.sh)
+against the locked UART probe and all nine advertised assemblies.
 Public jobs use no original images. The [`stock` target](../../sim/stock-bootloader/README.md#original-firmware-startup)
 runs its public rule tests and leaves the eight private purifier cases for
 the dedicated workflow. The same workflow compares the six Smartmi

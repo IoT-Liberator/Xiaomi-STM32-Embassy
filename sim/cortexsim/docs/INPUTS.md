@@ -32,6 +32,12 @@ The old upstream `PEMU_APP3H_*_ELF`, `PEMU_<ID>_ELF` and `PEMU_<ID>_TRANSFER` pr
 
 ## External fixture dependencies
 
-The [stdio tests](../tests/cosim_server.rs) take an actual protocol-1 executable via `CORTEXSIM_COSIM` and a UART probe ELF via `CORTEXSIM_COSIM_PROBE`. Tests that drive the companion updater also require the boot and application stand-ins, a signed development package, its verification public point and a compatible external `update-host` executable. The [co-simulation test contract](../tests/cosim_update/README.md) lists the exact inputs and scope. The stand-ins and server do not supply the companion executable or a signing identity.
+[Run the stdio tests](../test-server.sh) with Rust and `jq`. The script builds
+the UART probe from the pinned CortexSim checkout and passes its ELF via
+`CORTEXSIM_COSIM_PROBE`. The [tests](../tests/cosim_server.rs) start this
+repository's server by default. Set `CORTEXSIM_COSIM` for comparison against a
+protocol-1 reference. The sidecar check always runs on the built binary.
+
+Tests that drive the companion updater also require the boot and application stand-ins, a signed development package, its verification public point and a compatible external `update-host` executable. The [co-simulation test contract](../tests/cosim_update/README.md) lists the exact inputs and scope. The stand-ins and server do not supply the companion executable or a signing identity.
 
 Candidate-only and authorized stock comparison use their own `PEMU_` fixture inputs. See the [provider documentation](../../comparison/README.md) and [source decoder](../../comparison/purifiers/source.rs) for the mode-specific contract. Keep private reference images and raw traces outside the repository. Older runner binaries and these locally adapted sources should be checked independently for their available switches and fixture requirements.
