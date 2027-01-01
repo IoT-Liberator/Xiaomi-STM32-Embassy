@@ -40,14 +40,6 @@ const fn segment_pin(pin: SegmentPin) -> Pin {
     }
 }
 
-const fn climate(board: &PhysicalBoard) -> Option<Climate> {
-    match board.climate {
-        Some(FittedClimate::Periodic) => Some(Climate::Sht3x),
-        Some(FittedClimate::MilliUnits | FittedClimate::WholePercent) => Some(Climate::Sht4x),
-        None => None,
-    }
-}
-
 const fn chip(board: &PhysicalBoard) -> &'static ChipDesc {
     match board.processor.family.as_bytes() {
         b"STM32F412" => &STM32F412RE,
@@ -253,9 +245,6 @@ const fn buffered(
         },
         storage,
         climate_bus,
-        climate: climate(wiring),
-        // An optional footprint on Elite is probed but empty in the reference assembly.
-        gas: matches!(wiring.gas, Some(GasPort::Fitted)),
         touch,
         panel,
         reader_reset: pin(routing, "rfid_rst"),
@@ -364,8 +353,6 @@ const fn polled(
             Some(bus) => bus.instance as usize,
             None => storage,
         },
-        climate: climate(wiring),
-        gas: false,
         touch: None,
         panel,
         reader_reset: NONE,

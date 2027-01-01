@@ -2,7 +2,7 @@
 //! to AC-M6-B01. The fixture fixes the expected addresses and values.
 use cortexsim_core::{cpu::Memory, mcu::Stop};
 use firmware_scenarios::{
-    assembly::{MB3, ProductBoard, ProductOptions},
+    assembly::{ProductBoard, ProductOptions, MB3},
     devices::fan::FanParams,
     elf::{Elf, Segment},
 };

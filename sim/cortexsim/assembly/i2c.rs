@@ -17,6 +17,7 @@ pub(super) fn attach(
     sys: &System,
     opts: &ProductOptions,
 ) -> Result<Peripherals, String> {
+    use purifier_profiles::devices::{CKS05T, EEPROM, RFID, SGP30, SHT3X, SHT4X, TOUCH};
     let chip = p.chip;
     let hub = &sys.p.f4;
     let mut memory = Ee24::new();
@@ -27,14 +28,26 @@ pub(super) fn attach(
         memory.load(img);
     }
     let ee = Rc::new(RefCell::new(memory));
-    let rfid = (opts.reader && p.reader_reset != NONE)
+    if p.parts.contains(RFID) && p.reader_reset == NONE {
+        return Err("fitted RFID reader has no reset connection".into());
+    }
+    let rfid = (opts.reader && p.parts.contains(RFID))
         .then(|| Rc::new(RefCell::new(Clrc663::new(p.reader_reset))));
     if let (Some(r), true) = (&rfid, opts.filter_tag) {
         r.borrow_mut().tag = Some(Ntag::new(SYNTHETIC_TAG_UID, Password::Any));
     }
-    let sht3x = (p.climate == Some(Climate::Sht3x)).then(|| Rc::new(RefCell::new(Sht3x::new())));
-    let sht4x = (p.climate == Some(Climate::Sht4x)).then(|| Rc::new(RefCell::new(Sht4x::new())));
-    let gas = p.gas.then(|| Rc::new(RefCell::new(Sgp30::new())));
+    let sht3x = p
+        .parts
+        .contains(SHT3X)
+        .then(|| Rc::new(RefCell::new(Sht3x::new())));
+    let sht4x = p
+        .parts
+        .contains(SHT4X)
+        .then(|| Rc::new(RefCell::new(Sht4x::new())));
+    let gas = p
+        .parts
+        .contains(SGP30)
+        .then(|| Rc::new(RefCell::new(Sgp30::new())));
     let (dedicated_touch, touch) = match p.touch_device {
         Some(TouchDevice::Dedicated { interrupt, .. }) => {
             (Some(Rc::new(RefCell::new(Touch::new(interrupt)))), None)
@@ -45,7 +58,6 @@ pub(super) fn attach(
         None => (None, None),
     };
     {
-        use purifier_profiles::devices::{CKS05T, EEPROM, RFID, SGP30, SHT3X, SHT4X, TOUCH};
         let mut buses = hub.i2c_devs.borrow_mut();
         let mut attach = |kind, device| p.parts.attach(&mut buses[..], kind, device);
         attach(EEPROM, ee.clone())?;

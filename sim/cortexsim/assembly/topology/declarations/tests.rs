@@ -142,3 +142,13 @@ fn selecting_particle_frames_does_not_select_motor_dynamics() {
     assert_eq!(a.fg_per_clock, b.fg_per_clock);
     assert_eq!(a.tau_up_ms, b.tau_up_ms);
 }
+
+#[test]
+fn the_optional_gas_probe_is_empty_until_the_test_fits_a_sensor() {
+    assert_eq!(MEB1.gas_route().unwrap(), Some((3, 0x58)));
+    assert!(running(&MEB1).gas.is_none());
+    assert_eq!(ZA1.gas_route().unwrap(), Some((2, 0x58)));
+    assert!(running(&ZA1).gas.is_some());
+    assert_eq!(MB3.gas_route().unwrap(), None);
+    assert!(running(&MB3).gas.is_none());
+}

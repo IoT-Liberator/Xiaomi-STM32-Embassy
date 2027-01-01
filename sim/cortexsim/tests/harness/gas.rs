@@ -32,7 +32,13 @@ impl Gas {
     }
 
     pub fn attach(unit: &mut Unit, features: u16) -> Rc<RefCell<Self>> {
-        let bus = unit.buses()[1];
+        let (bus, address) = unit
+            .board
+            .b
+            .product
+            .gas_route()
+            .expect("one gas location")
+            .expect("a fitted sensor or optional wiring footprint");
         let mut device = Sgp30::new();
         device.features = features;
         let gas = Rc::new(RefCell::new(Self {
@@ -48,8 +54,8 @@ impl Gas {
         let system = &unit.transfer().mcu.sys;
         let mut buses = system.p.f4.i2c_devs.borrow_mut();
         let devices = &mut buses[bus];
-        devices.retain(|(address, _)| *address != 0x58);
-        devices.push((0x58, gas.clone()));
+        devices.retain(|(existing, _)| *existing != address);
+        devices.push((address, gas.clone()));
         gas
     }
 }

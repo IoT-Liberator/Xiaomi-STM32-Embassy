@@ -48,7 +48,7 @@ fn ports(p: &Product) -> &'static Ports {
                 if product.lid.is_some() {
                     inputs.push("lid_open");
                 }
-                if product.climate.is_some() {
+                if product.has_climate() {
                     inputs.extend(["temperature_deci_c", "humidity_permille"]);
                 }
                 if product.reader_reset != NONE {

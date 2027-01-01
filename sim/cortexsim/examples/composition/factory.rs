@@ -1,5 +1,5 @@
 //! Literal Factory expectations for two numeric layouts on the same board.
-use super::{MODEL, POWER, ask, boot, run};
+use super::{ask, boot, run, MODEL, POWER};
 use firmware_scenarios::{
     assembly::ProductBoard,
     devices::{Ntag, Password},
@@ -71,20 +71,16 @@ pub(super) fn check(image: &str, elf: &str, layout: Layout) {
         ask(&mut board, "get_properties 4 1 4 3"),
         "result 4 1 -4004 4 3 -4004"
     );
-    assert!(
-        board
-            .host
-            .lines
-            .iter()
-            .any(|(_, line)| line == "mcu_version 0006")
-    );
-    assert!(
-        board
-            .host
-            .lines
-            .iter()
-            .any(|(_, line)| line == "ble_config set 2819 1234")
-    );
+    assert!(board
+        .host
+        .lines
+        .iter()
+        .any(|(_, line)| line == "mcu_version 0006"));
+    assert!(board
+        .host
+        .lines
+        .iter()
+        .any(|(_, line)| line == "ble_config set 2819 1234"));
     assert_eq!(
         ask(&mut board, "get_properties 2 1 7 1"),
         "result 2 1 0 false 7 1 0 true"
@@ -141,11 +137,9 @@ pub(super) fn check(image: &str, elf: &str, layout: Layout) {
     for report in &reports {
         println!("REPORT {report:?}");
     }
-    assert!(
-        reports
-            .iter()
-            .any(|(_, line)| line.contains(" 7 1 ") && line.contains(" 7 2 "))
-    );
+    assert!(reports
+        .iter()
+        .any(|(_, line)| line.contains(" 7 1 ") && line.contains(" 7 2 ")));
     let oled = board.oled().borrow();
     assert!(oled.data_bytes >= 6_144);
     println!(
@@ -155,20 +149,16 @@ pub(super) fn check(image: &str, elf: &str, layout: Layout) {
 
 fn check_indexed(board: &mut ProductBoard) {
     assert_eq!(board.host.lines[0].1, "get_down");
-    assert!(
-        board
-            .host
-            .lines
-            .iter()
-            .any(|(_, line)| line == "mcu_version 0058")
-    );
-    assert!(
-        board
-            .host
-            .lines
-            .iter()
-            .any(|(_, line)| line == "ble_config set 5251 0058")
-    );
+    assert!(board
+        .host
+        .lines
+        .iter()
+        .any(|(_, line)| line == "mcu_version 0058"));
+    assert!(board
+        .host
+        .lines
+        .iter()
+        .any(|(_, line)| line == "ble_config set 5251 0058"));
     run(board, 4500);
     assert_eq!(
         ask(board, "get_properties 9 10 4 3"),
@@ -221,15 +211,13 @@ fn check_indexed(board: &mut ProductBoard) {
     {
         println!("REPORT {t} {line}");
     }
-    assert!(
-        board
-            .host
-            .lines
-            .iter()
-            .any(|(_, line)| line.starts_with("properties_changed 2 1 ")
-                && line.contains(" 13 2 ")
-                && line.contains(" 14 1 "))
-    );
+    assert!(board
+        .host
+        .lines
+        .iter()
+        .any(|(_, line)| line.starts_with("properties_changed 2 1 ")
+            && line.contains(" 13 2 ")
+            && line.contains(" 14 1 ")));
     println!(
         "PASS: factory-indexed: startup, timer, region echo and current-tag guarded RFID reset"
     );

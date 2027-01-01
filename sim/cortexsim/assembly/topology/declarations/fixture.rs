@@ -50,8 +50,6 @@ pub static MB5A: Product = Product {
     gestures: None,
     storage: 1,
     climate_bus: 1,
-    climate: Some(Climate::Sht4x),
-    gas: false,
     touch: None,
     panel: Panel::Ssd1327 {
         dc: (1, 14),

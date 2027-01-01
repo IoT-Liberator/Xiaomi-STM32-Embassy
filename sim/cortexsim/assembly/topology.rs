@@ -11,7 +11,6 @@ use cortexsim_core::f0;
 use purifier_profiles::boards::segment_pins::{Pin as SegmentPin, SegmentPins};
 use purifier_profiles::boards::{Board as PhysicalBoard, HostRouting, Routing};
 use purifier_profiles::boot::{Loader, Transfer as LoaderTransfer};
-use purifier_profiles::sensors::{Climate as FittedClimate, GasPort};
 use purifier_profiles::Target;
 
 mod declarations;
@@ -40,12 +39,6 @@ pub struct UartPins {
 pub enum TouchDevice {
     Dedicated { bus: usize, interrupt: Pin },
     SharedReader { bus: usize, interrupt: Pin },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Climate {
-    Sht3x,
-    Sht4x,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,8 +78,6 @@ pub struct Product {
     /// I2C buses: EEPROM and tag reader; climate (gas, touch keys).
     pub storage: usize,
     pub climate_bus: usize,
-    pub climate: Option<Climate>,
-    pub gas: bool,
     /// Interrupt line of the touch key controller.
     pub touch: Option<Pin>,
     pub panel: Panel,
@@ -134,6 +125,21 @@ pub struct Product {
 impl Product {
     pub fn by_id(id: &str) -> Option<&'static Product> {
         PRODUCTS.into_iter().find(|p| p.id == id)
+    }
+
+    /// Only a fitted gas sensor answers at boot. Explicit test stimuli can
+    /// populate a declared probe location without changing production wiring.
+    pub fn gas_route(&self) -> Result<Option<(usize, u8)>, String> {
+        use purifier_profiles::devices::{GAS_PROBE, SGP30};
+        match (self.parts.route(SGP30)?, self.parts.route(GAS_PROBE)?) {
+            (Some(_), Some(_)) => Err("choose one gas location per appliance".into()),
+            (fitted, probe) => Ok(fitted.or(probe)),
+        }
+    }
+
+    pub fn has_climate(&self) -> bool {
+        use purifier_profiles::devices::{SHT3X, SHT4X};
+        self.parts.contains(SHT3X) || self.parts.contains(SHT4X)
     }
 
     /// The I²C buses whose pins are known.
