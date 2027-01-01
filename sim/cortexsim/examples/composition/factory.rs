@@ -2,7 +2,7 @@
 use super::{ask, boot, run, MODEL, POWER};
 use firmware_scenarios::{
     assembly::ProductBoard,
-    devices::{Ntag, Password},
+    devices::{filter_tag, Password},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -16,7 +16,7 @@ pub(super) fn prepare_host(board: &mut ProductBoard, layout: Layout) {
     board.host.country = Some("EU".into());
     board.host.network = "cloud".into();
     if layout == Layout::Indexed {
-        let mut tag = Ntag::new([4, 17, 18, 19, 20, 21, 22], Password::Any);
+        let mut tag = filter_tag([4, 17, 18, 19, 20, 21, 22], Password::Any);
         tag.set_word(8, 2 * 86400);
         board.rfid.as_ref().unwrap().borrow_mut().tag = Some(tag);
     }

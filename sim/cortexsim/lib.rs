@@ -10,7 +10,7 @@ pub mod devices;
 pub mod miio;
 pub mod runner;
 pub mod wiring_reference;
-pub use cortexsim_purifier::{cosim, defmt, elf};
+pub use cortexsim_host::{cosim, defmt, elf};
 
 /// Inspect the first response to the pending command. The simulator's results
 /// collection omits errors, which must not be hidden by a later success.

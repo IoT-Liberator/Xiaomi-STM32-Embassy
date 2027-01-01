@@ -4,29 +4,30 @@
 mod display;
 mod i2c;
 mod image;
+mod particle_device;
 mod stimuli;
 pub mod topology;
-pub use display::Display;
-pub use stimuli::ProductOptions;
-mod trace;
 use crate::devices::fan::Fan;
 use crate::devices::switch::Switch;
 use crate::devices::Touch;
 use crate::devices::{
-    Chime, Clrc663, Device, Ee24, Io, LedDigits, Ntag, Password, Pms, PwmOut, Sgp30, Sht3x, Sht4x,
-    Ssd1320, Ssd1327, TouchKeys, UartFeed,
+    Chime, Clrc663, CubicAnswers, Device, Ee24, Io, LedDigits, Ntag, Pms, PmsConfig, PwmOut, Sgp30,
+    Sht3x, Sht4x, Ssd1320, Ssd1327, TouchKeys, UartPeer,
 };
 use crate::elf::{Elf, Segment};
 use crate::miio::MiioHost;
 use cortexsim_core::f4::rcc::{CSR_IWDGRSTF, CSR_PINRSTF, CSR_SFTRSTF};
 use cortexsim_core::mcu::{Mcu, Stop};
 use cortexsim_core::system::System;
-pub use cortexsim_purifier::board::AfterReset;
+pub use cortexsim_devices::Trace;
+use cortexsim_devices::{record, Devices, Output};
+pub use cortexsim_host::reset::AfterReset;
+pub use display::Display;
+use particle_device::ParticleDevice;
 use std::cell::RefCell;
 use std::rc::Rc;
+pub use stimuli::ProductOptions;
 pub use topology::*;
-use trace::wave_words;
-pub use trace::Trace;
 
 /// UID of the default tag: NXP maker code, the rest synthetic.
 pub const SYNTHETIC_TAG_UID: [u8; 7] = [0x04, 0x5E, 0x11, 0x7A, 0x22, 0x80, 0x01];
@@ -46,10 +47,11 @@ pub struct ProductBoard {
     pub filter_taken_out: Option<Ntag>,
     pub touch: Option<Rc<RefCell<TouchKeys>>>,
     pub dedicated_touch: Option<Rc<RefCell<Touch>>>,
-    pub gestures: Option<Rc<RefCell<UartFeed>>>,
+    pub gestures: Option<Rc<RefCell<UartPeer>>>,
     pub display: Display,
     pub fan: Rc<RefCell<Fan>>,
     pub pms: Rc<RefCell<Pms>>,
+    particle_device: ParticleDevice,
     pub guard: Rc<RefCell<Switch>>,
     pub lid: Option<Rc<RefCell<Switch>>>,
     pub keys: Vec<Rc<RefCell<Switch>>>,
@@ -58,7 +60,7 @@ pub struct ProductBoard {
     pub chime: Option<Rc<RefCell<Chime>>>,
     pub indicators: Vec<Rc<RefCell<PwmOut>>>,
     /// Every pin/time-driven device, in the order they are served.
-    pub devices: Vec<Rc<RefCell<dyn Device>>>,
+    pub devices: Devices,
     pub opts: ProductOptions,
     /// Where the core starts at power-on and after a reset with
     /// [`AfterReset::Boot`].
@@ -76,44 +78,19 @@ pub struct ProductBoard {
 fn deliver(
     sys: &System,
     link: usize,
-    devices: &[Rc<RefCell<dyn Device>>],
+    devices: &Devices,
     serial: &mut [Vec<(u64, u8)>; 7],
     trace: &mut Trace,
     host_rx: &mut Vec<u8>,
 ) {
-    let hub = &sys.p.f4;
-    let io = Io::new(sys);
-    let sent: Vec<_> = hub
-        .uart_tx
-        .borrow_mut()
-        .iter_mut()
-        .enumerate()
-        .flat_map(|(p, v)| v.drain(..).map(move |b| (p, b)))
-        .collect();
-    for (port, b) in sent {
-        trace.add(&[port as u64, b.cycle, b.byte as u64]);
-        serial[port].push((b.cycle, b.byte));
-        if port == link {
-            host_rx.push(b.byte);
+    devices.deliver(sys, |output| {
+        record(trace, serial, &output);
+        if let Output::Uart { port, byte } = output {
+            if port == link {
+                host_rx.push(byte.byte);
+            }
         }
-        for d in devices {
-            d.borrow_mut().uart(&io, port, b.byte, b.cycle);
-        }
-    }
-    let pins: Vec<_> = hub.pin_events.borrow_mut().drain(..).collect();
-    let waves: Vec<_> = hub.wave_events.borrow_mut().drain(..).collect();
-    for e in &pins {
-        trace.add(&[0x100 | e.port as u64, e.cycle, e.pin as u64, e.level as u64]);
-        for d in devices {
-            d.borrow_mut().pin(&io, e);
-        }
-    }
-    for e in &waves {
-        trace.add(&wave_words(e));
-        for d in devices {
-            d.borrow_mut().wave(&io, e);
-        }
-    }
+    });
 }
 
 /// The flag of a reset request: the independent watchdog has another name on
@@ -302,10 +279,19 @@ impl ProductBoard {
             p.particles,
             p.uart_base(p.particles),
             set,
+            PmsConfig {
+                header: opts.header,
+                pm25: 86,
+                cubic: CubicAnswers {
+                    version: b"PM V3.01.1.01".to_vec(),
+                    serial: vec![0, 0, 0, 1, 0, 2, 0, 3, 0, 4],
+                    calibration: vec![115],
+                },
+                ..PmsConfig::default()
+            },
         )));
         {
             let mut s = pms.borrow_mut();
-            s.header = opts.header;
             s.period_ms = opts.pms_period_ms;
             if set != NONE && opts.initially_asleep {
                 s.start_asleep();
@@ -313,7 +299,7 @@ impl ProductBoard {
         }
         let gestures = p
             .gestures
-            .map(|u| Rc::new(RefCell::new(UartFeed::new(u, p.uart_base(u), 9600))));
+            .map(|u| Rc::new(RefCell::new(UartPeer::new(u, p.uart_base(u), 9600))));
         let output = |pin: Pin| Rc::new(RefCell::new(PwmOut::new(pin.0, pin.1)));
         let buzzer = output(p.buzzer);
         let chime =
@@ -322,7 +308,8 @@ impl ProductBoard {
 
         let mut devices: Vec<Rc<RefCell<dyn Device>>> = vec![fan.clone(), guard.clone()];
         devices.extend(lid.iter().chain(&keys).map(|s| s.clone() as _));
-        devices.push(pms.clone());
+        let particle_device = ParticleDevice::new(pms.clone());
+        devices.push(Rc::new(RefCell::new(particle_device.clone())));
         match &display {
             Display::Ssd1327(d) => devices.push(d.clone()),
             Display::Ssd1320(d) => devices.push(d.clone()),
@@ -355,13 +342,14 @@ impl ProductBoard {
             display,
             fan,
             pms,
+            particle_device,
             guard,
             lid,
             keys,
             buzzer,
             chime,
             indicators,
-            devices,
+            devices: devices.into(),
             start,
             reset_log: Vec::new(),
             serial: Default::default(),
@@ -412,6 +400,11 @@ impl ProductBoard {
             .borrow_mut()
             .send(self.now_ps(), packet);
     }
+    /// Substitute the sensor at its existing event-delivery position.
+    pub fn replace_particle_device(&mut self, device: Rc<RefCell<dyn Device>>) {
+        self.particle_device.replace(device);
+    }
+
     /// One particle frame now, whatever the sensor's own schedule.
     pub fn send_particles(&mut self) {
         let t = self.now_ps();
@@ -456,17 +449,7 @@ impl ProductBoard {
                 let hub = &sys.p.f4;
                 let now_ps = hub.ps(now);
                 let ms_now = now_ps / 1_000_000_000;
-                let io = Io::new(sys);
-                let mut wish: Option<u64> = None;
-                for d in &self.devices {
-                    let mut d = d.borrow_mut();
-                    if d.next_ps().is_some_and(|t| t <= now_ps) {
-                        d.act(&io, now_ps);
-                    }
-                    if let Some(t) = d.next_ps() {
-                        wish = Some(wish.map_or(t, |w| w.min(t)));
-                    }
-                }
+                let mut wish = self.devices.act(sys, now_ps);
                 if step != 0 {
                     if ms_now >= self.next_pump_ms {
                         let reply = self.host.pump(ms_now, &std::mem::take(&mut self.host_rx));

@@ -2,13 +2,12 @@
 //! Stdio protocol adapter. Only connected peripherals expose controls.
 use crate::assembly::*;
 use crate::cosim::{cut_power, CosimBoard, Setup};
-use crate::devices::{Ee24, Ntag, Password};
+use crate::devices::{filter_tag, Ntag, Password};
+mod storage;
 #[cfg(test)]
 use cortexsim_core::chip::Family;
 use cortexsim_core::mcu::{Mcu, Stop};
 use cortexsim_core::{chip::Model, f0};
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::OnceLock;
 
 // Protocol 1 borrows these for the server lifetime. Resolve all port
@@ -123,7 +122,7 @@ fn fit_filter(tag: &mut Option<Ntag>, taken_out: &mut Option<Ntag>, fitted: bool
         *tag = Some(
             taken_out
                 .take()
-                .unwrap_or_else(|| Ntag::new(SYNTHETIC_TAG_UID, Password::Any)),
+                .unwrap_or_else(|| filter_tag(SYNTHETIC_TAG_UID, Password::Any)),
         );
     }
 }
@@ -199,8 +198,8 @@ impl CosimBoard for ProductBoard {
         }
         self.reset_log.push((self.mcu.ns(), "power"));
     }
-    fn eeprom(&self) -> Option<Rc<RefCell<Ee24>>> {
-        Some(self.ee.clone())
+    fn persistent_memory(&self) -> Option<Box<dyn crate::cosim::PersistentMemory>> {
+        Some(Box::new(storage::Eeprom(self.ee.clone())))
     }
     fn inputs(&self) -> &'static [&'static str] {
         &ports(self.product).inputs

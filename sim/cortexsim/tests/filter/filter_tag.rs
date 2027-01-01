@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use cortexsim_core::f4::I2cDevice;
 use cortexsim_core::system::System;
-use firmware_scenarios::devices::{Clrc663, Ntag, Password};
+use firmware_scenarios::devices::{filter_tag, Clrc663, Ntag, Password};
 
 use crate::harness::{
     image::{transfer_with, transfer_with_tag},
@@ -317,7 +317,7 @@ pub fn hours_can_only_be_written_to_the_current_tag() {
     hours(&mut s, "-4004");
     assert_eq!(s.set(siid, piid, "70"), -4004);
 
-    let mut tag = Ntag::new([4, 17, 18, 19, 20, 21, 22], Password::Any);
+    let mut tag = filter_tag([4, 17, 18, 19, 20, 21, 22], Password::Any);
     tag.set_word(8, 5 * 3600);
     reader.borrow_mut().tag = Some(tag);
     s.run(7000);
@@ -359,7 +359,7 @@ pub fn counts_the_filter_on_its_tag() {
     s.b.set_guard(true);
     s.run(200);
     let uid = [4, 17, 18, 19, 20, 21, 22];
-    let mut tag = Ntag::new(uid, Password::Any);
+    let mut tag = filter_tag(uid, Password::Any);
     tag.set_word(8, 3600 * 700);
     reader.borrow_mut().tag = Some(tag);
     s.b.set_guard(false);
@@ -576,7 +576,7 @@ pub fn finds_a_new_tag_after_failed_scans() {
     assert!(!reader.borrow().field_on());
 
     let uid = [4, 17, 18, 19, 20, 21, 22];
-    let mut tag = Ntag::new(uid, Password::Any);
+    let mut tag = filter_tag(uid, Password::Any);
     tag.set_word(8, 32_400);
     reader.borrow_mut().tag = Some(tag);
     // No door edge: the missing-tag search has to find the replacement.
@@ -611,7 +611,7 @@ pub fn retries_after_the_selected_tag_is_replaced() {
     );
 
     let uid = [4, 25, 26, 27, 28, 29, 30];
-    let mut tag = Ntag::new(uid, Password::Any);
+    let mut tag = filter_tag(uid, Password::Any);
     tag.set_word(8, 52_200);
     reader.borrow_mut().tag = Some(tag);
     s.run(7000);
@@ -817,7 +817,7 @@ pub fn closing_the_door_reads_the_tag_again() {
 
 /// Startup reads the synthetic tag's data pages without changing its usage.
 pub fn startup_reads_the_tag_without_writing_it() {
-    let mut s = check_startup_read(Ntag::new(
+    let mut s = check_startup_read(filter_tag(
         [0x04, 0x31, 0x41, 0x59, 0x26, 0x53, 0x58],
         Password::Any,
     ));
@@ -828,7 +828,7 @@ pub fn startup_reads_the_tag_without_writing_it() {
 /// Synthetic fixture from CortexSim 72932f29 tests/rfid.rs and the
 /// reader driver's independent example. The first exchange must succeed.
 pub fn startup_authenticates_the_fixed_example_on_the_first_try() {
-    check_startup_read(Ntag::new(
+    check_startup_read(filter_tag(
         [0x04, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66],
         Password::Fixed([0xEC, 0x98, 0x05, 0xC8]),
     ));

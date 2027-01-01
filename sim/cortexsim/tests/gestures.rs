@@ -200,12 +200,12 @@ fn confirm_filter_reset(s: &mut Sim) {
 
 #[test]
 fn an_open_door_allows_a_local_filter_reset_but_no_tag_write() {
-    use firmware_scenarios::devices::{Ntag, Password};
+    use firmware_scenarios::devices::{filter_tag, Password};
 
     const USED_SECONDS: u32 = 6_300_000;
     let mut s = harness::image::slot_with(|options| options.filter_tag = true);
     seed_filter_use(&mut s, USED_SECONDS);
-    let mut tag = Ntag::new([0x04, 0x31, 0x41, 0x59, 0x26, 0x53, 0x58], Password::Any);
+    let mut tag = filter_tag([0x04, 0x31, 0x41, 0x59, 0x26, 0x53, 0x58], Password::Any);
     tag.set_word(8, USED_SECONDS);
     let rfid = s.b.rfid.clone().expect("reader on the test board");
     rfid.borrow_mut().tag = Some(tag);

@@ -1,9 +1,9 @@
 // Adapted from IoT-Liberator/CortexSim 72932f29. See CortexSim-LICENSE and CortexSim-NOTICE.
 use cortexsim_core::{cpu::Memory, mcu::Stop};
+use cortexsim_host::png::png_gray8;
 use firmware_scenarios::{
     assembly::{Display, ProductBoard},
     defmt,
-    devices::ssd1327::png_gray8,
 };
 
 pub fn prepare(b: &mut ProductBoard) -> Result<bool, String> {

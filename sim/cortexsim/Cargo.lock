@@ -28,16 +28,24 @@ version = "0.9.5"
 [[package]]
 name = "cortexsim-core"
 version = "0.2.0"
-source = "git+https://github.com/IoT-Liberator/CortexSim?rev=72932f296ee5d24aa9073d542d4b685ed753e706#72932f296ee5d24aa9073d542d4b685ed753e706"
+source = "git+https://github.com/IoT-Liberator/CortexSim?rev=a2e2691c578e735b02f9d3115fd5b36b555decda#a2e2691c578e735b02f9d3115fd5b36b555decda"
 dependencies = [
  "log",
  "svd-parser",
 ]
 
 [[package]]
-name = "cortexsim-purifier"
+name = "cortexsim-devices"
 version = "0.2.0"
-source = "git+https://github.com/IoT-Liberator/CortexSim?rev=72932f296ee5d24aa9073d542d4b685ed753e706#72932f296ee5d24aa9073d542d4b685ed753e706"
+source = "git+https://github.com/IoT-Liberator/CortexSim?rev=a2e2691c578e735b02f9d3115fd5b36b555decda#a2e2691c578e735b02f9d3115fd5b36b555decda"
+dependencies = [
+ "cortexsim-core",
+]
+
+[[package]]
+name = "cortexsim-host"
+version = "0.2.0"
+source = "git+https://github.com/IoT-Liberator/CortexSim?rev=a2e2691c578e735b02f9d3115fd5b36b555decda#a2e2691c578e735b02f9d3115fd5b36b555decda"
 dependencies = [
  "cortexsim-core",
 ]
@@ -48,7 +56,8 @@ version = "0.1.0"
 dependencies = [
  "bus-config",
  "cortexsim-core",
- "cortexsim-purifier",
+ "cortexsim-devices",
+ "cortexsim-host",
  "gimli",
  "object",
  "processors",

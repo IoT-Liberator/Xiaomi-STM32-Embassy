@@ -5,7 +5,7 @@ use super::reference;
 use cortexsim_core::mcu::Stop;
 use firmware_scenarios::{
     assembly::{ProductBoard, ProductOptions, MB3},
-    devices::{fan::FanParams, Ntag, Password},
+    devices::{fan::FanParams, filter_tag, Password},
 };
 
 struct Sim {
@@ -171,7 +171,7 @@ fn reads_the_filter_tag_behind_its_password() {
         .as_ref()
         .expect("3H reference reader")
         .borrow_mut()
-        .tag = Some(Ntag::new(
+        .tag = Some(filter_tag(
         [0x04, 0x31, 0x41, 0x59, 0x26, 0x53, 0x58],
         Password::Any,
     ));

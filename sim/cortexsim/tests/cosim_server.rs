@@ -8,7 +8,54 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 fn server() -> std::ffi::OsString {
-    std::env::var_os("CORTEXSIM_COSIM").expect("path to the assembly server")
+    std::env::var_os("CORTEXSIM_COSIM")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_ambassador-cosim").into())
+}
+
+/// The companion reads the sidecar before starting stdio. Exercise each
+/// advertised constructor, not just the two boards in the OTA scenarios.
+/// Independent expected wiring is in assembly/topology/tests.rs.
+#[test]
+fn the_sidecar_describes_the_server_and_every_board_opens() {
+    let output = Command::new(env!("CARGO_BIN_EXE_ambassador-cosim"))
+        .arg("--boards")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let index: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(index["version"], 1);
+    let list = index["boards"].as_array().unwrap();
+    let mut peer = Peer::spawn(
+        &mut Command::new(env!("CARGO_BIN_EXE_ambassador-cosim")),
+        "built assembly server",
+    );
+    let hello: Value = serde_json::from_str(&peer.ask(r#"{"op":"hello"}"#)).unwrap();
+    assert_eq!(hello["protocol"], 1);
+    let boards = hello["boards"].as_array().unwrap();
+    assert_eq!(boards.len(), list.len());
+    for (board, meta) in boards.iter().zip(list) {
+        assert_eq!(board["name"], meta["name"]);
+        let vectors = meta["app_vectors"].as_u64().unwrap();
+        assert_eq!(board["app_vectors"], format!("0x{vectors:08x}"));
+        let mut code = 0x20001000_u32.to_le_bytes().to_vec();
+        code.extend_from_slice(&((vectors + 9) as u32).to_le_bytes());
+        // The image starts at its application vectors. With no loader
+        // and no after_reset override, a software reset must halt there.
+        code.extend_from_slice(&[1, 0x48, 2, 0x49, 1, 0x60, 0xfe, 0xe7]); // ldr, ldr, str, b .
+        code.extend_from_slice(&0xe000_ed0c_u32.to_le_bytes()); // AIRCR
+        code.extend_from_slice(&0x05fa_0004_u32.to_le_bytes()); // SYSRESETREQ
+        let image = code.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let cmd = json!({"op":"open","board":meta["name"],"image":[{"hex":image,"at":vectors}]});
+        let opened: Value = serde_json::from_str(&peer.ask(&cmd.to_string())).unwrap();
+        assert_eq!(opened["ok"], true, "{opened}");
+        assert_eq!(opened["link_uart"], meta["link_uart"]);
+        let run: Value = serde_json::from_str(&peer.ask(r#"{"op":"run","ms":1}"#)).unwrap();
+        assert_eq!(run["ok"], true);
+        assert_eq!(run["now_ns"], 1_000_000);
+        assert_eq!(run["halted"], true, "{meta} {run}");
+        assert_eq!(run["resets"].as_array().unwrap().len(), 1, "{meta} {run}");
+    }
+    peer.close();
 }
 
 struct Session {

@@ -328,7 +328,7 @@ fn a_unit_with_an_unreadable_settings_memory_can_be_switched_on() {
 fn a_fitted_filter_tag_is_recorded_in_the_eeprom() {
     let mut s = slot_with_host();
     let uid = [0x04, 0x31, 0x41, 0x59, 0x26, 0x53, 0x58];
-    s.b.rfid.as_ref().unwrap().borrow_mut().tag = Some(firmware_scenarios::devices::Ntag::new(
+    s.b.rfid.as_ref().unwrap().borrow_mut().tag = Some(firmware_scenarios::devices::filter_tag(
         uid,
         firmware_scenarios::devices::Password::Any,
     ));

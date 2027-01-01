@@ -33,7 +33,7 @@ impl Companion {
             let top = b.elf.symbol("_stack_start").unwrap();
             Stack::mark(&mut b.mcu, start, top)
         };
-        let peer = Peer::replace(&mut u.board.b.devices, &u.board.b.pms, &[]);
+        let peer = Peer::replace(&mut u.board.b, &[]);
         for second in 1..=seconds {
             peer.send(second * SECOND_PS, &measurement(0x43, 0x80, 12));
         }

@@ -6,7 +6,7 @@ use crate::harness::{
     profile::FIRST_START_MS,
     sim::{MiioLink, Sim},
 };
-use firmware_scenarios::devices::{Ntag, Password};
+use firmware_scenarios::devices::{filter_tag, Password};
 use std::collections::BTreeSet;
 
 fn seed_word(s: &Sim, offset: usize, value: u32) {
@@ -280,7 +280,7 @@ pub fn compares_a_returning_tag_after_an_unreadable_replacement() {
     s.b.set_guard(true);
     s.run(200);
     let mut original = reader.borrow_mut().tag.take().unwrap();
-    let replacement = Ntag::new([4, 17, 18, 19, 20, 21, 22], Password::Fixed([1, 2, 3, 4]));
+    let replacement = filter_tag([4, 17, 18, 19, 20, 21, 22], Password::Fixed([1, 2, 3, 4]));
     reader.borrow_mut().tag = Some(replacement);
     s.b.set_guard(false);
     s.run(2000);

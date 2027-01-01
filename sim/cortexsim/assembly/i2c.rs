@@ -1,6 +1,7 @@
 // Adapted from IoT-Liberator/CortexSim 72932f29. See CortexSim-LICENSE and CortexSim-NOTICE.
 //! Attach fitted responders before enabling the bus wires.
 use super::*;
+use crate::devices::{filter_tag, gas_sensor, Password};
 
 pub(super) struct Peripherals {
     pub(super) ee: Rc<RefCell<Ee24>>,
@@ -36,23 +37,23 @@ pub(super) fn attach(
     let rfid =
         (opts.reader && has_rfid).then(|| Rc::new(RefCell::new(Clrc663::new(p.reader_reset))));
     if let (Some(r), true) = (&rfid, opts.filter_tag) {
-        r.borrow_mut().tag = Some(Ntag::new(SYNTHETIC_TAG_UID, Password::Any));
+        r.borrow_mut().tag = Some(filter_tag(SYNTHETIC_TAG_UID, Password::Any));
     }
-    let sht3x = p
-        .parts
-        .route(SHT3X)?
-        .is_some()
-        .then(|| Rc::new(RefCell::new(Sht3x::new())));
-    let sht4x = p
-        .parts
-        .route(SHT4X)?
-        .is_some()
-        .then(|| Rc::new(RefCell::new(Sht4x::new())));
+    let sht3x = p.parts.route(SHT3X)?.is_some().then(|| {
+        let mut sensor = Sht3x::new();
+        (sensor.temp_deci_c, sensor.rh_permille) = (215, 400);
+        Rc::new(RefCell::new(sensor))
+    });
+    let sht4x = p.parts.route(SHT4X)?.is_some().then(|| {
+        let mut sensor = Sht4x::new();
+        (sensor.temp_deci_c, sensor.rh_permille) = (220, 478);
+        Rc::new(RefCell::new(sensor))
+    });
     let gas = p
         .parts
         .route(SGP30)?
         .is_some()
-        .then(|| Rc::new(RefCell::new(Sgp30::new())));
+        .then(|| Rc::new(RefCell::new(gas_sensor())));
     let (dedicated_touch, touch) = match p.touch_device {
         Some(TouchDevice::Dedicated { interrupt, .. }) => {
             (Some(Rc::new(RefCell::new(Touch::new(interrupt)))), None)

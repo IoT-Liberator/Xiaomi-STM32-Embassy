@@ -451,7 +451,7 @@ fn sensor_peer(b: &mut ProductBoard, id: &str) -> particle_uart::Peer {
     } else {
         &[]
     };
-    particle_uart::Peer::replace(&mut b.devices, &b.pms, unassigned)
+    particle_uart::Peer::replace(b, unassigned)
 }
 
 #[path = "harness/delayed_radio.rs"]

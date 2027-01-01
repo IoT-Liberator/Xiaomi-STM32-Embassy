@@ -82,7 +82,7 @@ pub fn raw_only_sensor_uses_the_index_without_claiming_native_ppb() {
     let (mut unit, gas) = setup(0x0010);
     let [minimum, _, _, _, _, maximum] = unit.anchors().1;
     assert_eq!(target(&mut unit), minimum);
-    gas.borrow_mut().device.ethanol = 10_000;
+    gas.borrow_mut().device.raw[0].ethanol = 10_000;
     unit.run(45_000);
     assert_eq!(unit.get(91, 16), "-4004");
     assert_eq!(unit.get(91, 17), "2000", "the index equivalent saturates");

@@ -32,6 +32,8 @@ jobs:
           cargo build --release --locked
       - name: Check virtual assemblies, component behavior and receiver transfers
         run: cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --lib --test vb4_loader
+      - name: Exercise the stdio registry with the pinned UART probe
+        run: ../sim/cortexsim/test-server.sh
       - name: Test the comparison rules without private inputs
         run: cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock
       - name: Exercise the stand-ins and loader model

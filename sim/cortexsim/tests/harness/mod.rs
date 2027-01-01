@@ -51,8 +51,8 @@ pub use firmware_scenarios::crc32;
 pub fn golden(name: &str) -> ((usize, usize), Vec<u8>) {
     let path = format!("{}/../golden/ui/{name}.png", env!("CARGO_MANIFEST_DIR"));
     let data = std::fs::read(&path).unwrap_or_else(|e| panic!("golden {path}: {e}"));
-    let (w, h, px) = firmware_scenarios::devices::ssd1327::read_png_gray8(&data)
-        .expect("golden: unexpected PNG encoding");
+    let (w, h, px) =
+        cortexsim_host::png::read_png_gray8(&data).expect("golden: unexpected PNG encoding");
     ((w, h), px)
 }
 

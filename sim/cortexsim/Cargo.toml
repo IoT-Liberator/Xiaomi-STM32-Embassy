@@ -18,13 +18,18 @@ purifier-profiles = { path = "../../mcu/products/purifier" }
 processors = { path = "../../mcu/processors" }
 bus-config = { path = "../../mcu/crates/bus-config" }
 slot-image = { path = "../../mcu/crates/slot-image" }
-# One pinned revision for both.
-cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "72932f296ee5d24aa9073d542d4b685ed753e706" }
-cortexsim-purifier = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "72932f296ee5d24aa9073d542d4b685ed753e706" }
+# One pinned revision for the core, component models and host protocol.
+cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "a2e2691c578e735b02f9d3115fd5b36b555decda" }
+cortexsim-devices = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "a2e2691c578e735b02f9d3115fd5b36b555decda" }
+cortexsim-host = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "a2e2691c578e735b02f9d3115fd5b36b555decda" }
 
 [[bin]]
 name = "ambassador-run"
 path = "runner/cli.rs"
+
+[[bin]]
+name = "ambassador-cosim"
+path = "runner/server.rs"
 
 [profile.release]
 opt-level = 3
