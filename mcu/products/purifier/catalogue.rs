@@ -192,8 +192,8 @@ pub const FILTER_HOURS_MB5_VB4: u16 = 7000;
 // Each registry entry is both a module declaration and a typed selector.
 // A missing registration cannot leave a second selectable copy behind.
 macro_rules! declarations {
-    (panels: $($name:ident => $module:ident $feature:literal $path:literal,)* ;
-     segments: $($short:ident => $segment:ident $option:literal $location:literal,)*) => {
+    (buffered: $($name:ident => $module:ident $feature:literal $path:literal,)* ;
+     numeric: $($short:ident => $segment:ident $option:literal $location:literal,)*) => {
         $(#[cfg(product=$feature)] #[path=$path] pub mod $module;)*
         $(#[cfg(product=$option)] #[path=$location] pub mod $segment;)*
     };

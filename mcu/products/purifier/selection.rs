@@ -7,8 +7,8 @@ mod registry;
 
 pub fn select() -> Option<&'static str> {
     macro_rules! names {
-        (panels: $($name:ident => $module:ident $feature:literal $path:literal,)* ;
-         segments: $($short:ident => $segment:ident $option:literal $location:literal,)*) => {
+        (buffered: $($name:ident => $module:ident $feature:literal $path:literal,)* ;
+         numeric: $($short:ident => $segment:ident $option:literal $location:literal,)*) => {
             [ $(($feature, "buffered_product"),)* $(($option, "numeric_product"),)* ]
         };
     }

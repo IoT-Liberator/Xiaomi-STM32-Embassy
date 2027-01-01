@@ -1,5 +1,7 @@
 //! Mi Air Purifier 3H · AC-M6-B01. See ac_m6_b01/pins.rs for physical pin assignments.
 //! The 16 MHz crystal is inferred from the original clock setup.
+//! `cargo xtask inspect --product mb3` reports the resolved SPI2 rate,
+//! divider and limiting constraint for this SSD1327.
 //! Pulse length includes one extra millisecond for timestamp truncation.
 use super::*;
 // Device addresses and electrical limits live in mcu/crates/drivers/timing.rs.

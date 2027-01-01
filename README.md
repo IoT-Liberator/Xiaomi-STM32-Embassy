@@ -54,8 +54,11 @@ Follow a [3H product](mcu/products/purifier/mb3/mod.rs) to its
 [device timing](mcu/crates/drivers/timing.rs) and [bus clocks](mcu/crates/bus-config/src/)
 into working peripherals.
 
-The [architecture](docs/architecture/README.md) connects the common application,
-[motor safety](mcu/crates/purifier-core/src/motor.rs) and [product registry](mcu/products/purifier/registry.rs).
+The [motor loop](mcu/crates/purifier-core/src/motor.rs) has
+[interrupt and polling adapters](mcu/apps/purifier/src/motor/) for independent protection.
+See the [4 Lite declaration](mcu/products/purifier/rmb1/mod.rs) for cooperative execution,
+the [architecture](docs/architecture/README.md) for shared behavior and the
+[registry](mcu/products/purifier/registry.rs) for adding a product.
 The [signed package verifier](mcu/xtask/src/package.rs) extracts the image
 specified by the [native loader contract](mcu/loaders/purifier.rs).
 

@@ -3,8 +3,8 @@
 //! compilation. Host tools see every profile including simulation-only ones.
 use crate::{Board, Target, catalogue::*, outputs::OutputProfile, wire};
 macro_rules! selectors {
-    (panels: $($name:ident => $module:ident $feature:literal $path:literal,)* ;
-     segments: $($short:ident => $segment:ident $option:literal $location:literal,)*) => {
+    (buffered: $($name:ident => $module:ident $feature:literal $path:literal,)* ;
+     numeric: $($short:ident => $segment:ident $option:literal $location:literal,)*) => {
         /// Purifiers with buffered radio and panel control bindings.
         #[cfg_attr(not(any($(product=$feature),*)),non_exhaustive)]
         #[derive(Clone,Copy,Debug,Eq,PartialEq)]
