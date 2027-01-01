@@ -135,7 +135,7 @@ impl purifier_runtime::pass::Adapter for PolledPass<'_> {
     }
 
     fn contacts(&mut self) -> u8 {
-        u8::from(high(BOARD.pins.door))
+        u8::from(BOARD.door_open_level.is_open(high(BOARD.pins.door)))
     }
 
     fn host(&mut self, open: u8) {

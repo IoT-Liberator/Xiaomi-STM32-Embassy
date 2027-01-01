@@ -59,6 +59,13 @@ pub fn a_contact_present_at_start_is_not_an_opening() {
                 }
             );
         }
+        let (service, property) = u.ids().power;
+        let _ = u.set(service, property, "true");
+        u.run(1000);
+        assert_eq!(u.clock(), 0, "boot-open contact admitted motor drive");
+        assert_eq!(u.board.b.fan.borrow().run_episodes, 0);
+        assert_eq!(u.get(service, property), "false");
+        count(&mut u, 0, None, 0);
     }
 }
 
@@ -117,4 +124,22 @@ pub fn a_sustained_contact_is_reported_once_and_rearms_after_closing() {
         }
         assert_eq!(u.resets(), 0);
     }
+}
+
+pub fn opening_arms_the_contact_edges() {
+    // Independent MB5 reference: PB4 is EXTI4, PD2 is EXTI2, both open high.
+    const DOOR: u32 = 1 << 4;
+    const LID: u32 = 1 << 2;
+    const LINE_MASK: u32 = DOOR | LID;
+    const RISING: u32 = 0x4001_0408;
+    const FALLING: u32 = 0x4001_040c;
+
+    let mut u = Unit::startup();
+    let sys = u.transfer().mcu.sys.clone();
+    assert!(!sys.p.f4.level(1, 4), "closed door");
+    assert!(!sys.p.f4.level(3, 2), "closed lid");
+    u.establish();
+    u.run(500);
+    assert_eq!(sys.p.probe_read(&sys, RISING, 4) & LINE_MASK, DOOR | LID);
+    assert_eq!(sys.p.probe_read(&sys, FALLING, 4) & LINE_MASK, 0);
 }

@@ -3,7 +3,10 @@
 #[cfg(feature = "wiring-ac-m6-b01")]
 use crate::drivers::contacts::TouchInput;
 use crate::{
-    board::wiring::{self, DisplayIrq, UartIrqs},
+    board::{
+        ACTIVE_CONTACTS,
+        wiring::{self, DisplayIrq, UartIrqs},
+    },
     clocks,
     drivers::{
         Oled, buzzer,
@@ -17,10 +20,17 @@ use crate::{
 #[cfg(feature = "wiring-ac-m6-b01")]
 use core::mem::ManuallyDrop;
 use embassy_stm32::{
-    exti::TriggerEdge::Rising,
+    exti::TriggerEdge,
     gpio::{Level, Output, Speed},
     spi::Spi,
 };
+
+const fn opening_edge(level: purifier_profiles::boards::OpenLevel) -> TriggerEdge {
+    match level {
+        purifier_profiles::boards::OpenLevel::Low => TriggerEdge::Falling,
+        purifier_profiles::boards::OpenLevel::High => TriggerEdge::Rising,
+    }
+}
 
 /// Claim the selected pins once before enabling interrupts.
 // Retain this boundary for the register probe in sim/cortexsim/examples/check_elf.rs.
@@ -53,20 +63,28 @@ pub fn init() -> Ports {
         contacts::tach_edge(),
     );
     // Latch the opening edge. The supervisor samples closure independently.
-    let contact = Line::new_blocking(p.contact, p.contact_irq, wiring::CONTACT_PULL, Rising);
+    let contact = Line::new_blocking(
+        p.contact,
+        p.contact_irq,
+        wiring::CONTACT_PULL,
+        opening_edge(ACTIVE_CONTACTS.door),
+    );
     #[cfg(any(feature = "wiring-mb5", feature = "wiring-ac-m15-sc-b01"))]
     let lid = Some(Line::new_blocking(
         p.lid,
         p.lid_irq,
         embassy_stm32::gpio::Pull::Up,
-        Rising,
+        opening_edge(const { ACTIVE_CONTACTS.lid.expect("upper lid route") }),
     ));
     #[cfg(any(
         feature = "wiring-meb1",
         feature = "wiring-za1",
         feature = "wiring-ac-m6-b01"
     ))]
-    let lid = None;
+    let lid = {
+        const { assert!(ACTIVE_CONTACTS.lid.is_none(), "unrouted upper lid contact") };
+        None
+    };
     let key = Line::new_blocking(p.key, p.key_irq, wiring::KEY_PULL, wiring::KEY_EDGE);
     #[cfg(any(
         feature = "wiring-mb5",

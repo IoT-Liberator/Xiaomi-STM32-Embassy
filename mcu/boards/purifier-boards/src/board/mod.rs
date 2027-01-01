@@ -44,6 +44,10 @@ pub(crate) const ACTIVE_TARGET: purifier_profiles::Target =
 pub(crate) const ACTIVE_MOTOR: purifier_profiles::motor::MotorProfile =
     purifier_profiles::wire::product(ACTIVE_MODEL).motor;
 
+#[cfg(feature = "hal")]
+pub(crate) const ACTIVE_CONTACTS: purifier_profiles::boards::Contacts =
+    ACTIVE_TARGET.product().board.contacts;
+
 // Every linked installer image selects exactly one HAL pin map.
 const SELECTED: usize = cfg!(feature = "wiring-ac-m6-b01") as usize
     + cfg!(feature = "wiring-meb1") as usize

@@ -25,6 +25,8 @@ pub struct BoardProfile {
     pub storage: purifier_profiles::storage::SparseLayout,
     /// Electrical routes, kept together for board revision substitutions.
     pub pins: SegmentPins,
+    /// Electrical assertion level of the filter compartment contact.
+    pub door_open_level: purifier_profiles::boards::OpenLevel,
     /// Clocks used by the selected PCB and every register adapter.
     pub clocks: bus_config::Clocks,
 }
@@ -75,7 +77,12 @@ impl BoardProfile {
         let Storage::Sparse(storage) = product.storage else {
             panic!("EEPROM record reader requires a sparse layout")
         };
+        assert!(
+            product.board.contacts.lid.is_none(),
+            "segment adapter has no upper lid route"
+        );
         Self {
+            door_open_level: product.board.contacts.door,
             key_layout,
             brightness_max,
             speeds: product.motor,

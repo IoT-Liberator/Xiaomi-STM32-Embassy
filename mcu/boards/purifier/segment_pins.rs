@@ -73,7 +73,7 @@ pub struct SegmentPins {
     pub panel: Option<PanelBus>,
     /// Active-low primary and secondary keys, in application order.
     pub keys: [Pin; 2],
-    /// Filter compartment contact, high when open.
+    /// Filter compartment contact. Its open level is declared by the board.
     pub door: Pin,
     /// Fan feedback, counted on rising edges.
     pub fg: Pin,

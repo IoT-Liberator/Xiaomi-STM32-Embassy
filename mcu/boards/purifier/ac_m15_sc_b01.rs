@@ -22,6 +22,10 @@ pub const AC_M15_SC_B01: Board = Board {
     routing: Routing::Hal(crate::Hardware::AcM15ScB01),
     #[cfg(not(target_arch = "arm"))]
     host_routing: Some(routes::HOST),
+    contacts: Contacts {
+        door: OpenLevel::High,
+        lid: Some(OpenLevel::High),
+    },
     buzzer: Buzzer::Sequenced,
     stages: Stages::Ionizer,
     indicator_channels: (2, 0),

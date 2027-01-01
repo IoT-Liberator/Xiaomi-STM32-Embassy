@@ -152,3 +152,38 @@ fn the_optional_gas_probe_is_empty_until_the_test_fits_a_sensor() {
     assert_eq!(MB3.gas_route().unwrap(), None);
     assert!(running(&MB3).gas.is_none());
 }
+
+#[test]
+fn door_polarity_changes_only_its_virtual_switch() {
+    use purifier_profiles::boards::{Contacts, OpenLevel};
+    const BASE: &purifier_profiles::Product = Model::Mb5.product();
+    static BOARD: PhysicalBoard = PhysicalBoard {
+        contacts: Contacts {
+            door: OpenLevel::Low,
+            ..BASE.board.contacts
+        },
+        ..*BASE.board
+    };
+    static CANDIDATE: purifier_profiles::Product = purifier_profiles::Product {
+        board: &BOARD,
+        ..*BASE
+    };
+    static OUTPUTS: Outputs = Outputs::new(&CANDIDATE);
+    static VIRTUAL: Product = resolve(&CANDIDATE, &OUTPUTS);
+
+    let mut machine = running(&VIRTUAL);
+    let sys = machine.mcu.sys.clone();
+    let door = || sys.p.f4.level(VIRTUAL.guard.0, VIRTUAL.guard.1);
+    let (port, pad) = VIRTUAL.lid.unwrap();
+    let lid = || sys.p.f4.level(port, pad);
+    assert!(door(), "closed active-low door starts high");
+    assert!(!lid(), "closed active-high lid starts low");
+    machine.set_guard(true);
+    assert_eq!(machine.run_ms(2), cortexsim_core::mcu::Stop::Reached);
+    assert!(!door(), "opening drives only the door low");
+    assert!(!lid());
+    machine.set_guard(false);
+    assert_eq!(machine.run_ms(2), cortexsim_core::mcu::Stop::Reached);
+    assert!(door());
+    assert!(!lid());
+}

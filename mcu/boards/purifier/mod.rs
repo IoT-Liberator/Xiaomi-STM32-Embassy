@@ -300,6 +300,31 @@ impl Board {
     }
 }
 
+/// Electrical level when an interlock is open.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OpenLevel {
+    /// A low input indicates an opening.
+    Low,
+    /// A high input indicates an opening.
+    High,
+}
+
+impl OpenLevel {
+    /// Interpret a sampled pin level.
+    pub const fn is_open(self, high: bool) -> bool {
+        high == matches!(self, Self::High)
+    }
+}
+
+/// Filter door and, where fitted, the upper lid.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Contacts {
+    /// Filter compartment contact.
+    pub door: OpenLevel,
+    /// Upper lid contact, if fitted.
+    pub lid: Option<OpenLevel>,
+}
+
 /// The same processor description can model more than one board.
 /// Markings and the compatible HAL are deliberately separate.
 pub struct Board {
@@ -313,6 +338,8 @@ pub struct Board {
     pub marking: Evidence<&'static str>,
     /// Physical route to the selected pin binding.
     pub routing: Routing,
+    /// Electrical assertion levels for the fitted safety contacts.
+    pub contacts: Contacts,
     /// Named HAL connections for host inspection. Segment routing is numeric.
     #[cfg(not(target_arch = "arm"))]
     pub host_routing: Option<HostRouting>,

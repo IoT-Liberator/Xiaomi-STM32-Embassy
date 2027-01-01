@@ -206,6 +206,16 @@ pub fn assert_matches(selector: &str, p: &Product) {
         r.id
     );
     assert_eq!((p.guard, p.lid), r.contacts, "{} contacts", r.id);
+    use purifier_profiles::boards::{Contacts, OpenLevel};
+    assert_eq!(
+        p.contact_levels(),
+        Contacts {
+            door: OpenLevel::High,
+            lid: r.contacts.1.map(|_| OpenLevel::High),
+        },
+        "{} reference contacts open high",
+        r.id
+    );
     assert_eq!(p.keys, r.keys, "{} keys", r.id);
     assert_eq!(p.particle_control, r.particles, "{} particle enable", r.id);
     assert_eq!((p.buzzer, p.strike), r.sound, "{} sound", r.id);

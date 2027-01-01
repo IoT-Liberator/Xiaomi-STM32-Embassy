@@ -26,6 +26,10 @@ pub const AC_M6_B01: Board = Board {
     routing: Routing::Hal(crate::Hardware::AcM6B01),
     #[cfg(not(target_arch = "arm"))]
     host_routing: Some(routes::HOST),
+    contacts: Contacts {
+        door: OpenLevel::High,
+        lid: None,
+    },
     buzzer: Buzzer::Gate,
     stages: Stages::None,
     indicator_channels: (3, 0),

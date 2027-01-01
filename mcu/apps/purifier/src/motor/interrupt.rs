@@ -97,7 +97,7 @@ impl MotorStep<Rpm> for MotorPort {
             .previous
             .is_some_and(|out| matches!(out.drive, Drive::Run(_)));
         let sample = self.contacts.sample(&REQUESTS, now, bits, running);
-        // A contact already high at boot need not have raised an interrupt.
+        // A contact already open at boot need not have raised an interrupt.
         if sample.cancelled {
             retained_state::note_contact_stop();
         }

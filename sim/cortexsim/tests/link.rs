@@ -80,3 +80,9 @@ mod unanswered {
         contact_events::an_unanswered_contact_event_gets_three_attempts,
     } }
 }
+
+mod opening_edges {
+    crate::scenarios! { [mb5] {
+        contact_events::opening_arms_the_contact_edges,
+    } }
+}

@@ -264,8 +264,13 @@ impl ProductBoard {
             p.fan_brake,
         )));
         let switch = |pin: Pin, high: bool| Rc::new(RefCell::new(Switch::new(pin.0, pin.1, high)));
-        let guard = switch(p.guard, true);
-        let lid = p.lid.map(|l| switch(l, true));
+        let contacts = p.contact_levels();
+        let guard = switch(p.guard, contacts.door.is_open(true));
+        let lid = match (p.lid, contacts.lid) {
+            (Some(pin), Some(level)) => Some(switch(pin, level.is_open(true))),
+            (None, None) => None,
+            _ => return Err("upper lid route and open level disagree".into()),
+        };
         let keys: Vec<_> = p
             .keys
             .iter()

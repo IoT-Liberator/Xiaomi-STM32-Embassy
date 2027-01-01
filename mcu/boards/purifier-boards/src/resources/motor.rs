@@ -2,6 +2,7 @@
 //! For the sampled-pin path see apps/purifier/src/motor/polled.rs.
 //! `Motor::drive` passes the allowed RPM to `FanDrive::apply` (`crates/purifier-core/src/fan.rs`).
 //! `drivers/fan/gated_timer.rs` owns the register writes and emergency stop.
+use crate::board::ACTIVE_CONTACTS;
 #[cfg(any(
     feature = "wiring-meb1",
     feature = "wiring-mb5",
@@ -64,13 +65,10 @@ impl Motor {
         EVENTS.inhibited()
     }
 
-    /// Active-high open contacts (primary: bit 0, upper lid: bit 1).
+    /// Open contacts (primary: bit 0, upper lid: bit 1).
     /// Includes short opening pulses since the previous read.
     pub fn interlocks(&self) -> u8 {
-        EVENTS.contacts(
-            self.contact.is_high(),
-            self.lid.as_ref().is_some_and(Line::is_high),
-        )
+        EVENTS.contacts(self.door_open(), self.lid_open())
     }
 
     /// Sequence the fitted rails around the same interlocked drive operation.
@@ -146,10 +144,19 @@ impl Motor {
         });
     }
 
+    fn door_open(&self) -> bool {
+        ACTIVE_CONTACTS.door.is_open(self.contact.is_high())
+    }
+
+    fn lid_open(&self) -> bool {
+        match (ACTIVE_CONTACTS.lid, &self.lid) {
+            (Some(level), Some(line)) => level.is_open(line.is_high()),
+            _ => false,
+        }
+    }
+
     fn inhibited(&self) -> bool {
-        Self::opening_pending()
-            || self.contact.is_high()
-            || self.lid.as_ref().is_some_and(Line::is_high)
+        Self::opening_pending() || self.door_open() || self.lid_open()
     }
 
     /// Wrapping total of the feedback edges selected by the motor profile.

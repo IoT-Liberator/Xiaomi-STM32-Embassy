@@ -20,6 +20,10 @@ pub(super) const fn assembly(
         routing: Routing::Segment(pins),
         #[cfg(not(target_arch = "arm"))]
         host_routing: None,
+        contacts: Contacts {
+            door: OpenLevel::High,
+            lid: None,
+        },
         buzzer: Buzzer::Gate,
         stages: Stages::None,
         indicator_channels: (0, 0),

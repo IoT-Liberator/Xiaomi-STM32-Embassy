@@ -21,6 +21,10 @@ pub const ZA1_BOARD: Board = Board {
     routing: Routing::Hal(crate::Hardware::Za1Board),
     #[cfg(not(target_arch = "arm"))]
     host_routing: Some(routes::HOST),
+    contacts: Contacts {
+        door: OpenLevel::High,
+        lid: None,
+    },
     buzzer: Buzzer::Sequenced,
     stages: Stages::None,
     indicator_channels: (3, 2),

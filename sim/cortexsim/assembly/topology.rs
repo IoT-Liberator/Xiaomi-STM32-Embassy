@@ -123,6 +123,18 @@ pub struct Product {
 }
 
 impl Product {
+    /// The standalone legacy rig specifies its reference contact levels here.
+    pub(crate) fn contact_levels(&self) -> purifier_profiles::boards::Contacts {
+        use purifier_profiles::boards::{Contacts, OpenLevel};
+        self.board.map_or(
+            Contacts {
+                door: OpenLevel::High,
+                lid: self.lid.map(|_| OpenLevel::High),
+            },
+            |board| board.contacts,
+        )
+    }
+
     pub fn by_id(id: &str) -> Option<&'static Product> {
         PRODUCTS.into_iter().find(|p| p.id == id)
     }
