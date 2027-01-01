@@ -34,6 +34,3 @@ pub const PRODUCT: Product = {
         }),
     }
 };
-
-/// Runtime projection for the control loop and the host protocol.
-pub static CONTROL: crate::wire::Product = PRODUCT.control(Model::Meb1);

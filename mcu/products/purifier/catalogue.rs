@@ -4,8 +4,6 @@
 //! very same selection for building, inspection and simulation.
 //! See registry.rs for the files needed to register another product.
 #[cfg(buffered_product)]
-use crate::Model;
-#[cfg(buffered_product)]
 use crate::protocol;
 use crate::segmented as numeric;
 #[cfg(polled_product)]
@@ -163,16 +161,27 @@ impl Product {
                 Ok(())
             }
             (
-                Routing::Segment(_),
+                Routing::Segment(pins),
                 Equipment::Pulse { .. },
                 Protocol::Numeric(_),
                 Ui::Segmented(_),
-            ) => match self.execution {
-                Execution::Cooperative => Ok(()),
-                Execution::AsyncTasks => Err(
-                    "register inputs require cooperative polling, no interrupt wake source is bound",
-                ),
-            },
+            ) => {
+                // Both register drivers advance their own in-flight transactions.
+                // Neither can yield a partially completed transfer to another owner.
+                if let (Some((storage, _)), Some(sensor)) = (pins.eeprom.peripheral, pins.climate)
+                    && storage == sensor.instance
+                {
+                    return Err(
+                        "polled EEPROM and climate drivers require distinct I2C controllers",
+                    );
+                }
+                match self.execution {
+                    Execution::Cooperative => Ok(()),
+                    Execution::AsyncTasks => Err(
+                        "register inputs require cooperative polling, no interrupt wake source is bound",
+                    ),
+                }
+            }
             (Routing::Hal(_), ..) => Err(
                 "HAL adapter requires controlled outputs, property bindings and an OLED presenter",
             ),
@@ -225,6 +234,16 @@ macro_rules! declarations {
      polled: $($short:ident => $segment:ident $option:literal $location:literal,)*) => {
         $(#[cfg(product=$feature)] #[path=$path] pub mod $module;)*
         $(#[cfg(product=$option)] #[path=$location] pub mod $segment;)*
+
+        // Derive the control identity from the same row that declares the product.
+        pub(crate) mod controls {
+            $(#[cfg(product=$feature)]
+            pub mod $module {
+                /// Runtime projection for the control loop and host protocol.
+                pub static CONTROL: crate::wire::Product =
+                    super::super::$module::PRODUCT.control(crate::Model::$name);
+            })*
+        }
     };
 }
 crate::registry::products!(declarations);

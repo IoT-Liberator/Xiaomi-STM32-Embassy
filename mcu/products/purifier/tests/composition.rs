@@ -129,6 +129,7 @@ fn every_selector_agrees_with_its_declaration_and_control_projection() {
         if let Target::Buffered(model) = target {
             let control = purifier_profiles::wire::product(model);
             assert_eq!(control.model, model);
+            assert_eq!(control.panel, spec.panel());
             assert_eq!(control.wire.model, spec.protocol.radio_id());
             assert_eq!(control.speeds, spec.motor);
             assert_eq!(spec.ui, Ui::Oled(model.panel()));
@@ -136,4 +137,28 @@ fn every_selector_agrees_with_its_declaration_and_control_projection() {
             assert!(control.motor.limits_for(spec.motor).is_some());
         }
     }
+}
+
+#[test]
+fn the_polled_adapter_requires_an_exclusive_controller_for_each_i2c_owner() {
+    use purifier_profiles::{Board, boards::Routing, catalogue::rmb1};
+    const PINS: purifier_profiles::boards::segment_pins::SegmentPins = {
+        let Routing::Segment(routes) = rmb1::PRODUCT.board.routing else {
+            panic!()
+        };
+        let mut pins = *routes;
+        let mut sensor = pins.climate.unwrap();
+        sensor.instance = pins.eeprom.peripheral.unwrap().0;
+        pins.climate = Some(sensor);
+        pins
+    };
+    const SHARED: Board = Board {
+        routing: Routing::Segment(&PINS),
+        ..*rmb1::PRODUCT.board
+    };
+    let conflict = Product {
+        board: &SHARED,
+        ..rmb1::PRODUCT
+    };
+    assert!(conflict.check_bindings().unwrap_err().contains("I2C"));
 }

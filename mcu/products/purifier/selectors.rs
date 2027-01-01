@@ -12,7 +12,7 @@ macro_rules! selectors {
             $(#[cfg(product=$feature)] #[doc=$feature] $name,)*
         }
         impl Model {
-            /// Enabled selectors in scenario-column order.
+            /// Enabled selectors in registry order.
             pub const ALL:[Self;0 $(+ cfg!(product=$feature) as usize)*]=[
                 $(#[cfg(product=$feature)] Self::$name,)*
             ];
@@ -33,7 +33,7 @@ macro_rules! selectors {
                 self.product().controlled().settings
             }
             pub(crate) const fn control(self)->&'static wire::Product {
-                match self { $(#[cfg(product=$feature)] Self::$name=> &$module::CONTROL,)* }
+                match self { $(#[cfg(product=$feature)] Self::$name=> &controls::$module::CONTROL,)* }
             }
             pub(crate) const fn outputs(self)->OutputProfile {
                 self.product().controlled().outputs
