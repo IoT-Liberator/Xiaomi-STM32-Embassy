@@ -78,6 +78,15 @@ pub fn panel_starts_like_stock_and_shows_the_boot_screen() {
     let mut s = slot_with_host();
     s.run(300);
     assert!(s.pin_out(2, 6), "reset not released");
+    // A snapshot can land inside animation DMA. The bus must still be
+    // deselected promptly at the next idle boundary.
+    for _ in 0..10 {
+        if s.pin_out(1, 12) {
+            break;
+        }
+        s.run(1);
+    }
+    assert!(s.pin_out(1, 12), "display chip select remained asserted");
     {
         let o = s.b.oled().borrow();
         assert!(o.on, "panel not switched on");
@@ -89,6 +98,8 @@ pub fn panel_starts_like_stock_and_shows_the_boot_screen() {
             ("Mux", o.mux, 0x5F),
             ("ColStart", o.col_start, 0),
             ("ColEnd", o.col_end, 63),
+            ("RowStart", o.row_start, 0),
+            ("RowEnd", o.row_end, 95),
         ] {
             assert_eq!(v, want, "{name} is {v:#x}");
         }

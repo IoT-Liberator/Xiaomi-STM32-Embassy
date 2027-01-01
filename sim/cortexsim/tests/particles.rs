@@ -31,6 +31,8 @@ crate::scenarios! { [mb3] {
     frames::sensor_silence_falls_back_to_the_no_reading_speed,
     frames::parser_resynchronises_after_garbage_and_a_truncated_frame,
     frames::all_three_header_kinds_are_accepted,
+    frames::auto_responds_to_clean_h42_after_corrupted_input,
+    frames::auto_responds_to_h43_and_h44_measurements,
     frames::manual_mode_ignores_pm25,
     frames::an_open_door_stops_the_fan_under_a_flood_of_sensor_frames,
     frames::sensor_silence_raises_and_clears_the_pm_sensor_fault,

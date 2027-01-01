@@ -165,6 +165,53 @@ pub fn all_three_header_kinds_are_accepted() {
     wait_for_air(&mut s, 63, 2500, "0x44 was not accepted");
 }
 
+pub fn auto_responds_to_clean_h42_after_corrupted_input() {
+    let mut s = slot_with_host();
+    s.b.set_pm25(10);
+    s.establish();
+    wait_for_air(&mut s, 6, 2500, "initial H42 sample missing");
+    // Start from a stable positive clock so the subsequent acceleration
+    // cannot be the delayed initial startup ramp.
+    s.run(RAMP_UP_MS);
+    let initial = s.clock();
+    assert!(initial > 0);
+    clock_stays(&mut s, initial, 500, "unstable initial clock");
+    let now = s.b.now_ps();
+    s.b.pms.borrow_mut().send_garbage(now, 7);
+    s.b.pms.borrow_mut().send_truncated(now, 20);
+    s.b.set_pm25(217);
+    s.run(3500);
+    assert!(
+        s.clock() > initial + 1,
+        "Auto did not accelerate after H42 resynchronisation"
+    );
+}
+
+pub fn auto_responds_to_h43_and_h44_measurements() {
+    let mut s = slot_with_host();
+    s.b.set_pm25(1);
+    s.establish();
+    wait_for_air(&mut s, 1, 2500, "initial H42 sample missing");
+    wait_for_clock_near(
+        &mut s,
+        97,
+        BOOT_EXTRA_MS + 3000,
+        "initial Auto clock missing",
+    );
+    s.b.pms.borrow_mut().header = 0x43;
+    s.b.set_pm25(80);
+    wait_for_air(&mut s, 69, 9000, "calibrated H43 sample missing");
+    s.run(RAMP_UP_MS);
+    let h43 = s.clock();
+    assert!(h43 > 98, "H43 did not accelerate Auto");
+    clock_stays(&mut s, h43, 500, "unstable H43 clock");
+    s.b.pms.borrow_mut().header = 0x44;
+    s.b.set_pm25(10);
+    wait_for_air(&mut s, 10, 2500, "H44 sample missing");
+    s.run(3000);
+    assert!(s.clock() + 1 < h43, "H44 did not decelerate Auto");
+}
+
 pub fn manual_mode_ignores_pm25() {
     let mut s = slot_with_host();
     s.establish();
