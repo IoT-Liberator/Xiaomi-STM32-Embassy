@@ -22,7 +22,7 @@ static SMARTMI_PANEL: Product = panel_with_keys(ZA1);
 fn the_storage_map_and_panel_art_cannot_replace_the_drive_or_particle_parser() {
     // Use Elite EEPROM bytes, the 3H controller and motor, Smartmi artwork,
     // and the direct H44 coarse word observed by the 4 Pro protocol.
-    let mut image = vec![0xff; Layout::new(MEB1).read_len()];
+    let mut image = vec![0xff; Layout::for_model(MEB1.model()).unwrap().read_len()];
     image[0..4].copy_from_slice(&[1, 0, 3, 2]);
     let stored = Stored::decode(MEB1, &image, Stored::from_settings(DEFAULTS)).unwrap();
     assert!(stored.settings.power);

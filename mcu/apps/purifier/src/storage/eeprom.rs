@@ -26,7 +26,10 @@ pub use filter_queue::{filter_id, filter_seed, save_filter, save_filter_use};
 
 const LOAD_ATTEMPTS: u8 = 3;
 const LOAD_RETRY_MS: u64 = 100;
-pub(crate) const LAYOUT: Layout = Layout::new(crate::MODEL);
+pub(crate) const LAYOUT: Layout = match Layout::for_model(crate::MODEL.model()) {
+    Some(layout) => layout,
+    None => panic!("image settings adapter requires an image layout"),
+};
 const MIRROR: bool = LAYOUT.mirrors_filter();
 const LEN: usize = LAYOUT.read_len();
 const SLOTS: usize = LAYOUT.slot_count();

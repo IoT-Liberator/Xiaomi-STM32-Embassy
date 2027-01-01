@@ -15,7 +15,7 @@ mod za1;
 
 use crate::{Codec, Field};
 pub use mb5_vb4::{FOUR_ADDRESSES, FOUR_MARKER, decode_four_mode, encode_four_mode};
-use purifier_profiles::{BufferedModel, SettingsMap};
+use purifier_profiles::{Model, SettingsMap, catalogue::Storage};
 pub use settings::{Auxiliary, Favorite, Stored};
 pub use za1::{GAS_OFFSET, GAS_SLOTS, GESTURE_ENABLE};
 
@@ -81,37 +81,46 @@ pub enum Coverage {
 /// A slot number refers to a field only within its selected EEPROM layout.
 #[derive(Clone, Copy, Debug)]
 pub struct Layout {
-    model: BufferedModel,
+    map: SettingsMap,
     field_at: fn(usize) -> Option<Entry>,
 }
 
 impl PartialEq for Layout {
     fn eq(&self, other: &Self) -> bool {
-        self.model == other.model
+        self.map == other.map
     }
 }
 impl Eq for Layout {}
 
 impl Layout {
-    /// Select a product profile explicitly.
+    /// Interpret a specific image format.
     #[must_use]
-    pub const fn new(model: BufferedModel) -> Self {
+    pub const fn new(map: SettingsMap) -> Self {
         // Select the map once so a fixed firmware image links only the
         // relevant field addresses and write permissions.
-        let field_at = match model.settings_map() {
+        let field_at = match map {
             SettingsMap::FullRecords => full_records::field,
             SettingsMap::CompactRecords => meb1::field,
             SettingsMap::FourRecords => mb5_vb4::field,
             SettingsMap::GasRecords => za1::field,
         };
-        Self { model, field_at }
+        Self { map, field_at }
+    }
+
+    /// The product's image format, if it declares one.
+    #[must_use]
+    pub const fn for_model(model: Model) -> Option<Self> {
+        match model.product().storage {
+            Storage::Records(map) => Some(Self::new(map)),
+            Storage::Sparse(_) => None,
+        }
     }
 
     /// Which part of the device needs two verified reads at boot.
     #[must_use]
     #[inline(always)]
     pub const fn coverage(self) -> Coverage {
-        match self.model.settings_map() {
+        match self.map {
             SettingsMap::FullRecords => Coverage::Image(full_records::SIZE),
             SettingsMap::CompactRecords => Coverage::Prefix(meb1::PREFIX_LEN),
             SettingsMap::FourRecords => Coverage::Prefix(mb5_vb4::PREFIX_LEN),
@@ -136,7 +145,7 @@ impl Layout {
     /// The highest logical slot plus one, including sparse and read-only entries.
     #[must_use]
     pub const fn slot_count(self) -> usize {
-        match self.model.settings_map() {
+        match self.map {
             SettingsMap::FullRecords => full_records::Cell::COUNT,
             SettingsMap::CompactRecords => meb1::SERIAL + 1,
             SettingsMap::FourRecords => FOUR_ADDRESSES.len(),
@@ -148,7 +157,7 @@ impl Layout {
     /// can refer to an unrelated field in another layout.
     #[must_use]
     pub const fn record_slot(self, cell: full_records::Cell) -> Option<usize> {
-        if matches!(self.model.settings_map(), SettingsMap::FullRecords) {
+        if matches!(self.map, SettingsMap::FullRecords) {
             Some(cell.index())
         } else {
             None
@@ -184,11 +193,11 @@ impl Layout {
     /// Only this layout binds a filter ID to a wear counter across two pages.
     #[must_use]
     pub const fn mirrors_filter(self) -> bool {
-        matches!(self.model.settings_map(), SettingsMap::FullRecords)
+        matches!(self.map, SettingsMap::FullRecords)
     }
 
     fn slots(self) -> Slots {
-        match self.model.settings_map() {
+        match self.map {
             SettingsMap::FullRecords => full_records::SLOTS,
             SettingsMap::CompactRecords => meb1::SLOTS,
             SettingsMap::FourRecords => mb5_vb4::SLOTS,
@@ -209,7 +218,7 @@ impl Layout {
     #[inline(always)]
     pub const fn slot(self, property: Property) -> Option<usize> {
         use Property::*;
-        Some(match self.model.settings_map() {
+        Some(match self.map {
             SettingsMap::FullRecords => match property {
                 CleanedAir => full_records::Cell::PURIFY_VOLUME.index(),
                 RunningSeconds => full_records::Cell::USE_TIME.index(),
@@ -244,7 +253,7 @@ impl Layout {
     #[must_use]
     pub fn matches(self, image: &[u8]) -> bool {
         image.len() >= self.prefix_len()
-            && match self.model.settings_map() {
+            && match self.map {
                 SettingsMap::FullRecords => full_records::recognises(image),
                 SettingsMap::FourRecords => Self::has_four_marker(image),
                 SettingsMap::GasRecords | SettingsMap::CompactRecords => {
@@ -291,7 +300,7 @@ impl Layout {
     #[must_use]
     #[inline(always)]
     pub const fn has_gas_history(self) -> bool {
-        matches!(self.model.settings_map(), SettingsMap::GasRecords)
+        matches!(self.map, SettingsMap::GasRecords)
     }
 
     /// Read the six-word state without decoding or rounding its floats.
@@ -329,7 +338,7 @@ impl Codec for Layout {
     }
     #[inline(always)]
     fn record(&self, slot: usize) -> Option<&'static [usize]> {
-        match self.model.settings_map() {
+        match self.map {
             SettingsMap::FullRecords if full_records::FILTER_ID_RECORD.contains(&slot) => {
                 Some(&full_records::FILTER_ID_RECORD)
             }

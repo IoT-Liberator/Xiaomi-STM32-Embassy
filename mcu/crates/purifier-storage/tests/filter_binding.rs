@@ -90,7 +90,7 @@ impl DelayNs for Delay {
 fn storage() -> Storage<Layout, { Cell::COUNT }> {
     Storage::new(
         Ee24::new(0x50, 8192).unwrap(),
-        Layout::new("mb3".parse().unwrap()),
+        Layout::for_model(purifier_profiles::Model::Mb3).unwrap(),
     )
 }
 
@@ -238,8 +238,10 @@ fn only_the_layout_selects_the_ordered_filter_record() {
     block_on(async {
         let mut bus = Eeprom::new();
         // An extra unused slot must not disable the ordered transaction.
-        let padded: Storage<Layout, 35> =
-            Storage::new(Ee24::new(0x50, 8192).unwrap(), Layout::new(MB3));
+        let padded: Storage<Layout, 35> = Storage::new(
+            Ee24::new(0x50, 8192).unwrap(),
+            Layout::for_model(MB3.model()).unwrap(),
+        );
         assert_eq!(padded.load(&mut bus, &mut [0; 8192]).await, Ok(true));
         assert_eq!(padded.filter_id(), Some(FilterId::Known(OLD_FILTER_ID)));
         assert!(
@@ -254,8 +256,10 @@ fn only_the_layout_selects_the_ordered_filter_record() {
         // Its slot zero is power and must remain independently writable.
         bus.writes.clear();
         bus.bytes.fill(0xff);
-        let elite: Storage<Layout, 34> =
-            Storage::new(Ee24::new(0x50, 368).unwrap(), Layout::new(MEB1));
+        let elite: Storage<Layout, 34> = Storage::new(
+            Ee24::new(0x50, 368).unwrap(),
+            Layout::for_model(MEB1.model()).unwrap(),
+        );
         assert_eq!(elite.load(&mut bus, &mut [0; 368]).await, Ok(true));
         assert_eq!(elite.filter_id(), None);
         assert!(

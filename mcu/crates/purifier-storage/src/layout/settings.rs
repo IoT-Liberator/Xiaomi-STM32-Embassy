@@ -55,7 +55,7 @@ impl Layout {
     const BRIGHTNESS_MAX: u8 = purifier_core::BRIGHTNESS_MAX;
 
     const fn brightness(self, level: u8) -> u8 {
-        match self.model.settings_map() {
+        match self.map {
             SettingsMap::FullRecords | SettingsMap::GasRecords => {
                 Self::BRIGHTNESS_MAX.saturating_sub(level)
             }
@@ -66,7 +66,7 @@ impl Layout {
     /// Storage representation, independent of Manual mode encoding.
     #[must_use]
     pub const fn favorite(self) -> Favorite {
-        match self.model.settings_map() {
+        match self.map {
             SettingsMap::FullRecords => Favorite::RawRpm,
             SettingsMap::FourRecords => Favorite::Rpm,
             SettingsMap::GasRecords | SettingsMap::CompactRecords => Favorite::Level,
@@ -76,7 +76,7 @@ impl Layout {
     /// Auxiliary controls restored before accepting commands for them.
     #[must_use]
     pub const fn auxiliary(self) -> Auxiliary {
-        match self.model.settings_map() {
+        match self.map {
             SettingsMap::FullRecords => Auxiliary::None,
             SettingsMap::CompactRecords => Auxiliary::PlasmaAndUv,
             SettingsMap::FourRecords => Auxiliary::Ionizer,
@@ -86,9 +86,9 @@ impl Layout {
 }
 
 /// A single mode word also encodes the manual level.
-fn compound_mode(model: BufferedModel) -> bool {
+fn compound_mode(layout: Layout) -> bool {
     matches!(
-        model.settings_map(),
+        layout.map,
         SettingsMap::FullRecords | SettingsMap::FourRecords
     )
 }
@@ -121,7 +121,7 @@ impl Stored {
     /// defaults. An incompatible image, or invalid resulting settings, gives None.
     #[must_use]
     pub fn decode(model: BufferedModel, image: &[u8], defaults: Self) -> Option<Self> {
-        let layout = Layout::new(model);
+        let layout = Layout::for_model(model.model())?;
         if !layout.matches(image) {
             return None;
         }
@@ -145,7 +145,7 @@ impl Stored {
             settings.brightness = layout.brightness(value as u8);
         }
         let speeds = product(model).speeds;
-        let compound = compound_mode(model);
+        let compound = compound_mode(layout);
         let favorite = read(slots.favorite)?;
         if layout.favorite() != Favorite::Level {
             if let Some(index) = speeds.favorite_index(favorite) {
@@ -167,7 +167,7 @@ impl Stored {
         }
         let raw = read(slots.mode)?;
         let mode = if compound {
-            match (model.settings_map(), raw) {
+            match (layout.map, raw) {
                 (SettingsMap::FullRecords, 2) => Some((3, 3)),
                 (SettingsMap::FullRecords, 3) => None,
                 _ => decode_four_mode(raw),
@@ -207,8 +207,8 @@ impl Stored {
         settings.brightness <= Layout::BRIGHTNESS_MAX && product(model).speeds.accepts(settings)
     }
 
-    fn favorite_value(&self, model: BufferedModel) -> Option<u32> {
-        if Layout::new(model).favorite() != Favorite::Level {
+    fn favorite_value(&self, layout: Layout) -> Option<u32> {
+        if layout.favorite() != Favorite::Level {
             self.favorite_rpm.map(u32::from)
         } else {
             Some(u32::from(self.settings.favorite_level))
@@ -219,19 +219,19 @@ impl Stored {
     /// settings adapter owns its persisted nominal RPM separately.
     #[must_use]
     pub fn favorite_slot(&self, model: BufferedModel) -> Option<(usize, u32)> {
+        let layout = Layout::for_model(model.model())?;
         if !Self::accepts(model, self.settings) {
             return None;
         }
-        Some((
-            Layout::new(model).slots().favorite,
-            self.favorite_value(model)?,
-        ))
+        Some((layout.slots().favorite, self.favorite_value(layout)?))
     }
 
     /// An explicit SET equal to the control fallback is still the first choice
     /// when the EEPROM slot was erased. Leave all other slots untouched.
     pub fn initialize_favorite(&self, model: BufferedModel, image: &mut [u8]) -> bool {
-        let layout = Layout::new(model);
+        let Some(layout) = Layout::for_model(model.model()) else {
+            return false;
+        };
         layout.favorite_erased(image)
             && self
                 .favorite_slot(model)
@@ -242,7 +242,9 @@ impl Stored {
     /// Returns true if any bytes in the RAM image changed. The bus owner is
     /// responsible for flushing changed pages and confirming the write.
     pub fn update(&self, model: BufferedModel, image: &mut [u8], before: &Self) -> bool {
-        let layout = Layout::new(model);
+        let Some(layout) = Layout::for_model(model.model()) else {
+            return false;
+        };
         if !layout.matches(image) {
             return false;
         }
@@ -257,7 +259,9 @@ impl Stored {
 
     /// Emit mapped changes without requiring a second copy of the EEPROM.
     pub fn changes(&self, model: BufferedModel, before: &Self, mut set: impl FnMut(usize, u32)) {
-        let layout = Layout::new(model);
+        let Some(layout) = Layout::for_model(model.model()) else {
+            return;
+        };
         let slots = layout.slots();
         let next = self.settings;
         let old = before.settings;
@@ -281,9 +285,9 @@ impl Stored {
                 u32::from(layout.brightness(next.brightness)),
             );
         }
-        let compound = compound_mode(model);
-        if let Some(value) = self.favorite_value(model)
-            && Some(value) != before.favorite_value(model)
+        let compound = compound_mode(layout);
+        if let Some(value) = self.favorite_value(layout)
+            && Some(value) != before.favorite_value(layout)
         {
             set(slots.favorite, value);
         }
@@ -295,7 +299,7 @@ impl Stored {
                 if let Some(value) = encode_four_mode(code, next.fan_level) {
                     set(
                         slots.mode,
-                        if model.settings_map() == SettingsMap::FullRecords && value == 3 {
+                        if layout.map == SettingsMap::FullRecords && value == 3 {
                             2
                         } else {
                             value

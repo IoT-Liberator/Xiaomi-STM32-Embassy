@@ -47,7 +47,7 @@ fn each_cell_is_the_word_of_the_layout_document() {
 
 #[test]
 fn legacy_counters_and_settings_resolve_only_in_their_own_map() {
-    let v17 = Layout::new(Model::Mb3.expect_buffered());
+    let v17 = Layout::for_model(Model::Mb3).unwrap();
     for (counter, cell) in [
         (UsageCounter::ClimateBusOutages, Cell::I2C_ERRORS),
         (UsageCounter::RunningSeconds, Cell::USE_TIME),
@@ -62,7 +62,7 @@ fn legacy_counters_and_settings_resolve_only_in_their_own_map() {
             Model::Vb4.expect_buffered(),
             Model::Za1.expect_buffered(),
         ] {
-            let other = Layout::new(model);
+            let other = Layout::for_model(model.model()).unwrap();
             assert_eq!(other.usage_counter(counter), None);
             assert_eq!(other.record_slot(Cell::FAVORITE_SPEED), None);
         }

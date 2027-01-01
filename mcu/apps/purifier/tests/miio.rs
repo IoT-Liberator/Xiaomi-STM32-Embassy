@@ -94,7 +94,7 @@ fn registered_settings_have_a_matching_layout_and_motor_adapter() {
     for model in product_inputs::BufferedModel::all() {
         let product = purifier::product(model);
         if product.wire.dialect == Dialect::V17 {
-            let layout = Layout::new(model);
+            let layout = Layout::for_model(model.model()).unwrap();
             assert!(
                 layout.record_slot(Cell::FAVORITE_SPEED).is_some(),
                 "{model:?}"

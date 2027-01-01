@@ -2,13 +2,20 @@
 use purifier_profiles::Model;
 use purifier_storage::{Codec, layout::*};
 
+#[test]
+fn sparse_products_have_no_image_layout() {
+    for model in [Model::Mb4, Model::Mb4a, Model::Rmb1] {
+        assert_eq!(Layout::for_model(model), None);
+    }
+}
+
 fn patterned() -> [u8; 0x300] {
     core::array::from_fn(|i| i as u8)
 }
 
 #[test]
 fn elite_settings_side_by_side_change_alone() {
-    let map = Layout::new(Model::Meb1.expect_buffered());
+    let map = Layout::for_model(Model::Meb1).unwrap();
     let mut image = patterned();
     let mut expected = image;
     assert_eq!(map.bytes(&image, 14), Some(&image[0x120..0x134]));
@@ -36,7 +43,7 @@ fn elite_settings_side_by_side_change_alone() {
 #[test]
 fn elite_and_smartmi_reject_foreign_markers_even_in_a_short_prefix() {
     for model in [Model::Meb1.expect_buffered(), Model::Za1.expect_buffered()] {
-        let map = Layout::new(model);
+        let map = Layout::for_model(model.model()).unwrap();
         let mut bytes = patterned();
         let image = &mut bytes[..map.prefix_len()];
         assert!(map.matches(image));
@@ -51,7 +58,7 @@ fn elite_and_smartmi_reject_foreign_markers_even_in_a_short_prefix() {
 #[test]
 fn the_4_and_4_pro_need_their_marker_and_keep_unknown_bytes() {
     for model in [Model::Mb5.expect_buffered(), Model::Vb4.expect_buffered()] {
-        let map = Layout::new(model);
+        let map = Layout::for_model(model.model()).unwrap();
         let mut image = patterned();
         for marker in [*b"smartmi_air_ma4\0", *b"smartmi_air_va2X"] {
             image[0x20..0x30].copy_from_slice(&marker);
@@ -105,7 +112,7 @@ fn the_4_and_4_pro_store_the_manual_levels_in_reverse() {
 
 #[test]
 fn smartmi_writes_its_gesture_switch_and_gas_state_without_touching_the_rest() {
-    let map = Layout::new(Model::Za1.expect_buffered());
+    let map = Layout::for_model(Model::Za1).unwrap();
     let mut image = patterned();
     let mut expected = image;
     assert!(map.write(&mut image, GESTURE_ENABLE, 1));
@@ -118,7 +125,11 @@ fn smartmi_writes_its_gesture_switch_and_gas_state_without_touching_the_rest() {
     for (i, &slot) in GAS_SLOTS.iter().enumerate() {
         assert_eq!(map.bytes(&image, slot), Some(&state[4 * i..4 * i + 4]));
     }
-    assert!(!Layout::new(Model::Meb1.expect_buffered()).write_gas_state(&mut image, &[0; 24]));
+    assert!(
+        !Layout::for_model(Model::Meb1)
+            .unwrap()
+            .write_gas_state(&mut image, &[0; 24])
+    );
     assert!(!map.write_gas_state(&mut image[..0x2f7], &[0; 24]));
     assert!(!map.write(&mut image, 0x77, 0));
     assert_eq!(expected, image);
@@ -162,7 +173,7 @@ fn stored_properties_use_the_documented_words_for_each_board() {
             ],
         ),
     ] {
-        let map = Layout::new(model);
+        let map = Layout::for_model(model.model()).unwrap();
         let properties = [
             CleanedAir,
             Pm25Sum,
@@ -192,7 +203,7 @@ fn transfer_lengths_and_slot_ranges_include_sparse_and_read_only_fields() {
         (Model::Vb4.expect_buffered(), 256, 42),
         (Model::Za1.expect_buffered(), 768, 64),
     ] {
-        let map = Layout::new(model);
+        let map = Layout::for_model(model.model()).unwrap();
         assert_eq!(map.read_len(), bytes, "{model:?}");
         assert_eq!(map.slot_count(), slots, "{model:?}");
         assert!(map.field(slots - 1).is_some());
@@ -203,7 +214,7 @@ fn transfer_lengths_and_slot_ranges_include_sparse_and_read_only_fields() {
             }
         }
     }
-    let gas = Layout::new(Model::Za1.expect_buffered());
+    let gas = Layout::for_model(Model::Za1).unwrap();
     assert_eq!(gas.field(0x3f).unwrap().address, 0x1e0);
     assert_eq!(
         gas.record(0x38),

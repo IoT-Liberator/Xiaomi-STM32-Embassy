@@ -83,14 +83,6 @@ impl BufferedModel {
         self.product().panel()
     }
 
-    /// Persistent record schema.
-    pub const fn settings_map(self) -> SettingsMap {
-        match self.product().storage {
-            Storage::Records(map) => map,
-            Storage::Sparse(_) => panic!("record map missing"),
-        }
-    }
-
     pub(crate) const fn control(self) -> &'static wire::Product {
         match self.0.control() {
             Some(control) => control,
