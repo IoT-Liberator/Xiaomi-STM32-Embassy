@@ -157,6 +157,9 @@ impl Product {
     /// resolved by the board. Linker budgets apply after these adapter checks.
     pub const fn check_bindings(&self) -> Result<(), &'static str> {
         use crate::{boards::Routing, motor::Drive};
+        if let Err(reason) = self.board.check_i2c_roles() {
+            return Err(reason);
+        }
         if let Routing::Segment(pins) = self.board.routing {
             if matches!(self.ui, Ui::Segmented { .. }) && pins.panel.is_none() {
                 return Err("segmented presentation requires a panel bus");
@@ -278,7 +281,6 @@ impl Product {
     }
 
     const fn check_inputs(&self) -> Result<(), &'static str> {
-        use crate::devices::{CKS05T, TOUCH};
         let (controls, routes) = match (self.inputs, self.board.key_routes()) {
             (Inputs::Panel(controls), Some(routes)) => (controls, routes),
             (Inputs::Panel(_), None) => {
@@ -294,15 +296,14 @@ impl Product {
             Controls::TouchAndRear
                 if !routes.touch_irq
                     || !routes.rear
-                    || !self.board.has_key_i2c(routes.touch_bus, TOUCH) =>
+                    || self.board.dedicated_touch_address().is_none() =>
             {
                 Err(
                     "touch and rear controls require a dedicated touch controller, IRQ and rear GPIO",
                 )
             }
             Controls::FourKeys
-                if !routes.shared_touch_reader
-                    || !self.board.has_key_i2c(routes.climate_bus, CKS05T) =>
+                if !routes.shared_touch_reader || self.board.shared_touch_address().is_none() =>
             {
                 Err("four-key controls require the CKS05T reader on the shared climate I2C bus")
             }

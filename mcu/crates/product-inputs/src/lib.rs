@@ -24,8 +24,6 @@ pub const fn on_request_climate(model: BufferedModel) -> Option<drv_sht4x::Conve
     }
 }
 
-/// Elite CKS05T address, on the same bus as its climate sensor.
-pub const ELITE_TOUCH_ADDRESS: u8 = 0x15;
 /// Read this register after a falling interrupt edge.
 pub const ELITE_TOUCH_STATUS: u8 = 0x22;
 /// Four active-high touch channels, in hardware order.

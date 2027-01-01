@@ -53,7 +53,11 @@ async fn sample_keys(ports: &mut Scanned, touch: &mut Touch) -> Option<u8> {
     let mut raw = [0];
     let status = Shared(touch.bus)
         .write_read(
-            product_inputs::ELITE_TOUCH_ADDRESS,
+            crate::MODEL
+                .product()
+                .board
+                .shared_touch_address()
+                .expect("shared touch controller must be declared on the climate bus"),
             &[product_inputs::ELITE_TOUCH_STATUS],
             &mut raw,
         )

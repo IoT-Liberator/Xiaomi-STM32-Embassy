@@ -82,10 +82,23 @@ fn describe(t: Target) {
     );
     if let Some(port) = b.buses.spi {
         let r = port.resolve(c);
+        let (bus, kernel) = port.source(c);
         println!(
             "  SPI{}          {}  {} Hz /{}  limit {} Hz ({})",
             port.instance, port.device.name, r.hz, r.divider, r.limit_hz, r.limiter
         );
+        println!(
+            "                {bus} {kernel} Hz / {} = {} Hz, minimum device cycle {} ns",
+            r.divider, r.hz, port.device.cycle_ns
+        );
+        if r.divider > 2 {
+            let faster = r.divider / 2;
+            println!(
+                "                /{faster} would need {} Hz, above the {} limit",
+                kernel.div_ceil(faster),
+                r.limiter
+            );
+        }
     }
     for bus in b.buses.i2c {
         println!(

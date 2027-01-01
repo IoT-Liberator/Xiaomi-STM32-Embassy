@@ -129,14 +129,34 @@ macro_rules! segment_buses {
     ($pins:path) => {{
         use crate::devices::{EEPROM, PARTICLES, RADIO, SHT4X};
         use bus_config::{I2cBus, UartPort};
-        const EEPROM_BUS: I2cBus = I2cBus::standard($pins.eeprom_instance(), &[EEPROM]);
+        const EEPROM_DEVICE: &[bus_config::I2cDevice] = &[bus_config::I2cDevice {
+            address: $pins.eeprom.addresses[0],
+            ..EEPROM
+        }];
+        const EEPROM_BUS: I2cBus = I2cBus::standard($pins.eeprom_instance(), EEPROM_DEVICE);
         const SERIAL: &[UartPort] = &[
             UartPort::new($pins.radio_uart.instance, RADIO),
             UartPort::new($pins.pms_uart.instance, PARTICLES),
         ];
-        const I2C: &[I2cBus] = match $pins.climate {
-            Some(climate) => &[EEPROM_BUS, I2cBus::standard(climate.instance, &[SHT4X])],
-            None => &[EEPROM_BUS],
+        const CLIMATE_ROUTE: (u8, bus_config::I2cDevice) = match $pins.climate {
+            Some(route) => (
+                route.instance,
+                bus_config::I2cDevice {
+                    address: route.address,
+                    ..SHT4X
+                },
+            ),
+            // This entry is never exposed when no climate bus is fitted.
+            None => (0, SHT4X),
+        };
+        const CLIMATE_DEVICE: &[bus_config::I2cDevice] = &[CLIMATE_ROUTE.1];
+        const I2C: &[I2cBus] = if $pins.climate.is_some() {
+            &[
+                EEPROM_BUS,
+                I2cBus::standard(CLIMATE_ROUTE.0, CLIMATE_DEVICE),
+            ]
+        } else {
+            &[EEPROM_BUS]
         };
         bus_config::Buses {
             spi: None,
@@ -436,31 +456,56 @@ impl Board {
         }
     }
 
-    pub(crate) const fn has_key_i2c(
+    /// Address of the uniquely installed device with this role.
+    pub const fn i2c_address(&self, role: bus_config::I2cDevice) -> Option<u8> {
+        self.find_i2c_address(None, role)
+    }
+
+    /// All bound devices in this assembly must have unique roles.
+    pub(crate) const fn check_i2c_roles(&self) -> Result<(), &'static str> {
+        match bus_config::I2cBus::check_roles(self.buses.i2c) {
+            Ok(()) => Ok(()),
+            Err(_) => Err("ambiguous I2C device role: declare the role once per board"),
+        }
+    }
+
+    /// Address of the IRQ-driven controller on the dedicated touch bus.
+    pub const fn dedicated_touch_address(&self) -> Option<u8> {
+        match self.key_routes() {
+            Some(routes) => self.key_i2c_address(routes.touch_bus, crate::devices::TOUCH),
+            None => None,
+        }
+    }
+
+    /// Address of the shared touch controller on the climate bus.
+    pub const fn shared_touch_address(&self) -> Option<u8> {
+        match self.key_routes() {
+            Some(routes) => self.key_i2c_address(routes.climate_bus, crate::devices::CKS05T),
+            None => None,
+        }
+    }
+
+    const fn key_i2c_address(
         &self,
         instance: Option<u8>,
-        target: bus_config::I2cDevice,
-    ) -> bool {
-        let Some(instance) = instance else {
-            return false;
-        };
-        let mut bus = 0;
-        while bus < self.buses.i2c.len() {
-            let route = self.buses.i2c[bus];
-            if route.instance == instance {
-                let mut device = 0;
-                while device < route.devices.len() {
-                    let peer = route.devices[device];
-                    if peer.address == target.address && role_is(peer.name, target.name.as_bytes())
-                    {
-                        return true;
-                    }
-                    device += 1;
-                }
-            }
-            bus += 1;
+        role: bus_config::I2cDevice,
+    ) -> Option<u8> {
+        match instance {
+            Some(instance) => self.find_i2c_address(Some(instance), role),
+            None => None,
         }
-        false
+    }
+
+    const fn find_i2c_address(
+        &self,
+        instance: Option<u8>,
+        role: bus_config::I2cDevice,
+    ) -> Option<u8> {
+        match bus_config::I2cBus::route(self.buses.i2c, role.role, instance) {
+            Ok(Some(route)) => Some(route.address),
+            Ok(None) => None,
+            Err(_) => panic!("ambiguous I2C device role in board wiring"),
+        }
     }
 
     pub(crate) const fn has_gesture_uart(&self, instance: Option<u8>) -> bool {
@@ -536,6 +581,75 @@ pub use rmb1_board::RMB1_BOARD;
 #[cfg(all(test, full_catalogue))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installation_supplies_the_address_without_changing_the_device_role() {
+        use crate::devices::{EEPROM, TOUCH};
+        use bus_config::{I2cBus, I2cDevice};
+
+        const STORAGE: I2cDevice = I2cDevice {
+            name: "alternate EEPROM label",
+            address: 0x51,
+            ..EEPROM
+        };
+        const CONTROLLER: I2cDevice = I2cDevice {
+            name: "alternate touch label",
+            address: 0x11,
+            ..TOUCH
+        };
+        const BUSES: &[I2cBus] = &[
+            I2cBus::standard(ac_m6_b01::routes::storage, &[STORAGE]),
+            I2cBus::standard(ac_m6_b01::routes::touch, &[CONTROLLER]),
+        ];
+        let alternate = Board {
+            buses: Buses {
+                i2c: BUSES,
+                ..AC_M6_B01.buses
+            },
+            ..AC_M6_B01
+        };
+        assert_eq!(alternate.i2c_address(EEPROM), Some(0x51));
+        assert_eq!(alternate.dedicated_touch_address(), Some(0x11));
+        assert_eq!(AC_M6_B01.i2c_address(EEPROM), Some(0x50));
+        assert_eq!(AC_M6_B01.dedicated_touch_address(), Some(0x10));
+        assert_eq!(MEB1_BOARD.shared_touch_address(), Some(0x15));
+    }
+
+    #[test]
+    fn ambiguous_role_has_a_physical_binding_diagnostic() {
+        use crate::devices::{EEPROM, RFID};
+        use bus_config::I2cBus;
+
+        const SOURCE: &crate::Product = crate::Model::Mb3.product();
+        static WIRING: Board = Board {
+            buses: Buses {
+                i2c: &[
+                    I2cBus::standard(1, &[EEPROM]),
+                    I2cBus::standard(
+                        3,
+                        &[
+                            RFID,
+                            bus_config::I2cDevice {
+                                name: "same role on another bus",
+                                address: 0x51,
+                                ..EEPROM
+                            },
+                        ],
+                    ),
+                ],
+                ..SOURCE.board.buses
+            },
+            ..*SOURCE.board
+        };
+        let product = crate::Product {
+            board: &WIRING,
+            ..*SOURCE
+        };
+        assert_eq!(
+            product.check_bindings(),
+            Err("ambiguous I2C device role: declare the role once per board"),
+        );
+    }
 
     #[test]
     fn direct_period_width_depends_on_both_the_processor_and_the_wired_timer() {

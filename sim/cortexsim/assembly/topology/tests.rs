@@ -158,6 +158,7 @@ fn moved_reader_uses_its_own_controller_and_address() {
                     &[
                         TOUCH,
                         I2cDevice {
+                            name: "replacement reader",
                             address: 0x2a,
                             ..RFID
                         },

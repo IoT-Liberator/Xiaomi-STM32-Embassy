@@ -11,7 +11,7 @@ mod spi;
 mod uart;
 
 pub use clock::{ClockTree, Clocks, Oscillator, Pll, Watchdog};
-pub use i2c::{I2cBus, I2cDevice, standard_timingr};
+pub use i2c::{AmbiguousI2cRole, I2cBus, I2cDevice, I2cRole, I2cRoute, standard_timingr};
 pub use spi::{Spi, SpiDevice, SpiMode, SpiPads, SpiPort, SpiSlew};
 pub use uart::{Uart, UartDevice, UartPort};
 

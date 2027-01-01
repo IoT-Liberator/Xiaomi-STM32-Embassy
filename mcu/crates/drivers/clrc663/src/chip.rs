@@ -62,12 +62,18 @@ const POLL_US: u32 = 500;
 /// The reader, on a bus the caller owns for the duration of each call.
 pub struct Clrc663<D> {
     delay: D,
+    address: u8,
 }
 
 impl<D: DelayNs> Clrc663<D> {
     /// A reader polled with `delay`.
     pub const fn new(delay: D) -> Self {
-        Self { delay }
+        Self::with_address(delay, ADDRESS)
+    }
+
+    /// A reader at the address declared by its board.
+    pub const fn with_address(delay: D, address: u8) -> Self {
+        Self { delay, address }
     }
 
     /// Read a register: its number and the read are two transfers with a stop between, as in
@@ -77,8 +83,8 @@ impl<D: DelayNs> Clrc663<D> {
     /// [`Error::Bus`].
     pub async fn read<B: I2c>(&mut self, bus: &mut B, r: u8) -> Result<u8, Error<B::Error>> {
         let mut b = [0u8];
-        bus.write(ADDRESS, &[r]).await.map_err(Error::Bus)?;
-        bus.read(ADDRESS, &mut b).await.map_err(Error::Bus)?;
+        bus.write(self.address, &[r]).await.map_err(Error::Bus)?;
+        bus.read(self.address, &mut b).await.map_err(Error::Bus)?;
         Ok(b[0])
     }
 
@@ -92,7 +98,9 @@ impl<D: DelayNs> Clrc663<D> {
         r: u8,
         value: u8,
     ) -> Result<(), Error<B::Error>> {
-        bus.write(ADDRESS, &[r, value]).await.map_err(Error::Bus)
+        bus.write(self.address, &[r, value])
+            .await
+            .map_err(Error::Bus)
     }
 
     async fn modify<B: I2c>(

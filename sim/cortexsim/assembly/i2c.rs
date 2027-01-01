@@ -18,6 +18,7 @@ pub(super) fn attach(
     opts: &ProductOptions,
 ) -> Result<Peripherals, String> {
     use purifier_profiles::devices::{CKS05T, EEPROM, RFID, SGP30, SHT3X, SHT4X, TOUCH};
+    p.parts.validate()?;
     let chip = p.chip;
     let hub = &sys.p.f4;
     let mut memory = Ee24::new();
@@ -28,25 +29,29 @@ pub(super) fn attach(
         memory.load(img);
     }
     let ee = Rc::new(RefCell::new(memory));
-    if p.parts.contains(RFID) && p.reader_reset == NONE {
+    let has_rfid = p.parts.route(RFID)?.is_some();
+    if has_rfid && p.reader_reset == NONE {
         return Err("fitted RFID reader has no reset connection".into());
     }
-    let rfid = (opts.reader && p.parts.contains(RFID))
-        .then(|| Rc::new(RefCell::new(Clrc663::new(p.reader_reset))));
+    let rfid =
+        (opts.reader && has_rfid).then(|| Rc::new(RefCell::new(Clrc663::new(p.reader_reset))));
     if let (Some(r), true) = (&rfid, opts.filter_tag) {
         r.borrow_mut().tag = Some(Ntag::new(SYNTHETIC_TAG_UID, Password::Any));
     }
     let sht3x = p
         .parts
-        .contains(SHT3X)
+        .route(SHT3X)?
+        .is_some()
         .then(|| Rc::new(RefCell::new(Sht3x::new())));
     let sht4x = p
         .parts
-        .contains(SHT4X)
+        .route(SHT4X)?
+        .is_some()
         .then(|| Rc::new(RefCell::new(Sht4x::new())));
     let gas = p
         .parts
-        .contains(SGP30)
+        .route(SGP30)?
+        .is_some()
         .then(|| Rc::new(RefCell::new(Sgp30::new())));
     let (dedicated_touch, touch) = match p.touch_device {
         Some(TouchDevice::Dedicated { interrupt, .. }) => {

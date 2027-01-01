@@ -2,9 +2,63 @@
 //! establish pull-up strength or edge times for Fast mode.
 use crate::Clocks;
 
+/// A stable role key assigned by the component declaration, independent of its label.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct I2cRole(&'static str);
+
+impl I2cRole {
+    /// Define a machine-readable role key.
+    pub const fn new(key: &'static str) -> Self {
+        Self(key)
+    }
+
+    /// The stable key used in diagnostics.
+    pub const fn key(self) -> &'static str {
+        self.0
+    }
+
+    const fn matches(self, other: Self) -> bool {
+        let a = self.0.as_bytes();
+        let b = other.0.as_bytes();
+        if a.len() != b.len() {
+            return false;
+        }
+        let mut i = 0;
+        while i < a.len() {
+            if a[i] != b[i] {
+                return false;
+            }
+            i += 1;
+        }
+        true
+    }
+}
+
+/// A device address and its physical controller number.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct I2cRoute {
+    /// One-based controller number.
+    pub instance: u8,
+    /// Seven-bit address.
+    pub address: u8,
+}
+
+/// Two declarations match the same role in the requested scope.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct AmbiguousI2cRole {
+    /// The role found twice.
+    pub role: I2cRole,
+    /// First matching route.
+    pub first: I2cRoute,
+    /// Second matching route.
+    pub second: I2cRoute,
+}
+
 /// One target including any device probed during discovery.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct I2cDevice {
+    /// Role consumed by firmware and simulation.
+    pub role: I2cRole,
     /// Driver or component name.
     pub name: &'static str,
     /// Seven-bit address.
@@ -40,6 +94,59 @@ impl I2cBus {
             devices,
             board_max_hz: 400_000,
         }
+    }
+
+    /// Find exactly one device of this role, optionally on a specific controller.
+    pub const fn route(
+        buses: &[Self],
+        role: I2cRole,
+        instance: Option<u8>,
+    ) -> Result<Option<I2cRoute>, AmbiguousI2cRole> {
+        let mut found = None;
+        let mut i = 0;
+        while i < buses.len() {
+            let bus = buses[i];
+            if !matches!(instance, Some(instance) if bus.instance != instance) {
+                let mut j = 0;
+                while j < bus.devices.len() {
+                    let device = bus.devices[j];
+                    if device.role.matches(role) {
+                        let route = I2cRoute {
+                            instance: bus.instance,
+                            address: device.address,
+                        };
+                        if let Some(first) = found {
+                            return Err(AmbiguousI2cRole {
+                                role,
+                                first,
+                                second: route,
+                            });
+                        }
+                        found = Some(route);
+                    }
+                    j += 1;
+                }
+            }
+            i += 1;
+        }
+        Ok(found)
+    }
+
+    /// Reject role ambiguity anywhere in the supplied assembly.
+    pub const fn check_roles(buses: &[Self]) -> Result<(), AmbiguousI2cRole> {
+        let mut i = 0;
+        while i < buses.len() {
+            let mut j = 0;
+            while j < buses[i].devices.len() {
+                let role = buses[i].devices[j].role;
+                if let Err(error) = Self::route(buses, role, None) {
+                    return Err(error);
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+        Ok(())
     }
 
     const fn resolve(self) -> (u32, &'static str) {

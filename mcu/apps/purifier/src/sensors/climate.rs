@@ -11,9 +11,22 @@ use purifier_sensors::climate::{Climate, Sample, Step};
 pub static TH_READING: Signal<CriticalSectionRawMutex, Sample> = Signal::new();
 
 #[cfg(climate_sensor = "sht3x")]
-const SENSOR: drv_sht3x::Sht3x = drv_sht3x::Sht3x::new();
+const SENSOR: drv_sht3x::Sht3x = drv_sht3x::Sht3x::with_address(
+    crate::MODEL
+        .product()
+        .board
+        .i2c_address(purifier_profiles::devices::SHT3X)
+        .expect("one SHT3x must be declared on the board"),
+);
 #[cfg(climate_sensor = "sht4x")]
-const SENSOR: drv_sht4x::Conversion = product_inputs::on_request_climate(crate::MODEL).unwrap();
+const SENSOR: purifier_sensors::climate::Sht4x = purifier_sensors::climate::Sht4x::new(
+    crate::MODEL
+        .product()
+        .board
+        .i2c_address(purifier_profiles::devices::SHT4X)
+        .expect("one SHT4x must be declared on the board"),
+    product_inputs::on_request_climate(crate::MODEL).unwrap(),
+);
 
 /// Periodic SHT3x sampling and SGP30 baseline estimation both run at 1 Hz.
 const PERIOD: Duration = Duration::from_secs(1);

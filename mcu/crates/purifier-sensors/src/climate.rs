@@ -1,6 +1,6 @@
 //! The climate sensor on a shared bus: a SHT3x, which measures by itself, or a SHT4x, which
 //! measures on request. `apps/purifier/src/sensors/climate.rs` asks it once a second.
-use drv_sht3x::{ADDRESS, Error, FRAME_LEN, Reading, Sht3x};
+use drv_sht3x::{Error, FRAME_LEN, Reading, Sht3x};
 use drv_sht4x::{Conversion, MEASURE};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use embedded_hal_async::{delay::DelayNs, i2c::I2c};
@@ -31,21 +31,40 @@ impl Measure for Sht3x {
     }
 }
 
-/// A SHT4x with this rounding.
-impl Measure for Conversion {
+/// An on-request climate sensor at the board-wired address.
+pub struct Sht4x {
+    address: u8,
+    conversion: Conversion,
+}
+
+impl Sht4x {
+    /// Choose the board address and the product's conversion contract.
+    #[must_use]
+    pub const fn new(address: u8, conversion: Conversion) -> Self {
+        Self {
+            address,
+            conversion,
+        }
+    }
+}
+
+impl Measure for Sht4x {
     /// Other clients can use the bus while it measures.
     async fn measure<B: I2c>(
         &mut self,
         bus: &Mutex<NoopRawMutex, B>,
         delay: &mut impl DelayNs,
     ) -> Result<Option<Reading>, Error<B::Error>> {
-        let written = bus.lock().await.write(ADDRESS, &[MEASURE]).await;
+        let written = bus.lock().await.write(self.address, &[MEASURE]).await;
         written.map_err(Error::Bus)?;
-        delay.delay_ms(self.delay_ms()).await;
+        delay.delay_ms(self.conversion.delay_ms()).await;
         let mut frame = [0; FRAME_LEN];
-        let read = bus.lock().await.read(ADDRESS, &mut frame).await;
+        let read = bus.lock().await.read(self.address, &mut frame).await;
         read.map_err(Error::Bus)?;
-        self.decode(&frame).map(Some).map_err(Error::Frame)
+        self.conversion
+            .decode(&frame)
+            .map(Some)
+            .map_err(Error::Frame)
     }
 }
 

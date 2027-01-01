@@ -90,7 +90,7 @@ pub struct Product {
     /// that input unconnected in the model. This does not qualify its role
     /// on a physical board.
     pub fan_brake: Pin,
-    /// Contacts: high while open.
+    /// Contact pads. The board declaration supplies each open level.
     pub guard: Pin,
     pub lid: Option<Pin>,
     /// Keys in the order of their IDs, on the 3C and 4 Lite the power key

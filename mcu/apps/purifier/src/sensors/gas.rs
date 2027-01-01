@@ -19,6 +19,20 @@ pub struct Measurements {
     pub history: [u8; 24],
 }
 
+const _: () = {
+    use purifier_profiles::devices::{GAS_PROBE, SGP30};
+
+    let board = crate::MODEL.product().board;
+    let address = match (board.i2c_address(SGP30), board.i2c_address(GAS_PROBE)) {
+        (Some(address), None) | (None, Some(address)) => address,
+        _ => panic!("declare one SGP30 or optional gas probe on the climate bus"),
+    };
+    assert!(
+        address == gas::ADDRESS,
+        "the SGP30 probe requires its fixed I2C address"
+    );
+};
+
 pub static TVOC: Signal<CriticalSectionRawMutex, Measurements> = Signal::new();
 
 enum State {

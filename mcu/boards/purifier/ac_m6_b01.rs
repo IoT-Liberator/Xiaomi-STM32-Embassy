@@ -1,7 +1,8 @@
 //! Mi Air Purifier 3H · AC-M6-B01. See ac_m6_b01/routing.rs for bus and pin assignments.
 //! The 16 MHz crystal is inferred from the original clock setup.
 //! `cargo xtask inspect --product mb3` reports the resolved SPI2 rate,
-//! divider and limiting constraint for this SSD1327.
+//! divider and limiting constraint for this SSD1327. See the worked example
+//! in docs/architecture/clock-tree.md for the panel voltage assumption.
 //! Pulse length includes one extra millisecond for timestamp truncation.
 use super::*;
 // SPI2 takes APB1 from mcu/crates/bus-config/src/clock.rs. SpiPort::resolve
@@ -40,11 +41,14 @@ pub const AC_M6_B01: Board = Board {
         .resolve(Oscillator::Crystal(16 * MEGAHERTZ), SYSTEM_CLOCK_HZ)
         .with_rtc(),
     buses: Buses {
+        // At 56 MHz, SPI2 gets 28 MHz from APB1. The 220 ns panel cycle
+        // rules out /4. The fastest usable clock is 3.5 MHz at /8.
         spi: Some(SpiPort::new(routes::DISPLAY, SSD1327, SPI_VERY_HIGH)),
         i2c: &[
-            // FT24C64A, SHT3x-compatible sensor and a reader whose version
-            // response matches the CLRC663 family. See docs/boards/purifier/ac-m6-b01.md.
+            // I²C1 connects the FT24C64A, an SHT3x-compatible sensor and a
+            // reader whose version response matches the CLRC663 family.
             I2cBus::standard(routes::storage, &[EEPROM, SHT3X, RFID]),
+            // I²C3 serves the touch controller alone.
             I2cBus::standard(routes::touch, &[TOUCH]),
         ],
         serial: &[

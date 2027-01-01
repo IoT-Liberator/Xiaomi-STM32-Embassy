@@ -139,6 +139,12 @@ pub(crate) fn submit(app: &mut purifier::Appliance, open: bool) {
     }
 }
 
+const RFID_ADDRESS: u8 = crate::MODEL
+    .product()
+    .board
+    .i2c_address(purifier_profiles::devices::RFID)
+    .expect("one RFID reader must be declared on the board");
+
 /// The alternate Elite reader has inverse reset polarity and another
 /// register map. Leave it in reset without issuing CLRC663 writes.
 async fn start<B: I2c>(bus: &mut B, reset: &mut Output<'static>) {
@@ -149,7 +155,10 @@ async fn start<B: I2c>(bus: &mut B, reset: &mut Output<'static>) {
     reset.set_high();
     Timer::after_millis(10).await;
     if crate::MODEL.hardware().alternate_reader() {
-        let version = drv_clrc663::Clrc663::new(Delay).read(bus, 0x37).await.ok();
+        let version = drv_clrc663::Clrc663::with_address(Delay, RFID_ADDRESS)
+            .read(bus, 0x37)
+            .await
+            .ok();
         if product_inputs::reader(crate::MODEL, version, None) == product_inputs::Reader::Alternate
         {
             reset.set_low();
@@ -166,7 +175,7 @@ async fn start<B: I2c>(bus: &mut B, reset: &mut Output<'static>) {
             if attempt != 0 {
                 pulse_reset(reset).await;
             }
-            let id = drv_clrc663::Clrc663::new(Delay)
+            let id = drv_clrc663::Clrc663::with_address(Delay, RFID_ADDRESS)
                 .read(bus, drv_clrc663::reg::VERSION)
                 .await
                 .ok();
@@ -194,7 +203,7 @@ pub async fn reader(
 ) {
     let mut bus = purifier_sensors::bus::Shared(shared);
     start(&mut bus, &mut reset).await;
-    let mut reader = drv_clrc663::Clrc663::new(Delay);
+    let mut reader = drv_clrc663::Clrc663::with_address(Delay, RFID_ADDRESS);
     let mut tries = 0u8;
     let mut restarted = false;
     let mut errors = 0u32;

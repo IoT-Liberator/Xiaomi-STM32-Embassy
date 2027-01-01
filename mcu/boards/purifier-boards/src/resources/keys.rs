@@ -17,8 +17,6 @@ pub const BUTTON: purifier_core::button::ButtonConfig = purifier_core::button::B
 pub const BUTTON_POLL_MS: u64 = 10;
 /// The rear button pulls its line low. Inferred, not measured.
 pub const BUTTON_ACTIVE_LOW: bool = true;
-/// Touch controller 7-bit I2C address on I2C3.
-pub const TOUCH_ADDR: u8 = 0x10;
 /// Touch controller status register; bit 0 set while the key is touched.
 pub const TOUCH_STATUS_REG: u8 = 0x15;
 /// Touch status poll period while the key is held, in milliseconds.

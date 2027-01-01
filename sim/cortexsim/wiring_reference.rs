@@ -1,5 +1,5 @@
-//! Independent fixtures transcribed from the 72932f29 product registry and
-//! dedicated 3H assembly, supplemented by the documented board pinouts.
+//! Independent pin and register expectations from the 72932f29 assemblies
+//! and the documented board pinouts.
 //! Do not generate these expectations from MCU routing.
 use crate::{
     assembly::{BusPins, OledBus, Panel, Pin, Product, UartPins, NONE},

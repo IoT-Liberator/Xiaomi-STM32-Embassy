@@ -107,13 +107,18 @@ impl SpiPort {
         }
     }
 
+    /// Peripheral bus name and rate before the SPI prescaler.
+    pub const fn source(self, clocks: Clocks) -> (&'static str, u32) {
+        match self.instance {
+            1 => ("APB2", clocks.apb2),
+            2 | 3 => ("APB1", clocks.apb1),
+            _ => panic!("SPI instance has no configured clock domain"),
+        }
+    }
+
     /// The SPI prescaler can divide by powers of two from 2 through 256.
     pub const fn resolve(self, clocks: Clocks) -> Spi {
-        let kernel = match self.instance {
-            1 => clocks.apb2,
-            2 | 3 => clocks.apb1,
-            _ => panic!("SPI instance has no configured clock domain"),
-        };
+        let (_, kernel) = self.source(clocks);
         let d = self.device;
         assert!(
             self.pads.signal_ns <= d.edge_ns,

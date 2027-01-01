@@ -14,10 +14,10 @@ use purifier_ui::panel::KeyInput;
 /// Back-off after a bus error, in milliseconds.
 const ERROR_BACKOFF_MS: u64 = 1_000;
 
-fn read_touched(i2c: &mut Bus) -> Result<bool, ()> {
+fn read_touched(i2c: &mut Bus, address: u8) -> Result<bool, ()> {
     let mut status = [0u8; 1];
     i2c.write_read(
-        purifier_boards::keys::TOUCH_ADDR,
+        address,
         &[purifier_boards::keys::TOUCH_STATUS_REG],
         &mut status,
     )
@@ -27,10 +27,15 @@ fn read_touched(i2c: &mut Bus) -> Result<bool, ()> {
 
 #[embassy_executor::task]
 pub(super) async fn touch_task(mut i2c: Bus, mut irq: TouchInput) {
+    let address = crate::MODEL
+        .product()
+        .board
+        .dedicated_touch_address()
+        .expect("dedicated touch controller must be declared on its bus");
     let mut key = KeyInput::new(purifier_ui::keys::Key::Touch, purifier_boards::keys::TOUCH);
     let mut errors = 0u32;
     // The first sample only sets the starting state, so a key held at start is not a press.
-    let start = read_touched(&mut i2c).unwrap_or(false);
+    let start = read_touched(&mut i2c, address).unwrap_or(false);
     let _ = key.sample(embassy_time::Instant::now().as_millis(), start);
     let mut held = start;
     loop {
@@ -46,7 +51,7 @@ pub(super) async fn touch_task(mut i2c: Bus, mut irq: TouchInput) {
         }
         purifier_boards::retained_state::note_step(purifier_core::boot::step::KEYS);
         let now_ms = embassy_time::Instant::now().as_millis();
-        let read = read_touched(&mut i2c);
+        let read = read_touched(&mut i2c, address);
         let touched = match read {
             Ok(touched) => touched,
             Err(()) => {
