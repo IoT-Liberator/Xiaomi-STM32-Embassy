@@ -36,7 +36,7 @@ macro_rules! selectors {
                 match self { $(#[cfg($module)] Self::$name=> &controls::$module::CONTROL,)* }
             }
             pub(crate) const fn outputs(self)->OutputProfile {
-                self.product().outputs.expect("lamp calibration missing")
+                self.product().outputs
             }
         }
         /// Products with directly polled peripheral bindings.
@@ -64,7 +64,7 @@ crate::registry::products!(selectors);
 // A HAL adapter needs one independently identified board for pin and
 // register expectations. New products on that PCB reuse its adapter.
 macro_rules! assemblies {
-    ($($name:ident => $module:ident $feature:literal $fixture:ident,)*) => {
+    ($($name:ident => $module:ident $feature:literal,)*) => {
         /// Physical wiring supported by the typed HAL.
         #[cfg_attr(all(not(full_catalogue),not(any($(feature=$feature),*))),non_exhaustive)]
         #[derive(Clone,Copy,Debug,Eq,PartialEq)]
@@ -72,11 +72,6 @@ macro_rules! assemblies {
             $(#[cfg(any(full_catalogue,feature=$feature))] #[doc=$feature] $name,)*
         }
         impl Hardware {
-            /// Reference product for independent assembly fixtures.
-            #[cfg(full_catalogue)]
-            pub const fn reference(self)->Model {
-                match self { $(#[cfg(any(full_catalogue,feature=$feature))] Self::$name=> Model::$fixture,)* }
-            }
             /// Components of the physical assembly.
             pub const fn board(self)->&'static Board {
                 match self { $(#[cfg(any(full_catalogue,feature=$feature))] Self::$name=> &crate::boards::$module,)* }
@@ -85,9 +80,9 @@ macro_rules! assemblies {
     };
 }
 assemblies! {
-    AcM6B01 => AC_M6_B01 "wiring-ac-m6-b01" Mb3,
-    Meb1Board => MEB1_BOARD "wiring-meb1" Meb1,
-    Mb5Board => MB5_BOARD "wiring-mb5" Mb5,
-    AcM15ScB01 => AC_M15_SC_B01 "wiring-ac-m15-sc-b01" Vb4,
-    Za1Board => ZA1_BOARD "wiring-za1" Za1,
+    AcM6B01 => AC_M6_B01 "wiring-ac-m6-b01",
+    Meb1Board => MEB1_BOARD "wiring-meb1",
+    Mb5Board => MB5_BOARD "wiring-mb5",
+    AcM15ScB01 => AC_M15_SC_B01 "wiring-ac-m15-sc-b01",
+    Za1Board => ZA1_BOARD "wiring-za1",
 }

@@ -35,7 +35,7 @@ impl Appliance<Numeric> {
                 (0, ceiling)
             }
             (address::HUMIDITY | address::TEMPERATURE, 0)
-                if indexed && self.io.board.pins.climate.is_some() =>
+                if indexed && self.io.board().pins.climate.is_some() =>
             {
                 self.io.sensors.climate.ok_or(code::FAILED)?;
                 if (query.siid, query.piid) == address::HUMIDITY {

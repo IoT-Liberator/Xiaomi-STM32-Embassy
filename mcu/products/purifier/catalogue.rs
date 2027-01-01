@@ -3,11 +3,7 @@
 //! and the factory property map in protocol.rs. The toolchain uses the
 //! very same selection for building, inspection and simulation.
 //! See registry.rs for the files needed to register another product.
-#[cfg(buffered_product)]
-use crate::protocol;
 use crate::segmented as numeric;
-#[cfg(polled_product)]
-use crate::storage::{FilterRecord, PreferenceMap, SparseLayout};
 use crate::{Board, boot::Loader};
 use appliance::{Evidence, Execution, Identity};
 use purifier_core::profile::SpeedProfile;
@@ -113,7 +109,7 @@ pub enum Protocol {
     /// Factory MIIO property bindings.
     Properties(&'static miio_device::profile::Profile),
     /// Numeric property layout with an explicit report schedule.
-    Numeric(&'static numeric::ProtocolProfile),
+    Numeric(numeric::Session),
 }
 
 impl Protocol {
@@ -121,7 +117,7 @@ impl Protocol {
     pub const fn radio_id(&self) -> &'static str {
         match self {
             Self::Properties(p) => p.model,
-            Self::Numeric(p) => p.radio_id,
+            Self::Numeric(p) => p.radio_id(),
         }
     }
 }
@@ -148,8 +144,10 @@ pub struct Product {
     pub drive: crate::motor::Drive,
     /// Fitted treatment stages.
     pub treatment: crate::wire::Treatment,
-    /// Optional lamp group, acoustic renderer and related peripheral settings.
-    pub outputs: Option<crate::outputs::OutputProfile>,
+    /// Sensor power, tone rendering and any fitted indicator channels.
+    pub outputs: crate::outputs::OutputProfile,
+    /// Filter rating and rounding of the displayed life counter.
+    pub filter_lifetime: purifier_core::filter::Lifetime,
     /// Persistent record map, independent of the wire dialect.
     pub storage: Storage,
 }
@@ -213,14 +211,8 @@ impl Product {
             }
             _ => {}
         }
-        match self.inputs {
-            Inputs::Panel(_) if !buffered => {
-                return Err("key events require a timestamped input producer");
-            }
-            Inputs::Pair(_) if buffered => {
-                return Err("two-key scanner requires two sampled GPIO inputs");
-            }
-            _ => {}
+        if let Err(error) = self.check_inputs() {
+            return Err(error);
         }
         match self.storage {
             Storage::Records(_) if !buffered => {
@@ -231,26 +223,118 @@ impl Product {
             }
             _ => {}
         }
-        if !buffered && matches!(self.protocol, Protocol::Properties(_)) {
-            return Err("the register UART session only implements numeric property maps");
+        match self.protocol {
+            Protocol::Numeric(numeric::Session::Factory(_)) if buffered => {
+                return Err("factory snapshots require the timed numeric session");
+            }
+            Protocol::Properties(_) | Protocol::Numeric(numeric::Session::Buffered(_))
+                if !buffered =>
+            {
+                return Err("poll/ack property bindings require the queued radio session");
+            }
+            _ => {}
         }
-        if buffered && self.outputs.is_none() {
-            return Err("lamp driver requires channel calibration");
+        self.check_outputs()
+    }
+
+    /// Check the channels actually requested by this product. A board can
+    /// leave any indicator group or high-voltage output unused.
+    const fn check_outputs(&self) -> Result<(), &'static str> {
+        use crate::boards::{Buzzer, Stages};
+        use crate::outputs::{AirLamps, SensorSchedule};
+        use crate::tone::SoundSet;
+
+        if let Some(lamps) = self.outputs.indicators {
+            let channels = match lamps.air {
+                AirLamps::TwoChannelMix(_) => 2,
+                AirLamps::OneOfThree { .. } | AirLamps::ThreeChannelMix(_) => 3,
+            };
+            let (air, keys) = self.board.indicator_channels;
+            if air < channels || (keys < 2 && lamps.keys.is_some()) {
+                return Err("insufficient PWM channels for the requested indicator calibration");
+            }
         }
-        if !buffered && self.outputs.is_some() {
-            return Err("calibrated lamp groups require PWM output channels");
+        match (self.board.buzzer, self.outputs.sounds) {
+            (Buzzer::Chime, SoundSet::StruckChime) | (Buzzer::Gate, SoundSet::Chirp) => {}
+            (_, SoundSet::StruckChime) => return Err("chime requires a separate strike output"),
+            (Buzzer::Chime, _) => return Err("fitted chime requires a strike and decay sequence"),
+            (Buzzer::Gate, _) => return Err("single-tone timer cannot render a note sequence"),
+            (Buzzer::Sequenced, _) => {}
         }
-        if !buffered && (self.treatment.uv || self.treatment.ionizer || self.treatment.plasma) {
-            return Err("air treatment requires a wired stage enable output");
+        if matches!(self.board.routing, crate::boards::Routing::Segment(_))
+            && !matches!(self.outputs.sensor, SensorSchedule::Continuous)
+        {
+            return Err("sensor duty cycle requires a qualified switched supply");
+        }
+        if self.treatment.ionizer && !matches!(self.board.stages, Stages::Ionizer) {
+            return Err("ionizer requires its own wired enable output");
+        }
+        if (self.treatment.uv || self.treatment.plasma)
+            && !matches!(self.board.stages, Stages::PlasmaAndUv)
+        {
+            return Err("UV or plasma requires the corresponding wired treatment output");
         }
         Ok(())
+    }
+
+    const fn check_inputs(&self) -> Result<(), &'static str> {
+        use crate::devices::{CKS05T, TOUCH};
+        let (controls, routes) = match (self.inputs, self.board.key_routes()) {
+            (Inputs::Panel(controls), Some(routes)) => (controls, routes),
+            (Inputs::Panel(_), None) => {
+                return Err("key events require a timestamped input producer");
+            }
+            (Inputs::Pair(_), Some(_)) => {
+                return Err("two-key scanner requires two sampled GPIO inputs");
+            }
+            (Inputs::Pair(_), None) => return Ok(()),
+        };
+        let gpio = !routes.shared_touch_reader && !routes.touch_irq;
+        match controls {
+            Controls::TouchAndRear
+                if !routes.touch_irq
+                    || !routes.rear
+                    || !self.board.has_key_i2c(routes.touch_bus, TOUCH) =>
+            {
+                Err(
+                    "touch and rear controls require a dedicated touch controller, IRQ and rear GPIO",
+                )
+            }
+            Controls::FourKeys
+                if !routes.shared_touch_reader
+                    || !self.board.has_key_i2c(routes.climate_bus, CKS05T) =>
+            {
+                Err("four-key controls require the CKS05T reader on the shared climate I2C bus")
+            }
+            Controls::ThreeKeys if routes.gpio < 3 || !gpio => {
+                Err("three-key controls require three scanned GPIO keys")
+            }
+            Controls::SerialGestures
+                if routes.gpio < 2 || !gpio || !self.board.has_gesture_uart(routes.gestures) =>
+            {
+                Err("serial gesture controls require the gesture UART and two scanned GPIO keys")
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Build the same radio and motor projection used at boot.
     pub const fn control(&self, model: crate::Model) -> crate::wire::Product {
         let wire = match self.protocol {
-            Protocol::Properties(p) => *p,
-            Protocol::Numeric(p) => p.buffered(self.motor),
+            Protocol::Properties(p) => {
+                let mut wire = *p;
+                let active =
+                    crate::protocol::controls(self.motor, p.controls.favorite_rpm.is_some());
+                // Bind level numbers to this installation. The direct RPM range
+                // and brightness encoding remain properties of the wire contract.
+                wire.controls.manual_levels = active.manual_levels;
+                wire.controls.favorite_level_max = active.favorite_level_max;
+                wire
+            }
+            Protocol::Numeric(numeric::Session::Buffered(p)) => p.bind(self.motor),
+            Protocol::Numeric(numeric::Session::Factory(_)) => {
+                panic!("factory snapshots require the timed radio session")
+            }
         };
         let panel = self.panel();
         crate::wire::Product {

@@ -14,13 +14,9 @@ mod settings;
 
 use crate::stm32f030::uart::Uart;
 use miot_session::Reports;
-use purifier::{Appliance, Polling};
-use purifier_profiles::Target;
+use purifier::{Appliance, Numeric, Polling};
 
-const BOARD: purifier_boards::BoardProfile = match Target::selected(env!("PRODUCT")) {
-    Some(target @ Target::Polled(_)) => purifier_boards::BoardProfile::bind(target.product()),
-    _ => panic!("register adapter requires a segment board with numeric bindings"),
-};
+const BOARD: &purifier_boards::BoardProfile = Numeric::SELECTED_BOARD;
 use purifier_profiles::tone::{KEY_CHIRP_HZ, KEY_CHIRP_MS};
 use registers::{high, ticks, waveform};
 
@@ -52,7 +48,7 @@ fn run() -> ! {
         BOARD.pins.pms_uart,
         const { stm32f0_wiring::uart_timing(BOARD.clocks, BOARD.pins.pms_uart) },
     );
-    let mut state = Appliance::with_segments(&BOARD);
+    let mut state = Appliance::selected_segments();
     state.set_reset_cause(reset_cause);
     if latched {
         state.restore_motor_latch();

@@ -104,7 +104,7 @@ mod tests {
             (Za1, 2, [0, 30, 0, 70, 0], [0, 15, 0, 50, 0]),
             (Za1, 5, [0, 0, 30, 70, 0], [0, 0, 15, 50, 0]),
         ] {
-            let layout = crate::model::outputs(model).indicators;
+            let layout = crate::model::outputs(model).indicators.unwrap();
             assert_eq!(
                 lights(layout, true, 2, Some(band), false),
                 bright,
@@ -124,7 +124,7 @@ mod tests {
             ),
             (Za1, [0, 0, 0, 10, 0], [0, 0, 0, 70, 0], [0, 0, 0, 10, 0]),
         ] {
-            let layout = crate::model::outputs(model).indicators;
+            let layout = crate::model::outputs(model).indicators.unwrap();
             assert_eq!(lights(layout, true, 0, Some(1), false), dark);
             assert_eq!(lights(layout, true, 2, None, false), none);
             assert_eq!(lights(layout, false, 2, Some(1), false), off);

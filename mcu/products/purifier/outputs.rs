@@ -1,6 +1,5 @@
-//! Acoustic rendering, lamp calibration, filter rating and sensor power schedule.
+//! Acoustic rendering, lamp calibration and sensor power schedule.
 use crate::{Model, tone::SoundSet};
-use purifier_core::filter::Lifetime;
 #[derive(Clone, Copy)]
 /// Air quality and key lamp outputs.
 pub struct Indicators {
@@ -61,12 +60,20 @@ pub enum SensorSchedule {
 pub struct OutputProfile {
     /// Sound generator and note sequences.
     pub sounds: SoundSet,
-    /// Rated life and rounding convention.
-    pub filter: Lifetime,
     /// Lamp topology and intensities.
-    pub indicators: Indicators,
+    pub indicators: Option<Indicators>,
     /// Particle sensor power schedule.
     pub sensor: SensorSchedule,
+}
+
+impl OutputProfile {
+    /// A fixed acknowledgement tone, no lamp channels and continuous
+    /// acquisition. The board may also expose a separate display bus.
+    pub const CHIRP_ONLY: Self = Self {
+        sounds: SoundSet::Chirp,
+        indicators: None,
+        sensor: SensorSchedule::Continuous,
+    };
 }
 
 /// Runtime choices resolved without inspecting peripheral or scheduling type.

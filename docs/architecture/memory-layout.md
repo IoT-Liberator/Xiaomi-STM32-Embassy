@@ -11,13 +11,21 @@ file-backed extents, while the processor and startup define where code runs
 and where the stack and retained records live.
 
 The [layout resolver](../../mcu/products/purifier/memory.rs) allocates only
-the SRAM requested by each owner. Processor relocation requirements
-determine the vector table copy, the radio UART reserves its DMA ring,
-motor safety reserves its warm-reset latch, and the loader's called-entry
-ABI reserves its record above the stack. The board independently describes
-which electrical reset events invalidate saved history. The shared [address range operations](../../mcu/processors/memory.rs)
-reserve bytes from either end of the selected bank and reject allocations
-that exceed the remaining span. That span holds linked data and the stack.
+the SRAM requested by each owner. Main-memory views can start at different
+bank bases. Processor relocation requirements select the bank and size of
+the vector copy. Motor safety reserves an aligned warm-reset latch in
+startup SRAM. Radio DMA requests an aligned ring, with startup SRAM as
+the default. A separate DMA-accessible bank can be selected in the layout
+resolver, leaving the startup bank unchanged. The production purifier linker
+currently requires every radio reservation in startup SRAM. The loader's
+called-entry ABI reserves its records above the stack with an aligned
+initial stack pointer.
+
+The [address range operations](../../mcu/processors/memory.rs) reserve from
+either end of the selected bank and reject allocations that exceed its span.
+The remaining space in startup SRAM holds linked data and the stack. The
+board independently describes which electrical reset events invalidate saved
+history.
 
 [The linker adapter](../../mcu/apps/purifier/build/linker.rs) writes the
 selected fragments in Cargo's build directory. The [purifier build adapter](../../mcu/xtask/src/purifier.rs)
@@ -49,6 +57,18 @@ flowchart TD
 | [3H](../../mcu/products/purifier/mb3/mod.rs) | 512 KiB flash, 256 KiB SRAM. Primary slot begins at `0x0800C000` and spans 208 KiB. The native 512-byte header precedes the early vectors at `0x0800C200`. Runtime vectors start at `0x0800C400`. Staging begins at `0x08040000`. The top 16 bytes of SRAM carry startup history. |
 | Elite, 4, 4 Pro and Smartmi | Product-specific [transfer and application boundaries](../firmware/image-formats.md). The startup stub sets the stack and interrupt table. Backup registers hold restart history. |
 | Both 3C revisions and 4 Lite | 8 KiB SRAM includes 192 bytes of remapped vectors, 32 bytes of radio RX storage and a 4-byte motor latch. At most 7,964 bytes remain for linked data and stack together. The observed 56,322-byte transfer contains at most 56,316 executable bytes. Its end proves no additional free partition. |
+
+## Simulation probe
+
+For the supported fan and humidifier specifications, the
+[build adapter](../../mcu/xtask/src/recipe.rs) can build and inspect the
+[shared CortexSim probe](../../sim/cortexsim/firmware/fan_humidifier/README.md).
+From `mcu/`, run `cargo xtask build --product za3` or
+`cargo xtask size --product ca4`. These commands return a simulation ELF.
+They check the probe's load extent, entries, and lack of initialized
+storage using the same ELF tools as the purifier build. CortexSim supplies
+the vectors and chooses the appliance through the probe's mailbox. Native
+pack, verification and signing require a native firmware contract.
 
 ## Inspect an actual build
 

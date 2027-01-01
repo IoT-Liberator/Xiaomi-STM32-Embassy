@@ -299,7 +299,7 @@ impl Appliance {
                 sensor: SensorPower::new(crate::model::outputs(model).sensor, now),
                 unread_frame: false,
                 storage_fault: false,
-                filter: TagAccount::new(model::outputs(model).filter),
+                filter: TagAccount::new(model.product().filter_lifetime),
                 account: Account::default(),
                 rescan: false,
                 shut: false,
@@ -445,11 +445,14 @@ impl Appliance {
         self.io.link.model_state.cleaned = self.io.account.stats.map(|s| (s.volume, s.mean()));
         outputs.tone = self.tone(contacts);
         // Keep the lamps dark before restore and during the MCU handover.
-        if self.io.settled && !self.io.link.update_hold() {
+        if self.io.settled
+            && !self.io.link.update_hold()
+            && let Some(indicators) = self.io.ports().indicators
+        {
             let on = settings.power && !self.io.latched;
             let band = effect.air_band;
             outputs.lights = lights(
-                self.io.ports().indicators,
+                indicators,
                 on,
                 settings.brightness,
                 band,

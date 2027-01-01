@@ -42,17 +42,8 @@ impl NumericUsage {
         self.reset_pending = true;
     }
 
-    pub(crate) fn remaining(self, indexed: bool) -> i32 {
-        if indexed {
-            // The radio reports whole days, but computes life from whole hours.
-            let hours = self.half_seconds / (2 * HOUR);
-            const LIFE_HOURS: u32 = 291 * 24;
-            (LIFE_HOURS.saturating_sub(hours) * 100 / LIFE_HOURS) as i32
-        } else {
-            // The direct RPM protocol rounds to the nearest percent.
-            let minutes = self.half_seconds / 120;
-            ((210_000_u32.saturating_sub(minutes) + 1050) / 2100) as i32
-        }
+    pub(crate) fn remaining(self, rating: purifier_core::filter::Lifetime) -> i32 {
+        i32::from(rating.remaining_percent(self.half_seconds / 2))
     }
 
     pub(crate) fn elapsed(self, indexed: bool) -> i32 {

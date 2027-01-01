@@ -296,6 +296,43 @@ fn radio_and_motor_reserve_only_the_storage_they_own() {
 }
 
 #[test]
+fn the_same_radio_reservation_can_use_another_sram_bank() {
+    use processors::memory::Region;
+    use purifier_profiles::memory::{MemoryLayout, Reservations};
+    let target: Target = "mb4".parse().unwrap();
+    let cpu = processors::Processor {
+        memory: BANKS,
+        ..*target.processor()
+    };
+    let motor = Reservations::NONE.with_motor_latch();
+    let without_radio = MemoryLayout::resolve(&cpu, target.loader(), motor);
+    let primary = MemoryLayout::resolve(&cpu, target.loader(), motor.with_radio_dma());
+    let secondary =
+        MemoryLayout::resolve(&cpu, target.loader(), motor.with_radio_dma_in(0x2000_8000));
+    assert_eq!(secondary.radio_rx, Region::new(0x2000_8000, 32));
+    assert_eq!(primary.radio_rx, Region::new(0x2000_00c0, 32));
+    assert_eq!(
+        secondary,
+        MemoryLayout {
+            radio_rx: secondary.radio_rx,
+            ..without_radio
+        }
+    );
+}
+
+#[test]
+#[should_panic(expected = "SRAM base does not name a bank")]
+fn a_radio_bank_must_be_present_in_the_processor_map() {
+    use purifier_profiles::memory::{MemoryLayout, Reservations};
+    let target: Target = "mb4".parse().unwrap();
+    MemoryLayout::resolve(
+        target.processor(),
+        target.loader(),
+        Reservations::NONE.with_radio_dma_in(0x2000_8000),
+    );
+}
+
+#[test]
 fn separate_flash_banks_can_hold_distinct_loader_regions() {
     use processors::memory::{Bank, Region};
     use purifier_profiles::memory::MemoryLayout;

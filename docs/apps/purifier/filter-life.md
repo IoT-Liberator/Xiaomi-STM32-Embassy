@@ -9,6 +9,12 @@ On 3H the [EEPROM adapter](../../../mcu/apps/purifier/src/storage/filter_mirror.
 also restores and persists a UID and its counter.
 The [segment panels](#3c-and-4-lite) use independent EEPROM records.
 
+Each [product](../../../mcu/products/purifier/) declares its filter rating
+and percentage rounding in `filter_lifetime`. The [common calculation](../../../mcu/crates/purifier-core/src/filter.rs)
+takes weighted seconds. Changing a radio map can change how elapsed time
+is expressed in hours or days. It cannot change the rated life, round a
+counter differently or select an EEPROM codec. See the [substitution tests](../../../mcu/apps/purifier/tests/segmented/filter_usage.rs).
+
 | Profile | Life / usage on MIIO | Source |
 | --- | --- | --- |
 | 3H | `4:3` / `4:5` hours | Recognised EEPROM, with tag reconciliation |

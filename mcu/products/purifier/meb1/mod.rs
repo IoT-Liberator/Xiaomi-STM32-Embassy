@@ -28,7 +28,8 @@ pub const PRODUCT: Product = {
             uv: true,
             ..crate::wire::Treatment::NONE
         },
+        filter_lifetime: purifier_core::filter::Lifetime::floor_used(8200),
         storage: Storage::Records(SettingsMap::CompactRecords),
-        outputs: Some(outputs::OUTPUTS),
+        outputs: outputs::OUTPUTS,
     }
 };

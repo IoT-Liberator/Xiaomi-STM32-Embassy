@@ -1,5 +1,5 @@
 //! Shared 3C motor and storage contracts for both key assemblies.
-use super::{FilterRecord, PreferenceMap, SparseLayout};
+use crate::storage::{FilterRecord, PreferenceMap, SparseLayout};
 use purifier_core::profile::SpeedProfile;
 pub const STORAGE: SparseLayout = SparseLayout {
     preferences: PreferenceMap::CrcRecords,

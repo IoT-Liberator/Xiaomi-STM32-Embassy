@@ -1,12 +1,10 @@
-//! Panel colors, acoustic rendering, filter rating and sensor schedule.
+//! Panel colors, acoustic rendering and sensor schedule.
 use crate::outputs::*;
 use crate::tone::SoundSet;
 use SensorSchedule::*;
-use purifier_core::filter::Lifetime;
 pub(crate) const OUTPUTS: OutputProfile = OutputProfile {
     sounds: SoundSet::LowPiezo,
-    filter: Lifetime::floor_remaining(3500),
-    indicators: Indicators {
+    indicators: Some(Indicators {
         air: AirLamps::OneOfThree {
             dim: 15,
             bright: 30,
@@ -17,7 +15,7 @@ pub(crate) const OUTPUTS: OutputProfile = OutputProfile {
             dim: [50, 0],
             bright: [70, 0],
         }),
-    },
+    }),
     sensor: WithPower {
         after_stop_ms: 2000,
     },

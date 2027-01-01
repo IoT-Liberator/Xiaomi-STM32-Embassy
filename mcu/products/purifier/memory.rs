@@ -11,33 +11,87 @@ use processors::{Processor, VectorRelocation, memory::Bank};
 
 const WORD: u32 = core::mem::size_of::<u32>() as u32;
 
-/// Storage required outside the linker's ordinary data and stack sections.
-/// The vector reservation itself follows the processor's relocation method.
+/// SRAM placement requested by a component.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SramBank {
+    Startup,
+    At(u32),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct LowReservation {
+    bank: SramBank,
+    bytes: u32,
+    alignment: u32,
+}
+
+impl LowReservation {
+    const fn startup(bytes: u32, alignment: u32) -> Self {
+        Self {
+            bank: SramBank::Startup,
+            bytes,
+            alignment,
+        }
+    }
+
+    const fn base(self, cpu: &Processor) -> u32 {
+        match self.bank {
+            SramBank::Startup => cpu.startup_sram_base,
+            SramBank::At(base) => base,
+        }
+    }
+
+    const fn place(self, bank: &mut Region) -> Region {
+        if self.bytes != 0 {
+            let aligned = bank.start.next_multiple_of(self.alignment);
+            bank.reserve_low(aligned - bank.start);
+        }
+        bank.reserve_low(self.bytes)
+    }
+}
+
+/// Storage owned by the radio and motor outside ordinary linker sections.
+/// Startup and the loader supply their own reservations independently.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Reservations {
-    radio_rx: u32,
-    motor_latch: u32,
+    radio_rx: Option<LowReservation>,
+    motor_latch: Option<LowReservation>,
 }
 
 impl Reservations {
-    /// No SRAM outside ordinary linker sections, aside from processor vector needs.
+    /// Neither the radio nor the motor requires a reservation.
     pub const NONE: Self = Self {
-        radio_rx: 0,
-        motor_latch: 0,
+        radio_rx: None,
+        motor_latch: None,
     };
 
     /// The radio UART owns its circular DMA buffer.
     pub const fn with_radio_dma(self) -> Self {
         Self {
-            radio_rx: stm32f0_wiring::RADIO_DMA_BYTES,
+            radio_rx: Some(Self::radio_dma()),
             ..self
         }
     }
 
-    /// Motor safety owns a single warm-reset latch word.
+    /// The same DMA buffer in a separate SRAM bank reachable by the UART DMA.
+    pub const fn with_radio_dma_in(self, base: u32) -> Self {
+        Self {
+            radio_rx: Some(LowReservation {
+                bank: SramBank::At(base),
+                ..Self::radio_dma()
+            }),
+            ..self
+        }
+    }
+
+    const fn radio_dma() -> LowReservation {
+        LowReservation::startup(stm32f0_wiring::RADIO_DMA_BYTES, WORD)
+    }
+
+    /// Motor safety owns a single warm-reset latch word in startup SRAM.
     pub const fn with_motor_latch(self) -> Self {
         Self {
-            motor_latch: WORD,
+            motor_latch: Some(LowReservation::startup(WORD, WORD)),
             ..self
         }
     }
@@ -97,27 +151,41 @@ impl MemoryLayout {
         let runtime = Region::new(early.end(), (program.len - early.len) & !3);
 
         let ram = Bank::sram_at(cpu.memory, cpu.startup_sram_base);
-        let copy = match cpu.vectors {
+        let mut stack_bank = ram;
+        let vector_ram = match cpu.vectors {
             VectorRelocation::SramRemap { base } => {
                 assert!(
                     base == ram.start,
                     "startup SRAM must begin at the remapped vectors"
                 );
-                vectors
+                LowReservation::startup(vectors, WORD).place(&mut stack_bank)
             }
-            VectorRelocation::Vtor => 0,
+            VectorRelocation::Vtor => Region::new(stack_bank.start, 0),
         };
-        let mut stack_bank = ram;
-        let vector_ram = stack_bank.reserve_low(copy);
-        let radio_rx = stack_bank.reserve_low(required.radio_rx);
-        let motor_latch = stack_bank.reserve_low(required.motor_latch);
+        let radio_rx = match required.radio_rx {
+            Some(request) if request.base(cpu) != ram.start => {
+                let mut bank = Bank::sram_at(cpu.memory, request.base(cpu));
+                assert!(!bank.overlaps(ram), "radio SRAM bank overlaps startup SRAM");
+                request.place(&mut bank)
+            }
+            Some(request) => request.place(&mut stack_bank),
+            None => Region::new(stack_bank.start, 0),
+        };
+        let motor_latch = match required.motor_latch {
+            Some(request) => request.place(&mut stack_bank),
+            None => Region::new(stack_bank.start, 0),
+        };
+        let call_record = loader.call_record();
+        let retained = match call_record {
+            Some(ref record) => stack_bank.reserve_high(record.bytes),
+            None => Region::new(stack_bank.end(), 0),
+        };
+        let stack_alignment = match call_record {
+            Some(record) => record.stack_alignment,
+            None => 8,
+        };
         assert!(
-            motor_latch.start.is_multiple_of(WORD),
-            "unaligned motor latch"
-        );
-        let retained = stack_bank.reserve_high(loader.call_record_bytes());
-        assert!(
-            retained.start.is_multiple_of(8),
+            retained.start.is_multiple_of(stack_alignment),
             "unaligned initial stack pointer"
         );
         assert!(stack_bank.len > 0, "SRAM reservations leave no stack");
@@ -159,10 +227,18 @@ impl Target {
 
     /// Layout used by all consumers of this product.
     pub const fn memory(self) -> MemoryLayout {
-        MemoryLayout::resolve(
+        let layout = MemoryLayout::resolve(
             self.processor(),
             self.loader(),
             self.product().board.reservations,
-        )
+        );
+        assert!(
+            layout.radio_rx.len == 0
+                || layout
+                    .ram
+                    .contains(layout.radio_rx.start, layout.radio_rx.len),
+            "purifier startup requires radio DMA in startup SRAM"
+        );
+        layout
     }
 }

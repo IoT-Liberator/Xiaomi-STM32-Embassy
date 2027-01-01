@@ -1,5 +1,5 @@
 //! Factory property addresses and radio behavior.
-use super::super::protocol::*;
+use crate::protocol::*;
 /// Radio identity, property mapping and timing for vb4.
 pub const PROFILE: Profile = Profile {
     open_contact_reply: miio_device::profile::OpenContactReply::Refuse,

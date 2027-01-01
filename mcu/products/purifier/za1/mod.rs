@@ -24,7 +24,8 @@ pub const PRODUCT: Product = {
         protocol: Protocol::Properties(&protocol::PROFILE),
         drive: crate::motor::Drive::Timer(motor::drive(board)),
         treatment: crate::wire::Treatment::NONE,
+        filter_lifetime: purifier_core::filter::Lifetime::floor_remaining(3500),
         storage: Storage::Records(SettingsMap::GasRecords),
-        outputs: Some(outputs::OUTPUTS),
+        outputs: outputs::OUTPUTS,
     }
 };

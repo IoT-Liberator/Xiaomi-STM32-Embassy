@@ -22,9 +22,16 @@ macro_rules! pinout {
         miio: $uart:ident, particles: $pm:ident, $(gestures: $gestures:ident,)?
         display: $spi:ident, $dma:ident, $dma_irq:ident,
         i2c { $($bus:ident: $controller:ident),+ }
-        hal { $($hardware:tt)* }
+        hal {
+            buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal,
+            reserve($p:ident, $tone:ident) $reserved:expr,
+            edges { tach: $tach:ident, contact: $contact:ident, key: $key:ident $(, lid: $lid:ident)? }
+            deadline: $deadline:ident, timebase: $timebase:ident,
+            motor_executor: $executor:ident, motor_tick: $tick:ident, $(touch_irq: $touch_irq:ident,)?
+            pins { $($name:ident: $pin:ident),+ $(,)? }
+        }
     ) => {
-        mod routes {
+        pub(super) mod routes {
             const fn instance(peripheral: &str) -> u8 {
                 let digits = match peripheral.as_bytes() {
                     [b'T', b'I', b'M', rest @ ..]
@@ -47,6 +54,43 @@ macro_rules! pinout {
             $(pub const GESTURES: u8 = instance(stringify!($gestures));)?
             pub const MOTOR_TIMER: u8 = instance(stringify!($timer));
             pub const DISPLAY: u8 = instance(stringify!($spi));
+            const fn has_role(names: &[&str], role: &[u8]) -> bool {
+                let mut i = 0;
+                while i < names.len() {
+                    if super::super::role_is(names[i], role) {
+                        return true;
+                    }
+                    i += 1;
+                }
+                false
+            }
+
+            const fn key_gpio_count(names: &[&str]) -> u8 {
+                has_role(names, b"key") as u8
+                    + has_role(names, b"key2") as u8
+                    + has_role(names, b"key3") as u8
+            }
+
+            const fn key_bus(roles: &[(&str, u8)], role: &[u8]) -> Option<u8> {
+                let mut i = 0;
+                while i < roles.len() {
+                    if super::super::role_is(roles[i].0, role) {
+                        return Some(roles[i].1);
+                    }
+                    i += 1;
+                }
+                None
+            }
+
+            pub const KEYS: super::super::KeyRoutes = super::super::KeyRoutes {
+                gpio: key_gpio_count(&[$(stringify!($name)),+]),
+                rear: has_role(&[$(stringify!($name)),+], b"rear_button"),
+                touch_irq: <[&str]>::first(&[$(stringify!($touch_irq))?]).is_some(),
+                shared_touch_reader: false,
+                touch_bus: key_bus(&[$((stringify!($bus), instance(stringify!($controller)))),+], b"touch"),
+                climate_bus: key_bus(&[$((stringify!($bus), instance(stringify!($controller)))),+], b"climate"),
+                gestures: <[u8]>::first(&[$(instance(stringify!($gestures)))?]).copied(),
+            };
             $(
                 #[allow(non_upper_case_globals)]
                 pub const $bus: u8 = instance(stringify!($controller));
@@ -79,6 +123,56 @@ macro_rules! segment_buses {
     }};
 }
 
+/// Wiring consumed by the compiled HAL key readers.
+#[derive(Clone, Copy)]
+pub(crate) struct KeyRoutes {
+    pub(crate) gpio: u8,
+    pub(crate) rear: bool,
+    pub(crate) touch_irq: bool,
+    pub(crate) shared_touch_reader: bool,
+    pub(crate) touch_bus: Option<u8>,
+    pub(crate) climate_bus: Option<u8>,
+    pub(crate) gestures: Option<u8>,
+}
+
+const fn role_is(name: &str, role: &[u8]) -> bool {
+    let name = name.as_bytes();
+    if name.len() != role.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < name.len() {
+        if name[i] != role[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Electrical tone output available on a board. This chooses a driver,
+/// independently of which events produce sound.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Buzzer {
+    /// Fixed-frequency PWM with a timed gate.
+    Gate,
+    /// PWM periods counted by a timer interrupt.
+    Sequenced,
+    /// PWM with a separate chime striker.
+    Chime,
+}
+
+/// Channels that the physical output driver can activate.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Stages {
+    /// No high-voltage output fitted.
+    None,
+    /// Switched ionizer.
+    Ionizer,
+    /// Separate plasma and UV outputs.
+    PlasmaAndUv,
+}
+
 /// The same processor description can model more than one board.
 /// Markings and the compatible HAL are deliberately separate.
 pub struct Board {
@@ -92,6 +186,12 @@ pub struct Board {
     pub marking: Evidence<&'static str>,
     /// Physical route to the selected pin binding.
     pub routing: Routing,
+    /// Output controller of the installed sounder.
+    pub buzzer: Buzzer,
+    /// Routed air-treatment outputs, even if a product does not enable them.
+    pub stages: Stages,
+    /// Available PWM channels for air and key indicators, respectively.
+    pub indicator_channels: (u8, u8),
     /// Timer whose compare channel drives the motor output.
     pub motor_timer: u8,
     /// Silicon features and limits.
@@ -132,6 +232,74 @@ impl Routing {
 }
 
 impl Board {
+    pub(crate) const fn key_routes(&self) -> Option<KeyRoutes> {
+        let Routing::Hal(wiring) = self.routing else {
+            return None;
+        };
+        match wiring {
+            #[cfg(any(full_catalogue, feature = "wiring-ac-m6-b01"))]
+            crate::Hardware::AcM6B01 => Some(ac_m6_b01::routes::KEYS),
+            #[cfg(any(full_catalogue, feature = "wiring-meb1"))]
+            crate::Hardware::Meb1Board => Some(KeyRoutes {
+                // Scanned selects its shared-I²C reader through this wiring's
+                // KEY_LINE. The other HAL bindings scan GPIO or dedicated touch.
+                shared_touch_reader: true,
+                ..meb1_board::routes::KEYS
+            }),
+            #[cfg(any(full_catalogue, feature = "wiring-mb5"))]
+            crate::Hardware::Mb5Board => Some(mb5_board::routes::KEYS),
+            #[cfg(any(full_catalogue, feature = "wiring-ac-m15-sc-b01"))]
+            crate::Hardware::AcM15ScB01 => Some(ac_m15_sc_b01::routes::KEYS),
+            #[cfg(any(full_catalogue, feature = "wiring-za1"))]
+            crate::Hardware::Za1Board => Some(za1_board::routes::KEYS),
+        }
+    }
+
+    pub(crate) const fn has_key_i2c(
+        &self,
+        instance: Option<u8>,
+        target: bus_config::I2cDevice,
+    ) -> bool {
+        let Some(instance) = instance else {
+            return false;
+        };
+        let mut bus = 0;
+        while bus < self.buses.i2c.len() {
+            let route = self.buses.i2c[bus];
+            if route.instance == instance {
+                let mut device = 0;
+                while device < route.devices.len() {
+                    let peer = route.devices[device];
+                    if peer.address == target.address && role_is(peer.name, target.name.as_bytes())
+                    {
+                        return true;
+                    }
+                    device += 1;
+                }
+            }
+            bus += 1;
+        }
+        false
+    }
+
+    pub(crate) const fn has_gesture_uart(&self, instance: Option<u8>) -> bool {
+        let Some(instance) = instance else {
+            return false;
+        };
+        let mut i = 0;
+        while i < self.buses.serial.len() {
+            let port = self.buses.serial[i];
+            if port.instance == instance
+                && port.device.baud == crate::devices::GESTURES.baud
+                && role_is(port.device.name, crate::devices::GESTURES.name.as_bytes())
+            {
+                return true;
+            }
+            i += 1;
+        }
+        false
+    }
+
     /// Whether the wired motor timer accepts a direct 32-bit PWM period.
     pub const fn supports_direct_32bit_period(&self) -> bool {
         self.processor.has_32bit_timer(self.motor_timer)

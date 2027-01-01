@@ -23,19 +23,19 @@ impl Ports {
 pub struct Speaker {
     #[cfg(feature = "wiring-ac-m15-sc-b01")]
     pub(crate) enable: embassy_stm32::gpio::Output<'static>,
-    #[cfg(not(feature = "note-sequencer"))]
+    #[cfg(not(note_sequencer))]
     pub(crate) gate: buzzer::Buzzer,
 }
 
 impl Speaker {
     /// A fixed pitch needs a software stop. A sequencer owns its own deadline.
     pub fn start(&mut self, notes: &'static [purifier_profiles::tone::Note]) -> bool {
-        #[cfg(not(feature = "note-sequencer"))]
+        #[cfg(not(note_sequencer))]
         {
             self.gate.set(!notes.is_empty());
             true
         }
-        #[cfg(feature = "note-sequencer")]
+        #[cfg(note_sequencer)]
         {
             #[cfg(feature = "wiring-ac-m15-sc-b01")]
             self.enable.set_high();
@@ -46,9 +46,9 @@ impl Speaker {
 
     /// Stop immediately, including any queued timer periods.
     pub fn stop(&mut self) {
-        #[cfg(not(feature = "note-sequencer"))]
+        #[cfg(not(note_sequencer))]
         self.gate.set(false);
-        #[cfg(feature = "note-sequencer")]
+        #[cfg(note_sequencer)]
         critical_section::with(|_| buzzer::silence());
     }
 }

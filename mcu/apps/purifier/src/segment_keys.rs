@@ -17,7 +17,7 @@ impl Appliance<Numeric> {
         // A two-key gesture must not become an unlock when Power is
         // released first. Require a new Mode edge after any such overlap.
         if down == [true, true]
-            && self.io.board.key_layout == KeyLayout::ModeWithWake
+            && self.io.board().key_layout == KeyLayout::ModeWithWake
             && self.settings().child_lock
         {
             self.io.panel.keys = [Press::Cancelled; 2];
@@ -34,7 +34,7 @@ impl Appliance<Numeric> {
                 Some(Event::Held(elapsed))
                     if index == 1
                         && !down[0]
-                        && self.io.board.key_layout == KeyLayout::ModeWithWake
+                        && self.io.board().key_layout == KeyLayout::ModeWithWake
                         && self.settings().child_lock
                         && elapsed >= 7000 =>
                 {
@@ -54,14 +54,14 @@ impl Appliance<Numeric> {
     /// Combined uses the same key for power and mode. ModeWithLock
     /// assigns the five-second lock toggle to the separate mode key.
     pub fn release(&mut self, key: usize, held_ms: u64) -> bool {
-        if self.io.board.key_layout == KeyLayout::ModeWithLock && key == 1 && held_ms >= 5000 {
+        if self.io.board().key_layout == KeyLayout::ModeWithLock && key == 1 && held_ms >= 5000 {
             let _ = Effect::ChildLock(!self.settings().child_lock).apply(&mut self.ctl);
             return true;
         }
         if self.settings().child_lock || key > 1 || self.io.motor.open {
             return false;
         }
-        if self.io.board.key_layout == KeyLayout::Combined && key == 0 && held_ms >= 2000 {
+        if self.io.board().key_layout == KeyLayout::Combined && key == 0 && held_ms >= 2000 {
             self.power(false);
             return true;
         }
@@ -71,7 +71,7 @@ impl Appliance<Numeric> {
         if key == 0 && !self.settings().power {
             self.io.motor.stalled = false;
             self.power(true);
-        } else if self.io.board.key_layout == KeyLayout::Combined {
+        } else if self.io.board().key_layout == KeyLayout::Combined {
             if key == 0 {
                 self.cycle_mode()
             } else if self.has_display() {
@@ -87,7 +87,7 @@ impl Appliance<Numeric> {
         } else if key == 0 {
             self.power(false);
         } else if self.settings().power {
-            if self.io.board.key_layout == KeyLayout::ModeWithWake
+            if self.io.board().key_layout == KeyLayout::ModeWithWake
                 && self.has_display()
                 && self.settings().brightness == 0
                 && !self.io.panel.wake_display

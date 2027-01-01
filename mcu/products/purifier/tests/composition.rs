@@ -179,8 +179,16 @@ fn presentation_radio_and_drive_are_independent_consumers() {
 
     // Keep the full-record memory contract and the board's timer.
     // Substitute the direct-RPM map, then the pulse/feedback calibration.
+    use purifier_profiles::segmented::{NumericProperties, RadioInfo, Session};
+    const MAP: NumericProperties = NumericProperties {
+        properties: mb4::protocol::PROFILE.properties,
+        radio_id: "example.airpurifier.synth",
+        ble: mb4::protocol::PROFILE.ble,
+        poll_ms: mb4::protocol::PROFILE.poll_ms,
+        radio_info: RadioInfo::Clock,
+    };
     const NUMERIC: Product = Product {
-        protocol: mb4::PRODUCT.protocol,
+        protocol: Protocol::Numeric(Session::Buffered(&MAP)),
         ..mb3::PRODUCT
     };
     const PULSE: Product = Product {
@@ -197,7 +205,7 @@ fn presentation_radio_and_drive_are_independent_consumers() {
     };
     let nominal = mb3::PRODUCT.control(Model::Mb3);
     let numeric = NUMERIC.control(Model::Mb3);
-    assert_eq!(numeric.wire.model, "zhimi.airpurifier.mb4");
+    assert_eq!(numeric.wire.model, "example.airpurifier.synth");
     assert_eq!(numeric.motor, nominal.motor);
     assert_eq!(numeric.panel, nominal.panel);
     assert_eq!(numeric.speeds, nominal.speeds);
@@ -255,5 +263,181 @@ fn diagnostics_name_the_missing_peripheral_instead_of_the_product() {
             .check_bindings()
             .unwrap_err()
             .contains("pulse drive")
+    );
+}
+
+#[test]
+fn reusing_a_radio_map_rebinds_only_the_active_speed_domains() {
+    use purifier_profiles::{Model, catalogue::za1};
+    let compact = Product {
+        motor: za1::PRODUCT.motor,
+        ..mb5::PRODUCT
+    };
+    let original = mb5::PRODUCT.control(Model::Mb5);
+    let alternative = compact.control(Model::Mb5);
+    assert!(original.wire.controls.manual_levels.is_some());
+    assert_eq!(alternative.wire.controls.manual_levels, None);
+    assert_eq!(
+        alternative.wire.controls.favorite_rpm,
+        original.wire.controls.favorite_rpm
+    );
+    assert_eq!(
+        alternative.wire.controls.brightness_max,
+        original.wire.controls.brightness_max
+    );
+    assert_eq!(alternative.motor, original.motor);
+    assert_eq!(alternative.wire.model, original.wire.model);
+    assert_eq!(alternative.panel, original.panel);
+}
+
+#[test]
+fn removing_the_indicator_lamps_keeps_the_tone_and_filter_calibrations() {
+    use purifier_profiles::outputs::OutputProfile;
+    let original = &mb3::PRODUCT;
+    let unlit = Product {
+        outputs: OutputProfile {
+            indicators: None,
+            ..original.outputs
+        },
+        ..mb3::PRODUCT
+    };
+    assert!(original.outputs.indicators.is_some());
+    assert!(unlit.outputs.indicators.is_none());
+    assert_eq!(unlit.check_bindings(), Ok(()));
+    assert_eq!(unlit.outputs.sounds, original.outputs.sounds);
+    assert_eq!(unlit.filter_lifetime, original.filter_lifetime);
+    assert_eq!(unlit.protocol.radio_id(), original.protocol.radio_id());
+    assert_eq!(unlit.motor, original.motor);
+}
+
+#[test]
+fn electrical_substitutions_report_the_specific_missing_output() {
+    use purifier_profiles::{outputs::OutputProfile, tone::SoundSet};
+    let missing_strike = Product {
+        outputs: OutputProfile {
+            sounds: SoundSet::StruckChime,
+            ..mb3::PRODUCT.outputs
+        },
+        ..mb3::PRODUCT
+    };
+    assert!(
+        missing_strike
+            .check_bindings()
+            .unwrap_err()
+            .contains("strike")
+    );
+    let missing_stage = Product {
+        treatment: meb1::PRODUCT.treatment,
+        ..mb3::PRODUCT
+    };
+    assert!(missing_stage.check_bindings().unwrap_err().contains("UV"));
+    let missing_lamps = Product {
+        outputs: OutputProfile {
+            indicators: meb1::PRODUCT.outputs.indicators,
+            ..mb5::PRODUCT.outputs
+        },
+        ..mb5::PRODUCT
+    };
+    assert!(missing_lamps.check_bindings().unwrap_err().contains("PWM"));
+}
+
+#[test]
+fn panel_gestures_require_the_physical_input_reader() {
+    use purifier_profiles::catalogue::{Controls, Inputs, za1};
+
+    let rejected = [
+        (&mb5::PRODUCT, Controls::TouchAndRear, "rear GPIO"),
+        (&mb3::PRODUCT, Controls::FourKeys, "CKS05T"),
+        (&meb1::PRODUCT, Controls::ThreeKeys, "three scanned GPIO"),
+        (&mb5::PRODUCT, Controls::SerialGestures, "gesture UART"),
+        (&za1::PRODUCT, Controls::ThreeKeys, "three scanned GPIO"),
+    ];
+    for (product, controls, diagnostic) in rejected {
+        // Removing the display cannot relax a requirement of the keys.
+        let variant = Product {
+            inputs: Inputs::Panel(controls),
+            ui: Ui::None,
+            ..*product
+        };
+        assert!(
+            variant.check_bindings().unwrap_err().contains(diagnostic),
+            "{} accepted unsuitable input wiring for {controls:?}",
+            variant.identity.id
+        );
+    }
+
+    // The two boards with three GPIO keys can use the same controls.
+    let other_board = Product {
+        board: vb4::PRODUCT.board,
+        ..mb5::PRODUCT
+    };
+    assert_eq!(other_board.check_bindings(), Ok(()));
+}
+
+#[test]
+fn the_input_driver_must_find_its_device_on_the_declared_bus() {
+    use purifier_profiles::{Board, devices};
+
+    static NO_TOUCH: Board = Board {
+        buses: bus_config::Buses {
+            i2c: &[bus_config::I2cBus::standard(
+                1,
+                &[devices::EEPROM, devices::TOUCH],
+            )],
+            ..mb3::PRODUCT.board.buses
+        },
+        ..*mb3::PRODUCT.board
+    };
+    let wrong_touch_bus = Product {
+        board: &NO_TOUCH,
+        ..mb3::PRODUCT
+    };
+    assert!(
+        wrong_touch_bus
+            .check_bindings()
+            .unwrap_err()
+            .contains("IRQ")
+    );
+
+    static NO_SHARED_TOUCH: Board = Board {
+        buses: bus_config::Buses {
+            i2c: &[],
+            ..meb1::PRODUCT.board.buses
+        },
+        ..*meb1::PRODUCT.board
+    };
+    let absent_shared_touch = Product {
+        board: &NO_SHARED_TOUCH,
+        ..meb1::PRODUCT
+    };
+    assert!(
+        absent_shared_touch
+            .check_bindings()
+            .unwrap_err()
+            .contains("CKS05T")
+    );
+
+    use purifier_profiles::catalogue::za1;
+    static NO_GESTURES: Board = Board {
+        buses: bus_config::Buses {
+            // Merely finding a 9600-baud peripheral or a similarly named
+            // device routed to a different UART cannot bind the decoder.
+            serial: &[
+                bus_config::UartPort::new(1, devices::PARTICLES),
+                bus_config::UartPort::new(4, devices::GESTURES),
+            ],
+            ..za1::PRODUCT.board.buses
+        },
+        ..*za1::PRODUCT.board
+    };
+    let wrong_gesture_uart = Product {
+        board: &NO_GESTURES,
+        ..za1::PRODUCT
+    };
+    assert!(
+        wrong_gesture_uart
+            .check_bindings()
+            .unwrap_err()
+            .contains("gesture UART")
     );
 }

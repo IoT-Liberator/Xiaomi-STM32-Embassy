@@ -1,6 +1,6 @@
 //! A new machine inherits only the EEPROM. Verify the precondition on a
 //! cold boot too, so a failed settings writer cannot pass by loading defaults.
-use crate::harness::unit::{both, MiioLink, Unit};
+use crate::harness::unit::{MiioLink, Unit, both};
 
 pub(super) fn cold_boot(source: &mut Unit) -> Unit {
     let saved = both!(source, b => b.ee.borrow().memory.clone());
@@ -28,7 +28,11 @@ fn the_two_key_reset_survives_power_loss_after_the_write() {
     saved.run(3000);
     let mut restored = cold_boot(&mut saved);
     for u in [&mut saved, &mut restored] {
-        assert_eq!(u.get(power.0, power.1), "false");
+        assert_eq!(
+            u.get(power.0, power.1),
+            "false",
+            "the unit is on after a factory reset"
+        );
         assert_eq!(u.get(mode.0, mode.1), "0");
         assert_eq!(u.get(sound.0, sound.1), "true");
         assert_eq!(u.clock(), 0);

@@ -6,7 +6,7 @@ use purifier_sensors::rfid::WriteIntent;
 
 #[test]
 fn a_checkpoint_keeps_the_greater_use_of_the_same_filter() {
-    let mut f = TagAccount::new(crate::model::outputs(Model::Vb4).filter);
+    let mut f = TagAccount::new(Model::Vb4.product().filter_lifetime);
     assert_eq!(f.life(), None);
     assert!(!f.read([1; 7], 3600));
     for s in 0..=300 {
@@ -42,7 +42,7 @@ fn a_checkpoint_keeps_the_greater_use_of_the_same_filter() {
 #[test]
 fn rereading_the_same_filter_preserves_half_seconds_after_invalidation() {
     for model in [Model::Mb3, Model::Meb1, Model::Mb5, Model::Vb4, Model::Za1] {
-        let mut f = TagAccount::new(crate::model::outputs(model).filter);
+        let mut f = TagAccount::new(model.product().filter_lifetime);
         assert!(!f.read([1; 7], 3600));
         f.describe([7; 16]);
         f.step(0, true, 3, None, 0, &purifier_profiles::VB4);
@@ -82,7 +82,7 @@ fn life_is_a_share_of_7000_hours() {
         (7000, 0, 0),
         (9000, 0, 0),
     ] {
-        let mut f = TagAccount::new(crate::model::outputs(Model::Vb4).filter);
+        let mut f = TagAccount::new(Model::Vb4.product().filter_lifetime);
         f.read([1; 7], hours * 3600);
         let life = f.life().unwrap();
         assert_eq!(
@@ -161,7 +161,7 @@ fn v17_lifetime_updates_change_the_snapshot_and_days_without_resetting_wear() {
 
 #[test]
 fn a_host_command_can_lower_use_of_the_current_tag() {
-    let mut f = TagAccount::new(crate::model::outputs(Model::Vb4).filter);
+    let mut f = TagAccount::new(Model::Vb4.product().filter_lifetime);
     f.set_hours(5);
     assert!(!f.write_due() && !f.explicit_write());
     f.read([1; 7], 7200);
@@ -179,7 +179,7 @@ fn a_host_command_can_lower_use_of_the_current_tag() {
 
 #[test]
 fn losing_or_replacing_the_tag_revokes_an_explicit_write() {
-    let mut f = TagAccount::new(crate::model::outputs(Model::Vb4).filter);
+    let mut f = TagAccount::new(Model::Vb4.product().filter_lifetime);
     f.read([1; 7], 7200);
     f.set_hours(0);
     f.forget();

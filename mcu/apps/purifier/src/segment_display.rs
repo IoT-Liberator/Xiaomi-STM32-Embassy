@@ -26,7 +26,7 @@ impl Appliance<Numeric> {
     /// blank wakes the display without changing stored brightness.
     pub fn display(&self) -> Option<SegmentDisplay> {
         let s = self.settings();
-        let three_wire = self.io.board.display_bus()?.strobe.is_some();
+        let three_wire = self.io.board().display_bus()?.strobe.is_some();
         let mut frame = SegmentDisplay {
             ram: [0; 14],
             on: three_wire,

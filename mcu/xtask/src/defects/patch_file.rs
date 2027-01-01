@@ -61,9 +61,7 @@ fn parse(name: &str, patch: &str) -> Result<Vec<Defect>> {
             let mut used = false;
             for case in &mut cases[start..] {
                 let module = match case.board {
-                    Target::Buffered(model) if crate::sim::is_for(model, test) => {
-                        model.hardware().reference().id()
-                    }
+                    Target::Buffered(model) if crate::sim::is_for(model, test) => model.id(),
                     Target::Polled(_)
                         if test
                             .split("::")

@@ -39,10 +39,10 @@ pub fn selected_model() -> purifier_profiles::Model {
 pub fn reference_board_id() -> &'static str {
     let selected = selected_model();
     let fixture = super::profile::product(selected);
-    let routed = selected.hardware().reference().id();
+    let routed = selected.hardware();
     assert_eq!(
         routed,
-        fixture.assembly,
+        fixture.board,
         "{}: production assembly disagrees with the simulator fixture",
         selected.id()
     );

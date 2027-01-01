@@ -23,7 +23,7 @@ pub const PRODUCT: Product = Product {
         brightness_max: purifier_core::EXTENDED_BRIGHTNESS_MAX,
     },
     motor: &motor::SPEEDS,
-    protocol: Protocol::Numeric(&protocol::PROFILE),
+    protocol: Protocol::Numeric(numeric::Session::Factory(&protocol::PROFILE)),
     drive: crate::motor::Drive::Pulse(crate::motor::PulseDrive {
         limits: &crate::motor::MB4_LIMITS,
         pulses_per_rev: 15,
@@ -31,6 +31,7 @@ pub const PRODUCT: Product = Product {
         restart: crate::motor::RestartPolicy::ConfirmationOrPower,
     }),
     treatment: crate::wire::Treatment::NONE,
-    outputs: None,
+    outputs: crate::outputs::OutputProfile::CHIRP_ONLY,
+    filter_lifetime: purifier_core::filter::Lifetime::nearest_from_minutes(3500),
     storage: Storage::Sparse(super::three_c::STORAGE),
 };

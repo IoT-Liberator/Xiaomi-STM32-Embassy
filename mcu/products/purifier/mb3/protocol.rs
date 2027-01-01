@@ -1,5 +1,5 @@
 //! Factory property addresses and radio behavior.
-use super::super::protocol::controls;
+use crate::protocol::controls;
 use Field::{
     Brightness, Buzzer, ChildLock, DisplayOn, Door, Fault, Favorite, FilterHours, FilterLife,
     Humidity, Mode, MotorRpm, Pm25, Power, Preset, TargetRpm, Temperature,

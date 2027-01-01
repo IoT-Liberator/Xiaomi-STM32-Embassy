@@ -9,6 +9,15 @@ mod selection;
 fn main() {
     let target = selection::select().and_then(purifier_profiles::Target::selected);
     println!("cargo:rustc-check-cfg=cfg(stm32f4)");
+    println!("cargo:rustc-check-cfg=cfg(note_sequencer)");
+    if let Some(selected) = target
+        && matches!(
+            selected.product().board.buzzer,
+            purifier_profiles::boards::Buzzer::Sequenced | purifier_profiles::boards::Buzzer::Chime
+        )
+    {
+        println!("cargo:rustc-cfg=note_sequencer");
+    }
     boot::select(target.and_then(purifier_profiles::Target::boot));
     if let Some(target) = target {
         let key = target

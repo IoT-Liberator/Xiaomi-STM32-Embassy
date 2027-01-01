@@ -4,15 +4,29 @@ mod common;
 use common::{ctl, deliver_down, fw, pull};
 use link_service::{HostLink, Identity, LINE_OUT, Snapshot};
 use purifier_core::{Controller, Mode};
-use purifier_profiles::segmented::{MB4, RMB1};
+use purifier_profiles::segmented::{NumericProperties, PropertyLayout, RadioInfo};
 use purifier_profiles::wire::{MB3, Product};
 
 static DIRECT: Product = Product {
-    wire: MB4.buffered(MB3.speeds),
+    wire: NumericProperties {
+        properties: PropertyLayout::DirectRpm,
+        radio_id: "zhimi.airpurifier.mb4",
+        ble: (2819, 1234),
+        poll_ms: 140,
+        radio_info: RadioInfo::Clock,
+    }
+    .bind(MB3.speeds),
     ..MB3
 };
 static INDEXED: Product = Product {
-    wire: RMB1.buffered(MB3.speeds),
+    wire: NumericProperties {
+        properties: PropertyLayout::Indexed,
+        radio_id: "zhimi.airp.rmb1",
+        ble: (5251, 58),
+        poll_ms: 200,
+        radio_info: RadioInfo::Country,
+    }
+    .bind(MB3.speeds),
     ..MB3
 };
 
@@ -186,4 +200,28 @@ fn headless_numeric_appliance_does_not_confirm_display_commands() {
         ),
         b"result 91 20 -4003\r"
     );
+}
+
+#[test]
+fn numeric_slot_exchanges_use_the_declared_poll_period() {
+    for (product, model, ble, period) in [
+        (
+            &DIRECT,
+            &b"model zhimi.airpurifier.mb4\r"[..],
+            &b"ble_config set 2819 1234\r"[..],
+            140,
+        ),
+        (
+            &INDEXED,
+            &b"model zhimi.airp.rmb1\r"[..],
+            &b"ble_config set 5251 0058\r"[..],
+            200,
+        ),
+    ] {
+        let (mut link, mut ctl) = session(product, model, ble);
+        assert_eq!(pull(&mut link, &ctl, 0), b"get_down\r");
+        link.on_bytes(1, b"down none\r", &mut ctl);
+        assert_ne!(pull(&mut link, &ctl, period - 1), b"get_down\r");
+        assert_eq!(pull(&mut link, &ctl, period), b"get_down\r");
+    }
 }

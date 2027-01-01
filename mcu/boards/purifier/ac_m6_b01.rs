@@ -24,6 +24,9 @@ pub const AC_M6_B01: Board = Board {
     revision: Evidence::Confirmed("REV 3-XR"),
     marking: Evidence::Confirmed("STM32F412RET6"),
     routing: Routing::Hal(crate::Hardware::AcM6B01),
+    buzzer: Buzzer::Gate,
+    stages: Stages::None,
+    indicator_channels: (3, 0),
     motor_timer: routes::MOTOR_TIMER,
     processor: &CHIP,
     clocks: CHIP

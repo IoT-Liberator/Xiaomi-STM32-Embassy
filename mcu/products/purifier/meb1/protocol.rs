@@ -1,5 +1,5 @@
 //! Factory property addresses and radio behavior.
-use super::super::protocol::*;
+use crate::protocol::*;
 /// Radio identity, property mapping and timing for meb1.
 pub const PROFILE: Profile = Profile {
     unreported: ELITE_QUIET,

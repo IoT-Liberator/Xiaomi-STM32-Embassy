@@ -190,11 +190,8 @@ fn boot_race(id: &str) {
                 0,
                 "{id}: motor started before applying verified settings (read {count})"
             );
-            if count == 6 && select_sleep {
-                b.set_key(mode_key, true);
-            }
             // Defer one foreground I²C visit per read, inside its 10 ms
-            // deadline. Five visits span a debounced short press.
+            // deadline. The foreground visits between pauses sample the keys.
             let saved = b.mcu.cpu.regs;
             b.mcu.cpu.regs.r[15] = 0x0800_0101;
             let time_out_read = timeout && count == 7;
@@ -205,6 +202,14 @@ fn boot_race(id: &str) {
             }
             if count == 5 {
                 b.set_key(0, false);
+                if select_sleep {
+                    // Give the foreground time to sample the power release.
+                    // Start the next press before the sixth read's pause, so
+                    // the sampled interval spans the 30 ms debounce window.
+                    let at = b.mcu.ns() + 300_000;
+                    assert_eq!(b.run_until_ns(at), super::Stop::Reached);
+                    b.set_key(mode_key, true);
+                }
             }
         }
         b.set_key(mode_key, false);

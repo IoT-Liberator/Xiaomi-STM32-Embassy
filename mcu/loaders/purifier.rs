@@ -88,6 +88,35 @@ pub(crate) struct InternalFlashImage {
     pub program: Region,
 }
 
+#[derive(Clone, Copy)]
+enum FlashOwner {
+    InstalledApplication,
+    Caller,
+    UpdateMark,
+    Staging,
+}
+
+impl FlashOwner {
+    const fn check(self, banks: &[Bank], region: Region) {
+        if !Bank::contains_flash(banks, region) {
+            match self {
+                Self::InstalledApplication => {
+                    panic!("loader region outside processor flash: installed application")
+                }
+                Self::Caller => panic!("loader region outside processor flash: caller"),
+                Self::UpdateMark => panic!("loader region outside processor flash: update mark"),
+                Self::Staging => panic!("loader region outside processor flash: staging"),
+            }
+        }
+    }
+}
+
+/// Startup record owned by the loader's called-entry ABI.
+pub(crate) struct CallRecord {
+    pub bytes: u32,
+    pub stack_alignment: u32,
+}
+
 impl Loader {
     /// Select placement from the native codec rather than the processor's
     /// boot or RAM policy. All existing codecs require a flat flash image.
@@ -101,21 +130,19 @@ impl Loader {
 
     const fn internal_flash_image(self, banks: &[Bank]) -> InternalFlashImage {
         let regions = [
-            Some(self.application),
-            self.caller(),
-            self.mark(),
-            self.staging(),
+            (FlashOwner::InstalledApplication, Some(self.application)),
+            (FlashOwner::Caller, self.caller()),
+            (FlashOwner::UpdateMark, self.mark()),
+            (FlashOwner::Staging, self.staging()),
         ];
         let mut i = 0;
         while i < regions.len() {
-            if let Some(region) = regions[i] {
-                assert!(
-                    Bank::contains_flash(banks, region),
-                    "loader region outside processor flash"
-                );
+            let (owner, region) = regions[i];
+            if let Some(region) = region {
+                owner.check(banks, region);
                 let mut j = 0;
                 while j < i {
-                    if let Some(other) = regions[j] {
+                    if let Some(other) = regions[j].1 {
                         assert!(!region.overlaps(other), "overlapping loader regions");
                     }
                     j += 1;
@@ -158,10 +185,15 @@ impl Loader {
 
     /// Called reset reserves the attempt, late stop, diagnostic and result
     /// words above the stack. Reset entry uses no called ABI record in SRAM.
-    pub(crate) const fn call_record_bytes(self) -> u32 {
+    pub(crate) const fn call_record(self) -> Option<CallRecord> {
         match self.mechanism {
-            Mechanism::SlotFlag { .. } => 4 * core::mem::size_of::<u32>() as u32,
-            Mechanism::Application { .. } | Mechanism::PageMark { .. } | Mechanism::Observed => 0,
+            Mechanism::SlotFlag { .. } => Some(CallRecord {
+                bytes: 4 * core::mem::size_of::<u32>() as u32,
+                stack_alignment: 8,
+            }),
+            Mechanism::Application { .. } | Mechanism::PageMark { .. } | Mechanism::Observed => {
+                None
+            }
         }
     }
 

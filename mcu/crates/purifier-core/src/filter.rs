@@ -100,18 +100,19 @@ pub struct FilterLife {
     pub used_hours: u16,
 }
 
-/// Rated lifetime at the lightest wear rate and the part of the percentage
-/// that the product rounds down. Both conventions count whole weighted hours.
-#[derive(Clone, Copy)]
+/// Filter capacity and reporting precision, independent of the storage
+/// encoding, attached reader and command set.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Lifetime {
     hours: u16,
-    round_down: Share,
+    rounding: Rounding,
 }
 
-#[derive(Clone, Copy)]
-enum Share {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Rounding {
     Remaining,
     Used,
+    NearestFromMinutes,
 }
 
 impl Lifetime {
@@ -120,7 +121,7 @@ impl Lifetime {
     pub const fn floor_remaining(hours: u16) -> Self {
         Self {
             hours,
-            round_down: Share::Remaining,
+            rounding: Rounding::Remaining,
         }
     }
 
@@ -129,22 +130,37 @@ impl Lifetime {
     pub const fn floor_used(hours: u16) -> Self {
         Self {
             hours,
-            round_down: Share::Used,
+            rounding: Rounding::Used,
         }
     }
 
+    /// Round the percentage to the nearest point after whole minutes.
+    #[must_use]
+    pub const fn nearest_from_minutes(hours: u16) -> Self {
+        Self {
+            hours,
+            rounding: Rounding::NearestFromMinutes,
+        }
+    }
+
+    /// Convert already weighted seconds to the percentage shown to the user.
+    /// The two floor conventions count whole hours. The nearest convention
+    /// counts whole minutes. Even 65,535 hours times 60 times 100 fits u32.
+    #[must_use]
     #[allow(clippy::arithmetic_side_effects, clippy::cast_possible_truncation)]
-    const fn remaining_percent(self, used: u16) -> u8 {
-        if used >= self.hours {
+    pub const fn remaining_percent(self, seconds: u32) -> u8 {
+        let hours = self.hours as u32;
+        let used = seconds / 3600;
+        if used >= hours {
             return 0;
         }
-        // The divisor is positive. Both shares fit in u16 before scaling
-        // and the quotient is bounded by 100.
-        let hours = self.hours as u32;
-        let used = used as u32;
-        match self.round_down {
-            Share::Remaining => ((hours - used) * 100 / hours) as u8,
-            Share::Used => (100 - used * 100 / hours) as u8,
+        match self.rounding {
+            Rounding::Remaining => ((hours - used) * 100 / hours) as u8,
+            Rounding::Used => (100 - used * 100 / hours) as u8,
+            Rounding::NearestFromMinutes => {
+                let minutes = hours * 60;
+                (((minutes - seconds / 60) * 100 + minutes / 2) / minutes) as u8
+            }
         }
     }
 }
@@ -252,7 +268,7 @@ impl FilterAccount {
     pub const fn life(&self) -> FilterLife {
         let used_hours = self.used_hours();
         FilterLife {
-            life_pct: self.lifetime.remaining_percent(used_hours),
+            life_pct: self.lifetime.remaining_percent(self.stored_use()),
             used_hours,
         }
     }

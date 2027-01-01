@@ -62,9 +62,18 @@ with alternate artwork or no screen. The
 [UART tests](../../mcu/crates/link-service/tests/numeric_buffered.rs)
 distinguish requested and measured RPM. This exercises component reuse.
 It does not qualify a new radio protocol on a physical product. In
-particular, the two numeric adapters share addresses and value contracts
-but have different command scheduling. The register session also owns the
-factory countdown, independent display switch, region echo and filter action.
+particular, the two [numeric sessions](../../mcu/products/purifier/segmented.rs)
+share addresses and value contracts. `Session::Buffered` binds
+`NumericProperties` to the queued polling and change-reporting service.
+`Session::Factory` uses timed snapshots and implements the factory
+countdown, independent display switch, region echo or filter action where
+the selected layout defines them.
+
+The [standalone trial](../../sim/cortexsim/fixtures/composition/README.md)
+registers an AC-M6-B01 with a direct-RPM host in a temporary copy. It boots
+the packed firmware in CortexSim with and without a display and exercises
+the UART, local key, speaker, EEPROM and timer. Its fixture stays outside
+the production registry and the release list.
 
 ## Adding a product
 

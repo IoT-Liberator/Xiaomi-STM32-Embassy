@@ -1,6 +1,6 @@
 //! Extract ELF load data and pack it for the selected native transfer.
+use crate::cargo::CargoOpts;
 use crate::signature::{hex, sha256};
-use crate::{board::Target, cargo::CargoOpts};
 use anyhow::{Context, Result, bail, ensure};
 use object::read::elf::ProgramHeader;
 use purifier_profiles::memory::Region;
@@ -94,19 +94,30 @@ pub(super) fn segments(bytes: &[u8]) -> Result<Vec<(u32, &[u8])>> {
 /// Left by `sim-defects` in its copy of the sources.
 pub const DEFECT: &str = "DEFECT";
 
-/// Build the one file of a board. A copy of the sources with a deliberate
-/// defect is refused: nothing built from it can leave the test.
-pub fn pack(board: Target, out: Option<PathBuf>, opts: CargoOpts) -> Result<(PathBuf, PathBuf)> {
+/// Family operations for a product with an established native transfer format.
+pub(crate) trait NativeImage {
+    fn build(&self, opts: CargoOpts) -> Result<PathBuf>;
+    fn filename(&self) -> String;
+    fn pack_elf(&self, elf: &Path, out: &Path) -> Result<()>;
+}
+
+/// Build and pack the selected native image. A defect-injected source tree
+/// may produce a test ELF alone.
+pub fn pack(
+    recipe: impl NativeImage,
+    out: Option<PathBuf>,
+    opts: CargoOpts,
+) -> Result<(PathBuf, PathBuf)> {
     let root = crate::cargo::root()?;
     if root.join(DEFECT).exists() {
         bail!("these sources carry a deliberate defect, nothing is packed from them");
     }
-    let elf = crate::board::build(board, opts)?;
-    let out = out.unwrap_or_else(|| root.join("target/pack").join(crate::board::file(board)));
+    let elf = recipe.build(opts)?;
+    let out = out.unwrap_or_else(|| root.join("target/pack").join(recipe.filename()));
     if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
     }
-    crate::purifier::pack(board, &elf, &out)?;
+    recipe.pack_elf(&elf, &out)?;
     println!(
         "{} SHA-256 {}",
         out.display(),
@@ -146,6 +157,7 @@ pub fn refuse_source_paths(file: &[u8]) -> Result<()> {
 mod tests {
     use super::*;
     use purifier_boards::flash_map::{APP_BASE, SLOT_LAYOUT};
+    use purifier_profiles::Target;
     fn vectors() -> [u8; 12] {
         let mut bytes = [0u8; 12];
         bytes[..4].copy_from_slice(&0x2004_0000u32.to_le_bytes());

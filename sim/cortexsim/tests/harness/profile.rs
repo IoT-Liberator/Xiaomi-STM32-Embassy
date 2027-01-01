@@ -9,7 +9,7 @@ use purifier_profiles::{Hardware, Model};
 /// Keep these expectations independent of the application's profile and pin selection.
 pub struct Product {
     /// CortexSim's assembly selector for this exact product. This is a
-    /// test oracle, independent of the production board's declared reference.
+    /// test oracle, independent of the production board selection.
     pub assembly: &'static str,
     pub board: Hardware,
     pub column: &'static str,

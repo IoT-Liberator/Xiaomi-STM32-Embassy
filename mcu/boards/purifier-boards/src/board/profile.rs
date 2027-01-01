@@ -19,6 +19,8 @@ pub struct BoardProfile {
     pub pulses_per_rev: u32,
     /// Identity exchange and radio report schedule.
     pub protocol: &'static ProtocolProfile,
+    /// Rating and reporting precision of the installed filter.
+    pub filter_lifetime: purifier_core::filter::Lifetime,
     /// Sparse records stored on this bus, independent of the radio map.
     pub storage: purifier_profiles::storage::SparseLayout,
     /// Electrical routes, kept together for board revision substitutions.
@@ -62,7 +64,9 @@ impl BoardProfile {
             Ui::None => None,
             Ui::Oled(_) => panic!("register adapter has no OLED frame transport"),
         };
-        let Protocol::Numeric(protocol) = product.protocol else {
+        let Protocol::Numeric(purifier_profiles::segmented::Session::Factory(protocol)) =
+            product.protocol
+        else {
             panic!("register UART requires a numeric protocol profile")
         };
         let Drive::Pulse(pulse) = product.drive else {
@@ -78,6 +82,7 @@ impl BoardProfile {
             motor_limits: pulse.limits,
             pulses_per_rev: pulse.pulses_per_rev,
             protocol,
+            filter_lifetime: product.filter_lifetime,
             storage,
             pins: *pins,
             clocks: product.board.clocks,

@@ -21,6 +21,9 @@ pub const MB5_BOARD: Board = Board {
     revision: Evidence::Unknown,
     marking: Evidence::Unknown,
     routing: Routing::Hal(crate::Hardware::Mb5Board),
+    buzzer: Buzzer::Sequenced,
+    stages: Stages::Ionizer,
+    indicator_channels: (2, 0),
     motor_timer: routes::MOTOR_TIMER,
     processor: &CHIP,
     clocks: CHIP

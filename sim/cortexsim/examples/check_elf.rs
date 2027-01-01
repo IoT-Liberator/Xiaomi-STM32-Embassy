@@ -57,7 +57,8 @@ fn main() {
             );
             continue;
         };
-        let board = model.hardware().reference().id();
+        // Fixture lookup must not follow a potentially wrong production wiring assignment.
+        let board = model.id();
         let p = profile::for_board(board);
         let path = dir
             .join(model.id())

@@ -38,6 +38,9 @@ pub fn run(id: &str, elf: Option<&Path>, stack: Option<u32>) -> Result<()> {
     }
     match Product::select(id)? {
         Product::Purifier(target) => {
+            if let Err(reason) = target.product().check_bindings() {
+                anyhow::bail!("{} on {}: {reason}", target.id(), target.product().board.id);
+            }
             describe(target);
             if let Some(path) = elf {
                 measure(target, path, stack)?;
@@ -63,6 +66,9 @@ fn describe(t: Target) {
         b.processor.family, b.marking, b.processor.hal
     );
     println!("  Presentation  {:?}", p.ui);
+    println!("  Inputs        {:?}", p.inputs);
+    println!("  Buzzer        {:?}", b.buzzer);
+    println!("  Treatment     {:?}", b.stages);
     println!("  Radio         {}", p.protocol.radio_id());
     println!("  Factory RPM   {:?}", p.motor.auto_rpm);
     if let Some(speeds) = p.motor.speeds() {

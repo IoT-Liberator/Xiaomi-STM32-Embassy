@@ -4,17 +4,20 @@
 //! without the ones in the module of another board (`mb5::...`).
 use crate::{board::Model, cargo::CargoOpts};
 use anyhow::{Context, Result, ensure};
+use miio_device::profile::Field;
 use purifier_profiles::{
     SettingsMap, Target,
     boot::{Entry, Transfer},
-    catalogue::{Controls, Inputs, Ui},
+    catalogue::{Controls, Inputs, Protocol, Ui},
 };
 use std::{fs, path::Path, process::Command};
 
 #[derive(Clone, Copy)]
 enum Scope {
     Oled,
-    SegmentedPanel,
+    BufferedRuntime,
+    RegisterRuntime,
+    PeriodicClimate,
     CalledSlot,
     ResetEntry,
     TouchAndRear,
@@ -26,7 +29,18 @@ impl Scope {
         let product = target.product();
         match self {
             Self::Oled => matches!(product.ui, Ui::Oled(_)),
-            Self::SegmentedPanel => matches!(product.ui, Ui::Segmented { .. }),
+            Self::BufferedRuntime => matches!(target, Target::Buffered(_)),
+            Self::RegisterRuntime => matches!(target, Target::Polled(_)),
+            // This fixture injects SHT3x periodic data through a native slot
+            // and queries the host at 3:8 and 3:7. The sensor_bus suite
+            // exercises the other conversions and the shared recovery cases.
+            Self::PeriodicClimate => {
+                Self::CalledSlot.applies(target)
+                    && product.board.climate == Some(purifier_profiles::sensors::Climate::Periodic)
+                    && matches!(product.protocol, Protocol::Properties(profile)
+                        if profile.field((3, 8)) == Some(Field::Temperature)
+                            && profile.field((3, 7)) == Some(Field::Humidity))
+            }
             Self::CalledSlot => {
                 product.loader.transfer() == Transfer::Slot
                     && product
@@ -52,31 +66,31 @@ impl Scope {
 /// sensor fixtures can further restrict cases to the assemblies they model.
 const SUITES: &[(&str, Scope)] = &[
     ("boot_attempt", Scope::CalledSlot),
-    ("buzzer", Scope::Oled),
-    ("climate", Scope::CalledSlot),
-    ("control_timing", Scope::Oled),
-    ("curve", Scope::Oled),
+    ("buzzer", Scope::BufferedRuntime),
+    ("climate", Scope::PeriodicClimate),
+    ("control_timing", Scope::BufferedRuntime),
+    ("curve", Scope::BufferedRuntime),
     ("display", Scope::Oled),
-    ("events", Scope::Oled),
-    ("fault_stop", Scope::Oled),
-    ("filter", Scope::Oled),
-    ("functions", Scope::Oled),
+    ("events", Scope::BufferedRuntime),
+    ("fault_stop", Scope::BufferedRuntime),
+    ("filter", Scope::BufferedRuntime),
+    ("functions", Scope::BufferedRuntime),
     ("gestures", Scope::TouchAndRear),
     ("handoff", Scope::CalledSlot),
     ("key_sampling", Scope::TouchAndRear),
-    ("link", Scope::Oled),
-    ("main_loop_timing", Scope::Oled),
-    ("particles", Scope::Oled),
-    ("restart", Scope::Oled),
-    ("safety", Scope::Oled),
-    ("segmented", Scope::SegmentedPanel),
-    ("sensor_bus", Scope::Oled),
+    ("link", Scope::BufferedRuntime),
+    ("main_loop_timing", Scope::BufferedRuntime),
+    ("particles", Scope::BufferedRuntime),
+    ("restart", Scope::BufferedRuntime),
+    ("safety", Scope::BufferedRuntime),
+    ("segmented", Scope::RegisterRuntime),
+    ("sensor_bus", Scope::BufferedRuntime),
     ("settings_memory", Scope::FullRecords),
     ("smoke", Scope::CalledSlot),
-    ("startup", Scope::Oled),
-    ("supervisor_deadline", Scope::Oled),
+    ("startup", Scope::BufferedRuntime),
+    ("supervisor_deadline", Scope::BufferedRuntime),
     ("transfer_boot", Scope::ResetEntry),
-    ("update", Scope::Oled),
+    ("update", Scope::BufferedRuntime),
 ];
 
 /// `cargo test` for these test files. Without `file` the scenarios run the program inside
@@ -140,12 +154,13 @@ pub fn scenarios(
     Ok(names)
 }
 
-/// In no module of another board.
+/// Module names refer to the product under test. Two products may share a PCB
+/// without sharing protocol or calibration expectations.
 pub(super) fn is_for(board: Model, name: &str) -> bool {
     Model::ALL
         .iter()
         .find(|b| name.split("::").any(|part| part == b.id()))
-        .is_none_or(|b| *b == board.hardware().reference())
+        .is_none_or(|b| *b == board)
 }
 
 /// How many scenarios passed, from the summaries of the test programs.
@@ -231,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn loader_cases_follow_the_entry_contract_and_segment_cases_follow_the_panel() {
+    fn runtime_and_entry_fixtures_follow_their_own_contracts() {
         let cases = [
             ("mb3", [true, true, false, false]),
             ("meb1", [true, false, true, false]),
@@ -243,15 +258,24 @@ mod tests {
             ("rmb1", [false, false, false, true]),
         ];
         let scopes = [
-            Scope::Oled,
+            Scope::BufferedRuntime,
             Scope::CalledSlot,
             Scope::ResetEntry,
-            Scope::SegmentedPanel,
+            Scope::RegisterRuntime,
         ];
         for (id, expected) in cases {
             let target = id.parse().unwrap();
             assert_eq!(scopes.map(|scope| scope.applies(target)), expected, "{id}");
         }
+    }
+
+    #[test]
+    fn periodic_climate_uses_the_slot_fixture_and_both_sensor_properties() {
+        let eligible: Vec<_> = Target::all()
+            .filter(|&target| Scope::PeriodicClimate.applies(target))
+            .map(Target::id)
+            .collect();
+        assert_eq!(eligible, ["mb3"]);
     }
 
     #[test]

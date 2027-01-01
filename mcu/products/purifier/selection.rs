@@ -9,7 +9,7 @@ pub fn select() -> Option<&'static str> {
     macro_rules! names {
         (buffered: $($name:ident => $module:ident,)* ;
          polled: $($short:ident => $segment:ident,)*) => {
-            [ $((stringify!($module), "buffered_product"),)* $((stringify!($segment), "polled_product"),)* ]
+            [ $(stringify!($module),)* $(stringify!($segment),)* ]
         };
     }
     let ids = registry::products!(names);
@@ -18,22 +18,18 @@ pub fn select() -> Option<&'static str> {
         .then(|| env::var("PURIFIER_PRODUCT").ok())
         .flatten();
     let selected = requested.as_deref().map(|name| {
-        ids.iter()
-            .find(|(id, _)| *id == name)
+        ids.into_iter()
+            .find(|id| *id == name)
             .unwrap_or_else(|| panic!("unknown purifier product {name}"))
-            .0
     });
     println!("cargo:rustc-check-cfg=cfg(full_catalogue)");
     if selected.is_none() {
         // Host tools and selector-free ARM probes enumerate the catalogue.
         println!("cargo:rustc-cfg=full_catalogue");
     }
-    println!("cargo:rustc-check-cfg=cfg(buffered_product)");
-    println!("cargo:rustc-check-cfg=cfg(polled_product)");
-    for (id, bindings) in ids {
+    for id in ids {
         println!("cargo:rustc-check-cfg=cfg({id})");
         if selected.is_none_or(|name| name == id) {
-            println!("cargo:rustc-cfg={bindings}");
             println!("cargo:rustc-cfg={id}");
         }
     }

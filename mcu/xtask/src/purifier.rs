@@ -1,11 +1,14 @@
 //! Purifier ELF identity, motor cutoff vectors and native transfer checks.
 //! See `mcu/loaders/purifier.rs` for the installed extent of each native
 //! format, and `pack.rs` for reading ELF load segments.
-use crate::{Task, size};
+use crate::{Task, cargo::CargoOpts, pack::NativeImage, size};
 use anyhow::{Context, Result, bail, ensure};
 use object::{Object, ObjectSection};
 use purifier_profiles::{Target, boot::Transfer, memory::MemoryLayout};
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 pub(crate) fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<size::Report> {
     let file = object::File::parse(bytes)?;
@@ -135,13 +138,27 @@ pub(crate) fn native_image(t: Target, loads: &[(u32, &[u8])]) -> Result<Vec<u8>>
 }
 
 /// Verify the selected ELF before extracting and rechecking the native file.
-pub fn pack(t: Target, elf: &Path, out: &Path) -> Result<()> {
+fn pack(t: Target, elf: &Path, out: &Path) -> Result<()> {
     let bytes = fs::read(elf).with_context(|| format!("read {}", elf.display()))?;
     audit(t, &bytes, None)?;
     check_faults(t, &bytes)?;
     let image = native_image(t, &crate::pack::segments(&bytes)?)?;
     crate::pack::write_image(out, &image)?;
     verify(t, out)
+}
+
+impl NativeImage for Target {
+    fn build(&self, opts: CargoOpts) -> Result<PathBuf> {
+        crate::board::build(*self, opts)
+    }
+
+    fn filename(&self) -> String {
+        crate::board::file(*self)
+    }
+
+    fn pack_elf(&self, elf: &Path, out: &Path) -> Result<()> {
+        pack(*self, elf, out)
+    }
 }
 
 pub fn run(t: Target, elf: &Path, command: &Task) -> Result<()> {

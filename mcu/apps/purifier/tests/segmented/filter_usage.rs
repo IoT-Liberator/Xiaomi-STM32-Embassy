@@ -39,6 +39,26 @@ fn swapping_only_the_radio_cannot_reinterpret_the_counter() {
 }
 
 #[test]
+fn the_same_filter_keeps_its_rating_when_the_radio_changes_units() {
+    use purifier_profiles::segmented;
+    static DAYS: BoardProfile = BoardProfile {
+        protocol: &segmented::RMB1,
+        ..MB4
+    };
+    static LONGER: BoardProfile = BoardProfile {
+        filter_lifetime: RMB1.filter_lifetime,
+        ..MB4
+    };
+    for (profile, life, elapsed) in [(&MB4, 50, 1750), (&DAYS, 50, 72), (&LONGER, 74, 1750)] {
+        let mut unit = Appliance::with_segments(profile);
+        unit.restore_filter(1750 * 3600);
+        assert_eq!(unit.read_numeric(4, 1), Ok(Int(life)));
+        assert_eq!(unit.read_numeric(4, 3), Ok(Int(elapsed)));
+        assert_eq!(unit.filter_checkpoint(1750 * 3600), None);
+    }
+}
+
+#[test]
 fn the_two_filter_domains_keep_their_own_rounding_and_units() {
     for profile in [&MB4, &MB4A] {
         for (minutes, life, hours) in [

@@ -22,7 +22,6 @@ pub use catalogue::{FILTER_HOURS_MB5_VB4, Product, SettingsMap};
 mod calibration;
 pub mod motor;
 pub mod outputs;
-#[cfg(buffered_product)]
 mod protocol;
 pub mod segmented;
 pub mod storage;

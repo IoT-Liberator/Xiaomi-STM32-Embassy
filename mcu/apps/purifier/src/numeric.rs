@@ -54,9 +54,45 @@ pub struct Numeric {
     pub(super) curve_epoch: u8,
 }
 
+impl Numeric {
+    /// Resolve the single board of this firmware at compile time. The host
+    /// adapter instead accepts a profile from the fixture exercising it.
+    #[cfg(all(feature = "segments", target_os = "none"))]
+    pub const SELECTED_BOARD: &'static BoardProfile =
+        match purifier_profiles::Target::selected(env!("PRODUCT")) {
+            Some(target @ purifier_profiles::Target::Polled(_)) => {
+                &BoardProfile::bind(target.product())
+            }
+            _ => panic!("register adapter requires a board with numeric bindings"),
+        };
+
+    #[inline]
+    pub(super) const fn board(&self) -> &'static BoardProfile {
+        #[cfg(all(feature = "segments", target_os = "none"))]
+        {
+            Self::SELECTED_BOARD
+        }
+        #[cfg(not(all(feature = "segments", target_os = "none")))]
+        {
+            self.board
+        }
+    }
+}
+
 impl Appliance<Numeric> {
-    /// Start powered off. Apply a valid settings record when the I²C read completes.
+    /// Start the product selected for this numeric firmware.
+    #[cfg(all(feature = "segments", target_os = "none"))]
+    pub fn selected_segments() -> Self {
+        Self::from_board(Numeric::SELECTED_BOARD)
+    }
+
+    /// Start a selected board powered off in the host adapter.
+    #[cfg(not(all(feature = "segments", target_os = "none")))]
     pub fn with_segments(board: &'static BoardProfile) -> Self {
+        Self::from_board(board)
+    }
+
+    fn from_board(board: &'static BoardProfile) -> Self {
         let speeds = board.speeds;
         let brightness_max = board.brightness_max.unwrap_or(0);
         let settings = Settings {
@@ -104,7 +140,7 @@ impl Appliance<Numeric> {
     /// Whether there is a presentation surface for display preferences.
     #[must_use]
     pub const fn has_display(&self) -> bool {
-        self.io.board.brightness_max.is_some()
+        self.io.board().brightness_max.is_some()
     }
 
     /// An opening cancels the last power request even with locked controls.

@@ -139,23 +139,59 @@ pub struct ProtocolProfile {
     pub stock_version: &'static str,
 }
 
-impl ProtocolProfile {
-    /// Bind the numeric schema to the buffered session. The buffered session
-    /// reports bound fields using its native request/ack timing. Measurement
-    /// availability and wear values come from the attached appliance.
-    ///
-    /// The buffered application does not implement the polled countdown,
-    /// region-ID echo, separate display enable, or factory reset-filter action.
-    /// These addresses are absent. Numeric factory timing and multi-stage
-    /// snapshots remain on the polled adapter.
+/// The supported exchanges using the numeric address layout.
+///
+/// Choosing a session is a wire contract. The factory schedule and the slot
+/// session differ in which operations they implement and when they report.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Session {
+    /// Factory startup and periodic reports, including the layout's
+    /// countdown, display enable, region echo or reset-filter operations.
+    Factory(&'static ProtocolProfile),
+    /// Poll/ack exchange and notifications for the supported bound fields.
+    Buffered(&'static NumericProperties),
+}
+
+impl Session {
+    /// Full model token announced to the host.
+    pub const fn radio_id(self) -> &'static str {
+        match self {
+            Self::Factory(profile) => profile.radio_id,
+            Self::Buffered(profile) => profile.radio_id,
+        }
+    }
+}
+
+pub use miio_device::profile::RadioInfo;
+
+/// Numeric addresses hosted by the slot session. Reports carry changed bound
+/// properties. Countdown, separate display enable, region echo, factory
+/// reset-filter and periodic factory snapshots are outside this contract.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NumericProperties {
+    /// Selects the available property meanings and Favorite representation.
+    pub properties: PropertyLayout,
+    /// Full model token announced to the host.
+    pub radio_id: &'static str,
+    /// BLE product and protocol revision announced at startup.
+    pub ble: (u16, u16),
+    /// Foreground command poll period in milliseconds.
+    pub poll_ms: u64,
+    /// Which radio metadata the slot session requests.
+    pub radio_info: RadioInfo,
+}
+
+impl NumericProperties {
+    /// Resolve property bindings and Favorite validation against the fitted
+    /// appliance's speed table. Availability follows its actual sensors,
+    /// filter and presentation.
     #[must_use]
-    pub const fn buffered(
-        &'static self,
+    pub const fn bind(
+        self,
         speeds: &'static purifier_core::profile::SpeedProfile,
     ) -> miio_device::profile::Profile {
         use miio_device::profile::{
-            Dialect, FaultEncoding, Notifications, Profile, RadioInfo, ReportStyle, Startup,
-            ranges::Controls,
+            Dialect, FaultEncoding, Notifications, Profile, ReportStyle, Startup, ranges::Controls,
         };
 
         let (bindings, favorite_rpm, filter_days_limit, actions) = match self.properties {
@@ -183,11 +219,7 @@ impl ProtocolProfile {
             factory_poll_ms: self.poll_ms,
             active_poll_ms: None,
             command_slot_ms: 0,
-            radio_info: if self.request_country {
-                RadioInfo::Country
-            } else {
-                RadioInfo::Clock
-            },
+            radio_info: self.radio_info,
             reporting: ReportStyle::BoundChanges,
             notifications: Notifications::Always,
             properties: (COMMON, bindings),
@@ -224,3 +256,57 @@ pub use crate::catalogue::mb4::protocol::PROFILE as MB4;
 pub use crate::catalogue::mb4a::protocol::PROFILE as MB4A;
 #[cfg(rmb1)]
 pub use crate::catalogue::rmb1::protocol::PROFILE as RMB1;
+
+#[cfg(all(test, mb3))]
+mod tests {
+    use super::*;
+    use miio_device::profile::{ReportStyle, Startup};
+
+    const NUMERIC: NumericProperties = NumericProperties {
+        properties: PropertyLayout::DirectRpm,
+        radio_id: "example.airpurifier.numeric",
+        ble: (2819, 1234),
+        poll_ms: 173,
+        radio_info: RadioInfo::Country,
+    };
+
+    #[test]
+    fn buffered_schedule_binds_only_its_declared_property_contract() {
+        let speeds = crate::catalogue::mb3::PRODUCT.motor;
+        let direct = NUMERIC.bind(speeds);
+        assert_eq!(Session::Buffered(&NUMERIC).radio_id(), direct.model);
+        assert!(matches!(
+            direct.startup,
+            Startup::VersionThenBleRevision(2819, 1234)
+        ));
+        assert_eq!(direct.factory_poll_ms, 173);
+        assert!(matches!(direct.reporting, ReportStyle::BoundChanges));
+        assert_eq!(direct.radio_info, RadioInfo::Country);
+
+        assert_eq!(direct.controls.favorite_rpm, Some((300, 2200)));
+        assert!(direct.field(address::FAVORITE_RPM).is_some());
+        assert_eq!(direct.field(address::FAVORITE_LEVEL), None);
+        assert_eq!(direct.field(address::DIRECT_COUNTDOWN), None);
+        assert_eq!(direct.field(address::DISPLAY_ENABLE), None);
+        assert_eq!(direct.field(address::COUNTRY), None);
+        assert!(direct.field(address::DIRECT_BRIGHTNESS).is_some());
+        assert_eq!(
+            direct.with_display(false).field(address::DIRECT_BRIGHTNESS),
+            None
+        );
+
+        let indexed = NumericProperties {
+            properties: PropertyLayout::Indexed,
+            ..NUMERIC
+        }
+        .bind(speeds);
+        assert!(indexed.field(address::FAVORITE_LEVEL).is_some());
+        assert_eq!(indexed.field(address::FAVORITE_RPM), None);
+        assert_eq!(indexed.field(address::INDEXED_COUNTDOWN), None);
+        assert_eq!(indexed.controls.favorite_rpm, None);
+        assert_eq!(
+            usize::from(indexed.controls.favorite_level_max) + 1,
+            speeds.favorite_rpm.len()
+        );
+    }
+}

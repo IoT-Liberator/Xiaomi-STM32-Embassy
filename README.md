@@ -46,7 +46,7 @@ cargo xtask sim --board mb3
 
 ## Read the code
 
-Follow a [3H product](mcu/products/purifier/mb3/mod.rs) to its
+Browse [all product declarations](mcu/products/) or follow a [3H product](mcu/products/purifier/mb3/mod.rs) to its
 [RPM and airflow tables](mcu/products/purifier/mb3/motor.rs),
 [AC-M6-B01 wiring](mcu/boards/purifier/ac_m6_b01.rs) and
 [STM32F412 processor](mcu/processors/stm32f412/mod.rs). The

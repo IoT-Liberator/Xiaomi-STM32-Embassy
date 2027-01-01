@@ -112,6 +112,15 @@ fn the_sensor_counts_as_silent_exactly_at_the_limit_and_recovers() {
 }
 
 #[test]
+fn a_restored_favorite_is_not_a_command_to_rewrite_its_raw_calibration() {
+    let mut ctl = Controller::new(settings(), profile().speeds());
+    assert!(!ctl.restore_untouched(settings()));
+    assert!(ctl.untouched(purifier_core::Setting::Favorite));
+    assert_eq!(ctl.apply(Request::SetFavoriteLevel(0)), Ok(false));
+    assert!(!ctl.untouched(purifier_core::Setting::Favorite));
+}
+
+#[test]
 fn the_startup_read_respects_accepted_requests_even_if_idempotent() {
     let mut ctl = Controller::new(settings(), profile().speeds());
     let saved = Settings {

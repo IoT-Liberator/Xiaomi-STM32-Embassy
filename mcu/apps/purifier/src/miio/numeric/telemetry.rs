@@ -63,7 +63,7 @@ impl Telemetry {
 impl Appliance<Numeric> {
     /// Bind the board's radio requests without changing the common session defaults.
     pub fn radio_link(&self) -> Link {
-        let profile = self.io.board.protocol;
+        let profile = self.io.board().protocol;
         let mut schedule = Schedule {
             announce_ms: profile.announce_ms,
             poll_ms: profile.poll_ms,
@@ -122,8 +122,9 @@ impl Appliance<Numeric> {
     /// Update the radio schedule independently of a completed RPM window.
     pub(crate) fn advance_telemetry(&mut self, now_ms: u64) {
         self.observe_time(now_ms);
+        let warmup_ms = self.io.board().protocol.report_warmup_ms;
         let radio = &mut self.io.telemetry;
-        radio.warming = now_ms < self.io.board.protocol.report_warmup_ms;
+        radio.warming = now_ms < warmup_ms;
         if radio.countdown > 0 && now_ms >= radio.next_tick_ms {
             // Count down in whole steps on the controller clock.
             let step = radio.tick_seconds;
@@ -166,7 +167,7 @@ impl Appliance<Numeric> {
         let settle_ms = if !on && self.indexed() {
             indexed::POWER_OFF_REPORT_MS
         } else {
-            self.io.board.protocol.power_on_report_ms
+            self.io.board().protocol.power_on_report_ms
         };
         let radio = &mut self.io.telemetry;
         radio.power_report_at_ms = radio.now_ms.saturating_add(settle_ms);
@@ -176,9 +177,10 @@ impl Appliance<Numeric> {
     }
 
     pub(crate) fn network(&mut self, connected: bool) {
+        let cloud_snapshot = self.io.board().protocol.cloud_snapshot_ms;
         let radio = &mut self.io.telemetry;
         if connected && !radio.cloud {
-            if let Some((settle, repeat)) = self.io.board.protocol.cloud_snapshot_ms {
+            if let Some((settle, repeat)) = cloud_snapshot {
                 radio.next_snapshot_ms = radio.now_ms.saturating_add(settle.into());
                 radio.repeat_ms = Some(repeat);
             } else {

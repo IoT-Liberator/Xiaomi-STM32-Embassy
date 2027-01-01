@@ -4,7 +4,7 @@ Fails: both_keys_fifteen_seconds_restore_the_defaults: the unit is on after a fa
 
 Board: meb1 mb5 vb4 za1
 Suite: restart
-Fails: the_two_key_reset_survives_power_loss_after_the_write: the unit is on after a factory reset
+Fails: factory_reset::the_two_key_reset_survives_power_loss_after_the_write: the unit is on after a factory reset
 
 --- a/mcu/apps/purifier/src/lib.rs
 +++ b/mcu/apps/purifier/src/lib.rs

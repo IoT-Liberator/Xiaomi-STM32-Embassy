@@ -24,11 +24,18 @@ fn requested(app: &Appliance) -> Stored {
         plasma_in_sleep: extra.plasma.in_sleep,
         uv: extra.uv,
         ionizer: extra.ionizer,
-        // The raw word is staged by the host adapter. It can differ
-        // from the active command when a motor limit applies.
+        // A raw calibration may exceed the active motor limit. Keep it
+        // untouched until an explicit choice. If the host exposes the
+        // raw word, its adapter owns that write, including the unclamped RPM.
         favorite_rpm: match LAYOUT.favorite() {
-            Favorite::Rpm => app.controller().favorite_rpm().map(|(rpm, _)| rpm),
-            Favorite::RawRpm | Favorite::Level => None,
+            Favorite::Level => None,
+            Favorite::RawRpm
+                if app.link().eeprom_values().is_some()
+                    || app.controller().untouched(purifier_core::Setting::Favorite) =>
+            {
+                None
+            }
+            Favorite::Rpm | Favorite::RawRpm => app.controller().favorite_rpm().map(|(rpm, _)| rpm),
         },
     }
 }
@@ -160,7 +167,7 @@ impl Settings {
             // Only a verified, erased field carries a wire sentinel.
             let extra = &mut app.link_mut().model_state;
             self.favorite_unset = LAYOUT.favorite_erased(image);
-            extra.favorite_unset = self.favorite_unset;
+            extra.favorite_unset = self.favorite_unset && !favorite_requested;
             let unit = word(Property::TemperatureUnit);
             extra.unit_unset = unit == Some(u32::MAX);
             if let Some(unit @ 1..=2) = unit {

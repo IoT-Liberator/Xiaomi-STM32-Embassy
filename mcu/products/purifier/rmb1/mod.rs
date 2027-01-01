@@ -1,6 +1,7 @@
 //! Xiaomi Smart Air Purifier 4 Lite. Wiring and clock selection in boards/purifier/rmb1_board.rs.
 //! See mcu/loaders/purifier.rs for the native transfer and memory regions.
 use super::*;
+use crate::storage::{FilterRecord, PreferenceMap, SparseLayout};
 pub mod motor;
 pub mod protocol;
 /// Settings and wear records use the selected codec in crates/purifier-storage.
@@ -20,7 +21,7 @@ pub const PRODUCT: Product = Product {
         brightness_max: purifier_core::BRIGHTNESS_MAX,
     },
     motor: &motor::SPEEDS,
-    protocol: Protocol::Numeric(&protocol::PROFILE),
+    protocol: Protocol::Numeric(numeric::Session::Factory(&protocol::PROFILE)),
     drive: crate::motor::Drive::Pulse(crate::motor::PulseDrive {
         limits: &crate::motor::RMB1_LIMITS,
         pulses_per_rev: 15,
@@ -28,7 +29,10 @@ pub const PRODUCT: Product = Product {
         restart: crate::motor::RestartPolicy::ConfirmationOrPower,
     }),
     treatment: crate::wire::Treatment::NONE,
-    outputs: None,
+    outputs: crate::outputs::OutputProfile::CHIRP_ONLY,
+    filter_lifetime: purifier_core::filter::Lifetime::floor_remaining(
+        crate::segmented::INDEXED_FILTER_DAYS * 24,
+    ),
     storage: Storage::Sparse(SparseLayout {
         preferences: PreferenceMap::ByteCells,
         filter: FilterRecord::Seconds,

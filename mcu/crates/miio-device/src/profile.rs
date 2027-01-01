@@ -52,7 +52,7 @@ pub enum FaultEncoding {
 }
 
 /// Additional information requested alongside network status.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RadioInfo {
     /// Ask for time while online.
     Clock,

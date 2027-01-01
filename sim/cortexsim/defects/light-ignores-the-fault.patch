@@ -4,8 +4,8 @@ Fails: lit_keys::{board}::shows_the_air_and_lights_its_keys: assertion `left == 
 
 --- a/mcu/apps/purifier/src/lib.rs
 +++ b/mcu/apps/purifier/src/lib.rs
-@@ -459,3 +459,3 @@
-         if self.io.settled && !self.io.link.update_hold() {
+@@ -451,3 +451,3 @@
+         {
 -            let on = settings.power && !self.io.latched;
 +            let on = settings.power;
              let band = effect.air_band;

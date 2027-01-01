@@ -12,6 +12,7 @@ mod inspect;
 mod pack;
 mod package;
 mod purifier;
+mod recipe;
 mod release;
 mod selection;
 mod signature;
@@ -144,12 +145,13 @@ fn main() -> Result<()> {
         offline: args.offline || env::var("XTASK_OFFLINE").is_ok_and(|v| v == "1"),
         locked: args.locked || env::var("XTASK_LOCKED").is_ok_and(|v| v == "1"),
     };
-    let board = || {
+    let product = || {
         let id = args.board.as_deref().context(
             "select the firmware with --board <selector> (see docs/development/build-targets.md)",
         )?;
-        selection::Product::select(id)?.native()
+        selection::Product::select(id)
     };
+    let board = || product()?.native();
     match args.command {
         Task::Inspect {
             elf,
@@ -162,22 +164,15 @@ fn main() -> Result<()> {
             observed_stack_bytes,
         )?,
         Task::CheckBoard => board::check(board()?, opts)?,
-        Task::Build | Task::Size { .. } | Task::Faults => {
-            let board = board()?;
-            let elf = board::build(board, opts)?;
-            purifier::run(board, &elf, &args.command)?;
-            println!("{}", elf.display());
-        }
-        Task::Pack { out } => {
-            pack::pack(board()?, out, opts)?;
-        }
+        Task::Build | Task::Size { .. } | Task::Faults => product()?.build(&args.command, opts)?,
+        Task::Pack { out } => product()?.pack(out, opts)?,
         Task::Artifacts { out } => artifacts::collect(&out, opts)?,
         Task::Release {
             files,
             public_key,
             out,
         } => release::release(&files, &public_key, &out)?,
-        Task::Verify { image } => purifier::verify(board()?, &image)?,
+        Task::Verify { image } => product()?.verify(&image)?,
         Task::Extract {
             image,
             public_key,

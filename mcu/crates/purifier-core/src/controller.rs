@@ -179,7 +179,7 @@ impl Controller {
     /// whether a local or host favorite superseded the stored calibration.
     pub fn restore_untouched(&mut self, saved: Settings) -> bool {
         let favorite = Request::SetFavoriteLevel(saved.favorite_level);
-        let favorite_requested = !self.untouched(Setting::Favorite);
+        let requested = self.requested;
         for request in [
             Request::SetMode(saved.mode),
             Request::SetFanLevel(saved.fan_level),
@@ -193,7 +193,10 @@ impl Controller {
                 let _ = self.apply(request);
             }
         }
-        favorite_requested
+        // The decoder uses the same validation as a live request. Loading
+        // a default must never claim ownership of an erased EEPROM word.
+        self.requested = requested;
+        !self.untouched(Setting::Favorite)
     }
 
     /// Apply an absolute, idempotent request.
