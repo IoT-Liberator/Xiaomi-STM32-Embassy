@@ -46,7 +46,7 @@ Without feedback the supervisor latches a stop at the first check at or beyond
 [6,001 ms](../../../mcu/products/purifier/motor.rs) of drive, with zero retries.
 A new local power press can clear the latch. A request received over UART cannot.
 
-The [timer adapter](../../../mcu/apps/purifier/src/runtime/segments/registers.rs)
+The [timer adapter](../../../mcu/apps/purifier/src/runtime/cooperative/registers.rs)
 rounds the period to the nearest microsecond and buffers running changes
 to period and duty together. A stop disables the timer and drives the pin
 low. See the [fault stop](../../apps/purifier/fault-stop.md#3c-and-4-lite) for interrupted

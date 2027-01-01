@@ -53,7 +53,7 @@ On 3C the three PM digits occupy columns of the seven even bytes and the
 cloud indicator has its own bit. On 4 Lite the digits occupy whole bytes
 in descending address order. Blanking disables the 3C controller and leaves
 the 4 Lite controller enabled with cleared RAM. The
-[GPIO serializer](../../../mcu/apps/purifier/src/runtime/segments/display.rs)
+[GPIO serializer](../../../mcu/apps/purifier/src/runtime/cooperative/display.rs)
 only handles framing and bit order. The
 [substitution tests](../../../mcu/apps/purifier/tests/segmented/panel.rs)
 exercise both maps over either link.

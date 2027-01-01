@@ -1,8 +1,8 @@
 //! All purifier builds share this entry and Appliance in lib.rs.
-//! Cortex-M0 boards use runtime/segments/mod.rs and the same motor demand logic.
+//! Cortex-M0 boards use runtime/cooperative/mod.rs and the same motor demand logic.
 //! xtask selects the product and passes its wiring to Cargo.
 //! OLED builds select the physical drivers at compile time. The polling adapter
-//! selects its board map in runtime/segments/mod.rs and links with segments.x.
+//! selects its board map in runtime/cooperative/mod.rs and links with segments.x.
 //! The called entry passes through boot/slot_entry.rs before main. Every
 //! linker map comes from build/linker.rs and the selected loader contract.
 //! Every OLED board passes through runtime/ports.rs for startup and task ownership.
@@ -26,8 +26,8 @@ static PURIFIER_HANDS_OVER: [u8; HANDS_OVER.len()] = *HANDS_OVER.as_bytes().as_a
 const HANDS_OVER: &str = concat!(env!("PRODUCT"), " stock-loader");
 
 #[cfg(feature = "segments")]
-#[path = "runtime/segments/mod.rs"]
-mod segments;
+#[path = "runtime/cooperative/mod.rs"]
+mod cooperative;
 #[cfg(feature = "segments")]
 #[path = "../../../boards/stm32f0-wiring/peripherals/mod.rs"]
 mod stm32f030;
@@ -83,5 +83,5 @@ extern "C" fn hard_fault_halt() -> ! {
     #[cfg(feature = "board")]
     boot::hard_fault();
     #[cfg(feature = "segments")]
-    segments::stop();
+    cooperative::stop();
 }

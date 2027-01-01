@@ -78,7 +78,7 @@ Use `cargo xtask inspect --product mb3` from `mcu/` to see the resolved configur
 
 All OLED purifier boards return [Ports](mcu/boards/purifier-boards/src/resources/mod.rs) and enter [the same startup](mcu/apps/purifier/src/runtime/ports.rs). Use the [settings codec](mcu/crates/purifier-storage/src/layout.rs) for EEPROM field layouts. Organize application and simulation code by responsibility. Share the test setup and assertions for a behaviour across every board that implements it. Explain hardware or protocol constraints where the execution paths diverge.
 
-The [segment runtime](mcu/apps/purifier/src/runtime/segments/) binds the
+The [cooperative runtime](mcu/apps/purifier/src/runtime/cooperative/) binds the
 STM32F0 maps for 3C and 4 Lite. Reuse the controller, motor supervisor, particle
 decoder, settings requests and air processing across all seven purifiers.
 Keep radio timings in [protocol profiles](docs/protocols/miot/README.md).

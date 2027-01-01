@@ -16,7 +16,7 @@ See [local validation](../validation/README.md) for setup commands.
 | [Build tools](../../mcu/xtask/Cargo.toml) | Host CLI, ELF inspection and image packing. [Cargo configuration](../../mcu/.cargo/config.toml) selects flip-link for `thumbv7em-none-eabihf`. Packing and release tests call `openssl`. The defect runner uses `git` and `patch`. |
 | [CortexSim](../../sim/cortexsim/Cargo.toml) | Simulator for the board tests, pinned by revision in a workspace of its own. It is not a dependency of the firmware. |
 | [CortexSim startup tests](../../sim/stock-bootloader/README.md) | The pinned simulator runs original applications across eight board profiles. The 3H loader tests compare the stand-in and the captured loader. [Register replay](../../mcu/boards/purifier-boards/PORTS.md) also uses LLVM tools, OpenSSL, object and gimli. |
-| [Segment display firmware](../../mcu/apps/purifier/Cargo.toml) | The STM32F0 Cortex-M0 build uses the common application, [polled I/O](../../mcu/apps/purifier/src/runtime/segments/) and [its own linker script](../../mcu/apps/purifier/segments.x). It excludes the Embassy HAL. |
+| [Segment display firmware](../../mcu/apps/purifier/Cargo.toml) | The STM32F0 Cortex-M0 build uses the common application, [polled I/O](../../mcu/apps/purifier/src/runtime/cooperative/) and [its own linker script](../../mcu/apps/purifier/segments.x). It excludes the Embassy HAL. |
 | [Display asset generator](../../mcu/crates/ui/assets/README.md) | A separate host workspace loads Inter through FreeType and reads the project artwork. Only generated tables enter the firmware. |
 
 ## Inspect one build

@@ -39,7 +39,7 @@ fields can change. A successful bus transaction alone cannot confirm
 the bytes stored on the device. Inspect [the verified writer](../../mcu/crates/purifier-storage/src/sync.rs)
 and the [failure cases](../../mcu/crates/purifier-storage/tests/sync.rs).
 
-On [segment panels](../../mcu/apps/purifier/src/runtime/segments/settings.rs),
+On [segment panels](../../mcu/apps/purifier/src/runtime/cooperative/settings.rs),
 the polled owner uses the same arbitration while restoring the verified
 group. Follow [a mode key press during startup](../../sim/cortexsim/tests/segmented/storage.rs)
 to see which value is written back and which preferences survive.

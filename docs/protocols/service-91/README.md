@@ -374,7 +374,7 @@ reply on each profile. The factory `mcu_version` handshake remains separate.
 
 `91:7` is read-only. OLED profiles return `"<cause>,<step>,<stop>"`.
 The cause describes the current start. Step and stop describe the previous run.
-3C and 4 Lite report `"<cause>,-,-"` from [reset flags](../../../mcu/apps/purifier/src/runtime/segments/boot.rs).
+3C and 4 Lite report `"<cause>,-,-"` from [reset flags](../../../mcu/apps/purifier/src/runtime/cooperative/boot.rs).
 They retain a motor latch separately.
 
 | Field | Values |

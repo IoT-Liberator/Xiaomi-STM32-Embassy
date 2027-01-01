@@ -48,7 +48,7 @@ A peripheral added to either port must use the effective frequencies.
 `Appliance::with_segments` binds the [segment key policy](../../../mcu/apps/purifier/src/segment_keys.rs),
 [display](../../../mcu/apps/purifier/src/segment_display.rs) and
 [MIoT telemetry](../../../mcu/apps/purifier/src/miio/numeric/telemetry.rs) for the 3C and 4 Lite.
-The [polling loop](../../../mcu/apps/purifier/src/runtime/segments/mod.rs) runs
+The [polling loop](../../../mcu/apps/purifier/src/runtime/cooperative/mod.rs) runs
 the [packed application](../../firmware/image-formats.md) on a simulated STM32F030C8.
 All three profiles start off. The display shows local values even when
 an [external sensor](../../protocols/service-91/external-air.md) determines the fan request.
@@ -73,7 +73,7 @@ for the full exchange.
 - [Faults](../../../mcu/crates/link-service/src/modes_and_faults.rs) at `91:3`
   include latched stall (bit 1), stale particles (2), stale climate on
   4 Lite (3) and settings memory (5). With no retries, bit 0 stays clear.
-  Last stop (`91:7`) reports only the [reset cause](../../../mcu/apps/purifier/src/runtime/segments/boot.rs).
+  Last stop (`91:7`) reports only the [reset cause](../../../mcu/apps/purifier/src/runtime/cooperative/boot.rs).
 - [Identify](controls.md#3c-and-4-lite) at `91:21` flashes three dashes
   and plays one tone. The [curve controls](auto-curve.md) at `91:30–33`
   tune Auto and Sleep. None of these boards has the three Manual levels.

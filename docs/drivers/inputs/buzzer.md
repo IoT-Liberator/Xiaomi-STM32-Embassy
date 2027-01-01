@@ -73,7 +73,7 @@ not require a model setting to enter update hold or honor mute.
 
 ## 3C and 4 Lite
 
-The [polled runtime](../../../mcu/apps/purifier/src/runtime/segments/mod.rs) uses
+The [polled runtime](../../../mcu/apps/purifier/src/runtime/cooperative/mod.rs) uses
 TIM14 CH1 on PA7 for both 3C profiles and TIM3 CH4 on PB1 for 4 Lite.
 The [board binding](../../../mcu/boards/purifier-boards/src/board/profile.rs)
 selects the [2445 Hz, 100 ms pulse](../../../mcu/products/purifier/tone.rs)

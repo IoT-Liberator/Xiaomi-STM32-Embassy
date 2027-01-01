@@ -41,7 +41,7 @@ size of a complete line, 511 printable bytes and a carriage return.
 The companion sends a request on a poll and acknowledges the result. It
 does not pipeline a second command behind the first. These rings cover that
 exchange. An interrupt blackout can still lose bytes in the UART itself.
-The [polled DMA transport](../../mcu/apps/purifier/src/runtime/segments/radio.rs)
+The [polled DMA transport](../../mcu/apps/purifier/src/runtime/cooperative/radio.rs)
 uses a separate 32-byte RX reservation and streams reply bytes on 3C and
 4 Lite. Its [DMA adapter](../../mcu/boards/stm32f0-wiring/peripherals/uart/dma.rs)
 tracks two 16-byte halves. Both flags set indicate a possible overwrite,

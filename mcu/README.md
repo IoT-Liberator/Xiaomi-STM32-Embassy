@@ -95,15 +95,15 @@ checks the shared access rules and encodes the requested value.
 
 ## Segment scheduling
 
-The [STM32F0 loop](apps/purifier/src/runtime/segments/mod.rs) samples the
+The [STM32F0 loop](apps/purifier/src/runtime/cooperative/mod.rs) samples the
 contact, particles and rising tachometer edges before handling key releases.
-It feeds the [deadline and watchdog](apps/purifier/src/runtime/segments/boot.rs)
+It feeds the [deadline and watchdog](apps/purifier/src/runtime/cooperative/boot.rs)
 only after completing a pass. The [polling adapter](apps/purifier/src/polling/mod.rs)
 keeps the [particle driver](apps/purifier/src/polling/particles.rs), control
 cycle and three external source slots outside the state copied for numeric
 radio transactions.
-The [radio](apps/purifier/src/runtime/segments/radio.rs) receives into a
-32-byte DMA ring. The [settings adapter](apps/purifier/src/runtime/segments/settings.rs)
+The [radio](apps/purifier/src/runtime/cooperative/radio.rs) receives into a
+32-byte DMA ring. The [settings adapter](apps/purifier/src/runtime/cooperative/settings.rs)
 advances one transfer step at a time and verifies each write.
 
 Run `cargo xtask sim --board mb4` to exercise the [packed application](../sim/cortexsim/firmware/segmented/README.md).

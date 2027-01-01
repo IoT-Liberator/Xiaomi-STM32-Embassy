@@ -22,7 +22,7 @@
 //! Consumer paths start in mcu/boards/purifier-boards/src. The sibling
 //! build/bindings.rs generates the grouped interrupt and DMA bindings.
 //! On a register board follow `uart_rx_dma` in buses.rs to radio.rs in
-//! mcu/apps/purifier/src/runtime/segments. Its registers.rs applies GPIO
+//! mcu/apps/purifier/src/runtime/cooperative. Its registers.rs applies GPIO
 //! and timer settings. Its boot.rs owns the independent cutoff.
 //!
 //! The SPI TX adapter currently supports one DMA route per processor.

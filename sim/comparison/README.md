@@ -272,7 +272,7 @@ the original reported one pulse less at requests of 1,279 and 2,000 RPM
 (1,272 vs 1,276 and 1,996 vs 2,000 RPM). The sweep compares rounded Hz.
 On each revision three periods matched exactly and six were 1 µs longer
 on the original. At 1,279 RPM both periods were 3,135 µs. At 2,000 RPM
-the original used 2,001 µs and the [candidate](../../mcu/apps/purifier/src/runtime/segments/registers.rs)
+the original used 2,001 µs and the [candidate](../../mcu/apps/purifier/src/runtime/cooperative/registers.rs)
 used 2,000 µs. Window alignment and timer rounding matter at single-pulse
 resolution.
 

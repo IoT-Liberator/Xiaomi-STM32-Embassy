@@ -34,7 +34,7 @@ The exact parts and their minimum conversion times are unconfirmed.
 
 The [build script](../../../mcu/apps/purifier/build.rs) selects the buffered
 reader from `Board::climate_sensor()`. The [buffered reader](../../../mcu/apps/purifier/src/sensors/climate.rs)
-and [polling reader](../../../mcu/apps/purifier/src/runtime/segments/climate.rs)
+and [polling reader](../../../mcu/apps/purifier/src/runtime/cooperative/climate.rs)
 both use [Acquisition::decode](../../../mcu/crates/drivers/sht4x/src/lib.rs)
 for SHT4x. It validates both CRCs and the full-scale rule, then returns
 the same lossless pair of 16-bit words for every attachment that accepts
@@ -88,7 +88,7 @@ At expiry both values become unavailable and bit 3 of [`91:3`](../../protocols/s
 is set, including when no valid pair has arrived since boot. A fresh pair
 clears the bit. Climate readings do not set fan demand.
 
-The [4 Lite polling adapter](../../../mcu/apps/purifier/src/runtime/segments/climate.rs)
+The [4 Lite polling adapter](../../../mcu/apps/purifier/src/runtime/cooperative/climate.rs)
 sends `FD`, waits 10 ms and reads six bytes. Its `3:7` and `3:1` fields
 carry whole degrees Celsius and whole percent RH. A bad CRC, NACK or
 transfer timeout clears both fields immediately, including the pair on

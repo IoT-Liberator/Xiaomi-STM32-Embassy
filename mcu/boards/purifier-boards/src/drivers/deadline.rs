@@ -6,7 +6,7 @@
 //! can stop even if the task stalls. Timing policy is in
 //! `mcu/crates/purifier-core/src/deadline.rs`.
 //!
-//! The polling cutoff uses SysTick in `mcu/apps/purifier/src/runtime/segments/boot.rs`.
+//! The polling cutoff uses SysTick in `mcu/apps/purifier/src/runtime/cooperative/boot.rs`.
 //! A missed OLED deadline enters the shared fault path in boot/retained_state/.
 //! With a debugger attached, `missed` rearms the timer through
 //! `supervisor_timer::recover_debug_halt` to allow a breakpoint to resume.

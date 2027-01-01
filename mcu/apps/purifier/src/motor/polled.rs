@@ -1,12 +1,12 @@
 //! Sampled-pin adapter for `MotorLoop` in `mcu/crates/purifier-core/src/motor.rs`.
-//! `PolledPass::apply` in `../runtime/segments/mod.rs` samples the feedback pin after
+//! `PolledPass::apply` in `../runtime/cooperative/mod.rs` samples the feedback pin after
 //! the pass has arbitrated host requests, contacts and local keys. It supplies
 //! the level to `drive_hz`, which counts rising edges and advances supervision.
 //! The segment runtime passes each changed frequency to `waveform` in
-//! `../runtime/segments/registers.rs`.
+//! `../runtime/cooperative/registers.rs`.
 //!
 //! `../segment_keys.rs` owns the local power-release acknowledgement.
-//! `../runtime/segments/boot.rs` stores the retained latch and configures the cutoff;
+//! `../runtime/cooperative/boot.rs` stores the retained latch and configures the cutoff;
 //! the SysTick vector uses the stack-independent HardFault stop in `../main.rs`.
 use super::{Appliance, Numeric, Polling, Rpm};
 use purifier_core::{

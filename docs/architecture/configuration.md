@@ -158,7 +158,7 @@ between ELF and transfer bytes, and observed replies in CortexSim.
 
 The same trial removes the reader and exercises [sparse records](../../mcu/crates/purifier-storage/src/sparse.rs)
 on the shared bus. Both the [asynchronous transport](../../mcu/apps/purifier/src/storage/sparse.rs)
-and [polled transport](../../mcu/apps/purifier/src/runtime/segments/settings.rs)
+and [polled transport](../../mcu/apps/purifier/src/runtime/cooperative/settings.rs)
 use the same startup, preference and wear state machine. An unbound wear
 counter can supply the unit only when no reader is fitted. The final variant
 also removes the display attachment and its DMA interrupt.

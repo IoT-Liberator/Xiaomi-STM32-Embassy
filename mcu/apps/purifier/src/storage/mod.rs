@@ -6,7 +6,7 @@
 //! account through filter_mirror.rs. The reader itself lives in tag_task.rs.
 //!
 //! sparse.rs applies the same sparse Records codec that also drives
-//! runtime/segments/settings.rs. It exchanges individual I²C transfers
+//! runtime/cooperative/settings.rs. It exchanges individual I²C transfers
 //! with a shared-bus task while control retains ownership of live settings.
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 

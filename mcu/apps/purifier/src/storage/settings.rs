@@ -1,7 +1,7 @@
 //! Image-backed settings restore and write requests.
 //! `Settings::restore_ready` merges the verified boot image through
 //! `Controller::restore_untouched` in `mcu/crates/purifier-core/src/controller.rs`.
-//! The polled adapter in `../runtime/segments/settings.rs` checks the same
+//! The polled adapter in `../runtime/cooperative/settings.rs` checks the same
 //! ownership per record. `Settings::observe` tracks submitted requests.
 //! `eeprom::writer` owns EEPROM confirmation.
 mod calibration;

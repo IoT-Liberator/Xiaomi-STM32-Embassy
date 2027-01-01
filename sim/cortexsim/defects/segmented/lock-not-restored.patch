@@ -2,8 +2,8 @@ Board: rmb1
 Suite: segmented
 Fails: storage::lock_storage::{board}: incorrect lock restoration
 
---- a/mcu/apps/purifier/src/runtime/segments/settings.rs
-+++ b/mcu/apps/purifier/src/runtime/segments/settings.rs
+--- a/mcu/apps/purifier/src/runtime/cooperative/settings.rs
++++ b/mcu/apps/purifier/src/runtime/cooperative/settings.rs
 @@ -88,2 +88,3 @@
      fn restore(&mut self, preference: Preference, value: u16) -> bool {
 +        let value = if preference == Preference::ChildLock { 0 } else { value };

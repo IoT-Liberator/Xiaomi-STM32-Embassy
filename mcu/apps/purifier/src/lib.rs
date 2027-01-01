@@ -2,7 +2,7 @@
 //! purifier_runtime::pass::Adapter. See pass.rs for ordering and cycle.rs
 //! for the shared RPM decision in crates/purifier-runtime/src.
 //! Buffered ports start at runtime/ports.rs. Numeric MIoT starts at
-//! runtime/segments/mod.rs with the compact transactional state in numeric.rs.
+//! runtime/cooperative/mod.rs with the compact transactional state in numeric.rs.
 //! Both UART paths enter miio/mod.rs. GET 91:5 uses the firmware identity
 //! from crates/link-service/src/firmware_version.rs on both paths.
 //! The motor supervisor has exclusive authority over the applied drive.

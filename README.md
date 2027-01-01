@@ -57,13 +57,15 @@ The [4 Lite](mcu/products/purifier/rmb1/mod.rs) drives a [three-wire panel](mcu/
 | --- | --- |
 | Peripheral allocation | [Resource resolver](mcu/products/purifier/resources.rs) → [board adapter](mcu/boards/purifier-boards/src/lib.rs) |
 | OLED transfer rate | [Bus clocks](mcu/crates/bus-config/src/clock.rs), [pad limits](mcu/processors/stm32f412/mod.rs) and [device timing](mcu/crates/drivers/timing.rs) → [divider](mcu/crates/bus-config/src/spi.rs) → [SPI setup](mcu/boards/purifier-boards/src/board/pinout.rs) |
-| A key press | [Panel](mcu/apps/purifier/src/ui/panel.rs) → [gesture](mcu/crates/ui/src/keys/panel.rs) → [settings change](mcu/crates/purifier-core/src/panel/effect.rs) → [display](mcu/apps/purifier/src/ui/display.rs) |
+| Execution | [Buffered tasks](mcu/apps/purifier/src/runtime/mod.rs) or [cooperative polling](mcu/apps/purifier/src/runtime/cooperative/mod.rs) → [common control pass](mcu/crates/purifier-runtime/src/pass.rs) |
+| Climate sensor | [3H I²C wiring](mcu/boards/purifier/ac_m6_b01.rs) → [firmware reader](mcu/apps/purifier/src/sensors/climate.rs) · [virtual routing](sim/cortexsim/assembly/topology/attachments.rs) → [responder](sim/cortexsim/assembly/i2c.rs) |
+| Rear button to OLED | [Input](mcu/apps/purifier/src/ui/panel.rs) → [release](mcu/crates/ui/src/keys/panel/release.rs) → [settings](mcu/crates/purifier-core/src/panel/effect.rs) → [panel](mcu/crates/ui/src/panel/product.rs) → [screen](mcu/crates/ui/src/panel/screen.rs) → [transfer](mcu/apps/purifier/src/ui/display.rs) |
 | Motor control | [Factory speeds and airflow](mcu/products/purifier/mb3/motor.rs) → [unit calibration](mcu/products/purifier/calibration.rs) → [shared supervision](mcu/crates/purifier-core/src/motor.rs) |
-| Independent motor protection | Buffered [deadline timer](mcu/boards/purifier-boards/src/drivers/supervisor_timer.rs) and [hardware gate](mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs) · Cooperative [SysTick cutoff and watchdog](mcu/apps/purifier/src/runtime/segments/boot.rs) |
+| Independent motor protection | Buffered [deadline timer](mcu/boards/purifier-boards/src/drivers/supervisor_timer.rs) and [hardware gate](mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs) · Cooperative [SysTick cutoff and watchdog](mcu/apps/purifier/src/runtime/cooperative/boot.rs) |
 | EEPROM and RFID | [Restore settings](mcu/apps/purifier/src/storage/settings.rs) · [filter accounting](mcu/apps/purifier/src/filter/mod.rs) · [checkpoint sequence](mcu/apps/purifier/src/storage/filter_mirror.rs) → [verified readback](mcu/crates/purifier-storage/src/sync.rs) |
 | MIIO 91:5 | [Request](mcu/apps/purifier/src/miio/mod.rs) → [buffered identity](mcu/apps/purifier/src/runtime/mod.rs) or [numeric GET](mcu/apps/purifier/src/miio/numeric/service91.rs) → [running version](mcu/crates/link-service/src/firmware_version.rs) and [build identifier](mcu/xtask/src/cargo.rs) |
 | Update | [Signed package](mcu/xtask/src/package.rs) → [native image](mcu/xtask/src/purifier.rs) → [loader contract](mcu/loaders/purifier.rs) |
-| Simulation | [Virtual boards](sim/cortexsim/assembly/) · [ESP32 co-simulation](sim/cortexsim/run-paired.sh) (radio, CortexSim and stock packer checkouts) · [defects](sim/cortexsim/defects/) · [injection runner](mcu/xtask/src/defects.rs) |
+| Simulation | [Virtual boards](sim/cortexsim/assembly/) · [ESP32 co-simulation](sim/cortexsim/run-paired.sh) (radio, CortexSim and stock packer Git checkouts) · [defects](sim/cortexsim/defects/) · [injection runner](mcu/xtask/src/defects.rs) |
 
 ### Adding a purifier
 
@@ -71,6 +73,7 @@ The [4 Lite](mcu/products/purifier/rmb1/mod.rs) drives a [three-wire panel](mcu/
 | --- | --- |
 | Build on an existing board | A [product declaration](mcu/products/purifier/) and one [registry row](mcu/products/purifier/registry.rs). The [component trial](sim/cortexsim/component_trial.sh) checks this for both adapters. |
 | Wire a different PCB | Also add its schematic, one [assembly row](mcu/boards/purifier/mod.rs) and its [Cargo feature](mcu/products/purifier/Cargo.toml). |
+| Simulate it | The [virtual assembly](sim/cortexsim/assembly/topology/declarations.rs) uses the product registry and supports up to three GPIO keys and five indicator outputs. |
 | Validate or distribute it | Supply [independent expectations](sim/cortexsim/wiring_reference.rs) and follow the [qualification checklist](docs/development/source-map.md#adding-a-purifier). |
 
 [Apache 2.0](LICENSE) · [Inter font license](mcu/crates/ui/assets/LICENSE-OFL-copyright.txt) · [Display assets](docs/apps/purifier/oled.md)

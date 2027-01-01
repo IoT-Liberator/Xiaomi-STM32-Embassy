@@ -1,6 +1,6 @@
 //! Arbitration for one awake pass, independent of the UART or executor.
 //! Both `BufferedPass` in `mcu/apps/purifier/src/runtime/control.rs` and
-//! `PolledPass` in `mcu/apps/purifier/src/runtime/segments/mod.rs` supply
+//! `PolledPass` in `mcu/apps/purifier/src/runtime/cooperative/mod.rs` supply
 //! operations. `run` defines their shared order.
 
 /// A visit must not block on a peripheral. Waiting for the next event,
@@ -10,7 +10,7 @@ pub trait Adapter {
     type Output;
     /// Controller::untouched in purifier-core/src/controller.rs owns the
     /// precedence rule. Under apps/purifier/src, storage/settings.rs merges an
-    /// image and runtime/segments/settings.rs reads records incrementally.
+    /// image and runtime/cooperative/settings.rs reads records incrementally.
     /// The latter applies the verified preferences together in one restore
     /// pass. Both respect ownership per field when updating the baseline.
     fn restore(&mut self);

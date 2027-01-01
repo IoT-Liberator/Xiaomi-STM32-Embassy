@@ -30,7 +30,7 @@ does not configure the GD32 PLL at those rates.
 | [mb4a](../boards/purifier/mb4a-board.md) | `purifier` | STM32F030C8 | TIM6 | TIM3 CH3 |
 | [rmb1](../boards/purifier/rmb1-board.md) | `purifier` | STM32F030C8 | TIM6 | TIM14 CH1 |
 
-The [polling adapter](../../mcu/apps/purifier/src/runtime/segments/mod.rs) fits the
+The [polling adapter](../../mcu/apps/purifier/src/runtime/cooperative/mod.rs) fits the
 8 KiB SRAM model. Check the [simulator limits](../../sim/cortexsim/firmware/segmented/README.md#limits)
 before interpreting a result. The exact silicon and loader require physical evidence.
 

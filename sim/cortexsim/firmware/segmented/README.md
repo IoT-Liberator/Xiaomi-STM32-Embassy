@@ -4,10 +4,10 @@ Both 3C revisions and 4 Lite use the same [control cycle](../../../../mcu/crates
 and [motor supervisor](../../../../mcu/crates/purifier-core/src/motor.rs) as the
 OLED profiles. The [polling adapter](../../../../mcu/apps/purifier/src/polling/mod.rs)
 supplies timestamped samples. Each profile binds its own speed table and
-peripherals. The [runtime](../../../../mcu/apps/purifier/src/runtime/segments/mod.rs)
+peripherals. The [runtime](../../../../mcu/apps/purifier/src/runtime/cooperative/mod.rs)
 uses the board's fan timer and a separate timer for the shared key chirp.
 The [3C](../../../../mcu/boards/purifier/three_c.rs) and [4 Lite](../../../../mcu/boards/purifier/rmb1_board.rs) board declarations select the wires.
-The [entry](../../../../mcu/apps/purifier/src/runtime/segments/boot.rs) starts
+The [entry](../../../../mcu/apps/purifier/src/runtime/cooperative/boot.rs) starts
 from the packed program, remaps 48 vectors into SRAM and arms a 20 ms SysTick
 deadline and a nominal 200 ms independent watchdog. CortexSim supplies a
 synthetic loader area. [Protection scenarios](../../tests/segmented/protection.rs)
@@ -66,7 +66,7 @@ short presses on release after at least 30 ms and less than 2 s. The
 [panel tests](../../tests/segmented/panel.rs) check the digit frames, mode
 indicators, chirp and motor command. The [product map](../../../../mcu/products/purifier/segments.rs)
 selects digits, symbols and intensity. The [renderer](../../../../mcu/apps/purifier/src/segment_display.rs)
-fills 14 bytes of display RAM. The [GPIO driver](../../../../mcu/apps/purifier/src/runtime/segments/display.rs)
+fills 14 bytes of display RAM. The [GPIO driver](../../../../mcu/apps/purifier/src/runtime/cooperative/display.rs)
 serializes the frame on the declared two- or three-wire bus.
 
 | Board | Short presses | Holds |
@@ -95,7 +95,7 @@ leave 7,964 bytes for the stack. The minute of particle history stays in
 [Polling](../../../../mcu/apps/purifier/src/polling/mod.rs). An atomic MIoT
 write stages the [numeric appliance state](../../../../mcu/apps/purifier/src/numeric.rs)
 with the history held separately. The [motor pass](../../../../mcu/apps/purifier/src/motor/polled.rs)
-returns before [the UART adapter](../../../../mcu/apps/purifier/src/runtime/segments/radio.rs)
+returns before [the UART adapter](../../../../mcu/apps/purifier/src/runtime/cooperative/radio.rs)
 needs the line buffer.
 [write_result](../../../../mcu/crates/miot-session/src/numeric.rs) stages the
 write and formats every status into the caller's line before committing.
@@ -174,7 +174,7 @@ exercises the MCU protocol only. It cannot verify Matter subscriptions.
 
 ## Settings
 
-The [EEPROM owner](../../../../mcu/apps/purifier/src/runtime/segments/settings.rs)
+The [EEPROM owner](../../../../mcu/apps/purifier/src/runtime/cooperative/settings.rs)
 advances one bus transaction in small steps. [Records](../../../../mcu/crates/purifier-storage/src/sparse.rs)
 restore mode, buzzer, brightness and Favorite. The 4 Lite layout adds
 temperature units and child lock. Power always starts off. A live command

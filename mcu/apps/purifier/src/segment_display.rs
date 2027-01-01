@@ -1,5 +1,5 @@
 //! Project local readings into the product's digit and symbol map.
-//! The GPIO serializer in runtime/segments/display.rs only sees the result.
+//! The GPIO serializer in runtime/cooperative/display.rs only sees the result.
 use super::{Appliance, Mode, Numeric};
 use purifier_profiles::segments::{Blanking, ParticleDigits, Symbol};
 const GLYPHS: [u8; 10] = [0x3f, 6, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 7, 0x7f, 0x6f];

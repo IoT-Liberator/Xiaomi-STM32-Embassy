@@ -77,7 +77,7 @@ flowchart TB
 
 The two storage codecs supply different restore inputs. The
 [image adapter](../../mcu/apps/purifier/src/storage/settings.rs) merges typed
-settings with `Controller::restore_untouched`. The [record adapter](../../mcu/apps/purifier/src/runtime/segments/settings.rs)
+settings with `Controller::restore_untouched`. The [record adapter](../../mcu/apps/purifier/src/runtime/cooperative/settings.rs)
 checks the same field ownership before applying validated numeric values
 and synchronizing the confirmed report state. The [product storage profile](../../mcu/products/purifier/storage.rs)
 selects the byte layout independently of the radio address map.
@@ -189,13 +189,13 @@ paces repeated boot frames to leave time for verified storage reads.
 The [motor interrupt](../../mcu/apps/purifier/src/motor/interrupt.rs) reads an atomic
 [request](../../mcu/crates/purifier-runtime/src/motor.rs) every 5 ms.
 
-**Polled I/O.** [`PolledPass`](../../mcu/apps/purifier/src/runtime/segments/mod.rs)
+**Polled I/O.** [`PolledPass`](../../mcu/apps/purifier/src/runtime/cooperative/mod.rs)
 visits each peripheral without waiting for a full transfer.
 [Numeric](../../mcu/apps/purifier/src/numeric.rs) holds the state that can change
 in a transactional SET. [Polling](../../mcu/apps/purifier/src/polling/mod.rs)
 keeps the motor supervisor, particle driver and control history outside those
-copies. The [radio](../../mcu/apps/purifier/src/runtime/segments/radio.rs)
-borrows a pending frame. A [SysTick deadline](../../mcu/apps/purifier/src/runtime/segments/boot.rs)
+copies. The [radio](../../mcu/apps/purifier/src/runtime/cooperative/radio.rs)
+borrows a pending frame. A [SysTick deadline](../../mcu/apps/purifier/src/runtime/cooperative/boot.rs)
 stops the motor if the foreground pass stalls.
 
 ## Motor safety

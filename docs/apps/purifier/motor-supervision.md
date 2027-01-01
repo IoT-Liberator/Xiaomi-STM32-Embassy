@@ -29,7 +29,7 @@ Both 3C profiles allow 300–2,200 RPM (75–550 Hz) for direct Favorite request
 The 4 Lite uses 420–1,896 RPM (105–474 Hz). At 1 MHz each whole Hz
 in these ranges gives a distinct rounded period. The polled adapter
 can therefore compare whole-Hz commands and leave the register calculation
-to the [timer writer](../../../mcu/apps/purifier/src/runtime/segments/registers.rs).
+to the [timer writer](../../../mcu/apps/purifier/src/runtime/cooperative/registers.rs).
 The zero-sized `WholeHzClock` uses that equivalence directly, keeping the
 OLED divider code out of the STM32F030 build.
 The [Favorite tests](../../../mcu/apps/purifier/tests/segmented/controls.rs)
@@ -37,7 +37,7 @@ check 1200 → 1203 → 1204 RPM and the next 500 ms boundary.
 Monitoring starts with drive. At 6,001 ms
 without feedback the first stall latches with no automatic retry.
 
-The [deadline](../../../mcu/apps/purifier/src/runtime/segments/boot.rs) uses
+The [deadline](../../../mcu/apps/purifier/src/runtime/cooperative/boot.rs) uses
 SysTick at 20 ms. With interrupts masked only the independent watchdog
 can reset a stalled CPU. A watchdog reset, a retained stall or an invalid
 warm-start record blocks remote restart until a fresh local Power tap.

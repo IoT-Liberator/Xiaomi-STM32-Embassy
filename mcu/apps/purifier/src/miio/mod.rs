@@ -16,7 +16,7 @@
 //! and `Service91Identity::write` in `crates/miio-device/src/service91.rs`.
 //! Both replies are `result 91 5 0 "major.minor.patch+0123abcd"` followed by CR.
 //! `runtime/radio/` writes a buffered line after each pass. The polled
-//! adapter in `runtime/segments/radio.rs` drains a line incrementally. See `apps/purifier/tests/miio.rs` for both.
+//! adapter in `runtime/cooperative/radio.rs` drains a line incrementally. See `apps/purifier/tests/miio.rs` for both.
 #[cfg(any(feature = "board", test))]
 pub mod factory;
 mod numeric;

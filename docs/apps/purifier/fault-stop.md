@@ -79,10 +79,10 @@ an interrupted critical section skips diagnostics to avoid re-entering the logge
 
 ## 3C and 4 Lite
 
-The [segment startup](../../../mcu/apps/purifier/src/runtime/segments/boot.rs)
+The [segment startup](../../../mcu/apps/purifier/src/runtime/cooperative/boot.rs)
 maps 48 vectors into SRAM. SysTick, HardFault and unexpected interrupts
 enter the same [stack reset stub](../../../mcu/apps/purifier/src/main.rs).
-The [stop handler](../../../mcu/apps/purifier/src/runtime/segments/mod.rs) disables
+The [stop handler](../../../mcu/apps/purifier/src/runtime/cooperative/mod.rs) disables
 the fan timer and stops feeding the independent watchdog. Each complete
 loop pass normally refreshes both the 20 ms SysTick deadline and the nominal
 200 ms watchdog. A masked interrupt prevents the SysTick stop. The watchdog

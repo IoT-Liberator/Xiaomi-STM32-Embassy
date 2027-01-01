@@ -4,7 +4,7 @@
 
 All eight profiles share [the purifier application](../../apps/purifier/src/lib.rs).
 The [3C revisions](../purifier/three_c.rs) and
-[4 Lite](../purifier/rmb1_board.rs) use a [polling loop](../../apps/purifier/src/runtime/segments/mod.rs).
+[4 Lite](../purifier/rmb1_board.rs) use a [polling loop](../../apps/purifier/src/runtime/cooperative/mod.rs).
 See [route assertions](tests/routes.rs) and the [segment profile comparison](../../../docs/apps/purifier/README.md#segment-display-controllers)
 for their separate pin, timing and simulation checks.
 

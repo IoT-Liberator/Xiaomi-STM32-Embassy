@@ -121,7 +121,7 @@ unknown values and neighbouring bytes intact when a setting is unchanged.
 
 ## 3C and 4 Lite
 
-The [I²C adapter](../../../mcu/apps/purifier/src/runtime/segments/settings.rs)
+The [I²C adapter](../../../mcu/apps/purifier/src/runtime/cooperative/settings.rs)
 uses the address declared with the attachment (`0x50` on all three
 profiles) and sends a two-byte offset, high byte first. Each
 visit moves at most one data byte. A transaction has a 10 ms deadline.

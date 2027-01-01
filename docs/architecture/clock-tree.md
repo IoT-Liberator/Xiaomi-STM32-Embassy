@@ -99,7 +99,7 @@ to `0x30E33A3B`. The two SCL phases span 59 and 60 prescaled ticks at
 See [ST AN4235 §2.2.4](https://www.st.com/resource/en/application_note/dm00074956-i2c-timing-configuration-tool-for-stm32f3xxxx-and-stm32f0xxxx-microcontrollers-stmicroelectronics.pdf#page=11).
 The [cooperative resource plan](../../mcu/products/purifier/segment_resources.rs)
 supplies the 1 kHz foreground clock, 1 MHz waveform counters and 20 ms
-motor deadline to the [segmented runtime](../../mcu/apps/purifier/src/runtime/segments/). The independent watchdog keeps
+motor deadline to the [segmented runtime](../../mcu/apps/purifier/src/runtime/cooperative/). The independent watchdog keeps
 its timeout through the separate LSI clock. TIM6 paces the 20 Hz
 segment display sampling. The foreground shifts one byte per pass
 with instruction-paced edges. Panel edge limits remain unverified.

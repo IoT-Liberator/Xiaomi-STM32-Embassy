@@ -2,8 +2,8 @@ Board: mb4 mb4a rmb1
 Suite: segmented
 Fails: protection::{board}: deadline did not stop drive
 
---- a/mcu/apps/purifier/src/runtime/segments/boot.rs
-+++ b/mcu/apps/purifier/src/runtime/segments/boot.rs
+--- a/mcu/apps/purifier/src/runtime/cooperative/boot.rs
++++ b/mcu/apps/purifier/src/runtime/cooperative/boot.rs
 @@ -54,3 +54,3 @@
      feed();
 -    write(SYSTICK, 7);

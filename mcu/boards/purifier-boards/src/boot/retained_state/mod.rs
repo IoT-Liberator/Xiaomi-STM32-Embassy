@@ -6,7 +6,7 @@
 //! OLED local acknowledgements enter through `mcu/apps/purifier/src/ui/effects.rs`
 //! and reach the motor through `mcu/crates/purifier-runtime/src/motor.rs`.
 //! On Cortex-M0, `mcu/apps/purifier/segments.x` reserves a separate latch word
-//! after the DMA buffer. `mcu/apps/purifier/src/runtime/segments/boot.rs` reads
+//! after the DMA buffer. `mcu/apps/purifier/src/runtime/cooperative/boot.rs` reads
 //! and writes it. `mcu/apps/purifier/src/segment_keys.rs` handles local
 //! acknowledgement.
 #[cfg(loader_entry = "call")]

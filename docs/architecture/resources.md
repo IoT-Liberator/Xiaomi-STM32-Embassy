@@ -7,7 +7,7 @@ builds one static plan for that assembly using the
 [processor resource resolver](../../mcu/processors/resources/mod.rs).
 The [buffered adapter](../../mcu/boards/purifier-boards/src/board/pinout.rs)
 binds typed HAL handles to the plan. The
-[cooperative adapter](../../mcu/apps/purifier/src/runtime/segments/registers.rs)
+[cooperative adapter](../../mcu/apps/purifier/src/runtime/cooperative/registers.rs)
 uses the [resolved register settings](../../mcu/products/purifier/segment_resources.rs)
 directly. The [radio buffer measurements](radio-buffers.md) explain the
 transport budget for each direction.

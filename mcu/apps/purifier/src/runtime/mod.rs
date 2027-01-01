@@ -1,5 +1,5 @@
 //! Buffered runtime. `ports.rs` gives each peripheral one owner. The control
-//! task in `control.rs` runs the same pass as the polled entry in `segments/mod.rs`.
+//! task in `control.rs` runs the same pass as the polled entry in `cooperative/mod.rs`.
 //! The latter binds pins and buses to the state in `../polling/mod.rs`.
 //!
 //! `identity` supplies the running version to `../miio/mod.rs` at startup.
