@@ -3,9 +3,8 @@ use super::*;
 // Device addresses and electrical limits live in mcu/crates/drivers/timing.rs.
 // See mcu/crates/bus-config/src/clock.rs for clock selection and spi.rs
 // for the display divider. GPIO and peripheral assignments are in routing.rs.
-use crate::devices::*;
-use bus_config::SpiPort;
-use bus_config::{I2cBus, UartPort};
+use crate::devices::{GESTURES, PARTICLES, RADIO, SSD1320};
+use bus_config::{SpiPort, UartPort};
 use processors::gd32f30x::GD32F30X_RE as CHIP;
 use processors::gd32f30x::SPI_10MHZ;
 
@@ -33,10 +32,8 @@ pub const ZA1_BOARD: Board = Board {
     clocks: CHIP.clocks.resolve(Oscillator::Internal, SYSTEM_CLOCK_HZ),
     buses: Buses {
         spi: Some(SpiPort::new(routes::DISPLAY, SSD1320, SPI_10MHZ)),
-        i2c: &[
-            I2cBus::standard(routes::storage, &[EEPROM, RFID]),
-            I2cBus::standard(routes::climate, &[SHT3X, SGP30]),
-        ],
+        // Controllers, pins, participants and addresses are grouped in routing.rs.
+        i2c: routes::I2C,
         serial: &[
             UartPort::new(routes::RADIO, RADIO),
             UartPort::new(routes::PARTICLES, PARTICLES),

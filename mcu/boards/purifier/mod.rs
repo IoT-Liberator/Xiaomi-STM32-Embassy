@@ -29,7 +29,11 @@ macro_rules! pinout {
         fan: $timer:ident, $pwm:ident, $channel:tt, $trigger:ident,
         miio: $uart:ident, particles: $pm:ident, $(gestures: $gestures:ident,)?
         display: $spi:ident, $dma:ident, $dma_irq:ident,
-        i2c { $($bus:ident: $controller:ident),+ }
+        i2c {
+            $($bus:ident: $controller:ident
+                ($scl:ident: $scl_pin:ident, $sda:ident: $sda_pin:ident)
+                $mode:ident [$($device:ident at $address:literal),+ $(,)?]),+ $(,)?
+        }
         hal {
             buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal,
             reserve($p:ident, $tone:ident) $reserved:tt,
@@ -65,7 +69,10 @@ macro_rules! pinout {
                 fan: stringify!($pwm),
                 buzzer: stringify!($tone_pin),
                 buses: &[$((stringify!($bus), instance(stringify!($controller)))),+],
-                pins: &[$((stringify!($name), stringify!($pin))),+],
+                pins: &[
+                    $((stringify!($scl), stringify!($scl_pin)), (stringify!($sda), stringify!($sda_pin)),)+
+                    $((stringify!($name), stringify!($pin))),+
+                ],
                 reserved_pads: host_reserved_pads!($reserved),
                 key_line: super::super::KeyLine::$key_line,
                 touch_irq: <[&str]>::first(&[$(stringify!($touch_irq))?]).is_some(),
@@ -77,6 +84,12 @@ macro_rules! pinout {
             $(pub const GESTURES: u8 = instance(stringify!($gestures));)?
             pub const MOTOR_TIMER: u8 = instance(stringify!($timer));
             pub const DISPLAY: u8 = instance(stringify!($spi));
+            pub const I2C: &[bus_config::I2cBus] = &[
+                $(bus_config::I2cBus::$mode(
+                    $bus,
+                    &[$(crate::devices::$device.at($address)),+],
+                )),+
+            ];
             const fn has_role(names: &[&str], role: &[u8]) -> bool {
                 let mut i = 0;
                 while i < names.len() {
@@ -567,6 +580,32 @@ pub use rmb1_board::RMB1_BOARD;
 #[cfg(all(test, full_catalogue))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ac_m6_b01_i2c_declaration_projects_both_buses() {
+        let routes = AC_M6_B01.host_routing.unwrap();
+        assert_eq!(routes.buses, &[("storage", 1), ("touch", 3)]);
+        for pin in [
+            ("storage_scl", "PB6"),
+            ("storage_sda", "PB7"),
+            ("touch_scl", "PA8"),
+            ("touch_sda", "PC9"),
+        ] {
+            assert!(routes.pins.contains(&pin));
+        }
+        let [storage, touch] = AC_M6_B01.buses.i2c else {
+            panic!("AC-M6-B01 must expose both wired I2C controllers");
+        };
+        assert_eq!((storage.instance, storage.hz()), (1, 100_000));
+        assert_eq!((touch.instance, touch.hz()), (3, 100_000));
+        fn participants(bus: &bus_config::I2cBus) -> impl Iterator<Item = (&'static str, u8)> {
+            bus.devices
+                .iter()
+                .map(|device| (device.role.key(), device.address))
+        }
+        assert!(participants(storage).eq([("eeprom", 0x50), ("sht3x", 0x44), ("rfid", 0x28)]));
+        assert!(participants(touch).eq([("touch", 0x10)]));
+    }
 
     #[test]
     fn installation_supplies_the_address_without_changing_the_device_role() {

@@ -67,6 +67,13 @@ pub struct I2cDevice {
     pub max_hz: u32,
 }
 
+impl I2cDevice {
+    /// Bind the driver contract to the seven-bit address on this board.
+    pub const fn at(self, address: u8) -> Self {
+        Self { address, ..self }
+    }
+}
+
 /// All participants and the board's supported electrical mode.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct I2cBus {

@@ -9,9 +9,8 @@ use super::*;
 // in spi.rs divides it to satisfy both the SSD1327 limits in crates/drivers/timing.rs
 // and the pad limit in processors/stm32f412/mod.rs. The HAL applies the result
 // in purifier-boards/src/drivers/io.rs (spi_config).
-use crate::devices::*;
-use bus_config::SpiPort;
-use bus_config::{I2cBus, UartPort};
+use crate::devices::{PARTICLES, RADIO, SSD1327};
+use bus_config::{SpiPort, UartPort};
 use processors::stm32f412::SPI_VERY_HIGH;
 use processors::stm32f412::STM32F412RE as CHIP;
 
@@ -44,13 +43,8 @@ pub const AC_M6_B01: Board = Board {
         // At 56 MHz, SPI2 gets 28 MHz from APB1. The 220 ns panel cycle
         // rules out /4. The fastest usable clock is 3.5 MHz at /8.
         spi: Some(SpiPort::new(routes::DISPLAY, SSD1327, SPI_VERY_HIGH)),
-        i2c: &[
-            // I²C1 connects the FT24C64A, an SHT3x-compatible sensor and a
-            // reader whose version response matches the CLRC663 family.
-            I2cBus::standard(routes::storage, &[EEPROM, SHT3X, RFID]),
-            // I²C3 serves the touch controller alone.
-            I2cBus::standard(routes::touch, &[TOUCH]),
-        ],
+        // Controllers, pins, participants and addresses are grouped in routing.rs.
+        i2c: routes::I2C,
         serial: &[
             UartPort::new(routes::RADIO, RADIO),
             UartPort::new(routes::PARTICLES, PARTICLES),

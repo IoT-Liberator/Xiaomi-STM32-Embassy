@@ -28,13 +28,16 @@ flowchart TD
 | --- | --- |
 | Which Mi Air Purifier 3H is this? | [mb3/mod.rs](../../mcu/products/purifier/mb3/mod.rs) selects the appliance and its AC-M6-B01 assembly. The [protocol profile](../../mcu/products/purifier/mb3/protocol.rs) supplies the factory radio contract. |
 | What does it do? | [Motor speeds and airflow](../../mcu/products/purifier/mb3/motor.rs), [outputs](../../mcu/products/purifier/mb3/outputs.rs) and [key roles](../../mcu/crates/ui/src/keys/layout.rs) describe the choices used by the [control pass](execution.md). |
-| What is connected? | [Board](../../mcu/boards/purifier/ac_m6_b01.rs) lists devices. [Pin ownership](../../mcu/boards/purifier/ac_m6_b01/routing.rs) assigns signals to physical channels. |
+| What is connected? | [The board](../../mcu/boards/purifier/ac_m6_b01.rs) selects the wiring. [I²C buses and pin ownership](../../mcu/boards/purifier/ac_m6_b01/routing.rs) list the actual lines, devices and addresses. |
 | What is derived? | [Bus clocks](clock-tree.md) and [memory layout](memory-layout.md) are shared by the build and inspection tools. |
 
 ## From a device to its I²C controller
 
-A [board declaration](../../mcu/boards/purifier/ac_m6_b01.rs) lists devices
-by controller. Each installed part has a stable [role](../../mcu/crates/drivers/timing.rs),
+The [OLED board routing](../../mcu/boards/purifier/ac_m6_b01/routing.rs)
+groups each I²C controller with its SCL and SDA pins, electrical mode and
+addressed devices. The HAL takes the controller and pins from this group.
+The [board description](../../mcu/boards/purifier/ac_m6_b01.rs) uses the
+same group for the bus calculation and the virtual appliance. Each installed part has a stable [role](../../mcu/crates/drivers/timing.rs),
 a seven-bit address and a human-readable label. The [route resolver](../../mcu/crates/bus-config/src/i2c.rs)
 returns the controller number and address together. Changing the label leaves
 the route intact. Two clients can use an address on different controllers.

@@ -2,7 +2,16 @@ pinout! {
     fan: TIM5, PA1, 2, ITR2,
     miio: USART1, particles: USART6,
     display: SPI2, DMA1_CH4, DMA1_STREAM4,
-    i2c { storage: I2C1, touch: I2C3 }
+    i2c {
+        // FT24C64A, an SHT3x-compatible sensor and a reader whose
+        // version response matches the CLRC663 family.
+        storage: I2C1 (storage_scl: PB6, storage_sda: PB7) standard [
+            EEPROM at 0x50, SHT3X at 0x44, RFID at 0x28,
+        ],
+        touch: I2C3 (touch_scl: PA8, touch_sda: PC9) standard [
+            TOUCH at 0x10,
+        ],
+    }
     hal {
         buzzer: TIM8, PC8, 3,
         reserve(p, tone_pin) (),
@@ -18,10 +27,6 @@ pinout! {
             contact: PB4,
             key: PC7,
             rear_button: PC12,
-            storage_scl: PB6,
-            storage_sda: PB7,
-            touch_scl: PA8,
-            touch_sda: PC9,
             oled_cs: PB12,
             oled_sck: PB13,
             oled_mosi: PB15,

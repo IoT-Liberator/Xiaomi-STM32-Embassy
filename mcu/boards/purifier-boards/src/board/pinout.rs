@@ -110,7 +110,11 @@ macro_rules! pinout {
      fan: $timer:ident, $pwm:ident, $channel:tt, $trigger:ident,
      miio: $uart:ident, particles: $pm:ident, $(gestures: $gestures:ident,)?
      display: $spi:ident, $dma:ident, $dma_irq:ident,
-     i2c { $($bus:ident: $controller:ident),+ }
+     i2c {
+         $($bus:ident: $controller:ident
+             ($scl:ident: $scl_pin:ident, $sda:ident: $sda_pin:ident)
+             $mode:ident [$($device:ident at $address:literal),+ $(,)?]),+ $(,)?
+     }
      hal {
          buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal,
          reserve($p:ident, $tone:ident) $reserved:tt,
@@ -235,7 +239,11 @@ macro_rules! pinout {
             #[cfg(fixed_buzzer_gate)]
             pub(crate) buzzer: Peri<'static, peripherals::$tone_pin>,
             pub(crate) reserved: Reserved,
-            $(pub(crate) $bus: (Peri<'static, peripherals::$controller>, pac::i2c::I2c),)+
+            $(
+                pub(crate) $bus: (Peri<'static, peripherals::$controller>, pac::i2c::I2c),
+                pub(crate) $scl: Peri<'static, peripherals::$scl_pin>,
+                pub(crate) $sda: Peri<'static, peripherals::$sda_pin>,
+            )+
             $(pub(crate) $name: Peri<'static, peripherals::$pin>,)+
         }
 
@@ -261,7 +269,11 @@ macro_rules! pinout {
                 oled_spi: $p.$spi,
                 oled_dma: $p.$dma,
                 miio: $p.$uart,
-                $($bus: ($p.$controller, pac::$controller),)+
+                $(
+                    $bus: ($p.$controller, pac::$controller),
+                    $scl: $p.$scl_pin,
+                    $sda: $p.$sda_pin,
+                )+
                 $($name: $p.$pin,)+
             }
         }

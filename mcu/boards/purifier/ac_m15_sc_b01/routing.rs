@@ -2,7 +2,11 @@ pinout! {
     fan: TIM4, PB8, 3, ITR2,
     miio: UART4, particles: USART2,
     display: SPI2, DMA1_CH5, DMA1_CHANNEL5,
-    i2c { storage: I2C2 }
+    i2c {
+        storage: I2C2 (storage_scl: PB10, storage_sda: PB11) standard [
+            EEPROM at 0x50, SHT4X at 0x44, RFID at 0x28,
+        ],
+    }
     hal {
         buzzer: TIM8, PC9, 4,
         reserve(p, tone_pin) [
@@ -32,8 +36,6 @@ pinout! {
             key2: PB6,
             key3: PB0,
 
-            storage_scl: PB10,
-            storage_sda: PB11,
             oled_cs: PB12,
             oled_sck: PB13,
             oled_mosi: PB15,

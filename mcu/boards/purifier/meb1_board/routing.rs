@@ -2,7 +2,15 @@ pinout! {
     fan: TIM3, PB5, 2, ITR3,
     miio: USART1, particles: USART2,
     display: SPI2, DMA1_CH4, DMA1_STREAM4,
-    i2c { storage: I2C1, climate: I2C3 }
+    i2c {
+        storage: I2C1 (storage_scl: PB8, storage_sda: PB9) fast [
+            EEPROM at 0x50, RFID at 0x28,
+        ],
+        // The gas address is probed. A fitted sensor is optional.
+        climate: I2C3 (climate_scl: PA8, climate_sda: PC9) standard [
+            SHT4X at 0x44, CKS05T at 0x15, GAS_PROBE at 0x58,
+        ],
+    }
     hal {
         buzzer: TIM14, PA7, 1,
         reserve(p, tone_pin) [
@@ -34,10 +42,6 @@ pinout! {
             contact: PA5,
             key: PA10,
 
-            storage_scl: PB8,
-            storage_sda: PB9,
-            climate_scl: PA8,
-            climate_sda: PC9,
             oled_cs: PB12,
             oled_sck: PB13,
             oled_mosi: PB15,
