@@ -31,7 +31,7 @@ pub const PRODUCT: Product = Product {
     treatment: crate::wire::Treatment::NONE,
     outputs: crate::outputs::OutputProfile::CHIRP_ONLY,
     filter_lifetime: purifier_core::filter::Lifetime::floor_remaining(
-        crate::segmented::INDEXED_FILTER_DAYS * 24,
+        crate::numeric::INDEXED_FILTER_DAYS * 24,
     ),
     storage: Storage::Sparse(SparseLayout {
         preferences: PreferenceMap::ByteCells,

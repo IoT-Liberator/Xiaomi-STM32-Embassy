@@ -16,13 +16,13 @@ fn a_lower_counter_needs_one_explicit_reset_even_on_the_seconds_record() {
 
 #[test]
 fn swapping_only_the_radio_cannot_reinterpret_the_counter() {
-    use purifier_profiles::segmented;
+    use purifier_profiles::numeric;
     static MINUTES: BoardProfile = BoardProfile {
-        protocol: &segmented::RMB1,
+        protocol: &numeric::RMB1,
         ..MB4
     };
     static SECONDS: BoardProfile = BoardProfile {
-        protocol: &segmented::MB4,
+        protocol: &numeric::MB4,
         ..RMB1
     };
     let mut minutes = Appliance::with_segments(&MINUTES);
@@ -40,9 +40,9 @@ fn swapping_only_the_radio_cannot_reinterpret_the_counter() {
 
 #[test]
 fn the_same_filter_keeps_its_rating_when_the_radio_changes_units() {
-    use purifier_profiles::segmented;
+    use purifier_profiles::numeric;
     static DAYS: BoardProfile = BoardProfile {
-        protocol: &segmented::RMB1,
+        protocol: &numeric::RMB1,
         ..MB4
     };
     static LONGER: BoardProfile = BoardProfile {

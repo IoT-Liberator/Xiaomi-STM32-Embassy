@@ -1,7 +1,7 @@
 //! Synthetic frames and operating points exercise the production control path.
 use drv_pms::{Kind, Reading, encode};
 use link_service::{LINE_OUT, Snapshot};
-use product_inputs::Model::{self, *};
+use product_inputs::BufferedModel::{self, *};
 use purifier::{DEFAULTS, Decision, Feedback, Supply, motor, product};
 use purifier_core::{
     Door, Drive, Instant, StallState,
@@ -16,7 +16,7 @@ struct ReplayUnit {
     safety: RpmSupervisor,
     supply: Supply,
     release: bool,
-    model: Model,
+    model: BufferedModel,
     feedback: Feedback,
     previous: u32,
     meter: purifier_core::RpmMeter,
@@ -34,7 +34,7 @@ impl DerefMut for ReplayUnit {
     }
 }
 impl ReplayUnit {
-    fn new(model: Model, identity: link_service::Identity, now: u64) -> Self {
+    fn new(model: BufferedModel, identity: link_service::Identity, now: u64) -> Self {
         Self {
             inner: purifier::Appliance::new(model, identity, now),
             safety: purifier::supervisor(model),
@@ -82,7 +82,7 @@ impl ReplayUnit {
         d
     }
 }
-fn unit(model: Model, mode: Mode, favorite_level: u8, fan_level: u8) -> ReplayUnit {
+fn unit(model: BufferedModel, mode: Mode, favorite_level: u8, fan_level: u8) -> ReplayUnit {
     let mut a = ReplayUnit::new(model, Default::default(), 0);
     a.restore(Some(Settings {
         power: true,
@@ -105,7 +105,7 @@ fn frame(a: &mut ReplayUnit, now: u64, pm: u16, index: u16, flag: u16) {
 }
 #[test]
 fn factory_reset_restores_the_stopped_defaults_on_every_panel() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         for power in [false, true] {
             let mut app = purifier::Appliance::new(model, Default::default(), 0);
             app.restore(Some(Settings {
@@ -258,7 +258,7 @@ fn every_pair_of_pro_bands_uses_the_worse_reading() {
 }
 #[test]
 fn no_start_before_storage_and_no_zero_as_pwm() {
-    for m in Model::ALL {
+    for m in BufferedModel::ALL {
         let mut a = ReplayUnit::new(m, Default::default(), 0);
         a.controller_mut()
             .apply(purifier_core::Request::SetPower(true))
@@ -271,7 +271,7 @@ fn no_start_before_storage_and_no_zero_as_pwm() {
 
 #[test]
 fn filter_identity_never_limits_motor_demand() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         for (mode, level) in [
             (Mode::Auto, 1),
             (Mode::Manual, 3),
@@ -353,7 +353,7 @@ fn four_switches_off_at_an_open_door_and_stays_off() {
 
 #[test]
 fn only_the_bare_update_request_is_common_to_all_radio_dialects() {
-    for m in Model::ALL {
+    for m in BufferedModel::ALL {
         // The v17 dialect accepts only the bare verb.
         let worded = m != Mb3;
         for (line, taken) in [
@@ -410,7 +410,7 @@ fn ext(a: &mut ReplayUnit, now: u64, snap: Snapshot, piid: u16) -> String {
 
 #[test]
 fn every_oled_profile_reports_the_installed_particle_sensor() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         let mut a = unit(model, Mode::Auto, 0, 1);
         let snap = a.step(0, 0, 0).snapshot;
         assert_eq!(ext(&mut a, 1000, snap, 14), "-4004");
@@ -434,7 +434,7 @@ fn every_oled_profile_reports_the_installed_particle_sensor() {
 
 #[test]
 fn particle_uart_error_cannot_complete_a_frame_across_the_gap() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         let mut a = unit(model, Mode::Auto, 0, 1);
         a.step(0, 0, 0);
         // Start after wake-up, while the power schedule expects fresh data.
@@ -474,7 +474,7 @@ fn particle_uart_error_cannot_complete_a_frame_across_the_gap() {
 
 #[test]
 fn power_off_does_not_extend_the_auto_index_or_raw_word_lifetime() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         let mut a = unit(model, Mode::Auto, 0, 1);
         a.controller_mut()
             .apply(purifier_core::Request::SetPower(false))
@@ -494,7 +494,7 @@ fn power_off_does_not_extend_the_auto_index_or_raw_word_lifetime() {
 
 #[test]
 fn displayed_pm10_requires_a_fresh_frame_of_the_right_kind() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         let mut a = unit(model, Mode::Auto, 0, 1);
         a.controller_mut()
             .apply(purifier_core::Request::SetPower(false))
@@ -517,7 +517,7 @@ fn displayed_pm10_requires_a_fresh_frame_of_the_right_kind() {
 
 // Expected initial standby cutoff and first frame deadline when powered on.
 // The continuous sensor has no standby cutoff or wake-up grace period.
-fn particle_timing_ms(model: Model) -> (Option<u64>, u64) {
+fn particle_timing_ms(model: BufferedModel) -> (Option<u64>, u64) {
     match model {
         Mb3 => (None, 5_000),
         Meb1 => (Some(0), 14_000),
@@ -528,7 +528,7 @@ fn particle_timing_ms(model: Model) -> (Option<u64>, u64) {
 
 #[test]
 fn standby_keeps_sensor_identity_and_holds_only_pm25_when_frames_are_not_due() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         let mut a = unit(model, Mode::Auto, 0, 1);
         a.controller_mut()
             .apply(purifier_core::Request::SetPower(false))
@@ -553,7 +553,7 @@ fn standby_keeps_sensor_identity_and_holds_only_pm25_when_frames_are_not_due() {
 
 #[test]
 fn a_written_curve_drives_every_board() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         let mut a = unit(model, Mode::Auto, 0, 1);
         let params = purifier_core::curve::CurveParams {
             gamma_x100: 150,
@@ -584,7 +584,7 @@ fn a_written_curve_drives_every_board() {
 
 #[test]
 fn short_openings_inhibit_drive_and_only_edge_latched_contacts_cancel_power() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         let mut unit = unit(model, Mode::Auto, 0, 1);
         unit.step(0, 0, 0);
         let open = unit.step(1000, if matches!(model, Mb5 | Vb4) { 2 } else { 1 }, 200);
@@ -612,7 +612,7 @@ fn short_openings_inhibit_drive_and_only_edge_latched_contacts_cancel_power() {
 
 #[test]
 fn the_radio_hold_ends_at_the_first_frame_deadline() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         let mut a = unit(model, Mode::Auto, 0, 1);
         frame(&mut a, 0, 20, 8, 1);
         assert_eq!(a.control(0, 0, Feedback::default()).snapshot.pm25, Some(20));

@@ -7,7 +7,7 @@ use purifier_core::{
     profile::{Rpm, SpeedProfile},
 };
 use purifier_profiles::{
-    MB3, MB5, MEB1, VB4, ZA1,
+    catalogue,
     motor::{self, Edge, MotorProfile},
     wire::{self, Product},
 };
@@ -48,7 +48,7 @@ fn replay(profile: &SpeedProfile, motor: MotorProfile, psc: u16, arr: &[u32], co
 #[test]
 fn every_model_drives_its_timer_reads_its_speed_and_stops() {
     replay(
-        &MB3,
+        catalogue::mb3::PRODUCT.motor,
         motor::MB3,
         0,
         &[
@@ -58,7 +58,7 @@ fn every_model_drives_its_timer_reads_its_speed_and_stops() {
         0,
     );
     replay(
-        &MEB1,
+        catalogue::meb1::PRODUCT.motor,
         motor::MEB1,
         71,
         &[
@@ -68,7 +68,7 @@ fn every_model_drives_its_timer_reads_its_speed_and_stops() {
         0,
     );
     replay(
-        &MB5,
+        catalogue::mb5::PRODUCT.motor,
         motor::MB5,
         71,
         &[
@@ -77,14 +77,14 @@ fn every_model_drives_its_timer_reads_its_speed_and_stops() {
         1,
     );
     replay(
-        &VB4,
+        catalogue::vb4::PRODUCT.motor,
         motor::VB4,
         576,
         &[1023, 832, 580, 554, 476, 415, 389, 366, 346, 327, 315, 302],
         1,
     );
     replay(
-        &ZA1,
+        catalogue::za1::PRODUCT.motor,
         motor::ZA1,
         960,
         &[
@@ -253,19 +253,19 @@ fn an_unusable_limit_never_falls_back_to_another_calibration() {
     };
     let reversed = SpeedProfile {
         sleep_rpm: 2100,
-        ..MEB1
+        ..*catalogue::meb1::PRODUCT.motor
     };
     for mut supervisor in [
         broken(RpmLimits {
             maximum: Rpm::new(384).unwrap(),
             ..motor::MB3_LIMITS
         })
-        .supervisor(&MB3),
+        .supervisor(catalogue::mb3::PRODUCT.motor),
         broken(RpmLimits {
             stall_window_ms: 0,
             ..motor::MB3_LIMITS
         })
-        .supervisor(&MB3),
+        .supervisor(catalogue::mb3::PRODUCT.motor),
         motor::MEB1.supervisor(&reversed),
     ] {
         supervisor.request_speed(Rpm::new(1000));
@@ -333,7 +333,11 @@ impl MotorStep<Rpm> for Port<'_> {
 
 #[test]
 fn synchronous_drive_restores_the_latch_and_leaves_the_watchdog_to_the_caller() {
-    let mut runner = MotorLoop::start(motor::MB3.supervisor(&MB3), 15, true);
+    let mut runner = MotorLoop::start(
+        motor::MB3.supervisor(catalogue::mb3::PRODUCT.motor),
+        15,
+        true,
+    );
     let timer = Timer::default();
     let mut port = Port {
         fan: FanDrive::new(&timer, motor::MB3.codec),

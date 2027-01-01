@@ -3,7 +3,7 @@
 //! For the external board and the simulated peripherals see image.rs and peripherals.rs.
 
 use super::unit::Unit;
-use purifier_profiles::{Hardware, Model};
+use purifier_profiles::{BufferedModel, Hardware};
 
 /// Which board to simulate, which column to test, and what the device must call itself.
 /// Keep these expectations independent of the application's profile and pin selection.
@@ -16,33 +16,33 @@ pub struct Product {
     pub model_line: &'static str,
 }
 
-pub fn product(model: Model) -> Product {
+pub fn product(model: BufferedModel) -> Product {
     match model {
-        Model::Mb3 => Product {
+        BufferedModel::Mb3 => Product {
             assembly: "mb3",
             board: Hardware::AcM6B01,
             column: "3H",
             model_line: "zhimi.airpurifier.mb3",
         },
-        Model::Meb1 => Product {
+        BufferedModel::Meb1 => Product {
             assembly: "meb1",
             board: Hardware::Meb1Board,
             column: "Elite",
             model_line: "zhimi.airp.meb1",
         },
-        Model::Mb5 => Product {
+        BufferedModel::Mb5 => Product {
             assembly: "mb5",
             board: Hardware::Mb5Board,
             column: "4",
             model_line: "zhimi.airp.mb5",
         },
-        Model::Vb4 => Product {
+        BufferedModel::Vb4 => Product {
             assembly: "vb4",
             board: Hardware::AcM15ScB01,
             column: "4 Pro",
             model_line: "zhimi.airp.vb4",
         },
-        Model::Za1 => Product {
+        BufferedModel::Za1 => Product {
             assembly: "za1",
             board: Hardware::Za1Board,
             column: "Smartmi",
@@ -98,7 +98,7 @@ pub struct Expected {
 pub fn expected(id: &str) -> Expected {
     const SPI4: u32 = 84;
     const SPI3: u32 = 51;
-    match product(id.parse::<Model>().expect("board selector")).board {
+    match product(id.parse::<BufferedModel>().expect("board selector")).board {
         Hardware::AcM6B01 => Expected {
             motor_irq: SPI4,
             power_bytes: super::image::POWER_WORD..super::image::POWER_WORD + 4,

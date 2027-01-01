@@ -212,9 +212,9 @@ macro_rules! pinout {
             pub(crate) oled_spi: Peri<'static, DisplaySpi>,
             pub(crate) oled_dma: Peri<'static, peripherals::$dma>,
             pub(crate) miio: Peri<'static, peripherals::$uart>,
-            #[cfg(not(note_sequencer))]
+            #[cfg(fixed_buzzer_gate)]
             pub(crate) buzzer_timer: Peri<'static, peripherals::$tone_timer>,
-            #[cfg(not(note_sequencer))]
+            #[cfg(fixed_buzzer_gate)]
             pub(crate) buzzer: Peri<'static, peripherals::$tone_pin>,
             pub(crate) reserved: Reserved,
             $(pub(crate) $bus: (Peri<'static, peripherals::$controller>, pac::i2c::I2c),)+
@@ -226,9 +226,9 @@ macro_rules! pinout {
             // until its fixed timer is running silently before connecting the pin.
             let $tone = $p.$tone_pin;
             Pins {
-                #[cfg(not(note_sequencer))]
+                #[cfg(fixed_buzzer_gate)]
                 buzzer_timer: $p.$tone_timer,
-                #[cfg(not(note_sequencer))]
+                #[cfg(fixed_buzzer_gate)]
                 buzzer: $tone,
                 reserved: $reserved,
                 fan_pwm: $p.$pwm,

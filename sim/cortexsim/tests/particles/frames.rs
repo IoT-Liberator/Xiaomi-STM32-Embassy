@@ -212,11 +212,33 @@ pub fn sensor_silence_raises_and_clears_the_pm_sensor_fault() {
     wait_for_mask_bit(&mut s, 4, 0, 3500, "fault not cleared in 91:3");
 }
 
+/// Observe the electrical interval independently of driver timestamps
+/// and of the simulated sensor's decision to resume its stream.
+#[derive(Default)]
+struct RecoveryLine {
+    falling_ps: Option<u64>,
+    pulses_ps: Vec<u64>,
+}
+
+impl cortexsim_purifier::devices::Device for RecoveryLine {
+    fn pin(&mut self, io: &cortexsim_purifier::devices::Io, e: &cortexsim_core::f4::PinEvent) {
+        if (e.port, e.pin) == (0, 15) {
+            if !e.level {
+                self.falling_ps = Some(io.ps(e.cycle));
+            } else if let Some(start) = self.falling_ps.take() {
+                self.pulses_ps.push(io.ps(e.cycle) - start);
+            }
+        }
+    }
+}
+
 /// A header-0x43 sensor (Cubic PM2008MZ) is asked for its identity, which
 /// stops its stream until the 1 s SET pulse (bench, docs/drivers/sensors/particles.md); the
 /// serial number reaches 91:13 and the stream comes back.
 pub fn a_header_0x43_sensor_is_identified_and_streams_again() {
     let mut s = slot_with_host();
+    let line = std::rc::Rc::new(std::cell::RefCell::new(RecoveryLine::default()));
+    s.b.devices.push(line.clone());
     s.b.pms.borrow_mut().header = 0x43;
     s.establish();
     s.run(4000);
@@ -237,6 +259,18 @@ pub fn a_header_0x43_sensor_is_identified_and_streams_again() {
     assert_eq!(s.get(91, 13), "\"00000001000200030004\"");
     let frames = s.b.pms.borrow().frames_sent;
     s.run(3000);
+    let duration = line
+        .borrow()
+        .pulses_ps
+        .iter()
+        .copied()
+        .max()
+        .expect("PA15 pulse");
+    eprintln!("SET recovery low {} us", duration / 1_000_000);
+    assert!(
+        duration >= 1_000_000_000_000,
+        "short recovery pulse: {duration} ps"
+    );
     assert!(
         s.b.pms.borrow().frames_sent >= frames + 2,
         "the stream did not come back after the SET pulse"

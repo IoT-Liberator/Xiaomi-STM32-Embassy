@@ -27,7 +27,7 @@ impl Treatment {
 /// See `calibration.rs` for the conversion of per-unit speeds to drive demand.
 pub struct Product {
     /// Key shared with the board and transfer format.
-    pub model: crate::Model,
+    pub model: crate::BufferedModel,
     /// Artwork and controls of the selected panel.
     pub panel: crate::catalogue::Panel,
     /// Stock UART dialect.
@@ -95,6 +95,6 @@ pub use crate::catalogue::controls::za1::CONTROL as ZA1;
 
 /// Profile selected by the build's model.
 #[must_use]
-pub const fn product(model: crate::Model) -> &'static Product {
+pub const fn product(model: crate::BufferedModel) -> &'static Product {
     model.control()
 }

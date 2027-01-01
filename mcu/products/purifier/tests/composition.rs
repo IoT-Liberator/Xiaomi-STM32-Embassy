@@ -54,9 +54,9 @@ fn replacing_a_radio_and_speed_table_does_not_change_the_board_or_loader() {
 fn the_selected_protocol_announces_itself_and_the_selected_table_drives_the_motor() {
     use miio_device::{Device, DeviceState};
     use purifier_core::Request;
-    use purifier_profiles::Model;
+    use purifier_profiles::BufferedModel;
 
-    static ACTIVE: purifier_profiles::wire::Product = TEST_PRODUCT.control(Model::Mb5);
+    static ACTIVE: purifier_profiles::wire::Product = TEST_PRODUCT.control(BufferedModel::Mb5);
     let mut device = Device::with_profile(0, *b"0100", &ACTIVE.wire);
     let mut out = [0; 512];
     let mut announced = false;
@@ -172,14 +172,14 @@ fn the_polled_adapter_requires_an_exclusive_controller_for_each_i2c_owner() {
 #[test]
 fn presentation_radio_and_drive_are_independent_consumers() {
     use purifier_profiles::{
-        Model,
+        BufferedModel,
         catalogue::{Artwork, SettingsMap, Storage, mb4},
         motor::Drive,
     };
 
     // Keep the full-record memory contract and the board's timer.
     // Substitute the direct-RPM map, then the pulse/feedback calibration.
-    use purifier_profiles::segmented::{NumericProperties, RadioInfo, Session};
+    use purifier_profiles::numeric::{NumericProperties, RadioInfo, Session};
     const MAP: NumericProperties = NumericProperties {
         properties: mb4::protocol::PROFILE.properties,
         radio_id: "example.airpurifier.synth",
@@ -203,8 +203,8 @@ fn presentation_radio_and_drive_are_independent_consumers() {
         ui: Ui::None,
         ..PULSE
     };
-    let nominal = mb3::PRODUCT.control(Model::Mb3);
-    let numeric = NUMERIC.control(Model::Mb3);
+    let nominal = mb3::PRODUCT.control(BufferedModel::Mb3);
+    let numeric = NUMERIC.control(BufferedModel::Mb3);
     assert_eq!(numeric.wire.model, "example.airpurifier.synth");
     assert_eq!(numeric.motor, nominal.motor);
     assert_eq!(numeric.panel, nominal.panel);
@@ -218,7 +218,7 @@ fn presentation_radio_and_drive_are_independent_consumers() {
             product.storage,
             Storage::Records(SettingsMap::FullRecords)
         ));
-        let projected = product.control(Model::Mb3);
+        let projected = product.control(BufferedModel::Mb3);
         assert_eq!(projected.wire.model, numeric.wire.model);
         assert_eq!(projected.panel.controls, nominal.panel.controls);
         assert_eq!(projected.motor.limits, Some(*pulse.limits));
@@ -268,13 +268,13 @@ fn diagnostics_name_the_missing_peripheral_instead_of_the_product() {
 
 #[test]
 fn reusing_a_radio_map_rebinds_only_the_active_speed_domains() {
-    use purifier_profiles::{Model, catalogue::za1};
+    use purifier_profiles::{BufferedModel, catalogue::za1};
     let compact = Product {
         motor: za1::PRODUCT.motor,
         ..mb5::PRODUCT
     };
-    let original = mb5::PRODUCT.control(Model::Mb5);
-    let alternative = compact.control(Model::Mb5);
+    let original = mb5::PRODUCT.control(BufferedModel::Mb5);
+    let alternative = compact.control(BufferedModel::Mb5);
     assert!(original.wire.controls.manual_levels.is_some());
     assert_eq!(alternative.wire.controls.manual_levels, None);
     assert_eq!(
@@ -440,4 +440,24 @@ fn the_input_driver_must_find_its_device_on_the_declared_bus() {
             .unwrap_err()
             .contains("gesture UART")
     );
+}
+
+#[test]
+fn a_recovery_pulse_does_not_authorize_a_particle_duty_cycle() {
+    use purifier_profiles::outputs::OutputProfile;
+    let periodic = Product {
+        outputs: OutputProfile {
+            sensor: mb5::PRODUCT.outputs.sensor,
+            ..mb3::PRODUCT.outputs
+        },
+        ..mb3::PRODUCT
+    };
+    assert!(
+        periodic
+            .check_bindings()
+            .unwrap_err()
+            .contains("duty cycle")
+    );
+    assert!(mb3::PRODUCT.check_bindings().is_ok());
+    assert!(mb5::PRODUCT.check_bindings().is_ok());
 }

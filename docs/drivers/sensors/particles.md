@@ -149,8 +149,11 @@ nominal one-second frame interval plus transfer and scheduling time.
 Only a valid subsequent measurement confirms streaming. A successful write
 or command reply alone does not. If none arrives, a configured board gets
 one low pulse of the duration above, including the control-pass margin
-on 4 and 4 Pro. The board layer adds one tick to the low deadline to
-cover a partially elapsed millisecond at the falling edge. The driver then allows another 1.1 s after release.
+on 4 and 4 Pro. The board reports the falling edge after writing the pin.
+The driver counts from that edge so input handling and interrupts before
+the write cannot shorten the pulse. One extra tick covers the partially
+elapsed millisecond. Holding the line low does not restart the timer.
+The driver then allows another 1.1 s after release.
 Without a pulse or without a subsequent frame, the driver reports
 `Silent` and continues receiving. Normal measurements can resume passively.
 The sample lifetime continues from the last checksum byte throughout.

@@ -5,7 +5,7 @@ use miot_session::{
     Fields, FollowUpPlan, FollowUpTiming, Link, MetadataCadence, PollConfirmation, Query,
     ReportPlan, Schedule, StartupPoll,
 };
-use purifier_profiles::segmented::{address, direct, indexed};
+use purifier_profiles::numeric::{address, direct, indexed};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Telemetry {

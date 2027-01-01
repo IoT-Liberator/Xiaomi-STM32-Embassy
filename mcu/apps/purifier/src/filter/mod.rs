@@ -14,7 +14,7 @@
 //! `NumericUsage` in `numeric_usage.rs`. That account converts radio
 //! values and supplies checkpoints to `runtime/segments/settings.rs`.
 //! In crates/purifier-storage/src, segmented/filter.rs selects and encodes
-//! the record. Records::filter_step in segmented.rs verifies readback.
+//! the record. Records::filter_step in purifier-storage/src/segmented.rs verifies readback.
 mod account;
 mod numeric_usage;
 mod tag;

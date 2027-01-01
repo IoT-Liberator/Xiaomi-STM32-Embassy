@@ -1,5 +1,5 @@
-//! Buzzer sequences for Elite, 4, 4 Pro and Smartmi. The timer interrupt counts
-//! the periods of a note, so drawing the display does not stretch it.
+//! The timer interrupt counts the periods of a note so display transfers
+//! cannot extend its duration.
 //!
 //! The Elite has a chime. Its tone line runs on, and a pulse on a second line
 //! strikes it, 6 ms long as in the original. The note begins as the pulse ends.
@@ -53,8 +53,10 @@ pub(crate) fn init() {
     unsafe {
         #[cfg(feature = "wiring-meb1")]
         NVIC::unmask(interrupt::TIM8_TRG_COM_TIM14);
-        #[cfg(not(feature = "wiring-meb1"))]
+        #[cfg(all(not(stm32f4), not(feature = "wiring-meb1")))]
         NVIC::unmask(interrupt::TIM8_UP);
+        #[cfg(stm32f4)]
+        NVIC::unmask(interrupt::TIM8_UP_TIM13);
     }
 }
 
@@ -162,8 +164,17 @@ fn TIM8_TRG_COM_TIM14() {
     period_over();
 }
 
-#[cfg(not(feature = "wiring-meb1"))]
+#[cfg(all(not(stm32f4), not(feature = "wiring-meb1")))]
 #[interrupt]
 fn TIM8_UP() {
     period_over();
+}
+
+#[cfg(stm32f4)]
+#[interrupt]
+fn TIM8_UP_TIM13() {
+    // TIM13 supplies indicator PWM without interrupts.
+    if TIMER.dier().read().uie() && TIMER.sr().read().uif() {
+        period_over();
+    }
 }

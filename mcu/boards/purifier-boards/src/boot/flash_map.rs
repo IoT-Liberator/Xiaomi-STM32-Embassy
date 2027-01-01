@@ -6,7 +6,7 @@ use purifier_profiles::{Target, memory::MemoryLayout};
 #[cfg(feature = "hal")]
 const TARGET: Target = crate::board::ACTIVE_TARGET;
 #[cfg(not(feature = "hal"))]
-const TARGET: Target = Target::Buffered(purifier_profiles::Model::Mb3);
+const TARGET: Target = Target::Buffered(purifier_profiles::BufferedModel::Mb3);
 
 /// Memory assigned to the boot attempt, fault and motor history records.
 pub const LAYOUT: MemoryLayout = TARGET.memory();

@@ -16,7 +16,7 @@ mod profile;
 #[path = "check_elf/segments.rs"]
 mod segments;
 
-use purifier_profiles::{Model, Target};
+use purifier_profiles::{BufferedModel, Target};
 
 use std::path::PathBuf;
 
@@ -27,7 +27,7 @@ fn main() {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => {
-                let ids = Model::ALL.map(Model::id);
+                let ids = BufferedModel::ALL.map(BufferedModel::id);
                 println!("Usage: check_elf [--target-dir DIR] [MODEL ...]");
                 println!("Default motor and clock probes: {}", ids.join(" "));
                 println!(
@@ -41,7 +41,7 @@ fn main() {
         }
     }
     if models.is_empty() {
-        models.extend(Model::ALL.map(Target::Buffered));
+        models.extend(BufferedModel::ALL.map(Target::Buffered));
     }
     let mut nm = None;
     for target in models {

@@ -2,7 +2,7 @@
 use purifier_boards::{DOOR_CLOSE_STABLE_MS, DOOR_MAX_SAMPLE_GAP_MS};
 use purifier_core::{Door, Instant, door::DoorFilter, profile::Rpm};
 use purifier_profiles::{
-    Model,
+    BufferedModel,
     motor::{self, MotorProfile, SwitchedOutputs},
     wire::product,
 };
@@ -135,13 +135,13 @@ fn a_sustained_opening_rejects_power_but_does_not_cancel_stall_backoff() {
 
 #[test]
 fn local_power_cycles_are_distinct_from_confirmed_restart_gestures() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         let control = Requests::new(product(model).motor);
         assert!(!control.can_restart());
         control.latch(true);
         assert!(control.can_restart());
         control.acknowledge(Acknowledgement::LocalPowerOn);
-        assert_eq!(control.take_clear(), model != Model::Mb3);
+        assert_eq!(control.take_clear(), model != BufferedModel::Mb3);
         assert!(!control.take_clear());
         control.acknowledge(Acknowledgement::ConfirmedRestart);
         assert!(control.take_clear());
@@ -151,7 +151,7 @@ fn local_power_cycles_are_distinct_from_confirmed_restart_gestures() {
 
 #[test]
 fn an_opening_between_panel_confirmation_and_motor_pass_preserves_the_latch() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         for contact in [1, 2] {
             let control = Requests::new(product(model).motor);
             let mut inputs = contacts();
@@ -185,7 +185,7 @@ fn an_opening_between_panel_confirmation_and_motor_pass_preserves_the_latch() {
 
 #[test]
 fn confirmation_requires_a_latched_fault_at_both_ends() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         let control = Requests::new(product(model).motor);
         control.acknowledge(Acknowledgement::ConfirmedRestart);
         control.latch(true);

@@ -39,5 +39,7 @@ pub const AC_M15_SC_B01: Board = Board {
     climate: Some(Climate::WholePercent),
     gas: None,
     alternate_reader: false,
-    particle_recovery_ms: Some(1101),
+    particle_control: ParticleControl::Scheduled {
+        recovery_low_ms: Some(1101),
+    },
 };

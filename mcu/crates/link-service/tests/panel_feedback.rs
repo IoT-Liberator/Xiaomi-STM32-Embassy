@@ -6,11 +6,11 @@ use common::{ctl, deliver_down, pull};
 use link_service::{HostLink, QrRequest};
 use miio_device::PEER_LOST_MS;
 use purifier_core::Controller;
-use purifier_profiles::Model;
+use purifier_profiles::BufferedModel;
 
 /// Start both kinds of feedback through the normal poll and result exchange.
 /// The panel has consumed the requests before the host falls silent.
-fn active_panel(model: Model, probe: bool) -> (HostLink, Controller, u64) {
+fn active_panel(model: BufferedModel, probe: bool) -> (HostLink, Controller, u64) {
     let mut link = HostLink::new(Default::default(), 0, model);
     let mut ctl = ctl();
     let mut now = 0;
@@ -36,7 +36,7 @@ fn active_panel(model: Model, probe: bool) -> (HostLink, Controller, u64) {
 #[test]
 fn silence_dismisses_direct_panel_commands_with_or_without_a_probe() {
     let mut failures = Vec::new();
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         for probe in [false, true] {
             let (mut link, ctl, deadline) = active_panel(model, probe);
             for now in [deadline - 1, deadline, deadline + 1] {
@@ -60,7 +60,7 @@ fn silence_dismisses_direct_panel_commands_with_or_without_a_probe() {
 /// The command is timely for the outstanding poll even if the previous
 /// peer expires between the prefix and CR. Read each panel request once.
 fn finish_set(
-    model: Model,
+    model: BufferedModel,
     probe: bool,
     offset_ms: i64,
     property: u16,
@@ -87,7 +87,7 @@ fn finish_set(
 
 #[test]
 fn a_command_completed_at_expiry_starts_fresh_panel_feedback() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         for probe in [false, true] {
             for offset in [-1, 0, 1] {
                 let expired = offset >= 0;
@@ -108,7 +108,7 @@ fn a_command_completed_at_expiry_starts_fresh_panel_feedback() {
 
 #[test]
 fn only_a_downlink_can_answer_a_poll_and_renew_the_peer() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         for probe in [false, true] {
             for stray in [b"ok\r".as_slice(), b"\r", b"error\r", b"unrelated\r"] {
                 for timely_down in [false, true] {

@@ -178,7 +178,7 @@ pub fn init() -> Ports {
         lid,
     });
 
-    #[cfg(note_sequencer)]
+    #[cfg(not(fixed_buzzer_gate))]
     buzzer::init();
     let (pm_tx, pm_rx) = pm.split();
     Ports {
@@ -196,7 +196,7 @@ pub fn init() -> Ports {
         speaker: Some(Speaker {
             #[cfg(feature = "wiring-ac-m15-sc-b01")]
             enable: buzzer_enable,
-            #[cfg(not(note_sequencer))]
+            #[cfg(fixed_buzzer_gate)]
             gate: buzzer::Buzzer::new(p.buzzer_timer, p.buzzer),
         }),
         _reserved: p.reserved,

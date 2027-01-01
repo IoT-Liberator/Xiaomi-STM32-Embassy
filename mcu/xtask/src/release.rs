@@ -1,7 +1,7 @@
 //! What a release carries: the signed copies of files that ran on a unit, the public
 //! key and the checksums. An updater on the ESP32 takes nothing else.
 use crate::{
-    board::Model,
+    board::BufferedModel,
     signature::{hex, public_key, sha256},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -18,7 +18,7 @@ struct Run {
     commit: String,
 }
 
-fn ran(table: &str, board: Model, digest: &str) -> Option<Run> {
+fn ran(table: &str, board: BufferedModel, digest: &str) -> Option<Run> {
     table.lines().find_map(|line| {
         let cells: Vec<&str> = line
             .split('|')
@@ -41,7 +41,7 @@ fn check(signed: &[u8], key: &[u8], table: &str) -> Result<String> {
     let package = crate::package::authenticate(signed, key)?;
     let board = package.board;
     ensure!(
-        matches!(board, Model::Mb3 | Model::Vb4),
+        matches!(board, BufferedModel::Mb3 | BufferedModel::Vb4),
         "no release qualification for {}",
         board.id()
     );
@@ -178,12 +178,12 @@ mod tests {
         code[..4].copy_from_slice(&0x2004_0000_u32.to_le_bytes());
         code[4..8].copy_from_slice(&(APP_BASE + 9).to_le_bytes());
         crate::purifier::native_image(
-            purifier_profiles::Target::Buffered(purifier_profiles::Model::Mb3),
+            purifier_profiles::Target::Buffered(purifier_profiles::BufferedModel::Mb3),
             &[(APP_BASE, &code)],
         )
         .unwrap()
     }
-    fn product(target: purifier_profiles::Model) -> Vec<u8> {
+    fn product(target: purifier_profiles::BufferedModel) -> Vec<u8> {
         let mut file = vec![0; target.transfer_len(64).unwrap()];
         let vectors = &mut file[target.vector_offset()..];
         vectors[..4].copy_from_slice(&0x2000_c000_u32.to_le_bytes());
@@ -192,7 +192,7 @@ mod tests {
         file
     }
     fn vb4() -> Vec<u8> {
-        product(purifier_profiles::Model::Vb4)
+        product(purifier_profiles::BufferedModel::Vb4)
     }
     fn wrapped(file: &[u8]) -> Vec<u8> {
         [&[0xff; CONTENT], file].concat()
@@ -265,7 +265,7 @@ mod tests {
         let mut image = vb4();
         let marks = b"vb4 stock-loader mb5 stock-loader";
         image[8..8 + marks.len()].copy_from_slice(marks);
-        Model::Vb4.seal(&mut image, 64).unwrap();
+        BufferedModel::Vb4.seal(&mut image, 64).unwrap();
         let data = signer.distribution(2, wrapped(&image), 4, [0, 9, 5], BUILD);
         assert!(crate::package::authenticate(&data, &signer.1).is_err());
     }
@@ -274,10 +274,10 @@ mod tests {
     fn equal_slot_geometry_does_not_make_two_products_interchangeable() {
         let signer = Signer::new();
         for (board, kind) in [
-            (Model::Meb1, 2),
-            (Model::Mb5, 3),
-            (Model::Vb4, 4),
-            (Model::Za1, 5),
+            (BufferedModel::Meb1, 2),
+            (BufferedModel::Mb5, 3),
+            (BufferedModel::Vb4, 4),
+            (BufferedModel::Za1, 5),
         ] {
             let mut image = product(board);
             let pos = board.vector_offset() + 8;
@@ -362,9 +362,11 @@ mod tests {
     fn a_model_without_a_run_is_refused() {
         let signer = Signer::new();
         // The 4 has the envelope of the 4 Pro and can be signed as one.
-        let mut mb5 = product(purifier_profiles::Model::Mb5);
+        let mut mb5 = product(purifier_profiles::BufferedModel::Mb5);
         mb5[40] = 5;
-        purifier_profiles::Model::Mb5.seal(&mut mb5, 64).unwrap();
+        purifier_profiles::BufferedModel::Mb5
+            .seal(&mut mb5, 64)
+            .unwrap();
         let signed = signer.sign(wrapped(&mb5), 4, [0, 9, 4], BUILD);
         let table = row("vb4", &vb4()) + &row("mb5", &mb5);
         assert!(why(&signed, &signer.1, &table).contains("did not run on a real vb4"));
@@ -377,11 +379,11 @@ mod tests {
         let table = include_str!("../../../docs/validation/units.md");
         for (board, digest) in [
             (
-                Model::Mb3,
+                BufferedModel::Mb3,
                 "9214b4f354cc4a3c1b15117d3d492ee0b68bed3717159d4232e2ad394856df68",
             ),
             (
-                Model::Vb4,
+                BufferedModel::Vb4,
                 "d2514ff1e568a6d72bbdb317dc813a4683d6c3caa6609725413a99020ac7ea33",
             ),
         ] {
@@ -390,7 +392,7 @@ mod tests {
                 (run.version.as_str(), run.commit.as_str()),
                 ("0.9.4", COMMIT)
             );
-            assert!(ran(table, Model::Mb5, digest).is_none());
+            assert!(ran(table, BufferedModel::Mb5, digest).is_none());
             assert!(ran(table, board, &digest.replace('4', "5")).is_none());
         }
     }

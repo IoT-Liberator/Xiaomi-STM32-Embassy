@@ -1,6 +1,6 @@
 //! What each model reads from the frames of its sensors, its filter tag reader and its keys.
 use drv_pms::{Kind, Reading, encode};
-use product_inputs::{Model::*, *};
+use product_inputs::{BufferedModel::*, *};
 
 fn frame(kind: Kind, pm: u16, secondary: u16, flag: u8) -> [u8; 32] {
     let mut fields = [0; 13];

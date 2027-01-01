@@ -4,7 +4,7 @@ use super::{Appliance, Numeric, code};
 use drv_pms::Kind;
 use miio_device::range::{self, Domain, Query};
 use miot_session::{Frame, wire::Line};
-use purifier_profiles::segmented::{DIRECT_FAVORITE_RPM, address};
+use purifier_profiles::numeric::{DIRECT_FAVORITE_RPM, address};
 
 impl Appliance<Numeric> {
     #[inline(never)]

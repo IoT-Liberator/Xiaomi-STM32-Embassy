@@ -10,7 +10,7 @@ use crate::{Appliance, Numeric};
 use Value::{Bool, Int};
 use miio_device::{EXTENSION_SERVICE, EXTENSION_VERSION, PEER_LOST_MS, Service91Identity};
 use miot_session::{Fields, Identity, Properties, ReportPlan, Value, code};
-use purifier_profiles::segmented::{INDEXED_FILTER_DAYS, PropertyLayout, address};
+use purifier_profiles::numeric::{INDEXED_FILTER_DAYS, PropertyLayout, address};
 use purifier_profiles::storage::Preference;
 
 const fn display_property(id: (u16, u16)) -> bool {

@@ -287,6 +287,11 @@ impl Profile {
             Fault => Some(WireValue::Num(v.fault.into())),
             Mode => Some(WireValue::Num(v.mode.into())),
             Preset => Some(WireValue::Num(v.preset.into())),
+            // The mapped level property reports the last index for an
+            // erased slot. A raw RPM contract resolves its own preset above.
+            Favorite if v.model_state.favorite_unset => {
+                Some(WireValue::Num(self.controls.favorite_level_max.into()))
+            }
             Favorite => Some(WireValue::Num(v.favorite.into())),
             Pm25 => v.pm25.map(|pm| WireValue::Num(pm.min(self.pm25_limit(v)))),
             Humidity => v

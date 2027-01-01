@@ -19,10 +19,7 @@ pub async fn play(mut speaker: purifier_boards::Speaker) {
     BUZZER
         .drive(|request| match request {
             BeepRequest::Play(notes) => speaker.start(notes),
-            BeepRequest::Silence => {
-                speaker.stop();
-                false
-            }
+            BeepRequest::Silence => speaker.stop(),
         })
         .await
 }

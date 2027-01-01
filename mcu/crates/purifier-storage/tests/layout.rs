@@ -1,5 +1,5 @@
 //! Reads and writes of single fields leave every other byte as it was.
-use purifier_profiles::Model::*;
+use purifier_profiles::BufferedModel::*;
 use purifier_storage::{Codec, layout::*};
 
 fn patterned() -> [u8; 0x300] {

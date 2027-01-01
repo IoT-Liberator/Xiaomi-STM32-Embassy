@@ -210,8 +210,37 @@ pub struct Board {
     pub gas: Option<GasPort>,
     /// Whether to probe the alternate contactless reader.
     pub alternate_reader: bool,
-    /// Qualified recovery pulse. Absent where no such action is known.
-    pub particle_recovery_ms: Option<u16>,
+    /// Permitted operations on the particle control line, independent of UART TX.
+    pub particle_control: ParticleControl,
+}
+
+/// A high level during sampling is not evidence that the line switches a
+/// supply. Keep reset pulses and scheduled operation separately qualified.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ParticleControl {
+    /// Retain the observed startup level. No qualified transitions.
+    Fixed,
+    /// Only a low recovery pulse was demonstrated.
+    RecoveryOnly {
+        /// Recovery pulse duration in milliseconds.
+        low_ms: u16,
+    },
+    /// The line follows the acquisition schedule. A recovery pulse is optional.
+    Scheduled {
+        /// Low pulse duration when recovery has also been demonstrated.
+        recovery_low_ms: Option<u16>,
+    },
+}
+
+impl ParticleControl {
+    /// Duration of the supported low pulse, including tick rounding.
+    pub const fn recovery_ms(self) -> Option<u16> {
+        match self {
+            Self::Fixed => None,
+            Self::RecoveryOnly { low_ms } => Some(low_ms),
+            Self::Scheduled { recovery_low_ms } => recovery_low_ms,
+        }
+    }
 }
 
 /// The HAL requires typed pin handles. The register adapter consumes pin numbers.

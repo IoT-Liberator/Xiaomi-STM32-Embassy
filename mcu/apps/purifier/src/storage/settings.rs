@@ -10,8 +10,12 @@ mod v17;
 use super::eeprom::{self, LAYOUT, NvState, want_slot};
 use crate::{MODEL, runtime::shared_bus::SharedBus};
 use embassy_executor::Spawner;
+use link_service::eeprom_values::{SPEED_FAVORITE, accepted_speed_rpm};
 use purifier::{Appliance, Stats};
-use purifier_storage::layout::{Auxiliary, Favorite, GAS_SLOTS, Property, Stored};
+use purifier_core::Setting;
+use purifier_storage::layout::{
+    Auxiliary, Favorite, GAS_SLOTS, Property, Stored, full_records::Cell,
+};
 
 const TRACKS_PM25: bool = LAYOUT.slot(Property::Pm25Sum).is_some();
 
@@ -24,18 +28,10 @@ fn requested(app: &Appliance) -> Stored {
         plasma_in_sleep: extra.plasma.in_sleep,
         uv: extra.uv,
         ionizer: extra.ionizer,
-        // A raw calibration may exceed the active motor limit. Keep it
-        // untouched until an explicit choice. If the host exposes the
-        // raw word, its adapter owns that write, including the unclamped RPM.
+        // A raw record is reconciled separately, before the wire projection.
         favorite_rpm: match LAYOUT.favorite() {
-            Favorite::Level => None,
-            Favorite::RawRpm
-                if app.link().eeprom_values().is_some()
-                    || app.controller().untouched(purifier_core::Setting::Favorite) =>
-            {
-                None
-            }
-            Favorite::Rpm | Favorite::RawRpm => app.controller().favorite_rpm().map(|(rpm, _)| rpm),
+            Favorite::Level | Favorite::RawRpm => None,
+            Favorite::Rpm => app.controller().favorite_rpm().map(|(rpm, _)| rpm),
         },
     }
 }
@@ -51,7 +47,7 @@ pub(crate) struct Settings {
     defaults: Option<Stored>,
     // Starts at the decoded boot image, then advances on submission.
     last_submitted: Option<Stored>,
-    favorite_level: Option<u8>,
+    raw_favorite: Option<u32>,
     favorite_unset: bool,
     fahrenheit: Option<bool>,
     country: Option<i32>,
@@ -151,14 +147,14 @@ impl Settings {
                 Favorite::RawRpm => {
                     let rpm = saved
                         .favorite_rpm
-                        .and_then(|rpm| {
-                            link_service::eeprom_values::accepted_speed_rpm(u32::from(rpm))
-                        })
+                        .and_then(|rpm| accepted_speed_rpm(u32::from(rpm)))
                         .and_then(|rpm| product.bounded_favorite(rpm));
                     app.controller_mut().set_calibrated_favorite(rpm);
-                    self.favorite_level = Some(saved.settings.favorite_level);
                 }
             }
+        }
+        if LAYOUT.favorite() == Favorite::RawRpm {
+            self.raw_favorite = eeprom::record_value(Cell::FAVORITE_SPEED);
         }
         if product.wire.dialect == miio_device::profile::Dialect::V17 {
             app.link_mut().set_eeprom_values(v17::load(image));
@@ -214,6 +210,50 @@ impl Settings {
         }
     }
 
+    /// Reconcile the raw word once for every wire profile using this layout.
+    /// The controller's final choice is authoritative for presets. A legacy
+    /// custom write carries the nominal value separately from the safe demand.
+    fn observe_raw_favorite(&mut self, app: &mut Appliance) {
+        let ctl = app.controller();
+        let live = ctl.favorite_rpm();
+        let chosen = !ctl.untouched(Setting::Favorite);
+        let wire_raw = app
+            .link()
+            .eeprom_values()
+            .map(|values| values.favorite_rpm());
+        let next = match live {
+            Some((rpm, true)) if chosen => Some(u32::from(rpm)),
+            _ if wire_raw.is_some() && wire_raw != self.raw_favorite => {
+                wire_raw.filter(|&raw| accepted_speed_rpm(raw).is_some())
+            }
+            Some((rpm, false)) if chosen => {
+                let product = purifier::product(MODEL);
+                let stored_raw = wire_raw.filter(|&raw| {
+                    accepted_speed_rpm(raw)
+                        .and_then(|raw| product.bounded_favorite(raw))
+                        .is_some_and(|bounded| bounded.get() == rpm)
+                });
+                // An unchanged raw word can still be active after another
+                // preference has claimed Favorite earlier in this boot.
+                Some(stored_raw.unwrap_or(u32::from(rpm)))
+            }
+            _ => None,
+        };
+        let Some(raw) = next else {
+            return;
+        };
+        if self.raw_favorite != Some(raw) {
+            eeprom::stage_record(Cell::FAVORITE_SPEED, raw);
+            self.raw_favorite = Some(raw);
+        }
+        let link = app.link_mut();
+        if let Some(values) = link.eeprom_values_mut() {
+            values.speeds[SPEED_FAVORITE] = raw;
+        }
+        self.favorite_unset = false;
+        link.model_state.favorite_unset = false;
+    }
+
     /// Compare with the decoded image on the first pass, including requests
     /// that arrived during startup. Queue only mapped changes after that.
     pub(crate) fn observe(&mut self, app: &mut Appliance) {
@@ -225,14 +265,11 @@ impl Settings {
             next.changes(MODEL, &previous, want_slot);
             self.last_submitted = Some(next);
         }
+        if LAYOUT.favorite() == Favorite::RawRpm {
+            self.observe_raw_favorite(app);
+        }
         if app.link().eeprom_values().is_some() {
-            let favorite_level = app
-                .controller()
-                .favorite_rpm()
-                .and_then(|(_, from_level)| from_level.then_some(app.settings().favorite_level));
-            if let Some(changes) =
-                v17::observe(app.link_mut(), favorite_level, &mut self.favorite_level)
-            {
+            if let Some(changes) = v17::observe(app.link_mut()) {
                 if changes.levels {
                     calibration::apply_levels(app.controller_mut(), changes.values.level_speeds());
                 }

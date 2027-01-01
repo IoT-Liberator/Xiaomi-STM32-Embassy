@@ -40,6 +40,16 @@
 >
 > The same product declaration shall serve firmware construction, simulation, verification and documentation.
 
+## Physical and virtual assemblies
+
+> **CortexSim models components. Ambassador describes assemblies.**
+>
+> Physical and virtual assemblies shall derive their topology from the same authoritative hardware declarations.
+>
+> A simulated component receives its configuration from the consumer. Appliance identity, calibration, wiring, peripheral population and application behavior belong to the appliance repository.
+>
+> Independent validation fixtures shall retain enough separate evidence to detect errors in the declared topology.
+
 ## Application boundaries
 
 Start with the [product directory](docs/products/README.md). Keep identity,

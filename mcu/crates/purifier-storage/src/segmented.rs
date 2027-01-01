@@ -9,7 +9,7 @@
 mod filter;
 use core::task::Poll;
 use purifier_core::xmodem::crc;
-use purifier_profiles::segmented::DIRECT_FAVORITE_RPM;
+use purifier_profiles::numeric::DIRECT_FAVORITE_RPM;
 pub use purifier_profiles::storage::Preference;
 use purifier_profiles::storage::{FilterRecord, PreferenceMap, SparseLayout};
 

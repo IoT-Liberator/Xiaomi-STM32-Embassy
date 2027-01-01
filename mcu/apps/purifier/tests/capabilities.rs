@@ -1,13 +1,13 @@
 //! Independent, synthetic combinations of capabilities. None is a board selector.
 use drv_pms::{Kind, Reading, encode};
-use product_inputs::Model::{Mb3, Meb1, Za1};
+use product_inputs::BufferedModel::{Mb3, Meb1, Za1};
 use purifier::{Appliance, DEFAULTS, product};
 use purifier_core::{Mode, Settings};
 use purifier_profiles::wire::{MB3, Product};
 use purifier_storage::layout::{Layout, Stored};
 use purifier_ui::{Profile, art, panel::ProductPanel};
 
-const fn panel_with_keys(model: product_inputs::Model) -> Product {
+const fn panel_with_keys(model: product_inputs::BufferedModel) -> Product {
     Product {
         panel: model.panel(),
         ..MB3
@@ -79,7 +79,7 @@ fn the_storage_map_and_panel_art_cannot_replace_the_drive_or_particle_parser() {
 
 #[test]
 fn treatment_follows_the_controller_when_only_the_panel_changes() {
-    use product_inputs::Model::{Mb5, Vb4};
+    use product_inputs::BufferedModel::{Mb5, Vb4};
     static ELITE_PANEL: Product = panel_with_keys(Meb1);
     static FOUR_PANEL: Product = panel_with_keys(Mb5);
     static PRO_PANEL: Product = panel_with_keys(Vb4);

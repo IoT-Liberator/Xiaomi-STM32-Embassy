@@ -1,5 +1,5 @@
-//! Fixed tone on PC8. Leave TIM8 running so the task only changes duty.
-use super::{COUNTER_HZ, TIMER, configure, output, pwm};
+//! Fixed-pitch speaker wiring. TIM8 owns the tone duration.
+use super::{COUNTER_HZ, pwm, sequence};
 use embassy_stm32::{Peri, pac, peripherals};
 
 pub(super) const PERIOD: u32 = COUNTER_HZ / purifier_profiles::tone::KEY_CHIRP_HZ as u32;
@@ -12,15 +12,13 @@ pub struct Buzzer {
 }
 
 impl Buzzer {
-    /// Start the counter silently, then route the tone to PC8.
+    /// Configure the silent timer before routing the tone to PC8.
     pub fn new(
         timer: Peri<'static, peripherals::TIM8>,
         pin: Peri<'static, peripherals::PC8>,
     ) -> Self {
         pac::RCC.ahb1enr().modify(|w| w.set_gpiocen(true));
-        configure();
-        TIMER.egr().write(|w| w.set_ug(true));
-        TIMER.cr1().write(|w| w.set_cen(true));
+        sequence::init();
         pwm::connect(pac::GPIOC, [8], 3);
         Self {
             _timer: timer,
@@ -28,14 +26,8 @@ impl Buzzer {
         }
     }
 
-    /// Drive a tone or actively drive the pin low.
-    pub fn set(&mut self, on: bool) {
-        output(PERIOD, on);
+    /// Play through the timer while retaining ownership of TIM8 and its pin.
+    pub fn play(&mut self, notes: &'static [purifier_profiles::tone::Note]) {
+        sequence::play(notes);
     }
-}
-
-/// Silence immediately. An unclocked timer ignores the compare write.
-#[inline(always)]
-pub(crate) fn silence() {
-    output(PERIOD, false);
 }

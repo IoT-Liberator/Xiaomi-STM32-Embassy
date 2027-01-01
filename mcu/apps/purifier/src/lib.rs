@@ -30,11 +30,11 @@ pub use model::MODEL;
 pub use model::{motor, sounds};
 use outputs::{Account, SensorPower, lights};
 pub use outputs::{Outputs, Stats};
-use product_inputs::{Model, Reading, Sample};
+use product_inputs::{BufferedModel, Reading, Sample};
 use purifier_boards::BoardProfile;
 
 use purifier_core::{Controller, Mode, Request, Settings, motor::RpmSupervisor, profile::Rpm};
-use purifier_profiles::segmented::DIRECT_FAVORITE_RPM;
+use purifier_profiles::numeric::DIRECT_FAVORITE_RPM;
 use purifier_profiles::tone::Tone;
 use purifier_runtime::{BufferedInputs, Supervisor};
 pub use segment_display::SegmentDisplay;
@@ -56,7 +56,7 @@ pub const DEFAULTS: Settings = Settings::FACTORY;
 
 /// Motor limits are distinct from the timer codec.
 #[must_use]
-pub fn supervisor(model: Model) -> RpmSupervisor {
+pub fn supervisor(model: BufferedModel) -> RpmSupervisor {
     motor(model).supervisor(product(model).speeds)
 }
 
@@ -162,7 +162,7 @@ pub struct Oled {
     /// UART session and negotiated capabilities.
     link: HostLink,
     #[cfg(not(all(feature = "board", target_arch = "arm")))]
-    model: Model,
+    model: BufferedModel,
     /// Sensor freshness, Auto and protocol deadlines owned by the control task.
     buffered: BufferedInputs,
     latest: Option<ParticleFrame>,
@@ -189,7 +189,7 @@ pub struct Oled {
 impl Oled {
     /// Firmware is compiled for one wiring. Host replay uses a runtime profile.
     #[inline(always)]
-    fn model(&self) -> Model {
+    fn model(&self) -> BufferedModel {
         #[cfg(all(feature = "board", target_arch = "arm"))]
         {
             MODEL
@@ -259,7 +259,7 @@ impl Appliance {
 
     /// Build a stopped controller. Motor timing values are our choice,
     /// pending per-board qualification. No settings have been applied yet.
-    pub fn new(model: Model, identity: Identity, now: u64) -> Self {
+    pub fn new(model: BufferedModel, identity: Identity, now: u64) -> Self {
         let mut app = Self::stopped(model, identity, now);
         app.enable_services();
         app
@@ -281,7 +281,7 @@ impl Appliance {
     /// Reserve the stopped controller in the Embassy main task before
     /// calling [Self::enable_services]. Host callers can use [Self::new].
     #[inline(never)]
-    pub fn stopped(model: Model, identity: Identity, now: u64) -> Self {
+    pub fn stopped(model: BufferedModel, identity: Identity, now: u64) -> Self {
         let p = product(model);
         use purifier_core::freshness::{PM_STALE_MS, TH_STALE_MS};
         Self {

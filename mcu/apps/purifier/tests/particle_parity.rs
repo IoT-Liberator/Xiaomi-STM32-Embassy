@@ -1,7 +1,7 @@
 //! Identical UART input must reach control unchanged by the radio dialect.
 use drv_pms::{Kind, Reading, encode};
 use external_air::Channel;
-use product_inputs::Model::{Mb3, Mb5, Meb1, Vb4, Za1};
+use product_inputs::BufferedModel::{Mb3, Mb5, Meb1, Vb4, Za1};
 use purifier::Polling;
 use purifier::{Appliance, DEFAULTS};
 

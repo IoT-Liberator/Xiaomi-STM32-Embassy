@@ -136,6 +136,11 @@ impl Monitor {
         &self.driver
     }
 
+    /// Timestamp the falling edge after the board applies the requested level.
+    pub fn control_fell(&mut self, at_ms: u64) {
+        self.driver.control_fell(at_ms);
+    }
+
     /// Drive deadlines even if neither UART produces data.
     pub fn busy(&self) -> bool {
         self.running() || self.driver.busy() || self.pending_tx.is_some()

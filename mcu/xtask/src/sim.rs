@@ -2,7 +2,7 @@
 //!
 //! Each run is for one board and starts only its scenarios: those of its test files,
 //! without the ones in the module of another board (`mb5::...`).
-use crate::{board::Model, cargo::CargoOpts};
+use crate::{board::BufferedModel, cargo::CargoOpts};
 use anyhow::{Context, Result, ensure};
 use miio_device::profile::Field;
 use purifier_profiles::{
@@ -156,8 +156,8 @@ pub fn scenarios(
 
 /// Module names refer to the product under test. Two products may share a PCB
 /// without sharing protocol or calibration expectations.
-pub(super) fn is_for(board: Model, name: &str) -> bool {
-    Model::ALL
+pub(super) fn is_for(board: BufferedModel, name: &str) -> bool {
+    BufferedModel::ALL
         .iter()
         .find(|b| name.split("::").any(|part| part == b.id()))
         .is_none_or(|b| *b == board)
@@ -220,7 +220,7 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Model::{Mb5, Vb4};
+    use BufferedModel::{Mb5, Vb4};
 
     #[test]
     fn every_test_file_has_its_boards() {
@@ -242,7 +242,7 @@ mod tests {
     #[test]
     fn a_scenario_in_the_module_of_a_board_is_for_that_board() {
         assert!(is_for(Mb5, "mb5::starts") && !is_for(Vb4, "mb5::starts"));
-        assert!(Model::ALL.iter().all(|b| is_for(*b, "starts")));
+        assert!(BufferedModel::ALL.iter().all(|b| is_for(*b, "starts")));
     }
 
     #[test]

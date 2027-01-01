@@ -77,14 +77,14 @@ fn a_delayed_snapshot_cannot_restart_mode_feedback() {
 
 #[test]
 fn changing_artwork_does_not_change_key_roles() {
-    use purifier_profiles::{Model, catalogue, wire::Product};
+    use purifier_profiles::{BufferedModel, catalogue, wire::Product};
     use purifier_ui::art;
 
     static APPLIANCE: catalogue::Product = catalogue::Product {
         ui: catalogue::Ui::Oled(catalogue::Artwork::Elite),
-        ..*Model::Mb3.product()
+        ..*BufferedModel::Mb3.product()
     };
-    static CONTROL: Product = APPLIANCE.control(Model::Mb3);
+    static CONTROL: Product = APPLIANCE.control(BufferedModel::Mb3);
 
     let (_, mut ctl) = product::session(&CONTROL, settings());
     let mut keys = KeyRig::new(&CONTROL);
@@ -97,13 +97,13 @@ fn changing_artwork_does_not_change_key_roles() {
 
 #[test]
 fn the_same_touch_and_rear_keys_work_without_a_display() {
-    use purifier_profiles::{Model, catalogue, wire::Product};
+    use purifier_profiles::{BufferedModel, catalogue, wire::Product};
 
     static APPLIANCE: catalogue::Product = catalogue::Product {
         ui: catalogue::Ui::None,
-        ..*Model::Mb3.product()
+        ..*BufferedModel::Mb3.product()
     };
-    static CONTROL: Product = APPLIANCE.control(Model::Mb3);
+    static CONTROL: Product = APPLIANCE.control(BufferedModel::Mb3);
     let mut keys = KeyRig::new(&CONTROL);
     let (_, mut ctl) = product::session(&CONTROL, settings());
     assert!(!keys.panel.has_display());

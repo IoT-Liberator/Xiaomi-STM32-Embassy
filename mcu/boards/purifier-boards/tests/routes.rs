@@ -6,7 +6,7 @@ use purifier_boards::{
     Pin::{Pa, Pb, Pf},
     RMB1,
 };
-use purifier_profiles::segmented::PropertyLayout;
+use purifier_profiles::numeric::PropertyLayout;
 
 #[test]
 fn the_two_3c_revisions_exchange_keys() {

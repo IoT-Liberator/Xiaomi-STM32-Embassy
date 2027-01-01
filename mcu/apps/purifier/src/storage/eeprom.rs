@@ -18,7 +18,7 @@ use purifier_storage::layout::full_records::Cell;
 pub(super) use purifier_storage::layout::full_records::FilterId;
 use purifier_storage::{
     Storage, Sync,
-    layout::{Layout, V17Counter},
+    layout::{Layout, UsageCounter},
 };
 
 mod filter_queue;
@@ -154,8 +154,8 @@ fn stage_slot(slot: usize, value: u32) -> bool {
     }
 }
 
-pub(super) fn v17_value(cell: Cell) -> Option<u32> {
-    SETTINGS.value(LAYOUT.v17_slot(cell)?)
+pub(super) fn record_value(cell: Cell) -> Option<u32> {
+    SETTINGS.value(LAYOUT.record_slot(cell)?)
 }
 
 /// Only a mapped six-word calibration can replace the active speed table.
@@ -171,18 +171,18 @@ pub(super) fn filter_max_hours() -> Option<u32> {
     SETTINGS.value(LAYOUT.filter_lifetime_slot()?)
 }
 
-pub(super) fn want_v17(cell: Cell, value: u32) -> bool {
+pub(super) fn stage_record(cell: Cell, value: u32) -> bool {
     LAYOUT
-        .v17_slot(cell)
+        .record_slot(cell)
         .is_some_and(|slot| stage_slot(slot, value))
 }
 
-pub(super) fn v17_counter(counter: V17Counter) -> Option<u32> {
-    SETTINGS.value(LAYOUT.v17_counter(counter)?)
+pub(super) fn usage_counter(counter: UsageCounter) -> Option<u32> {
+    SETTINGS.value(LAYOUT.usage_counter(counter)?)
 }
 
-pub(super) fn add_v17_counter(counter: V17Counter, amount: u32) {
-    if let Some(slot) = LAYOUT.v17_counter(counter)
+pub(super) fn add_usage_counter(counter: UsageCounter, amount: u32) {
+    if let Some(slot) = LAYOUT.usage_counter(counter)
         && state() == NvState::Recognised
         && SETTINGS.add(slot, amount)
     {

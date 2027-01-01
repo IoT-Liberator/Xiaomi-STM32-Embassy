@@ -1,8 +1,8 @@
 //! Round-trip synthetic settings through product slots and check all untouched bytes.
 use purifier_core::{Mode, Settings};
 use purifier_profiles::{
+    BufferedModel::{self, Vb4, Za1},
     Hardware,
-    Model::{self, Vb4, Za1},
 };
 use purifier_storage::layout::{FOUR_MARKER, Layout, Stored, full_records};
 
@@ -24,24 +24,24 @@ const DEFAULT: Stored = Stored {
     favorite_rpm: None,
 };
 
-fn small_images() -> impl Iterator<Item = Model> {
-    Model::ALL
+fn small_images() -> impl Iterator<Item = BufferedModel> {
+    BufferedModel::ALL
         .into_iter()
         .filter(|model| model.hardware() != Hardware::AcM6B01)
 }
 
-fn has_four_layout(model: Model) -> bool {
+fn has_four_layout(model: BufferedModel) -> bool {
     matches!(model.hardware(), Hardware::Mb5Board | Hardware::AcM15ScB01)
 }
 
-fn unknown(model: Model) -> [u8; 0x300] {
+fn unknown(model: BufferedModel) -> [u8; 0x300] {
     let mut image = [0xa5; 0x300];
     if has_four_layout(model) {
         image[0x20..0x30].copy_from_slice(&FOUR_MARKER);
     }
     image
 }
-fn requested(model: Model) -> Stored {
+fn requested(model: BufferedModel) -> Stored {
     let hardware = model.hardware();
     let manual = hardware != Hardware::Za1Board;
     Stored {
@@ -70,17 +70,19 @@ fn requested(model: Model) -> Stored {
 #[test]
 fn brightness_words_follow_the_eeprom_map_in_both_directions() {
     for (model, slot, words) in [
-        (Model::Mb3, 3, [2, 1, 0]),
-        (Model::Meb1, 4, [0, 1, 2]),
-        (Model::Mb5, 34, [0, 1, 2]),
-        (Model::Vb4, 34, [0, 1, 2]),
-        (Model::Za1, 0x1c, [2, 1, 0]),
+        (BufferedModel::Mb3, 3, [2, 1, 0]),
+        (BufferedModel::Meb1, 4, [0, 1, 2]),
+        (BufferedModel::Mb5, 34, [0, 1, 2]),
+        (BufferedModel::Vb4, 34, [0, 1, 2]),
+        (BufferedModel::Za1, 0x1c, [2, 1, 0]),
     ] {
         let map = Layout::new(model);
         let mut image = [0xff; full_records::SIZE];
         match model {
-            Model::Mb3 => image[0x20..0x30].copy_from_slice(b"smartmi_air_ma4\0"),
-            Model::Mb5 | Model::Vb4 => image[0x20..0x30].copy_from_slice(&FOUR_MARKER),
+            BufferedModel::Mb3 => image[0x20..0x30].copy_from_slice(b"smartmi_air_ma4\0"),
+            BufferedModel::Mb5 | BufferedModel::Vb4 => {
+                image[0x20..0x30].copy_from_slice(&FOUR_MARKER)
+            }
             _ => {}
         }
         let mut before = DEFAULT;
@@ -319,7 +321,7 @@ fn three_h_v17_words_survive_while_power_and_manual_level_change() {
     ] {
         image[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
     }
-    for model in Model::ALL
+    for model in BufferedModel::ALL
         .into_iter()
         .filter(|m| m.hardware() == Hardware::AcM6B01)
     {
@@ -350,7 +352,7 @@ fn three_h_v17_words_survive_while_power_and_manual_level_change() {
 /// This models complete field writes, without assuming multi-field atomicity.
 #[test]
 fn a_restart_between_power_and_buzzer_writes_preserves_each_completed_field() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         let mut initial = [0xff; full_records::SIZE];
         let len = Layout::new(model).prefix_len();
         let initial = &mut initial[..len];
@@ -389,13 +391,17 @@ fn a_restart_between_power_and_buzzer_writes_preserves_each_completed_field() {
 
 #[test]
 fn an_indexed_favorite_cannot_inherit_the_boot_profiles_rpm_override() {
-    for model in [Model::Meb1, Model::Za1] {
+    for model in [BufferedModel::Meb1, BufferedModel::Za1] {
         let defaults = Stored {
             favorite_rpm: Some(470),
             ..DEFAULT
         };
         let mut bytes = unknown(model);
-        let address = if model == Model::Meb1 { 2 } else { 0x44 };
+        let address = if model == BufferedModel::Meb1 {
+            2
+        } else {
+            0x44
+        };
         bytes[address] = 6;
         let restored = Stored::decode(model, &bytes, defaults).unwrap();
         assert_eq!(restored.settings.favorite_level, 6);

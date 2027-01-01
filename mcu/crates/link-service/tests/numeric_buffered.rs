@@ -4,7 +4,7 @@ mod common;
 use common::{ctl, deliver_down, fw, pull};
 use link_service::{HostLink, Identity, LINE_OUT, Snapshot};
 use purifier_core::{Controller, Mode};
-use purifier_profiles::segmented::{NumericProperties, PropertyLayout, RadioInfo};
+use purifier_profiles::numeric::{NumericProperties, PropertyLayout, RadioInfo};
 use purifier_profiles::wire::{MB3, Product};
 
 static DIRECT: Product = Product {

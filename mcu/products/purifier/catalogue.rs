@@ -3,7 +3,7 @@
 //! and the factory property map in protocol.rs. The toolchain uses the
 //! very same selection for building, inspection and simulation.
 //! See registry.rs for the files needed to register another product.
-use crate::segmented as numeric;
+use crate::numeric;
 use crate::{Board, boot::Loader};
 use appliance::{Evidence, Execution, Identity};
 use purifier_core::profile::SpeedProfile;
@@ -261,10 +261,13 @@ impl Product {
             (Buzzer::Gate, _) => return Err("single-tone timer cannot render a note sequence"),
             (Buzzer::Sequenced, _) => {}
         }
-        if matches!(self.board.routing, crate::boards::Routing::Segment(_))
-            && !matches!(self.outputs.sensor, SensorSchedule::Continuous)
+        if !matches!(self.outputs.sensor, SensorSchedule::Continuous)
+            && !matches!(
+                self.board.particle_control,
+                crate::boards::ParticleControl::Scheduled { .. }
+            )
         {
-            return Err("sensor duty cycle requires a qualified switched supply");
+            return Err("sensor duty cycle requires a qualified control line");
         }
         if self.treatment.ionizer && !matches!(self.board.stages, Stages::Ionizer) {
             return Err("ionizer requires its own wired enable output");
@@ -319,7 +322,7 @@ impl Product {
     }
 
     /// Build the same radio and motor projection used at boot.
-    pub const fn control(&self, model: crate::Model) -> crate::wire::Product {
+    pub const fn control(&self, model: crate::BufferedModel) -> crate::wire::Product {
         let wire = match self.protocol {
             Protocol::Properties(p) => {
                 let mut wire = *p;
@@ -361,14 +364,15 @@ impl Product {
     }
 }
 
-/// Maximum rated filter time for the shared counter in hours.
-pub const FILTER_HOURS_MB5_VB4: u16 = 7000;
+/// Rated life used by the hour counter and its whole-day projection.
+#[cfg(any(mb5, vb4))]
+pub(crate) const EXTENDED_FILTER_HOURS: u16 = 7000;
 
 // Each registry entry is both a module declaration and a typed selector.
 // A missing registration cannot leave a second selectable copy behind.
 macro_rules! declarations {
-    (buffered: $($name:ident => $module:ident,)* ;
-     polled: $($short:ident => $segment:ident,)*) => {
+    (buffered_io: $($name:ident => $module:ident,)* ;
+     polled_io: $($short:ident => $segment:ident,)*) => {
         $(#[cfg($module)] pub mod $module;)*
         $(#[cfg($segment)] pub mod $segment;)*
 
@@ -378,7 +382,7 @@ macro_rules! declarations {
             pub mod $module {
                 /// Runtime projection for the control loop and host protocol.
                 pub static CONTROL: crate::wire::Product =
-                    super::super::$module::PRODUCT.control(crate::Model::$name);
+                    super::super::$module::PRODUCT.control(crate::BufferedModel::$name);
             })*
         }
     };

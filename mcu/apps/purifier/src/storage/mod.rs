@@ -16,7 +16,7 @@ pub(crate) use settings::Settings;
 /// Record a new climate bus outage when the installed settings map has a
 /// persistent counter for it. An unreadable or foreign image stays untouched.
 pub(crate) fn record_climate_outage() {
-    eeprom::add_v17_counter(purifier_storage::layout::V17Counter::ClimateBusOutages, 1);
+    eeprom::add_usage_counter(purifier_storage::layout::UsageCounter::ClimateBusOutages, 1);
 }
 
 /// Keep the decoded settings as the writeback baseline. After a contact

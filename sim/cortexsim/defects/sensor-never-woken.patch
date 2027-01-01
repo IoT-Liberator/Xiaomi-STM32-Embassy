@@ -4,7 +4,13 @@ Fails: supply::meb1::powers_its_sensor_and_motor: the sensor sleeps with the uni
 
 --- a/mcu/apps/purifier/src/runtime/control.rs
 +++ b/mcu/apps/purifier/src/runtime/control.rs
-@@ -202,3 +202,2 @@
+@@ -217,9 +217,2 @@
          motor::request(&decision);
--        self.ports.sensor(decision.outputs.sensor);
+-        if self.ports.sensor(decision.outputs.sensor)
+-            && let Some(particles) = app.link_mut().particles.as_mut()
+-        {
+-            // The input timestamp precedes processing and possible IRQs.
+-            // Only the pin write establishes the start of the low interval.
+-            particles.control_fell(ms());
+-        }
          self.ports.lights(decision.outputs.lights);

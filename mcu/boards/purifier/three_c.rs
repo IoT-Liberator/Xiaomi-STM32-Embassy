@@ -30,6 +30,6 @@ pub(super) const fn assembly(
         climate: None,
         gas: None,
         alternate_reader: false,
-        particle_recovery_ms: None,
+        particle_control: ParticleControl::Fixed,
     }
 }

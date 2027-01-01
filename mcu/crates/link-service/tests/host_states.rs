@@ -8,7 +8,7 @@ use link_service::{LINE_OUT, Snapshot};
 
 #[test]
 fn a_uart_error_cannot_join_two_fragments_into_an_update() {
-    for model in purifier_profiles::Model::ALL {
+    for model in purifier_profiles::BufferedModel::ALL {
         let mut ctl = ctl();
         let mut link = link_service::HostLink::new(Default::default(), 0, model);
         let mut now = 0;
@@ -90,7 +90,7 @@ fn each_network_state_from_the_host_is_kept() {
 #[test]
 fn the_update_bar_keeps_its_maximum_and_a_step_back_after_the_restart_turns_red() {
     use link_service::NetState::{Offline, Updating};
-    use purifier_profiles::Model::{Mb3, Mb5, Meb1, Vb4, Za1};
+    use purifier_profiles::BufferedModel::{Mb3, Mb5, Meb1, Vb4, Za1};
     for model in [Mb3, Meb1, Mb5, Vb4, Za1] {
         let mut ctl = ctl();
         let identity = link_service::Identity {

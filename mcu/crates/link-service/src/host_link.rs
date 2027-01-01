@@ -102,7 +102,7 @@ pub struct HostLink {
 impl HostLink {
     /// Use the wire profile of the same model selected for the board and loader.
     #[must_use]
-    pub fn new(identity: Identity, now_ms: u64, model: purifier_profiles::Model) -> Self {
+    pub fn new(identity: Identity, now_ms: u64, model: purifier_profiles::BufferedModel) -> Self {
         Self::with_product(identity, now_ms, purifier_profiles::wire::product(model))
     }
 

@@ -4,7 +4,7 @@ use purifier_core::{
     panel::next_mode_for,
     profile::{AirSample, Rpm, SpeedProfile},
 };
-use purifier_profiles::{MB3, MB4, MB5, MEB1, RMB1, VB4, ZA1};
+use purifier_profiles::catalogue;
 
 fn initial(mode: Mode) -> Settings {
     Settings {
@@ -20,7 +20,8 @@ fn initial(mode: Mode) -> Settings {
 
 #[test]
 fn every_favorite_level_has_its_speed_and_air_volume_and_none_exists_beyond() {
-    for profile in [&MB3, &MEB1, &MB5, &VB4, &ZA1, &MB4, &RMB1] {
+    for target in purifier_profiles::Target::all() {
+        let profile = target.product().motor;
         let s = initial(Mode::Favorite);
         let mut ctl = Controller::for_profile(s, profile, purifier_core::BRIGHTNESS_MAX).unwrap();
         for (i, &rpm) in profile.favorite_rpm.iter().enumerate() {
@@ -53,9 +54,9 @@ fn every_favorite_level_has_its_speed_and_air_volume_and_none_exists_beyond() {
         ctl.apply(Request::SetPower(false)).unwrap();
         assert_eq!(ctl.fixed_demand().map_or(0, Rpm::get), 0);
     }
-    assert_eq!(MB5.volume_at(3600, 2000), 400);
-    assert_eq!(VB4.volume_at(3600, 1650), 500);
-    assert_eq!(MEB1.volume_at(3600, 470), 0);
+    assert_eq!(catalogue::mb5::PRODUCT.motor.volume_at(3600, 2000), 400);
+    assert_eq!(catalogue::vb4::PRODUCT.motor.volume_at(3600, 1650), 500);
+    assert_eq!(catalogue::meb1::PRODUCT.motor.volume_at(3600, 470), 0);
 }
 
 #[test]
@@ -69,14 +70,46 @@ fn brightness_limits_are_preserved_on_restore_and_command() {
         _ => panic!("expected segment display"),
     };
     for (profile, maximum, limit) in [
-        (&MB3, wire::MB3.wire.controls.brightness_max, 2),
-        (&MEB1, wire::MEB1.wire.controls.brightness_max, 2),
-        (&MB5, wire::MB5.wire.controls.brightness_max, 2),
-        (&VB4, wire::VB4.wire.controls.brightness_max, 2),
-        (&ZA1, wire::ZA1.wire.controls.brightness_max, 2),
-        (&MB4, brightness(catalogue::mb4::PRODUCT.ui), 8),
-        (&MB4, brightness(catalogue::mb4a::PRODUCT.ui), 8),
-        (&RMB1, brightness(catalogue::rmb1::PRODUCT.ui), 2),
+        (
+            catalogue::mb3::PRODUCT.motor,
+            wire::MB3.wire.controls.brightness_max,
+            2,
+        ),
+        (
+            catalogue::meb1::PRODUCT.motor,
+            wire::MEB1.wire.controls.brightness_max,
+            2,
+        ),
+        (
+            catalogue::mb5::PRODUCT.motor,
+            wire::MB5.wire.controls.brightness_max,
+            2,
+        ),
+        (
+            catalogue::vb4::PRODUCT.motor,
+            wire::VB4.wire.controls.brightness_max,
+            2,
+        ),
+        (
+            catalogue::za1::PRODUCT.motor,
+            wire::ZA1.wire.controls.brightness_max,
+            2,
+        ),
+        (
+            catalogue::mb4::PRODUCT.motor,
+            brightness(catalogue::mb4::PRODUCT.ui),
+            8,
+        ),
+        (
+            catalogue::mb4a::PRODUCT.motor,
+            brightness(catalogue::mb4a::PRODUCT.ui),
+            8,
+        ),
+        (
+            catalogue::rmb1::PRODUCT.motor,
+            brightness(catalogue::rmb1::PRODUCT.ui),
+            2,
+        ),
     ] {
         let settings = Settings {
             brightness: limit,
@@ -107,7 +140,11 @@ fn brightness_limits_are_preserved_on_restore_and_command() {
 
 #[test]
 fn profiles_without_manual_mode_skip_it_for_keys_and_reject_it_for_commands() {
-    for profile in [&ZA1, &MB4, &RMB1] {
+    for profile in [
+        catalogue::za1::PRODUCT.motor,
+        catalogue::mb4::PRODUCT.motor,
+        catalogue::rmb1::PRODUCT.motor,
+    ] {
         let mut ctl =
             Controller::for_profile(initial(Mode::Sleep), profile, purifier_core::BRIGHTNESS_MAX)
                 .unwrap();
@@ -141,13 +178,34 @@ fn profiles_without_manual_mode_skip_it_for_keys_and_reject_it_for_commands() {
 
 // Independent nominal targets, rounded once in RPM.
 const AUTO_TARGETS: [(&SpeedProfile, [u16; 6]); 7] = [
-    (&MB3, [390, 1005, 1363, 1506, 1721, 2150]),
-    (&MEB1, [470, 900, 1150, 1250, 1400, 1700]),
-    (&MB5, [450, 992, 1307, 1433, 1622, 2000]),
-    (&VB4, [490, 896, 1131, 1226, 1367, 1650]),
-    (&ZA1, [420, 1025, 1376, 1517, 1728, 2150]),
-    (&MB4, [388, 952, 1279, 1410, 1607, 2000]),
-    (&RMB1, [420, 936, 1236, 1356, 1536, 1896]),
+    (
+        catalogue::mb3::PRODUCT.motor,
+        [390, 1005, 1363, 1506, 1721, 2150],
+    ),
+    (
+        catalogue::meb1::PRODUCT.motor,
+        [470, 900, 1150, 1250, 1400, 1700],
+    ),
+    (
+        catalogue::mb5::PRODUCT.motor,
+        [450, 992, 1307, 1433, 1622, 2000],
+    ),
+    (
+        catalogue::vb4::PRODUCT.motor,
+        [490, 896, 1131, 1226, 1367, 1650],
+    ),
+    (
+        catalogue::za1::PRODUCT.motor,
+        [420, 1025, 1376, 1517, 1728, 2150],
+    ),
+    (
+        catalogue::mb4::PRODUCT.motor,
+        [388, 952, 1279, 1410, 1607, 2000],
+    ),
+    (
+        catalogue::rmb1::PRODUCT.motor,
+        [420, 936, 1236, 1356, 1536, 1896],
+    ),
 ];
 
 #[test]
@@ -233,7 +291,7 @@ fn a_profile_with_a_table_of_another_length_or_without_speed_is_refused() {
     assert!(
         SpeedProfile {
             cadr: Some(&[1]),
-            ..MB5
+            ..*catalogue::mb5::PRODUCT.motor
         }
         .speeds()
         .is_none()
@@ -241,7 +299,7 @@ fn a_profile_with_a_table_of_another_length_or_without_speed_is_refused() {
     assert!(
         SpeedProfile {
             favorite_rpm: &[0; 12],
-            ..MB5
+            ..*catalogue::mb5::PRODUCT.motor
         }
         .speeds()
         .is_none()

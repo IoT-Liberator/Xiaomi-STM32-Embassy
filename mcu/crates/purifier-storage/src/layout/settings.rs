@@ -3,7 +3,7 @@
 use super::{GESTURE_ENABLE, Layout, decode_four_mode, encode_four_mode, mb5_vb4, meb1};
 use purifier_core::{FAVORITE_RPM, Mode, Settings};
 use purifier_profiles::wire::product;
-use purifier_profiles::{Model, SettingsMap};
+use purifier_profiles::{BufferedModel, SettingsMap};
 
 /// Persistent settings and model-specific switches, before interlocks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,7 +86,7 @@ impl Layout {
 }
 
 /// A single mode word also encodes the manual level.
-fn compound_mode(model: Model) -> bool {
+fn compound_mode(model: BufferedModel) -> bool {
     matches!(
         model.settings_map(),
         SettingsMap::FullRecords | SettingsMap::FourRecords
@@ -120,7 +120,7 @@ impl Stored {
     /// Decode from an already verified image. Unknown values retain the caller's
     /// defaults. An incompatible image, or invalid resulting settings, gives None.
     #[must_use]
-    pub fn decode(model: Model, image: &[u8], defaults: Self) -> Option<Self> {
+    pub fn decode(model: BufferedModel, image: &[u8], defaults: Self) -> Option<Self> {
         let layout = Layout::new(model);
         if !layout.matches(image) {
             return None;
@@ -203,11 +203,11 @@ impl Stored {
         Self::accepts(model, *settings).then_some(out)
     }
 
-    fn accepts(model: Model, settings: Settings) -> bool {
+    fn accepts(model: BufferedModel, settings: Settings) -> bool {
         settings.brightness <= Layout::BRIGHTNESS_MAX && product(model).speeds.accepts(settings)
     }
 
-    fn favorite_value(&self, model: Model) -> Option<u32> {
+    fn favorite_value(&self, model: BufferedModel) -> Option<u32> {
         if Layout::new(model).favorite() != Favorite::Level {
             self.favorite_rpm.map(u32::from)
         } else {
@@ -218,7 +218,7 @@ impl Stored {
     /// A valid explicit choice for a previously erased Favorite. The v17
     /// settings adapter owns its persisted nominal RPM separately.
     #[must_use]
-    pub fn favorite_slot(&self, model: Model) -> Option<(usize, u32)> {
+    pub fn favorite_slot(&self, model: BufferedModel) -> Option<(usize, u32)> {
         if !Self::accepts(model, self.settings) {
             return None;
         }
@@ -230,7 +230,7 @@ impl Stored {
 
     /// An explicit SET equal to the control fallback is still the first choice
     /// when the EEPROM slot was erased. Leave all other slots untouched.
-    pub fn initialize_favorite(&self, model: Model, image: &mut [u8]) -> bool {
+    pub fn initialize_favorite(&self, model: BufferedModel, image: &mut [u8]) -> bool {
         let layout = Layout::new(model);
         layout.favorite_erased(image)
             && self
@@ -241,7 +241,7 @@ impl Stored {
     /// Apply only settings that changed relative to the last committed snapshot.
     /// Returns true if any bytes in the RAM image changed. The bus owner is
     /// responsible for flushing changed pages and confirming the write.
-    pub fn update(&self, model: Model, image: &mut [u8], before: &Self) -> bool {
+    pub fn update(&self, model: BufferedModel, image: &mut [u8], before: &Self) -> bool {
         let layout = Layout::new(model);
         if !layout.matches(image) {
             return false;
@@ -256,7 +256,7 @@ impl Stored {
     }
 
     /// Emit mapped changes without requiring a second copy of the EEPROM.
-    pub fn changes(&self, model: Model, before: &Self, mut set: impl FnMut(usize, u32)) {
+    pub fn changes(&self, model: BufferedModel, before: &Self, mut set: impl FnMut(usize, u32)) {
         let layout = Layout::new(model);
         let slots = layout.slots();
         let next = self.settings;

@@ -165,12 +165,15 @@ const fn segment_limits(minimum: u16, maximum: u16) -> RpmLimits {
 /// Both 3C revisions accept the full direct Favorite range.
 #[cfg(any(mb4, mb4a))]
 pub const MB4_LIMITS: RpmLimits = segment_limits(
-    *crate::segmented::DIRECT_FAVORITE_RPM.start() as u16,
-    *crate::segmented::DIRECT_FAVORITE_RPM.end() as u16,
+    *crate::numeric::DIRECT_FAVORITE_RPM.start() as u16,
+    *crate::numeric::DIRECT_FAVORITE_RPM.end() as u16,
 );
 /// 4 Lite uses the calibrated endpoints of its indexed speed table.
 #[cfg(rmb1)]
-pub const RMB1_LIMITS: RpmLimits = segment_limits(crate::RMB1.sleep_rpm, crate::RMB1.auto_rpm[5]);
+pub const RMB1_LIMITS: RpmLimits = {
+    let speeds = &crate::catalogue::rmb1::motor::SPEEDS;
+    segment_limits(speeds.sleep_rpm, speeds.auto_rpm[5])
+};
 
 #[cfg(mb3)]
 /// Electrical drive resolved by the selected product.

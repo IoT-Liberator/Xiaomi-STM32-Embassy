@@ -23,6 +23,8 @@ const BOUND_IRQS: &[(u16, &str)] = &[
     // Supervisor tick and deadline: returns after a flag read, or enters the fault stop on purpose.
     (30, "TIM4"),
     (37, "USART1"),
+    // Buzzer PWM: acknowledge one period and advance at most one note. TIM13 is PWM only.
+    (44, "TIM8_UP_TIM13"),
     // Forwards the supervisor tick below the critical-section mask (no SDIO on this board): one signal, returns.
     (49, "SDIO"),
     // PM sensor: same bounded buffered interrupt handler as USART1.
@@ -309,8 +311,8 @@ mod tests {
         assert_eq!(
             verify(&v, &b).unwrap(),
             VectorCounts {
-                default: 68,
-                bound: 10,
+                default: 67,
+                bound: 11,
                 zero: 19
             }
         );

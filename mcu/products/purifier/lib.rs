@@ -2,7 +2,7 @@
 //! binds an application to an electrical assembly, a loader and a radio.
 //! For another product see registry.rs. Electrical component requirements
 //! are in mcu/crates/drivers/timing.rs and loader maps in mcu/loaders/purifier.rs.
-//! [Target] covers all builds. [Model] and [PolledModel] narrow the selection
+//! [Target] covers all builds. [BufferedModel] and [PolledModel] narrow the selection
 //! to the appropriate typed peripherals. Boot and memory code consume the same
 //! contracts as the linker, packer and inspection tool.
 #![no_std]
@@ -18,36 +18,22 @@ pub mod sensors;
 pub use boards::Board;
 #[path = "catalogue.rs"]
 pub mod catalogue;
-pub use catalogue::{FILTER_HOURS_MB5_VB4, Product, SettingsMap};
+pub use catalogue::{Product, SettingsMap};
 mod calibration;
 pub mod motor;
+pub mod numeric;
 pub mod outputs;
 mod protocol;
-pub mod segmented;
 pub mod storage;
 pub mod tone;
 pub mod wire;
 use boot::Transfer;
-#[cfg(mb3)]
-pub use catalogue::mb3::motor::SPEEDS as MB3;
-#[cfg(mb4)]
-pub use catalogue::mb4::motor::SPEEDS as MB4;
-#[cfg(mb5)]
-pub use catalogue::mb5::motor::SPEEDS as MB5;
-#[cfg(meb1)]
-pub use catalogue::meb1::motor::SPEEDS as MEB1;
-#[cfg(rmb1)]
-pub use catalogue::rmb1::motor::SPEEDS as RMB1;
-#[cfg(vb4)]
-pub use catalogue::vb4::motor::SPEEDS as VB4;
-#[cfg(za1)]
-pub use catalogue::za1::motor::SPEEDS as ZA1;
 
 mod registry;
 mod selectors;
-pub use selectors::{Hardware, Model, PolledModel};
+pub use selectors::{BufferedModel, Hardware, PolledModel};
 
-impl core::str::FromStr for Model {
+impl core::str::FromStr for BufferedModel {
     type Err = &'static str;
     fn from_str(id: &str) -> Result<Self, Self::Err> {
         Self::ALL
@@ -57,7 +43,7 @@ impl core::str::FromStr for Model {
     }
 }
 
-impl Model {
+impl BufferedModel {
     /// Stable model suffix used by the build and radio.
     pub const fn id(self) -> &'static str {
         self.product().identity.id
@@ -101,16 +87,16 @@ impl Model {
 /// bindings. Each product declares its own display, schedule and loader.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Target {
-    /// Buffered transport and independent peripheral workers.
-    Buffered(Model),
-    /// Polled transport and foreground peripheral visits.
+    /// Buffered peripheral handles. Execution is selected by the product.
+    Buffered(BufferedModel),
+    /// Direct register access to the board peripherals.
     Polled(PolledModel),
 }
 
 impl Target {
     /// All packable controllers, including unqualified images.
     pub fn all() -> impl Iterator<Item = Self> {
-        Model::ALL
+        BufferedModel::ALL
             .into_iter()
             .map(Self::Buffered)
             .chain(Self::POLLED)
@@ -119,7 +105,7 @@ impl Target {
     /// Resolve a build selector at compile time. The same catalogue backs
     /// both adapters, so a new product needs no separate runtime match.
     pub const fn selected(id: &str) -> Option<Self> {
-        let mut buffered = Model::ALL.as_slice();
+        let mut buffered = BufferedModel::ALL.as_slice();
         while let [model, rest @ ..] = buffered {
             if model.id().eq_ignore_ascii_case(id) {
                 return Some(Self::Buffered(*model));

@@ -91,14 +91,17 @@ fn registered_settings_have_a_matching_layout_and_motor_adapter() {
     use miio_device::profile::Dialect;
     use purifier_storage::layout::{Layout, full_records::Cell};
 
-    for model in product_inputs::Model::ALL {
+    for model in product_inputs::BufferedModel::ALL {
         let product = purifier::product(model);
         if product.wire.dialect == Dialect::V17 {
             let layout = Layout::new(model);
-            assert!(layout.v17_slot(Cell::FAVORITE_SPEED).is_some(), "{model:?}");
+            assert!(
+                layout.record_slot(Cell::FAVORITE_SPEED).is_some(),
+                "{model:?}"
+            );
             for i in 0..6 {
                 assert!(
-                    layout.v17_slot(Cell::level_speed(i)).is_some(),
+                    layout.record_slot(Cell::level_speed(i)).is_some(),
                     "{model:?} {i}"
                 );
             }
@@ -126,7 +129,7 @@ fn registered_settings_have_a_matching_layout_and_motor_adapter() {
 
 #[test]
 fn the_factory_fault_mapping_selects_whether_a_missing_tag_is_reported() {
-    use product_inputs::Model::{Mb5, Meb1, Vb4};
+    use product_inputs::BufferedModel::{Mb5, Meb1, Vb4};
     for (model, expected) in [(Meb1, 0), (Mb5, 4), (Vb4, 4)] {
         let mut host = radio::Radio::new(model);
         host.app.tag_missing();
@@ -141,7 +144,7 @@ fn the_factory_fault_mapping_selects_whether_a_missing_tag_is_reported() {
 
 #[test]
 fn mapped_filter_adjustments_require_a_current_counter_even_with_a_known_uid() {
-    use product_inputs::Model::{Mb5, Meb1, Vb4, Za1};
+    use product_inputs::BufferedModel::{Mb5, Meb1, Vb4, Za1};
     for (model, address) in [(Meb1, "10 1"), (Mb5, "10 1"), (Vb4, "10 1"), (Za1, "9 2")] {
         let mut host = radio::Radio::new(model);
         host.app.tag_read([1; 7], 7200);

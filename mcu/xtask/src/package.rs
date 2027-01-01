@@ -1,7 +1,7 @@
 //! Authentication and native transfer extraction. A trusted public key proves
 //! origin. Release eligibility and the production key pin belong in release.rs.
 use crate::{
-    board::{Model, Target},
+    board::{BufferedModel, Target},
     signature::{P256, hex, public_key, sha256, verify},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -15,7 +15,7 @@ pub(crate) const CONTENT: usize = 0x200;
 
 /// A borrowed native image cannot be rematerialized with a different header.
 pub struct Package<'a> {
-    pub board: Model,
+    pub board: BufferedModel,
     pub version: [u16; 3],
     pub build: u32,
     pub format: u16,
@@ -38,13 +38,13 @@ impl Package<'_> {
 }
 
 /// Distribution identifiers have a stable wire order independent of the catalogue.
-fn product(kind: u8) -> Result<Model> {
+fn product(kind: u8) -> Result<BufferedModel> {
     Ok(match kind {
-        1 => Model::Mb3,
-        2 => Model::Meb1,
-        3 => Model::Mb5,
-        4 => Model::Vb4,
-        5 => Model::Za1,
+        1 => BufferedModel::Mb3,
+        2 => BufferedModel::Meb1,
+        3 => BufferedModel::Mb5,
+        4 => BufferedModel::Vb4,
+        5 => BufferedModel::Za1,
         _ => bail!("signed for an unknown kind of file: {kind}"),
     })
 }
@@ -98,7 +98,7 @@ pub fn authenticate<'a>(signed: &'a [u8], key: &[u8]) -> Result<Package<'a>> {
             );
         } else {
             // Different products can have identical vector ranges and CRCs.
-            for candidate in Model::ALL {
+            for candidate in BufferedModel::ALL {
                 if Target::Buffered(candidate).transfer() == Transfer::Slot {
                     continue;
                 }

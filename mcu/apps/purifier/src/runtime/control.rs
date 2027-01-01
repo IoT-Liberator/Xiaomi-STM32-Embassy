@@ -215,7 +215,13 @@ impl purifier_runtime::pass::Adapter for BufferedPass<'_> {
         }
         let decision = app.control(now_ms, contacts, motor::feedback());
         motor::request(&decision);
-        self.ports.sensor(decision.outputs.sensor);
+        if self.ports.sensor(decision.outputs.sensor)
+            && let Some(particles) = app.link_mut().particles.as_mut()
+        {
+            // The input timestamp precedes processing and possible IRQs.
+            // Only the pin write establishes the start of the low interval.
+            particles.control_fell(ms());
+        }
         self.ports.lights(decision.outputs.lights);
         particles::send(app, now_ms, decision.outputs.ask);
         if *self.restored {

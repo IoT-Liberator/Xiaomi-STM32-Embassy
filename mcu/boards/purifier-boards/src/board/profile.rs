@@ -1,6 +1,6 @@
 //! Wiring data for the STM32F0 segment display controllers.
 
-use purifier_profiles::segmented::ProtocolProfile;
+use purifier_profiles::numeric::ProtocolProfile;
 
 pub use purifier_profiles::{boards::segment_pins::*, catalogue::KeyLayout};
 
@@ -64,7 +64,7 @@ impl BoardProfile {
             Ui::None => None,
             Ui::Oled(_) => panic!("register adapter has no OLED frame transport"),
         };
-        let Protocol::Numeric(purifier_profiles::segmented::Session::Factory(protocol)) =
+        let Protocol::Numeric(purifier_profiles::numeric::Session::Factory(protocol)) =
             product.protocol
         else {
             panic!("register UART requires a numeric protocol profile")

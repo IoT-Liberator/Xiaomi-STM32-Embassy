@@ -165,7 +165,10 @@ mod tests {
         bytes
     }
     fn pack(segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
-        crate::purifier::native_image(Target::Buffered(purifier_profiles::Model::Mb3), segments)
+        crate::purifier::native_image(
+            Target::Buffered(purifier_profiles::BufferedModel::Mb3),
+            segments,
+        )
     }
     #[test]
     fn a_file_with_a_path_of_the_build_machine_is_refused() {

@@ -7,7 +7,7 @@ use purifier_core::{
     demand_ramp::{Active, Inputs, Layer},
     profile::{AirSample, SpeedProfile},
 };
-use purifier_profiles::{MB3, MB4, MB5, MEB1, RMB1, VB4, ZA1};
+use purifier_profiles::catalogue;
 
 fn setup(profile: &'static SpeedProfile) -> (Controller, Sources) {
     let ctl = Controller::for_profile(
@@ -71,7 +71,7 @@ fn read(s: &mut Sources, now: u64, id: u16, seq: u16, ttl: u32, pollutants: [Opt
 
 #[test]
 fn external_pm_and_coarse_preserve_the_receivers_nominal_rpm() {
-    let (ctl, mut sources) = setup(&MB3);
+    let (ctl, mut sources) = setup(catalogue::mb3::PRODUCT.motor);
     read(&mut sources, 0, 1, 1, 3000, [Some(15), None, None, None]);
     let first = step(&ctl, &mut sources, 0);
     let mut ramp = Layer::new();
@@ -94,9 +94,8 @@ fn external_pm_and_coarse_preserve_the_receivers_nominal_rpm() {
 
 #[test]
 fn the_large_digits_and_auto_floor_can_have_different_producers_on_all_profiles() {
-    // Both 3C revisions use the MB4 speed table. Exercise the common
-    // calculation without binding it to an unsupported transport.
-    for profile in [&MB3, &MEB1, &MB5, &VB4, &ZA1, &MB4, &RMB1] {
+    for target in purifier_profiles::Target::all() {
+        let profile = target.product().motor;
         let (ctl, mut s) = setup(profile);
         s.local(Pm25, Some(12), 0, 5000);
         read(&mut s, 0, 1, 1, 3000, [Some(34), None, None, None]);
@@ -133,8 +132,8 @@ fn the_large_digits_and_auto_floor_can_have_different_producers_on_all_profiles(
 
 #[test]
 fn two_consumers_share_only_local_observations_and_ramp_on_different_motors() {
-    let (a, mut three) = setup(&MB3);
-    let (b, mut four) = setup(&VB4);
+    let (a, mut three) = setup(catalogue::mb3::PRODUCT.motor);
+    let (b, mut four) = setup(catalogue::vb4::PRODUCT.motor);
     three.local(Pm25, Some(12), 0, 5000);
     four.local(Pm25, Some(20), 0, 5000);
     four.register(2, "3H", 1).unwrap();
@@ -163,7 +162,7 @@ fn two_consumers_share_only_local_observations_and_ramp_on_different_motors() {
 #[test]
 fn telemetry_only_channels_cannot_request_speed() {
     for ch in [Pm1, Pm10] {
-        let (ctl, mut s) = setup(&MEB1);
+        let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
         s.local(Pm25, Some(5), 0, 1000);
         let mut values = [None; 4];
         values[ch as usize] = Some(65535);
@@ -176,7 +175,7 @@ fn telemetry_only_channels_cannot_request_speed() {
 
 #[test]
 fn voc_thresholds_are_continuous_capped_and_independent_of_rfid_and_radio() {
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     for (seq, (index, ppb, rpm)) in [
         (0, 0, 0),
         (150, 250, 0),
@@ -231,7 +230,7 @@ fn voc_thresholds_are_continuous_capped_and_independent_of_rfid_and_radio() {
 
 #[test]
 fn ppb_and_index_compete_as_demands_and_estimates_never_feed_back() {
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     s.local_gas(Some(350), Some(0), 100);
     assert_eq!(s.native_ppb(100), Some(0));
     assert_eq!(s.estimated_ppb(100), None);
@@ -264,7 +263,7 @@ fn ppb_and_index_compete_as_demands_and_estimates_never_feed_back() {
 
 #[test]
 fn local_index_stays_distinct_from_remote_mass_and_wins_if_larger() {
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     s.local(Pm25, Some(20), 0, 5000);
     s.local(Coarse, Some(8), 0, 5000);
     assert_eq!(step(&ctl, &mut s, 0).floor, 470);
@@ -285,7 +284,7 @@ fn local_index_stays_distinct_from_remote_mass_and_wins_if_larger() {
 
 #[test]
 fn mode_power_update_and_motor_guards_precede_cooperation() {
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     let local = step(&ctl, &mut s, 0);
     read(&mut s, 1, 2, 0, 2000, [Some(400), None, Some(855), None]);
     for mut blocked in [
@@ -328,7 +327,7 @@ fn mode_power_update_and_motor_guards_precede_cooperation() {
 
 #[test]
 fn equal_readings_preserve_the_valid_incumbent() {
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     s.local(Pm25, Some(12), 0, 5000);
     read(&mut s, 1, 2, 2, 50, [Some(20), None, None, None]);
     step(&ctl, &mut s, 1);
@@ -343,7 +342,7 @@ fn equal_readings_preserve_the_valid_incumbent() {
 
 #[test]
 fn equal_motor_requests_do_not_transfer_control_to_the_larger_number() {
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     s.local(Pm25, Some(150), 0, 1000);
     step(&ctl, &mut s, 0);
     read(&mut s, 1, 1, 0, 100, [Some(200), None, None, None]);
@@ -369,7 +368,7 @@ fn equal_motor_requests_do_not_transfer_control_to_the_larger_number() {
 
 #[test]
 fn equal_coarse_bands_keep_the_dominant_source_independently_of_the_maximum() {
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     s.local(Pm25, Some(12), 0, 1000);
     s.local(Coarse, Some(36), 0, 1000);
     step(&ctl, &mut s, 0);
@@ -381,7 +380,7 @@ fn equal_coarse_bands_keep_the_dominant_source_independently_of_the_maximum() {
 
 #[test]
 fn losing_the_radio_when_local_gas_expires_retires_even_a_small_floor() {
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     s.local(Pm25, Some(0), 0, 10000);
     s.local_gas(None, Some(255), 0);
     let initial = step(&ctl, &mut s, 0);
@@ -403,7 +402,7 @@ fn losing_the_radio_when_local_gas_expires_retires_even_a_small_floor() {
 
 #[test]
 fn equal_requests_prefer_the_incumbent_then_local_then_slot_order() {
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     s.local_gas(Some(200), None, 0);
     read(&mut s, 0, 2, 1, 1000, [None, None, None, Some(500)]);
     read(&mut s, 0, 1, 1, 1000, [Some(20), None, None, None]);
@@ -415,7 +414,7 @@ fn equal_requests_prefer_the_incumbent_then_local_then_slot_order() {
     s.local_gas(Some(200), None, 2);
     step(&ctl, &mut s, 2);
     assert_eq!(s.dominant().unwrap().id, 1);
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     read(&mut s, 0, 2, 1, 1000, [Some(300), None, None, None]);
     read(&mut s, 0, 1, 1, 1000, [Some(150), None, None, None]);
     step(&ctl, &mut s, 0);

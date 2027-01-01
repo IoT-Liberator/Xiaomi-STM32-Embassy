@@ -56,13 +56,19 @@ waveform. The register driver derives a prescaled waveform for the same
 command units. The [binding check](../../mcu/products/purifier/catalogue.rs)
 reports a missing timer, bus, wake source or adapter before linking.
 
+The [particle control line](../../mcu/boards/purifier/mod.rs) permits a
+specific set of operations. The AC-M6-B01 permits a recovery pulse but has
+no demonstrated duty cycle. On the two 3C revisions and 4 Lite, a startup
+level or an unknown pin gives no permission to toggle it. Boards that
+schedule sensor operation declare a recovery interval separately.
+
 The [composition tests](../../mcu/products/purifier/tests/composition.rs)
 use a direct-RPM map with a full EEPROM layout and retain the same keys
 with alternate artwork or no screen. The
 [UART tests](../../mcu/crates/link-service/tests/numeric_buffered.rs)
 distinguish requested and measured RPM. This exercises component reuse.
 It does not qualify a new radio protocol on a physical product. In
-particular, the two [numeric sessions](../../mcu/products/purifier/segmented.rs)
+particular, the two [numeric sessions](../../mcu/products/purifier/numeric.rs)
 share addresses and value contracts. `Session::Buffered` binds
 `NumericProperties` to the queued polling and change-reporting service.
 `Session::Factory` uses timed snapshots and implements the factory

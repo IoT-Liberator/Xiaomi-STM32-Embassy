@@ -7,8 +7,8 @@ mod registry;
 
 pub fn select() -> Option<&'static str> {
     macro_rules! names {
-        (buffered: $($name:ident => $module:ident,)* ;
-         polled: $($short:ident => $segment:ident,)*) => {
+        (buffered_io: $($name:ident => $module:ident,)* ;
+         polled_io: $($short:ident => $segment:ident,)*) => {
             [ $(stringify!($module),)* $(stringify!($segment),)* ]
         };
     }

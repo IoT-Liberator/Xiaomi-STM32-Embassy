@@ -15,7 +15,7 @@ mod unit;
 mod update_and_recovery;
 
 use harness::{image, profile};
-use purifier_profiles::Model;
+use purifier_profiles::BufferedModel;
 
 const TABLE: &str = include_str!("model_expectations.md");
 
@@ -157,7 +157,7 @@ fn rows() -> Vec<(String, Vec<String>)> {
     let head = rows.remove(0);
     assert_eq!(
         head.1,
-        Model::ALL.map(|model| profile::product(model).column)
+        BufferedModel::ALL.map(|model| profile::product(model).column)
     );
     rows.remove(0);
     rows
@@ -172,7 +172,7 @@ fn the_table_is_complete() {
     let tried: Vec<&str> = CHECKS.iter().map(|c| c.0).collect();
     assert_eq!(named, tried);
     for (function, cells) in &rows {
-        assert_eq!(cells.len(), Model::ALL.len(), "{function}");
+        assert_eq!(cells.len(), BufferedModel::ALL.len(), "{function}");
         for cell in cells.iter().filter(|c| *c != "yes") {
             assert!(
                 cell.len() == 1 && TABLE.contains(&format!("\n- **{cell}** ")),
@@ -186,7 +186,10 @@ fn the_table_is_complete() {
 fn every_function_is_as_the_table_says() {
     let model = image::selected_model().id();
     // model_expectations.md follows the build order defined in purifier-profiles.
-    let column = Model::ALL.iter().position(|m| m.id() == model).unwrap();
+    let column = BufferedModel::ALL
+        .iter()
+        .position(|m| m.id() == model)
+        .unwrap();
     // Independent boards: one thread each.
     let results: Vec<_> = std::thread::scope(|scope| {
         let running: Vec<_> = CHECKS

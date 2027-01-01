@@ -233,7 +233,7 @@ fn an_original_memory_without_a_filter_id_keeps_its_layout() {
 
 #[test]
 fn only_the_layout_selects_the_ordered_filter_record() {
-    use purifier_profiles::Model::{Mb3, Meb1};
+    use purifier_profiles::BufferedModel::{Mb3, Meb1};
     block_on(async {
         let mut bus = Eeprom::new();
         // An extra unused slot must not disable the ordered transaction.

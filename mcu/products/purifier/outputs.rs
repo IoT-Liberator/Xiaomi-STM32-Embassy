@@ -1,5 +1,5 @@
 //! Acoustic rendering, lamp calibration and sensor power schedule.
-use crate::{Model, tone::SoundSet};
+use crate::{BufferedModel, tone::SoundSet};
 #[derive(Clone, Copy)]
 /// Air quality and key lamp outputs.
 pub struct Indicators {
@@ -77,7 +77,7 @@ impl OutputProfile {
 }
 
 /// Runtime choices resolved without inspecting peripheral or scheduling type.
-pub const fn outputs(model: Model) -> OutputProfile {
+pub const fn outputs(model: BufferedModel) -> OutputProfile {
     model.outputs()
 }
 

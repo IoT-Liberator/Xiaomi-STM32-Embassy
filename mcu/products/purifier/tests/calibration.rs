@@ -4,7 +4,7 @@ use purifier_core::{
     profile::{Rpm, SpeedProfile},
 };
 use purifier_profiles::{
-    MB5, MEB1, ZA1,
+    catalogue,
     motor::{self, MotorProfile},
     wire::{self, Product},
 };
@@ -13,7 +13,7 @@ use purifier_profiles::{
 fn installing_six_levels_cannot_add_a_manual_mode() {
     static PROFILE: SpeedProfile = SpeedProfile {
         per_unit_calibration: true,
-        ..ZA1
+        ..*catalogue::za1::PRODUCT.motor
     };
     let active = Product {
         wire: wire::MB3.wire,
@@ -32,7 +32,7 @@ fn a_calibrated_motor_uses_its_own_limits_presets_and_delivery() {
     // Synthetic v17 wire, 12-level drive and a wider panel brightness range.
     static SPEEDS: SpeedProfile = SpeedProfile {
         per_unit_calibration: true,
-        ..MB5
+        ..*catalogue::mb5::PRODUCT.motor
     };
     let product = Product {
         wire: wire::MB3.wire,
@@ -45,7 +45,10 @@ fn a_calibrated_motor_uses_its_own_limits_presets_and_delivery() {
     assert_eq!(table.sleep_rpm, 450);
     assert_eq!(table.manual_rpm, Some([771, 1507, 1711]));
     assert_eq!(table.auto_rpm[5], 2000);
-    assert_eq!(table.favorites(), MB5.speeds().unwrap().favorites());
+    assert_eq!(
+        table.favorites(),
+        catalogue::mb5::PRODUCT.motor.speeds().unwrap().favorites()
+    );
     assert_eq!(product.speeds.volume_at(3600, table.favorites()[11]), 400);
     assert_eq!(product.bounded_favorite(300), Rpm::new(450));
     assert_eq!(product.bounded_favorite(1203), Rpm::new(1203));
@@ -87,7 +90,7 @@ fn a_calibrated_motor_uses_its_own_limits_presets_and_delivery() {
 fn explicit_drive_limits_supersede_the_factory_range_without_replacing_the_table() {
     static SPEEDS: SpeedProfile = SpeedProfile {
         per_unit_calibration: true,
-        ..MEB1
+        ..*catalogue::meb1::PRODUCT.motor
     };
     let limits = RpmLimits::for_range(Rpm::new(511).unwrap(), Rpm::new(1643).unwrap());
     let active = |limits| Product {
@@ -103,7 +106,10 @@ fn explicit_drive_limits_supersede_the_factory_range_without_replacing_the_table
     let product = active(limits);
     let table = product.calibrated_speeds(levels).unwrap();
     assert_eq!((table.sleep_rpm, table.auto_rpm[5]), (511, 1643));
-    assert_eq!(table.favorites(), MEB1.speeds().unwrap().favorites());
+    assert_eq!(
+        table.favorites(),
+        catalogue::meb1::PRODUCT.motor.speeds().unwrap().favorites()
+    );
     assert_eq!(product.speeds.cadr, None);
     assert_eq!(product.bounded_favorite(2151), Rpm::new(1643));
     for bad in [

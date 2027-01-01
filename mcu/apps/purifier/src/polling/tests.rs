@@ -1,7 +1,7 @@
 //! Exercise the actual control adapters with identical calibrated inputs.
 use super::{Appliance, Numeric, Polling};
 use crate::{DEFAULTS, Feedback};
-use product_inputs::Model;
+use product_inputs::BufferedModel;
 use purifier_boards::RMB1;
 use purifier_core::{Controller, Mode, Settings};
 
@@ -11,7 +11,7 @@ fn paired() -> (Appliance, Appliance<Numeric>, Polling) {
         mode: Mode::Auto,
         ..DEFAULTS
     };
-    let mut buffered = Appliance::new(Model::Meb1, Default::default(), 0);
+    let mut buffered = Appliance::new(BufferedModel::Meb1, Default::default(), 0);
     buffered.restore(Some(settings));
     buffered.ctl =
         Controller::for_profile(settings, RMB1.speeds, RMB1.brightness_max.unwrap()).unwrap();

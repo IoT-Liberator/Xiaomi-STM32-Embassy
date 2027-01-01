@@ -15,6 +15,10 @@ const VTOR: u32 = 0xE000_ED08;
 // Independent offsets in the full-record EEPROM image.
 const POWER: usize = 0x01E0;
 const FAVORITE: usize = 0x0218;
+const RUNNING_SECONDS: usize = 0x0048;
+const VOLUME: usize = 0x0248;
+const AQI_SUM: usize = 0x024C;
+const AQI_SAMPLES: usize = 0x0250;
 const MODEL: &str = "model example.airpurifier.synth";
 
 fn vector_table(board: &Board) -> u32 {
@@ -68,6 +72,19 @@ fn boot(image: &str, elf: &str, eeprom: Vec<u8>) -> Board {
     board
 }
 
+/// The raw record writer must still operate when the radio has no V17 cache.
+fn check_running_window(board: &mut Board) {
+    run(board, 310_000);
+    let eeprom = board.ee.borrow();
+    let word =
+        |offset: usize| u32::from_le_bytes(eeprom.image()[offset..offset + 4].try_into().unwrap());
+    assert_eq!(word(RUNNING_SECONDS), 1_000);
+    assert_eq!(word(VOLUME), 21);
+    assert_eq!(word(AQI_SUM), 20, "clean air contributes zero");
+    assert_eq!(word(AQI_SAMPLES), 31);
+    assert_eq!(word(FAVORITE), 937);
+}
+
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let [display, image, elf] = args.as_slice() else {
@@ -82,6 +99,14 @@ fn main() {
     let mut eeprom = vec![0xff; 8192];
     eeprom[0x20..0x30].copy_from_slice(b"smartmi_air_ma4\0");
     eeprom[POWER..POWER + 4].copy_from_slice(&0u32.to_le_bytes());
+    for (offset, start) in [
+        (RUNNING_SECONDS, 700u32),
+        (VOLUME, 10),
+        (AQI_SUM, 20),
+        (AQI_SAMPLES, 30),
+    ] {
+        eeprom[offset..offset + 4].copy_from_slice(&start.to_le_bytes());
+    }
     let mut board = boot(image, elf, eeprom);
     assert_eq!(ask(&mut board, "get_properties 2 1"), "result 2 1 0 false");
     assert_eq!(
@@ -150,6 +175,7 @@ fn main() {
         assert_eq!(ask(&mut board, "get_properties 7 2"), "result 7 2 -4001");
     }
 
+    check_running_window(&mut board);
     let start_ps = board.mcu.ns() * 1_000;
     assert_eq!(ask(&mut board, "set_properties 91 21 5"), "result 91 21 0");
     run(&mut board, 250);

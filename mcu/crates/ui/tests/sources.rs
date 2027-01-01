@@ -6,7 +6,7 @@ mod scene;
 use binding::{IKEA, PURIFIER, T, demand, observation, snapshot, sources};
 use display_core::{Brightness, Framebuffer};
 use external_air::{Channel, Show, Value};
-use purifier_profiles::Model;
+use purifier_profiles::BufferedModel;
 use purifier_ui::{
     Effect, Note, Overlay, Profile, SecondaryReading, Status, Ui,
     keys::{Controls, Input, Key},
@@ -332,20 +332,22 @@ fn cancel_or_a_user_action_ends_the_pass_without_consuming_the_key() {
         sources.pending_show = Some(Show::All);
         let page = snapshot(board, &mut sources, &mut deck, T + 6800, st());
         let mode = |pressed| match board.model {
-            Model::Mb3 => Input::Edge(Key::Touch, pressed),
-            Model::Za1 => Input::Mask(Some(u8::from(pressed))),
-            Model::Meb1 | Model::Mb5 | Model::Vb4 => Input::Mask(Some(if pressed { 2 } else { 0 })),
+            BufferedModel::Mb3 => Input::Edge(Key::Touch, pressed),
+            BufferedModel::Za1 => Input::Mask(Some(u8::from(pressed))),
+            BufferedModel::Meb1 | BufferedModel::Mb5 | BufferedModel::Vb4 => {
+                Input::Mask(Some(if pressed { 2 } else { 0 }))
+            }
         };
         keys.sample(T + 6800, mode(false), &page, ui);
         let down = keys.sample(T + 6900, mode(true), &page, ui);
-        if board.model == Model::Mb3 {
+        if board.model == BufferedModel::Mb3 {
             assert_eq!(down.iter().collect::<Vec<_>>(), [Effect::Chirp]);
             assert!(same(&main(ui, &page, T + 6900), &expected));
         } else {
             assert!(down.is_empty());
         }
         let up = keys.sample(T + 7000, mode(false), &page, ui);
-        let expected_actions: &[Effect] = if board.model == Model::Za1 {
+        let expected_actions: &[Effect] = if board.model == BufferedModel::Za1 {
             &[Effect::NextMode, Effect::Chirp]
         } else {
             &[Effect::NextMode]

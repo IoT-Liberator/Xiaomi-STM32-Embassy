@@ -27,7 +27,7 @@ pub const PRODUCT: Product = {
             ionizer: true,
             ..crate::wire::Treatment::NONE
         },
-        filter_lifetime: purifier_core::filter::Lifetime::floor_used(crate::FILTER_HOURS_MB5_VB4),
+        filter_lifetime: purifier_core::filter::Lifetime::floor_used(EXTENDED_FILTER_HOURS),
         storage: Storage::Records(SettingsMap::FourRecords),
         outputs: outputs::OUTPUTS,
     }

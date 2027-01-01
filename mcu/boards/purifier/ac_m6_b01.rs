@@ -51,5 +51,5 @@ pub const AC_M6_B01: Board = Board {
     climate: Some(Climate::Periodic),
     gas: None,
     alternate_reader: false,
-    particle_recovery_ms: Some(1001),
+    particle_control: ParticleControl::RecoveryOnly { low_ms: 1001 },
 };

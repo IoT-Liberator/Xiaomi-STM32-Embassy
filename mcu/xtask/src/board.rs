@@ -2,7 +2,7 @@
 //! dependencies and loader before passing the recipe to Cargo.
 use crate::cargo::{self, CargoOpts, Selection};
 use anyhow::Result;
-pub use purifier_profiles::{Model, Target};
+pub use purifier_profiles::{BufferedModel, Target};
 
 pub const APP: &str = "purifier";
 pub(crate) const PRODUCT_SELECTOR: &str = "PURIFIER_PRODUCT";
@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn board_names_round_trip() {
-        for board in Model::ALL {
+        for board in BufferedModel::ALL {
             assert_eq!(board.id().parse(), Ok(board));
         }
     }

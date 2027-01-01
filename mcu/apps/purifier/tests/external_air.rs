@@ -3,7 +3,7 @@
 mod radio;
 use drv_pms::{Kind, Reading, encode};
 use external_air::{Channel, Sources, State};
-use product_inputs::Model::{Mb3, Vb4};
+use product_inputs::BufferedModel::{Mb3, Vb4};
 use radio::{OLED, Radio};
 const TRACE: &str = include_str!("../../../../docs/protocols/service-91/external-air-v1.tsv");
 

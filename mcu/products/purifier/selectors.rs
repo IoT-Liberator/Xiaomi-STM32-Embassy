@@ -3,15 +3,15 @@
 //! compilation. Host tools see every profile including simulation-only ones.
 use crate::{Board, Target, catalogue::*, outputs::OutputProfile, wire};
 macro_rules! selectors {
-    (buffered: $($name:ident => $module:ident,)* ;
-     polled: $($short:ident => $segment:ident,)*) => {
+    (buffered_io: $($name:ident => $module:ident,)* ;
+     polled_io: $($short:ident => $segment:ident,)*) => {
         /// Products with buffered peripheral bindings.
         #[cfg_attr(not(any($($module),*)),non_exhaustive)]
         #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-        pub enum Model {
+        pub enum BufferedModel {
             $(#[cfg($module)] #[doc=stringify!($module)] $name,)*
         }
-        impl Model {
+        impl BufferedModel {
             /// Enabled selectors in registry order.
             pub const ALL:[Self;0 $(+ cfg!($module) as usize)*]=[
                 $(#[cfg($module)] Self::$name,)*

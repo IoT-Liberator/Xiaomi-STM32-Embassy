@@ -7,7 +7,7 @@
 
 mod harness;
 use harness::{
-    image::{slot_with_host, store_word, POWER_WORD},
+    image::{POWER_WORD, slot_with_host, store_word},
     miio::reported_properties,
     sim::{MiioLink, SlotSim},
 };
@@ -395,4 +395,64 @@ fn the_four_family_marker_prevents_settings_writes_on_the_slot_board() {
     s.run(2000);
     nv_should_not_be_written(&s);
     assert_eq!(digest(&s), before);
+}
+
+#[test]
+fn raw_favorite_is_persisted_once_in_command_order() {
+    const FAVORITE_WORD: usize = 0x0218;
+    let mut s = slot_with_host();
+    store_word(&s.b, FAVORITE_WORD, u32::MAX);
+    s.establish();
+    s.run(4_000);
+    assert!(s.log_contains("nv: recognised"));
+    nv_should_not_be_written(&s);
+
+    // Preset zero explicitly replaces an erased word, even if its live
+    // level is already the default.
+    s.change(10, 10, "0");
+    s.run(500);
+    assert_eq!(s.get(10, 7), "390");
+
+    // The last command owns the same slot. A raw RPM below the motor's
+    // 388 RPM minimum remains 300 in the wire cache and EEPROM.
+    assert_eq!(
+        s.ask("down set_properties 10 10 3 10 7 300"),
+        "result 10 10 0 10 7 0"
+    );
+    s.run(500);
+    assert_eq!(s.get(10, 7), "300");
+    s.change(10, 7, "301");
+    s.run(500);
+    assert_eq!(s.get(10, 7), "301");
+    assert_eq!(
+        s.ask("down set_properties 10 7 302 10 10 3"),
+        "result 10 7 0 10 10 0"
+    );
+    s.run(500);
+    assert_eq!(s.get(10, 7), "1200");
+    assert_eq!(
+        s.b.ee.borrow().write_log,
+        [390u32, 300, 301, 1200].map(|rpm| (FAVORITE_WORD, rpm.to_le_bytes().to_vec()))
+    );
+}
+
+#[test]
+fn a_preset_accepted_during_boot_owns_the_raw_favorite_word() {
+    const FAVORITE_WORD: usize = 0x0218;
+    let mut s = slot_with_host();
+    store_word(&s.b, FAVORITE_WORD, 1001);
+    s.b.ee.borrow_mut().glitch_on_read = 100;
+    s.establish();
+    s.change(10, 10, "0");
+    assert!(
+        !s.log_contains("nv: recognised"),
+        "request missed the boot read"
+    );
+    s.run(5_000);
+    assert!(s.log_contains("nv: recognised"));
+    assert_eq!(s.get(10, 7), "390");
+    assert_eq!(
+        s.b.ee.borrow().write_log,
+        vec![(FAVORITE_WORD, 390u32.to_le_bytes().to_vec())]
+    );
 }

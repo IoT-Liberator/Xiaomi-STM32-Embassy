@@ -91,7 +91,7 @@ the [motor supervisor](../../apps/purifier/motor-supervision.md) still inhibits 
 The [numeric link](../../../mcu/crates/miot-session/src/identity.rs) announces
 `model`, `mcu_version` and `ble_config set` in that order. The four-digit
 version reproduces the factory exchange. Read `91:5` for the running
-firmware. Each [profile](../../../mcu/products/purifier/segmented.rs) schedules
+firmware. Each [profile](../../../mcu/products/purifier/numeric.rs) schedules
 its own delay from a normal reply to the next quiet poll. This delay
 excludes wire time and the simulated radio's sampling interval.
 

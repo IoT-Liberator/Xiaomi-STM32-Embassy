@@ -8,7 +8,6 @@
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects
 )]
-pub mod beep;
 pub mod boot;
 pub mod button;
 pub mod curve;

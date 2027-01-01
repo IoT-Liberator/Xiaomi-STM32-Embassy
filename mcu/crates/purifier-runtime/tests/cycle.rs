@@ -18,7 +18,11 @@ fn setup() -> (BufferedInputs, Controller, HostLink) {
             purifier_core::freshness::TH_STALE_MS,
         ),
         ctl,
-        HostLink::new(Identity::default(), 0, purifier_profiles::Model::Mb3),
+        HostLink::new(
+            Identity::default(),
+            0,
+            purifier_profiles::BufferedModel::Mb3,
+        ),
     )
 }
 fn ready(now_ms: u64) -> Inputs {
@@ -195,7 +199,7 @@ fn the_3h_calibration_and_profile_produce_the_same_timer_values() {
         let (mut cycle, mut calibrated, mut link) = setup();
         let mut profile = Controller::for_profile(
             calibrated.settings(),
-            &purifier_profiles::MB3,
+            purifier_profiles::catalogue::mb3::PRODUCT.motor,
             purifier_core::BRIGHTNESS_MAX,
         )
         .unwrap();
@@ -243,7 +247,8 @@ fn restored_fault_blocks_the_3h_motor_until_local_acknowledgement() {
     use purifier_core::{
         Door, Drive, Inputs as MotorInputs, StallState, motor::Safety, profile::Rpm,
     };
-    let mut supervisor = purifier_profiles::motor::MB3.supervisor(&purifier_profiles::MB3);
+    let mut supervisor =
+        purifier_profiles::motor::MB3.supervisor(purifier_profiles::catalogue::mb3::PRODUCT.motor);
     supervisor.latch();
     let closed = MotorInputs {
         door: Door::Closed,

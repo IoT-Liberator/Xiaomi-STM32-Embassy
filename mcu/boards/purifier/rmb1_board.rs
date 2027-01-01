@@ -26,5 +26,5 @@ pub const RMB1_BOARD: Board = Board {
     climate: Some(Climate::WholePercent),
     gas: None,
     alternate_reader: false,
-    particle_recovery_ms: None,
+    particle_control: ParticleControl::Fixed,
 };

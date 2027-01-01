@@ -42,5 +42,7 @@ pub const ZA1_BOARD: Board = Board {
     climate: Some(Climate::Periodic),
     gas: Some(GasPort::Fitted),
     alternate_reader: false,
-    particle_recovery_ms: None,
+    particle_control: ParticleControl::Scheduled {
+        recovery_low_ms: None,
+    },
 };

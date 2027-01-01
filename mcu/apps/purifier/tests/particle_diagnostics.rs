@@ -5,7 +5,7 @@
 use drv_pms::{Kind, Reading, encode};
 #[path = "support/radio.rs"]
 mod radio;
-use product_inputs::Model::*;
+use product_inputs::BufferedModel::*;
 use purifier_core::Request;
 use radio::{OLED, Radio};
 

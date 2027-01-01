@@ -16,7 +16,10 @@ fn slot_layout_matches_memory_map() {
 }
 #[test]
 fn the_original_speeds_have_the_order_of_the_original_cycle() {
-    let stock = purifier_profiles::MB3.speeds().unwrap();
+    let stock = purifier_profiles::catalogue::mb3::PRODUCT
+        .motor
+        .speeds()
+        .unwrap();
     let favorites = stock.favorites();
     let manual = stock.manual_rpm.unwrap();
     assert!(favorites.is_sorted());
@@ -32,7 +35,10 @@ fn the_original_speeds_have_the_order_of_the_original_cycle() {
 #[test]
 fn reference_targets_follow_the_common_curve_at_one_rpm_resolution() {
     use purifier_core::curve::{CurveParams, command};
-    let ctl = purifier_core::Controller::new(running(), purifier_profiles::MB3.speeds());
+    let ctl = purifier_core::Controller::new(
+        running(),
+        purifier_profiles::catalogue::mb3::PRODUCT.motor.speeds(),
+    );
     let params = ctl.curve(purifier_core::CurveSet::Auto).params;
     assert_eq!(params, CurveParams::AUTO_DEFAULT);
     let x = params.shifted(ctl.anchor_x()).unwrap();

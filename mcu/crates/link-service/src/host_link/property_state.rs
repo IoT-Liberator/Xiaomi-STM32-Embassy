@@ -69,12 +69,7 @@ impl HostLink {
             power: settings.power,
             mode: mode_code(settings.mode),
             preset: settings.fan_level,
-            // Both index-based profiles report 14 with an erased Favorite byte.
-            favorite: if self.model_state.favorite_unset {
-                14
-            } else {
-                settings.favorite_level
-            },
+            favorite: settings.favorite_level,
             pm25: self.wire_pm25(snap),
             pm25_wide: self.miio.extended(),
             pm25_h42_limit: matches!(

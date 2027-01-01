@@ -455,11 +455,14 @@ pub fn identify_beeps_once_and_blinks_the_dark_panel() {
 
     // Muting prevents new key tones. It does not silence a chime already
     // struck for brightness, whose carrier can still be active on the Elite.
-    let expected_us = match s.id {
-        "meb1" => 997_000..=1_003_000,
-        "mb5" | "vb4" => 98_000..=102_000,
-        "mb3" | "za1" => 0..=0,
-        _ => unreachable!(),
+    let chime = match &s.board {
+        harness::unit::Slot(_) => None,
+        harness::unit::Transfer(sim) => sim.b.chime.clone(),
+    };
+    let expected_us = if chime.is_some() {
+        997_000..=1_003_000
+    } else {
+        98_000..=102_000
     };
     for _ in (0..*expected_us.end()).step_by(20_000) {
         if !buzzer.borrow().toggling() {
@@ -480,10 +483,6 @@ pub fn identify_beeps_once_and_blinks_the_dark_panel() {
     assert!(!s.panel_lit(), "panel relit before Identify");
 
     let first = buzzer.borrow().history.len();
-    let chime = match &s.board {
-        harness::unit::Slot(_) => None,
-        harness::unit::Transfer(sim) => sim.b.chime.clone(),
-    };
     let strikes = chime.as_ref().map_or(0, |c| c.borrow().notes.len());
     s.change(91, 21, "3");
     let (mut beep, mut panel) = (vec![], vec![]);
@@ -512,6 +511,12 @@ pub fn identify_beeps_once_and_blinks_the_dark_panel() {
     assert!(panel.contains(&true), "identify left the panel dark");
     s.run(2000);
     wait_for_contrast(&mut s, None, "identify did not end");
+    let end = both!(s, b => b.now_ps());
+    let duration_us = buzzer.borrow().toggling_ps(start, end) / 1_000_000;
+    assert!(
+        expected_us.contains(&duration_us),
+        "Identify acknowledgement lasted {duration_us} µs"
+    );
     // Count complete PWM intervals too, including any between 20 ms samples
     // or after the sampled window but before Identify ends.
     let bursts = buzzer.borrow().history[first..]
@@ -520,11 +525,18 @@ pub fn identify_beeps_once_and_blinks_the_dark_panel() {
         .count();
     assert_eq!(bursts, 1, "expected one uninterrupted Identify tone");
     assert!(!buzzer.borrow().toggling(), "Identify left a tone running");
+    let start = both!(s, b => b.now_ps());
     s.change(91, 21, "60");
     s.run(300);
     s.change(91, 21, "0");
     wait_for_contrast(&mut s, None, "identify 0 did not stop");
     s.run(1200);
+    let end = both!(s, b => b.now_ps());
+    let duration_us = buzzer.borrow().toggling_ps(start, end) / 1_000_000;
+    assert!(
+        expected_us.contains(&duration_us),
+        "repeated Identify acknowledgement lasted {duration_us} µs"
+    );
     assert!(!s.panel_lit(), "panel lit after identify 0");
     assert_eq!(s.set(91, 21, "601"), -4005, "601 s accepted");
 }

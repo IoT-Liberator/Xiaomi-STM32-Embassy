@@ -32,11 +32,11 @@ pub struct Outputs {
 mod tests {
     use super::*;
     use crate::{Appliance, Feedback};
-    use product_inputs::Model;
+    use product_inputs::BufferedModel;
 
     #[test]
     fn the_sensor_follows_the_unit_and_wakes_now_and_then() {
-        let mut s = SensorPower::new(crate::model::outputs(Model::Vb4).sensor, 500);
+        let mut s = SensorPower::new(crate::model::outputs(BufferedModel::Vb4).sensor, 500);
         assert!(s.step(4999, false, true));
         assert!(!s.step(5000, false, true));
         assert!(!s.step(604_999, false, true));
@@ -60,7 +60,7 @@ mod tests {
 
     #[test]
     fn two_silent_wakes_mark_the_sensor_dead_and_a_frame_clears_it() {
-        let mut s = SensorPower::new(crate::model::outputs(Model::Vb4).sensor, 0);
+        let mut s = SensorPower::new(crate::model::outputs(BufferedModel::Vb4).sensor, 0);
         s.step(0, true, true);
         s.frame();
         // Dark from here on: asleep after a second, awake 8 s in 128.
@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn the_lights_need_power_brightness_and_a_reading() {
-        use Model::{Mb3, Mb5, Meb1, Vb4, Za1};
+        use BufferedModel::{Mb3, Mb5, Meb1, Vb4, Za1};
         for (model, band, bright, dim) in [
             (Mb3, 0, [10, 0, 0, 0, 0], [3, 0, 0, 0, 0]),
             (Mb3, 2, [0, 10, 0, 0, 0], [0, 3, 0, 0, 0]),
@@ -133,7 +133,13 @@ mod tests {
 
     #[test]
     fn early_key_chirps_once_before_settings_are_ready() {
-        for model in [Model::Mb3, Model::Meb1, Model::Mb5, Model::Vb4, Model::Za1] {
+        for model in [
+            BufferedModel::Mb3,
+            BufferedModel::Meb1,
+            BufferedModel::Mb5,
+            BufferedModel::Vb4,
+            BufferedModel::Za1,
+        ] {
             let mut app = Appliance::new(model, Default::default(), 0);
             app.key_pressed();
             let first = app.control(10, 0, Feedback::default());
@@ -145,12 +151,12 @@ mod tests {
 
     #[test]
     fn elite_and_smartmi_run_their_sensor_with_the_unit() {
-        let mut elite = SensorPower::new(crate::model::outputs(Model::Meb1).sensor, 0);
+        let mut elite = SensorPower::new(crate::model::outputs(BufferedModel::Meb1).sensor, 0);
         assert!(!elite.step(0, false, true));
         assert!(elite.step(10, true, false));
         assert!(!elite.awaited(14_009) && elite.awaited(14_010));
         assert!(!elite.step(20_000, false, true) && !elite.awaited(60_000));
-        let mut smartmi = SensorPower::new(crate::model::outputs(Model::Za1).sensor, 0);
+        let mut smartmi = SensorPower::new(crate::model::outputs(BufferedModel::Za1).sensor, 0);
         assert!(smartmi.step(1990, false, true) && !smartmi.step(2000, false, true));
         assert!(smartmi.step(5000, true, true) && smartmi.step(6000, false, true));
         assert!(smartmi.step(7990, false, true) && !smartmi.step(8000, false, true));

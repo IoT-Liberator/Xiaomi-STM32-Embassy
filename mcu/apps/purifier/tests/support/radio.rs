@@ -1,10 +1,10 @@
 //! A synthetic companion that waits for get_down and acknowledges each UART result.
 use link_service::{FwVersion, Identity, LINE_OUT, Snapshot};
-use product_inputs::Model::{self, *};
+use product_inputs::BufferedModel::{self, *};
 use purifier::{Appliance, DEFAULTS};
 use purifier_core::{Mode, Settings};
 
-pub const OLED: [Model; 5] = [Mb3, Meb1, Mb5, Vb4, Za1];
+pub const OLED: [BufferedModel; 5] = [Mb3, Meb1, Mb5, Vb4, Za1];
 pub struct Radio {
     pub app: Appliance,
     pub snap: Snapshot,
@@ -12,7 +12,7 @@ pub struct Radio {
 }
 
 impl Radio {
-    pub fn new(model: Model) -> Self {
+    pub fn new(model: BufferedModel) -> Self {
         let identity = Identity {
             fw: FwVersion::running(),
             ..Identity::default()
@@ -20,7 +20,7 @@ impl Radio {
         Self::with_identity(model, identity)
     }
 
-    pub fn with_identity(model: Model, identity: Identity) -> Self {
+    pub fn with_identity(model: BufferedModel, identity: Identity) -> Self {
         let mut app = Appliance::new(model, identity, 0);
         app.restore(Some(Settings {
             power: true,

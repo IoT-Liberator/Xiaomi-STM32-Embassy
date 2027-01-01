@@ -10,12 +10,12 @@ pub use drv_sensirion::{FrameError, Reading};
 pub use gas::{Gas, GasSample};
 pub use particles::Sample;
 
-pub use purifier_profiles::{Hardware, Model};
+pub use purifier_profiles::{BufferedModel, Hardware};
 
 /// The SHT4x of a model, by its rounding. None: it has a SHT3x, which measures every second by
 /// itself and is asked for the latest result. Both are at the same address.
 #[must_use]
-pub const fn on_request_climate(model: Model) -> Option<drv_sht4x::Conversion> {
+pub const fn on_request_climate(model: BufferedModel) -> Option<drv_sht4x::Conversion> {
     use purifier_profiles::sensors::Climate;
     match model.hardware().climate() {
         Climate::Periodic => None,
@@ -81,7 +81,7 @@ pub enum Reader {
 /// Elite first uses reset low then high and reads 0x37. The CLRC path uses
 /// reset high then low, reading 0x7f. No writes are made by this selector.
 #[must_use]
-pub const fn reader(model: Model, reg37: Option<u8>, reg7f: Option<u8>) -> Reader {
+pub const fn reader(model: BufferedModel, reg37: Option<u8>, reg7f: Option<u8>) -> Reader {
     if model.hardware().alternate_reader() && matches!(reg37, Some(0xa1)) {
         Reader::Alternate
     } else if matches!(reg7f, Some(0x18 | 0x1a)) {

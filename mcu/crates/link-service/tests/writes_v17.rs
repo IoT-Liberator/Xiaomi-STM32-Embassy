@@ -361,6 +361,31 @@ fn filter_hours_require_a_current_tag_behind_a_closed_door() {
 }
 
 #[test]
+fn an_erased_favorite_word_does_not_override_the_live_preset_for_a_custom_speed() {
+    let mut ctl = ctl();
+    let mut link = new_link();
+    let mut initial = eeprom_values();
+    initial.speeds[link_service::eeprom_values::SPEED_FAVORITE] = u32::MAX;
+    link.set_eeprom_values(Some(initial));
+    link.model_state.favorite_unset = true;
+    ready_to_poll(&mut link, &mut ctl);
+    link.on_bytes(3, b"down set_properties 10 10 3 10 7 1001\r", &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 3), b"result 10 10 0 10 7 0\r");
+    link.on_bytes(4, b"ok\r", &mut ctl);
+    let mut now = 4;
+    common::deliver_down(
+        &mut link,
+        &mut ctl,
+        &mut now,
+        b"down get_properties 10 7 10 10\r",
+    );
+    assert_eq!(
+        pull(&mut link, &ctl, now),
+        b"result 10 7 0 1001 10 10 0 3\r"
+    );
+}
+
+#[test]
 fn erased_3h_preferences_have_factory_reads_without_writing_or_driving_the_motor() {
     let mut ctl = ctl();
     let mut link = new_link();

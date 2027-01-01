@@ -44,7 +44,7 @@ fn controller(active: bool) -> Controller {
     if active {
         Controller::for_profile(
             settings,
-            &purifier_profiles::ZA1,
+            purifier_profiles::catalogue::za1::PRODUCT.motor,
             purifier_core::BRIGHTNESS_MAX,
         )
         .unwrap()
@@ -83,7 +83,7 @@ impl Rig {
                     last_stop: None,
                 },
                 0,
-                purifier_profiles::Model::Mb3,
+                purifier_profiles::BufferedModel::Mb3,
             ),
             ctl: controller(active),
             now: 0,

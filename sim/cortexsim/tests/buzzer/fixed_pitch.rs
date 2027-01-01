@@ -77,21 +77,15 @@ fn a_button_chirps_without_a_link_and_with_buzzer_enabled() {
     );
     s.establish();
     s.change(5, 1, "true");
+    let start = s.b.now_ps();
     let n = press_back_and_sample(&mut s).iter().filter(|&&b| b).count();
     assert!(
         (18..=22).contains(&n),
         "enabled chirp duration incorrect ({n})"
     );
-    // The chirp length on the pin, exactly.
-    let b = s.b.buzzer.borrow();
-    let last_on = b
-        .history
-        .iter()
-        .rev()
-        .find(|h| matches!(h.1, cortexsim_core::f4::Wave::Periodic { .. }))
-        .unwrap()
-        .0;
-    let duration_us = b.toggling_ps(last_on, u64::MAX) / 1_000_000;
+    // A continuous PWM waveform can publish multiple descriptor updates.
+    // Measure it within this press window.
+    let duration_us = s.b.buzzer.borrow().toggling_ps(start, s.b.now_ps()) / 1_000_000;
     assert!(
         (97_000..=103_000).contains(&duration_us),
         "chirp lasted {duration_us} µs"

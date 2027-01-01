@@ -1,10 +1,10 @@
 //! Operator feedback through complete control passes, including deferred shutdown.
-use product_inputs::Model;
+use product_inputs::BufferedModel;
 use purifier::{Appliance, DEFAULTS, Feedback};
 use purifier_core::{Request, Settings};
 use purifier_profiles::tone::Tone;
 
-fn running(model: Model, buzzer: bool) -> Appliance {
+fn running(model: BufferedModel, buzzer: bool) -> Appliance {
     let mut unit = Appliance::new(model, Default::default(), 0);
     unit.restore(Some(Settings {
         power: true,
@@ -18,7 +18,7 @@ fn running(model: Model, buzzer: bool) -> Appliance {
 
 #[test]
 fn a_deferred_contact_stop_leaves_the_opening_chime_playing() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         for buzzer in [true, false] {
             for held in [true, false] {
                 let mut unit = running(model, buzzer);
@@ -48,7 +48,7 @@ fn a_deferred_contact_stop_leaves_the_opening_chime_playing() {
 
 #[test]
 fn an_explicit_power_off_keeps_its_own_feedback() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         let mut unit = running(model, true);
         unit.controller_mut()
             .apply(Request::SetPower(false))
@@ -69,7 +69,7 @@ fn reset_feedback_tracks_the_actual_account_before_and_after_door_closure() {
     const UID: [u8; 7] = [1; 7];
     const SECONDS: u32 = 350 * 3600;
     for mirror in [None, Some(true), Some(false)] {
-        let mut unit = running(Model::Mb3, true);
+        let mut unit = running(BufferedModel::Mb3, true);
         if let Some(interrupted) = mirror {
             unit.restore_filter_mirror(Some(UID), SECONDS, interrupted);
         }

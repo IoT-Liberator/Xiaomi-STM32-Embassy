@@ -103,7 +103,7 @@ fn erased_settings_affect_reads_only_until_the_first_valid_write() {
         link.model_state.favorite_rpm = rpm;
         link.model_state.unit_unset = matches!(
             product.model,
-            purifier_profiles::Model::Mb5 | purifier_profiles::Model::Vb4
+            purifier_profiles::BufferedModel::Mb5 | purifier_profiles::BufferedModel::Vb4
         );
         let read = format!("down get_properties {request}\r");
         let mut now = 1;

@@ -9,14 +9,14 @@ mod selection;
 fn main() {
     let target = selection::select().and_then(purifier_profiles::Target::selected);
     println!("cargo:rustc-check-cfg=cfg(stm32f4)");
-    println!("cargo:rustc-check-cfg=cfg(note_sequencer)");
+    println!("cargo:rustc-check-cfg=cfg(fixed_buzzer_gate)");
     if let Some(selected) = target
         && matches!(
             selected.product().board.buzzer,
-            purifier_profiles::boards::Buzzer::Sequenced | purifier_profiles::boards::Buzzer::Chime
+            purifier_profiles::boards::Buzzer::Gate
         )
     {
-        println!("cargo:rustc-cfg=note_sequencer");
+        println!("cargo:rustc-cfg=fixed_buzzer_gate");
     }
     boot::select(target.and_then(purifier_profiles::Target::boot));
     if let Some(target) = target {
@@ -51,7 +51,7 @@ fn main() {
     fs::write(
         out.join("active_target.rs"),
         format!(
-            "const ACTIVE_MODEL: purifier_profiles::Model = purifier_profiles::Model::{model:?};"
+            "const ACTIVE_MODEL: purifier_profiles::BufferedModel = purifier_profiles::BufferedModel::{model:?};"
         ),
     )
     .expect("write selected board target");

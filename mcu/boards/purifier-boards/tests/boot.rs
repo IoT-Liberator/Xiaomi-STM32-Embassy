@@ -3,14 +3,14 @@
 pub mod startup;
 
 use purifier_profiles::{
-    Hardware, Model, Product, Target,
+    BufferedModel, Hardware, Product, Target,
     boot::{Boot, ColdHistory},
     catalogue::Protocol,
 };
 
 #[test]
 fn changing_the_history_supply_never_selects_another_entry_receiver_or_crc_source() {
-    for model in Model::ALL {
+    for model in BufferedModel::ALL {
         let expected: &[&str] = match model.hardware() {
             Hardware::AcM6B01 => &[
                 r#"loader_entry="call""#,
@@ -49,16 +49,16 @@ fn changing_the_history_supply_never_selects_another_entry_receiver_or_crc_sourc
 
 #[test]
 fn the_same_assembly_can_select_another_products_image_contract() {
-    let source = Model::Mb3.product();
+    let source = BufferedModel::Mb3.product();
     let candidate = Product {
-        loader: Model::Meb1.product().loader,
+        loader: BufferedModel::Meb1.product().loader,
         protocol: match source.protocol {
             Protocol::Properties(profile) => Protocol::Properties(profile),
             Protocol::Numeric(profile) => Protocol::Numeric(profile),
         },
         ..*source
     };
-    let original = Target::Buffered(Model::Mb3).boot().unwrap();
+    let original = Target::Buffered(BufferedModel::Mb3).boot().unwrap();
     let selected = Boot::for_product(&candidate).unwrap();
 
     assert!(std::ptr::eq(candidate.board, source.board));

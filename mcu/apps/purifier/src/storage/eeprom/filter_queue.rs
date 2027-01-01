@@ -1,7 +1,7 @@
 //! One pending EEPROM write. A tag change replaces the entire (UID, use)
 //! request. A pending reset for the previous tag cannot follow the new UID.
 //! The ordered page transaction lives in purifier-storage/src/sync/filter_binding.rs.
-use super::{Cell, FilterId, MIRROR, SAVE, SETTINGS, v17_value};
+use super::{Cell, FilterId, MIRROR, SAVE, SETTINGS, record_value};
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -21,7 +21,7 @@ pub fn filter_seed() -> Option<u32> {
     if !MIRROR {
         return None;
     }
-    v17_value(Cell::FILTER_USE)
+    record_value(Cell::FILTER_USE)
 }
 
 /// Identity of the running account, or the state recovered at boot.

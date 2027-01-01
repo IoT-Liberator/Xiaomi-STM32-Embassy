@@ -41,5 +41,7 @@ pub const MEB1_BOARD: Board = Board {
     climate: Some(Climate::MilliUnits),
     gas: Some(GasPort::Optional),
     alternate_reader: true,
-    particle_recovery_ms: None,
+    particle_control: ParticleControl::Scheduled {
+        recovery_low_ms: None,
+    },
 };

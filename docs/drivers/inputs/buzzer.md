@@ -30,8 +30,9 @@ previous tone and restarts the pulse interval. The other four outputs support
 [sequences of notes](../../../mcu/products/purifier/tone.rs).
 
 The [sequencer](../../../mcu/boards/purifier-boards/src/drivers/buzzer/sequence.rs)
-counts timer periods in the interrupt handler so that drawing the display
-does not stretch a note. The duty cycle is 50%.
+counts timer periods in the interrupt handler for all OLED speakers,
+including the fixed gate. Display transfers and the choice of control
+scheduler leave the note duration unchanged. The duty cycle is 50%.
 
 | Model | Output |
 | --- | --- |
@@ -41,8 +42,9 @@ does not stretch a note. The duty cycle is 50%.
 
 The [waveform tests](../../../sim/cortexsim/tests/buzzer/chimes.rs) observe
 the live timer and compare its output with independent pitch and duration
-fixtures. Pitch is in Hz and length in ms. The timer rounds each period down
-to a whole microsecond. At 2445 Hz it uses 408 µs, about 2451 Hz on the pin.
+fixtures. Pitch is in Hz and length in ms. For the four outputs in the
+table, the timer rounds each period down to a whole microsecond. At 2445 Hz
+it uses 408 µs, about 2451 Hz on the pin.
 The Elite acknowledgement keeps the PA1 strike and the one-second decay
 interval.
 
@@ -75,7 +77,7 @@ The 3H [fixed-tone output](../../../mcu/boards/purifier-boards/src/drivers/buzze
 push-pull and TIM8 channel 3 in PWM mode 1. The acknowledgement targets 2445 Hz
 and the duty cycle is 50%. The timer runs at the APB2 timer clock with a
 period of `floor(clock / 2445)` ticks. Compare preload is disabled. Writing
-zero to CCR3 drives the pin low while the timer keeps running.
+zero to CCR3 drives the pin low. The sequencer then stops the counter.
 
 [OLED fault handlers](../../apps/purifier/fault-stop.md) stop the fan before silencing the buzzer. A
 CPU stall without a handler can leave a tone active. The [fan deadline](../../apps/purifier/motor-deadlines.md)

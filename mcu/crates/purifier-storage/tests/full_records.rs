@@ -1,7 +1,7 @@
 //! Independent address expectations from `docs/apps/purifier/eeprom-layout.md`.
-use purifier_profiles::Model;
+use purifier_profiles::BufferedModel;
 use purifier_storage::layout::{
-    Layout, V17Counter,
+    Layout, UsageCounter,
     full_records::{COLA, Cell},
 };
 
@@ -47,19 +47,24 @@ fn each_cell_is_the_word_of_the_layout_document() {
 
 #[test]
 fn legacy_counters_and_settings_resolve_only_in_their_own_map() {
-    let v17 = Layout::new(Model::Mb3);
+    let v17 = Layout::new(BufferedModel::Mb3);
     for (counter, cell) in [
-        (V17Counter::ClimateBusOutages, Cell::I2C_ERRORS),
-        (V17Counter::RunningSeconds, Cell::USE_TIME),
-        (V17Counter::CleanedAir, Cell::PURIFY_VOLUME),
-        (V17Counter::AqiSum, Cell::AQI_SUM),
-        (V17Counter::AqiSamples, Cell::AQI_SAMPLES),
+        (UsageCounter::ClimateBusOutages, Cell::I2C_ERRORS),
+        (UsageCounter::RunningSeconds, Cell::USE_TIME),
+        (UsageCounter::CleanedAir, Cell::PURIFY_VOLUME),
+        (UsageCounter::AqiSum, Cell::AQI_SUM),
+        (UsageCounter::AqiSamples, Cell::AQI_SAMPLES),
     ] {
-        assert_eq!(v17.v17_counter(counter), Some(cell.index()));
-        for model in [Model::Meb1, Model::Mb5, Model::Vb4, Model::Za1] {
+        assert_eq!(v17.usage_counter(counter), Some(cell.index()));
+        for model in [
+            BufferedModel::Meb1,
+            BufferedModel::Mb5,
+            BufferedModel::Vb4,
+            BufferedModel::Za1,
+        ] {
             let other = Layout::new(model);
-            assert_eq!(other.v17_counter(counter), None);
-            assert_eq!(other.v17_slot(Cell::FAVORITE_SPEED), None);
+            assert_eq!(other.usage_counter(counter), None);
+            assert_eq!(other.record_slot(Cell::FAVORITE_SPEED), None);
         }
     }
 }

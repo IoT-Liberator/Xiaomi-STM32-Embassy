@@ -68,7 +68,7 @@ mod tests {
         use crate::{Appliance, DEFAULTS, Feedback};
         use drv_pms::{Kind, Reading, encode};
         use purifier_core::{Settings, profile::Rpm};
-        let mut unit = Appliance::new(product_inputs::Model::Vb4, Default::default(), 0);
+        let mut unit = Appliance::new(product_inputs::BufferedModel::Vb4, Default::default(), 0);
         unit.restore(Some(Settings {
             power: true,
             brightness: 0,
@@ -107,17 +107,25 @@ mod tests {
             seconds: 0,
         };
         for _ in 0..300 {
-            a.second(&purifier_profiles::VB4, 1650, Some(12));
+            a.second(
+                purifier_profiles::catalogue::vb4::PRODUCT.motor,
+                1650,
+                Some(12),
+            );
         }
         let first = a.stats.unwrap();
         assert_eq!((first.volume, first.pm25_sum, first.samples), (40, 11, 0));
         assert_eq!(first.mean(), 0);
         for _ in 0..300 {
-            a.second(&purifier_profiles::VB4, 860, Some(200));
+            a.second(
+                purifier_profiles::catalogue::vb4::PRODUCT.motor,
+                860,
+                Some(200),
+            );
         }
         let second = a.stats.unwrap();
         assert_eq!((second.volume, second.mean()), (61, 211));
-        a.second(&purifier_profiles::VB4, 860, None);
+        a.second(purifier_profiles::catalogue::vb4::PRODUCT.motor, 860, None);
         assert_eq!((second.running_s, a.running_s()), (700, Some(701)));
     }
 }

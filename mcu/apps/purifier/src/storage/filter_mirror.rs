@@ -3,7 +3,7 @@
 //! one reconciled UID and duration to eeprom/filter_queue.rs.
 use super::eeprom::{self, FilterId};
 use purifier::Appliance;
-use purifier_storage::layout::V17Counter;
+use purifier_storage::layout::UsageCounter;
 
 /// Called once after the boot read, before the first reader observation.
 pub fn restore(app: &mut Appliance) {
@@ -28,9 +28,9 @@ pub fn observe(app: &mut Appliance) {
         }
     }
     if let Some(stats) = app.take_filter_statistics() {
-        eeprom::add_v17_counter(V17Counter::RunningSeconds, stats.running_s);
-        eeprom::add_v17_counter(V17Counter::CleanedAir, stats.volume);
-        eeprom::add_v17_counter(V17Counter::AqiSum, stats.aqi);
-        eeprom::add_v17_counter(V17Counter::AqiSamples, 1);
+        eeprom::add_usage_counter(UsageCounter::RunningSeconds, stats.running_s);
+        eeprom::add_usage_counter(UsageCounter::CleanedAir, stats.volume);
+        eeprom::add_usage_counter(UsageCounter::AqiSum, stats.aqi);
+        eeprom::add_usage_counter(UsageCounter::AqiSamples, 1);
     }
 }

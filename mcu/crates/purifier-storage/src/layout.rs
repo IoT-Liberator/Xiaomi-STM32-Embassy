@@ -15,7 +15,7 @@ mod za1;
 
 use crate::{Codec, Field};
 pub use mb5_vb4::{FOUR_ADDRESSES, FOUR_MARKER, decode_four_mode, encode_four_mode};
-use purifier_profiles::{Model, SettingsMap};
+use purifier_profiles::{BufferedModel, SettingsMap};
 pub use settings::{Auxiliary, Favorite, Stored};
 pub use za1::{GAS_OFFSET, GAS_SLOTS, GESTURE_ENABLE};
 
@@ -55,7 +55,7 @@ pub enum Property {
 
 /// Lifetime counters in the original v17 record. AQI is an index, not a PM2.5 mass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum V17Counter {
+pub enum UsageCounter {
     /// Climate I²C outages.
     ClimateBusOutages,
     /// Running seconds accumulated across all filters.
@@ -81,7 +81,7 @@ pub enum Coverage {
 /// A slot number refers to a field only within its selected EEPROM layout.
 #[derive(Clone, Copy, Debug)]
 pub struct Layout {
-    model: Model,
+    model: BufferedModel,
     field_at: fn(usize) -> Option<Entry>,
 }
 
@@ -95,7 +95,7 @@ impl Eq for Layout {}
 impl Layout {
     /// Select a product profile explicitly.
     #[must_use]
-    pub const fn new(model: Model) -> Self {
+    pub const fn new(model: BufferedModel) -> Self {
         // Select the map once so a fixed firmware image links only the
         // relevant field addresses and write permissions.
         let field_at = match model.settings_map() {
@@ -147,7 +147,7 @@ impl Layout {
     /// Resolve a typed cell only against the v17 map. Its numeric index
     /// can refer to an unrelated field in another layout.
     #[must_use]
-    pub const fn v17_slot(self, cell: full_records::Cell) -> Option<usize> {
+    pub const fn record_slot(self, cell: full_records::Cell) -> Option<usize> {
         if matches!(self.model.settings_map(), SettingsMap::FullRecords) {
             Some(cell.index())
         } else {
@@ -160,24 +160,24 @@ impl Layout {
     pub fn level_slot(self, index: usize) -> Option<usize> {
         (index < 6)
             .then(|| full_records::Cell::level_speed(index))
-            .and_then(|cell| self.v17_slot(cell))
+            .and_then(|cell| self.record_slot(cell))
     }
 
     /// Maximum filter life is a preference independent of the UID mirror.
     #[must_use]
     pub const fn filter_lifetime_slot(self) -> Option<usize> {
-        self.v17_slot(full_records::Cell::FILTER_MAX)
+        self.record_slot(full_records::Cell::FILTER_MAX)
     }
 
     /// Resolve an original v17 counter without exposing its physical mapping.
     #[must_use]
-    pub const fn v17_counter(self, counter: V17Counter) -> Option<usize> {
-        self.v17_slot(match counter {
-            V17Counter::ClimateBusOutages => full_records::Cell::I2C_ERRORS,
-            V17Counter::RunningSeconds => full_records::Cell::USE_TIME,
-            V17Counter::CleanedAir => full_records::Cell::PURIFY_VOLUME,
-            V17Counter::AqiSum => full_records::Cell::AQI_SUM,
-            V17Counter::AqiSamples => full_records::Cell::AQI_SAMPLES,
+    pub const fn usage_counter(self, counter: UsageCounter) -> Option<usize> {
+        self.record_slot(match counter {
+            UsageCounter::ClimateBusOutages => full_records::Cell::I2C_ERRORS,
+            UsageCounter::RunningSeconds => full_records::Cell::USE_TIME,
+            UsageCounter::CleanedAir => full_records::Cell::PURIFY_VOLUME,
+            UsageCounter::AqiSum => full_records::Cell::AQI_SUM,
+            UsageCounter::AqiSamples => full_records::Cell::AQI_SAMPLES,
         })
     }
 

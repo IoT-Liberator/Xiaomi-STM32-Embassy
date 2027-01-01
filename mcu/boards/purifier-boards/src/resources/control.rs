@@ -8,9 +8,13 @@ impl Ports {
         self.light.show(lamps);
     }
 
-    /// Drive the configured particle sensor control line.
-    pub fn sensor(&mut self, on: bool) {
+    /// Apply the sensor level and report an actual falling edge.
+    /// Repeating a level must not restart the recovery timer.
+    #[must_use]
+    pub fn sensor(&mut self, on: bool) -> bool {
+        let falling = !on && self.sensor.is_set_high();
         self.sensor.set_level(on.into());
+        falling
     }
 
     /// Transfer the single buzzer to the tone task.
@@ -19,36 +23,29 @@ impl Ports {
     }
 }
 
-/// A fixed PWM gate or an interrupt-driven note sequencer.
+/// A timer-driven speaker.
 pub struct Speaker {
     #[cfg(feature = "wiring-ac-m15-sc-b01")]
     pub(crate) enable: embassy_stm32::gpio::Output<'static>,
-    #[cfg(not(note_sequencer))]
+    #[cfg(fixed_buzzer_gate)]
     pub(crate) gate: buzzer::Buzzer,
 }
 
 impl Speaker {
-    /// A fixed pitch needs a software stop. A sequencer owns its own deadline.
-    pub fn start(&mut self, notes: &'static [purifier_profiles::tone::Note]) -> bool {
-        #[cfg(not(note_sequencer))]
-        {
-            self.gate.set(!notes.is_empty());
-            true
-        }
-        #[cfg(note_sequencer)]
+    /// Start notes whose duration is measured by the buzzer timer.
+    pub fn start(&mut self, notes: &'static [purifier_profiles::tone::Note]) {
+        #[cfg(fixed_buzzer_gate)]
+        self.gate.play(notes);
+        #[cfg(not(fixed_buzzer_gate))]
         {
             #[cfg(feature = "wiring-ac-m15-sc-b01")]
             self.enable.set_high();
             buzzer::play(notes);
-            false
         }
     }
 
     /// Stop immediately, including any queued timer periods.
     pub fn stop(&mut self) {
-        #[cfg(not(note_sequencer))]
-        self.gate.set(false);
-        #[cfg(note_sequencer)]
         critical_section::with(|_| buzzer::silence());
     }
 }

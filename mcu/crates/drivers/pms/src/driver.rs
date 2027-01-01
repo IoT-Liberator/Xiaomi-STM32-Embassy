@@ -171,6 +171,12 @@ impl Driver {
         }
     }
 
+    /// Acknowledge a falling edge on the optional recovery line. Call once
+    /// after the actual transition if a control pass can delay the pin write.
+    pub fn control_fell(&mut self, at_ms: u64) {
+        self.control.control_fell(at_ms);
+    }
+
     /// Advance deadlines and return at most one UART packet. Call on every
     /// scheduler pass even when no bytes arrive.
     pub fn poll(&mut self, now_ms: u64) -> Line {

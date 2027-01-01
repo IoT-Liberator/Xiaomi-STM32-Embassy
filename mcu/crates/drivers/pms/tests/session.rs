@@ -175,6 +175,28 @@ fn unanswered_identity_attempts_wake_before_the_qualified_pulse() {
 }
 
 #[test]
+fn a_delayed_pin_write_still_delivers_the_full_recovery_interval() {
+    for duration in [1001u16, 1101] {
+        let mut sensor = receiver(Some(duration));
+        frame(&mut sensor, 0, H43, 0);
+        for (at, command) in [
+            (0, VERSION),
+            (500, SERIAL),
+            (1000, CALIBRATION),
+            (1500, WAKE),
+        ] {
+            send(&mut sensor, at, command);
+        }
+        assert_eq!(sensor.poll(2600).hold, Some(false));
+        sensor.control_fell(2603);
+        let release = 2603 + u64::from(duration);
+        assert_eq!(sensor.poll(release - 1).hold, Some(false));
+        assert_eq!(sensor.poll(release).hold, Some(true));
+        assert_eq!(sensor.last_ms(), Some(0));
+    }
+}
+
+#[test]
 fn a_valid_measurement_after_the_pulse_confirms_recovery() {
     let mut sensor = receiver(Some(1000));
     frame(&mut sensor, 0, H43, 100);

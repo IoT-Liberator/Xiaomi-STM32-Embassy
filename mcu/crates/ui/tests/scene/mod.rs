@@ -3,7 +3,7 @@
 
 use drv_ssd1327::{Brightness, Framebuffer};
 use purifier_profiles::{
-    Model,
+    BufferedModel,
     wire::{Product, product},
 };
 use purifier_ui::{HoldAction, Profile, Status, Ui};
@@ -17,7 +17,7 @@ pub const PAYLOAD: &str = "MT:Y.K9042C00KA0648G00";
 pub const MANUAL: &str = "34970112332";
 
 pub fn products() -> impl Iterator<Item = &'static Product> {
-    Model::ALL.into_iter().map(product)
+    BufferedModel::ALL.into_iter().map(product)
 }
 
 /// Render common scenes with each product's actual artwork and mode list.

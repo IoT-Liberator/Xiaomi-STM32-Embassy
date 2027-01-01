@@ -128,6 +128,12 @@ impl Control {
         matches!(self.phase, Phase::Pulsing(_))
     }
 
+    pub(crate) fn control_fell(&mut self, at_ms: u64) {
+        if let (Phase::Pulsing(until), Some(duration)) = (&mut self.phase, self.pulse_ms) {
+            *until = (*until).max(at_ms.saturating_add(u64::from(duration)));
+        }
+    }
+
     pub(crate) fn poll(&mut self, now: u64) -> Line {
         self.phase = match self.phase {
             Phase::Answer { request, sent_ms } if now.saturating_sub(sent_ms) >= ANSWER_MS => {

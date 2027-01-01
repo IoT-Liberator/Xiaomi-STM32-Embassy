@@ -1,7 +1,7 @@
 //! Register a purifier here. Each row gives the variant and product directory.
 //!
-//! Choose the group from the board's Routing in boards/purifier/mod.rs.
-//! - Hal: buffered peripheral handles (Model in selectors.rs).
+//! Choose the I/O group from the board's Routing in boards/purifier/mod.rs.
+//! - Hal: buffered peripheral handles (BufferedModel in selectors.rs).
 //! - Segment: polled peripheral registers (PolledModel).
 //!
 //! The product's mod.rs alone chooses Execution. A buffered board may run
@@ -29,14 +29,14 @@
 macro_rules! products {
     ($consumer:ident) => {
         $consumer! {
-            buffered:
+            buffered_io:
                 Mb3 => mb3,
                 Meb1 => meb1,
                 Mb5 => mb5,
                 Vb4 => vb4,
                 Za1 => za1,
             ;
-            polled:
+            polled_io:
                 Mb4 => mb4,
                 Mb4a => mb4a,
                 Rmb1 => rmb1,

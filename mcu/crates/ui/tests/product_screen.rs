@@ -321,13 +321,13 @@ fn disconnecting_the_host_clears_the_code_and_stops_identify() {
 
 #[test]
 fn identify_remains_audible_without_a_display() {
-    use purifier_profiles::{Model, catalogue, wire::Product};
+    use purifier_profiles::{BufferedModel, catalogue, wire::Product};
 
     static APPLIANCE: catalogue::Product = catalogue::Product {
         ui: catalogue::Ui::None,
-        ..*Model::Mb3.product()
+        ..*BufferedModel::Mb3.product()
     };
-    static CONTROL: Product = APPLIANCE.control(Model::Mb3);
+    static CONTROL: Product = APPLIANCE.control(BufferedModel::Mb3);
     let mut panel = panel(&CONTROL);
     let (mut link, mut ctl) = product::session(&CONTROL, settings());
     let mut output = [0; LINE_OUT];

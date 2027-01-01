@@ -108,8 +108,8 @@ independently. The [contract](../protocols/service-91/README.md#numeric-domains)
    and storage. Share common tables [as both 3C revisions do](../../mcu/products/purifier/three_c.rs).
 2. Add one [registry row](../../mcu/products/purifier/registry.rs). Match
    the board's [physical routing](../../mcu/boards/purifier/mod.rs).
-   HAL handles use the buffered group. Direct register drivers use the
-   polled group. The [selectors](../../mcu/products/purifier/selectors.rs)
+   HAL handles use the `buffered_io` group. Direct register drivers use the
+   `polled_io` group. Neither selects a task scheduler. The [selectors](../../mcu/products/purifier/selectors.rs)
    and [build selection](../../mcu/products/purifier/selection.rs) derive
    the enabled modules from this row.
 
