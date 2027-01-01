@@ -2,7 +2,8 @@
 # Launch the companion's 3H host update scenarios against this MCU application
 # and board server. The third checkout supplies the radio’s pinned image fixtures.
 # Usage: sim/cortexsim/run-paired.sh ESP32_ROOT CORTEXSIM_ROOT FIXTURE_ROOT [-k downgrade]
-# The radio launcher builds its own temporary test package. No device is used.
+# Supply Git checkouts with revision metadata. The radio launcher builds
+# its own temporary test package. No device is used.
 set -euo pipefail
 
 if [[ $# -lt 3 ]]; then

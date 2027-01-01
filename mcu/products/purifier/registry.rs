@@ -35,6 +35,8 @@
 //!   and the expected identity in tests/harness/profile.rs. Check the image
 //!   against it in tests/harness/image.rs. Use examples/check_elf.rs for
 //!   register expectations. Never derive reference values from this list.
+//!   Check virtual output capacity in assembly/topology/declarations.rs
+//!   (Outputs) when adding physical outputs.
 //! - Check the scenario capabilities in mcu/xtask/src/sim.rs against the
 //!   independent cases in sim/cortexsim/tests and sim/cortexsim/defects.
 //!

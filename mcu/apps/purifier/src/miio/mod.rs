@@ -1,7 +1,9 @@
 //! MIIO UART input for every purifier. The buffered adapter passes a byte
 //! slice to `HostLink`. The polling adapter feeds one byte to `miot_session`.
 //!
-//! GET 91:5 reports the compiled application version. Paths below start at `mcu/`.
+//! GET 91:5 reports the compiled version and build identifier. The latter
+//! can identify the tracked revision. Use the artifact digest for an exact
+//! byte comparison. Paths below start at `mcu/`.
 //! The workspace supplies the version. `xtask/src/cargo.rs` sets FIRMWARE_BUILD.
 //! - Buffered requests queue a GET in `crates/miio-device/src/device/downlink.rs`.
 //!   `HostLink::poll_tx` obtains the startup identity through

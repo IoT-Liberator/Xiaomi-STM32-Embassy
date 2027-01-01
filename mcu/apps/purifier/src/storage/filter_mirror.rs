@@ -1,14 +1,21 @@
-//! Optional EEPROM persistence for the tag account in filter/account.rs.
-//! The control task resolves reader and operator input before submitting
-//! one reconciled UID and duration to eeprom/filter_queue.rs.
+//! Optional EEPROM persistence for the filter tag. Paths start in
+//! mcu/apps/purifier/src unless a crate is named explicitly.
 //!
-//! On boot, eeprom.rs loads the image and settings.rs merges untouched
-//! fields. restore() seeds ../filter/account.rs from the confirmed record.
-//! observe() sends changes to eeprom/filter_queue.rs. The writer in eeprom.rs
-//! drains that queue via persist_filter_use in
-//! crates/purifier-storage/src/sync/filter_binding.rs. It commits the wear
-//! before confirming a replacement UID. See write_verified in the adjacent
-//! sync.rs for the byte comparison that acknowledges each page.
+//! 1. Boot: runtime/control.rs calls `Settings::advance` in storage/mod.rs.
+//!    Once the image is ready, settings.rs merges untouched fields. `restore()`
+//!    seeds the account from the verified record before reader events.
+//! 2. Control: runtime/control.rs calls `apply()`. Through air_control.rs
+//!    and lib.rs it reaches `account_filter` in filter/mod.rs. `TagAccount::step`
+//!    in filter/account.rs reconciles tag identity and usage.
+//! 3. Checkpoint: once startup resolves, `apply()` submits the reader action
+//!    via storage/tag_task.rs and calls `Settings::checkpoint_filter`. This
+//!    calls `observe()` below to queue the reconciled UID and wear.
+//! 4. Write: the eeprom.rs worker calls `filter_queue::flush` in
+//!    eeprom/filter_queue.rs. It hands the pending record to
+//!    `persist_filter_use` in mcu/crates/purifier-storage/src/sync/filter_binding.rs.
+//! 5. Confirm: `Storage::write_verified` in the adjacent sync.rs compares
+//!    each page with its readback before acknowledging the write. Wear
+//!    is committed before the replacement UID is confirmed.
 use super::eeprom::{self, FilterId};
 use purifier::Appliance;
 use purifier_storage::layout::UsageCounter;
