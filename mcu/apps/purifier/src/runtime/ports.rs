@@ -42,7 +42,6 @@ pub(crate) async fn start(spawner: Spawner) {
     health::step();
     let mut store = storage::Settings::start(spawner, bus, &mut app).await;
     let mut panel = crate::ui::panel::Panel::start(spawner, &mut ports, climate_bus);
-    spawner.spawn(crate::ui::buzzer::play(ports.take_speaker()).expect("buzzer"));
     spawner.spawn(health::healthy_task().expect("health"));
     spawner.spawn(storage::tag_task::reader(bus, reset).expect("tag reader"));
     spawner.spawn(

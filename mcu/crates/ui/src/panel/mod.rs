@@ -8,11 +8,6 @@ pub use screen::Screen;
 mod input;
 pub use input::{Edge, KeyInput, SerialGestures};
 
-#[cfg(feature = "embassy")]
-mod outputs;
-#[cfg(feature = "embassy")]
-pub use outputs::{BeepRequest, BuzzerRequests};
-
 mod product;
 pub use crate::{
     Effect,

@@ -211,12 +211,12 @@ pub fn init() -> Ports {
 
         #[cfg(any(feature = "wiring-meb1", feature = "wiring-za1"))]
         climate: Some(climate.activate()),
-        speaker: Some(Speaker {
+        speaker: Speaker {
             #[cfg(feature = "wiring-ac-m15-sc-b01")]
             enable: buzzer_enable,
             #[cfg(fixed_buzzer_gate)]
             gate: buzzer::Buzzer::new(p.buzzer_timer, p.buzzer),
-        }),
+        },
         _reserved: p.reserved,
         #[cfg(feature = "wiring-ac-m6-b01")]
         keys: Some(KeyInputs {

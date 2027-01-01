@@ -35,7 +35,8 @@ pub struct Ports {
     #[cfg(any(feature = "wiring-meb1", feature = "wiring-za1"))]
     pub(crate) climate: Option<Bus>,
     pub(crate) keys: Option<KeyInputs>,
-    pub(crate) speaker: Option<Speaker>,
+    /// The control pass starts and stops notes. The timer plays them.
+    pub speaker: Speaker,
 
     pub(crate) light: lights::Light,
     pub(crate) _reserved: crate::board::wiring::Reserved,

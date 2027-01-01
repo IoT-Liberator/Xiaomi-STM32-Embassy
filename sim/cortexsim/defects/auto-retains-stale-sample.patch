@@ -1,6 +1,6 @@
 Board: mb3
 Suite: particles
-Fails: mb3::sensor_silence_falls_back_to_the_no_reading_speed: no-reading speed not reached
+Fails: mb3::sensor_silence_falls_back_to_the_no_reading_speed: motor did not ramp down after expiry
 
 Board: meb1 mb5 vb4 za1
 Suite: particles

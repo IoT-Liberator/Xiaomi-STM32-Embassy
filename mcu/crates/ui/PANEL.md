@@ -35,7 +35,9 @@ five OLED boards.
    The [Auto view](src/panel/sources.rs) follows the winning external demand
    or shows a gas demand bar when gas wins. Numeric PM10 remains separate.
    Without a reading the bar disappears. `take_chirp` delivers each Identify
-   tone once to the [buzzer task](../../apps/purifier/src/ui/buzzer.rs).
+   tone once to the [control pass](../../apps/purifier/src/runtime/control.rs).
+   It starts the [speaker timer](../../boards/purifier-boards/src/resources/control.rs)
+   directly and stops it before requesting a firmware update.
 5. `snapshot` copies the complete logical display to a signal. Only the
    latest pending picture matters. The [display task](../../apps/purifier/src/ui/display.rs)
    owns the framebuffer and transfer history. Key input and sound requests

@@ -1271,7 +1271,6 @@ dependencies = [
  "drv-ssd1327",
  "embassy-futures",
  "embassy-sync",
- "embassy-time",
  "external-air",
  "link-service",
  "pairing-qr",

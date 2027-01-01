@@ -22,7 +22,7 @@ embedded-hal-async = { workspace = true, optional = true }
 drv-ee24 = { workspace = true, optional = true }
 drv-clrc663 = { workspace = true, optional = true }
 purifier-sensors.workspace = true
-purifier-ui = { workspace = true, features = ["embassy"], optional = true }
+purifier-ui = { workspace = true, optional = true }
 cortex-m = { workspace = true, optional = true }
 cortex-m-rt = { workspace = true, optional = true }
 purifier-core.workspace = true

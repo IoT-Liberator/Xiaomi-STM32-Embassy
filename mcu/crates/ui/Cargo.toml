@@ -7,9 +7,6 @@ license.workspace = true
 publish.workspace = true
 description = "Shared purifier screens and semantic panel effects"
 
-[features]
-embassy = ["dep:embassy-futures", "dep:embassy-time"]
-
 [build-dependencies]
 purifier-profiles.workspace = true
 
@@ -17,9 +14,6 @@ purifier-profiles.workspace = true
 external-air.workspace = true
 purifier-profiles.workspace = true
 link-service.workspace = true
-embassy-futures = { workspace = true, optional = true }
-embassy-sync.workspace = true
-embassy-time = { workspace = true, optional = true }
 purifier-core.workspace = true
 display-core.workspace = true
 pairing-qr.workspace = true
@@ -28,6 +22,7 @@ pairing-qr.workspace = true
 purifier-boards = { workspace = true, features = ["oled"] }
 drv-ssd1327.workspace = true
 embassy-futures.workspace = true
+embassy-sync.workspace = true
 proptest.workspace = true
 
 [lints]

@@ -115,7 +115,7 @@ fn update_hold_silences_the_panel() {
     // The EEPROM read-out (blocking, at the 100 kHz bus rate, the first
     // ~2 s) and the frames of the boot logo (blocking SPI, the first ~3.4 s)
     // keep the control task from the line, past the first silent sample:
-    // start after both (CortexSim's docs/SCENARIO_TIMING.md).
+    // start after both (sim/cortexsim/docs/SCENARIO_TIMING.md).
     s.run(BOOT_EXTRA_MS);
     s.change(5, 1, "true");
     s.host_silent(true);
@@ -125,7 +125,7 @@ fn update_hold_silences_the_panel() {
     let mut sounding = false;
     // The press is seen after the 30 ms debounce at a
     // 10 ms poll, so the chirp starts 30-40 ms after the press plus the
-    // panel's reaction, 43 ms (CortexSim's docs/SCENARIO_TIMING.md).
+    // panel's reaction, 43 ms (sim/cortexsim/docs/SCENARIO_TIMING.md).
     for _ in 0..30 {
         s.run(2);
         sounding = s.buzzer_sounding();
@@ -138,7 +138,7 @@ fn update_hold_silences_the_panel() {
     // The press redraws the panel, a 6 KiB frame sent with
     // blocking SPI at 7 MHz (SPI2 BR=/4 of 28 MHz), which holds the beep
     // task for ~10 ms; the tone stops ~14.4 ms after the line
-    // (CortexSim's docs/SCENARIO_TIMING.md).
+    // (sim/cortexsim/docs/SCENARIO_TIMING.md).
     s.run(20);
     silent(&mut s, 30, 2, "tone during update hold");
     s.button(false);

@@ -2,10 +2,17 @@ Board: mb3
 Suite: buzzer
 Fails: mb3::update_hold_silences_the_panel: tone during update hold
 
+Board: meb1
+Suite: buzzer
+Fails: meb1::an_update_silences_a_running_tone: buzzer still active after update stopped the fan
+
 --- a/mcu/apps/purifier/src/runtime/control.rs
 +++ b/mcu/apps/purifier/src/runtime/control.rs
-@@ -181,3 +181,3 @@
+@@ -286,6 +286,6 @@
+         if app.link_mut().take_update_silence() {
+             // Silence the timer before publishing the stop request to the
+             // motor interrupt. An executor wakeup can land after the stop.
+-            self.ports.speaker.stop();
++            // Deliberately leave the active tone playing.
          }
--        if app.link_mut().take_update_silence() {
-+        if app.link_mut().take_update_silence() && false {
-             buzzer::silence();
+         self.panel.consume(app, now_ms, contacts & 1 != 0);

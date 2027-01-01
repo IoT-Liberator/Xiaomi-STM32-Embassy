@@ -16,11 +16,6 @@ impl Ports {
         self.sensor.set_level(on.into());
         falling
     }
-
-    /// Transfer the single buzzer to the tone task.
-    pub fn take_speaker(&mut self) -> Speaker {
-        self.speaker.take().expect("speaker already claimed")
-    }
 }
 
 /// A timer-driven speaker.
@@ -34,6 +29,9 @@ pub struct Speaker {
 impl Speaker {
     /// Start notes whose duration is measured by the buzzer timer.
     pub fn start(&mut self, notes: &'static [purifier_profiles::tone::Note]) {
+        if notes.is_empty() {
+            return;
+        }
         #[cfg(fixed_buzzer_gate)]
         self.gate.play(notes);
         #[cfg(not(fixed_buzzer_gate))]

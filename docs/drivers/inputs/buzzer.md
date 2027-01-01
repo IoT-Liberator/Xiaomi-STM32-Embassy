@@ -2,12 +2,13 @@
 
 The [buzzer driver](../../../mcu/boards/purifier-boards/src/drivers/buzzer/mod.rs)
 configures a PWM channel and sets the period and duty on all five OLED boards.
-The [tone task](../../../mcu/apps/purifier/src/ui/buzzer.rs) owns the speaker on
-each OLED board. The [scheduler](../../../mcu/crates/ui/src/panel/outputs.rs)
-holds four requests and drops additional requests when full. A separate
-`Silence` signal stops the active note and discards requests that preceded
-it. Update hold suppresses new tones and the receiver silences the output
-before taking control.
+The [control pass](../../../mcu/apps/purifier/src/runtime/control.rs)
+owns the [speaker](../../../mcu/boards/purifier-boards/src/resources/control.rs).
+It starts a sequence immediately. The timer interrupt advances notes
+and pauses without blocking the control pass. A new cue replaces the
+previous one. At firmware update entry the control pass stops the
+speaker before it requests a motor stop. It suppresses new cues
+throughout update hold. The independent motor interlock remains active.
 
 ## Shared OLED feedback
 

@@ -197,7 +197,11 @@ mod transfer {
         let at = u.transfer().now_ps();
         u.run(350);
         assert_eq!(u.resets(), 0, "a reset could hide a running tone");
-        assert_eq!(buzzer.borrow().toggling_ps(at, u.transfer().now_ps()), 0);
+        assert_eq!(
+            buzzer.borrow().toggling_ps(at, u.transfer().now_ps()),
+            0,
+            "buzzer still active after update stopped the fan"
+        );
         assert!(!buzzer.borrow().toggling(), "tone after the update signal");
     }
 }

@@ -9,7 +9,7 @@ use crate::{
     motor,
     sensors::{climate::TH_READING, particles},
     status, storage,
-    ui::{buzzer, keys, panel::Panel},
+    ui::{keys, panel::Panel},
 };
 use core::sync::atomic::Ordering;
 use embassy_futures::select::{Either3, Either4};
@@ -284,7 +284,9 @@ impl<R: Radio> purifier_runtime::pass::Adapter for BufferedPass<'_, R> {
             app.set_filter_use(seconds);
         }
         if app.link_mut().take_update_silence() {
-            buzzer::silence();
+            // Silence the timer before publishing the stop request to the
+            // motor interrupt. An executor wakeup can land after the stop.
+            self.ports.speaker.stop();
         }
         self.panel.consume(app, now_ms, contacts & 1 != 0);
         if motor::take_contact_stop()
@@ -330,10 +332,17 @@ impl<R: Radio> purifier_runtime::pass::Adapter for BufferedPass<'_, R> {
             ..decision.snapshot
         };
         let identify = self.panel.publish(app.link_mut(), settings, &snap, now_ms);
-        if identify && !app.link().update_hold() {
-            buzzer::tone(Tone::Key);
-        } else if let Some(tone) = decision.outputs.tone {
-            buzzer::tone(tone);
+        let cue = if identify {
+            Some(Tone::Key)
+        } else {
+            decision.outputs.tone
+        };
+        if let Some(tone) = cue
+            && !app.link().update_hold()
+        {
+            self.ports
+                .speaker
+                .start(tone.notes(purifier::sounds(crate::MODEL)));
         }
         snap
     }
