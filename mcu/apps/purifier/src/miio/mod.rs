@@ -13,6 +13,8 @@
 //! Both replies are `result 91 5 0 "major.minor.patch+0123abcd"` followed by CR.
 //! `runtime/control.rs` sends a buffered line, `runtime/segments/radio.rs`
 //! drains a line incrementally. See `apps/purifier/tests/miio.rs` for both.
+#[cfg(any(feature = "board", test))]
+pub mod factory;
 mod numeric;
 
 use crate::{Appliance, Numeric, Polling};

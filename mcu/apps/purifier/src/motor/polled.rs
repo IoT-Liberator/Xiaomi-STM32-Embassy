@@ -108,7 +108,7 @@ impl MotorStep<Rpm> for PolledMotor<'_> {
 /// Both timers take whole Hz. Direct RPM includes the full Favorite wire
 /// range. Indexed boards use their calibrated endpoints for every mode.
 fn motor_supervisor(app: &Appliance<Numeric>) -> MotorLoop<RpmSupervisor<WholeHzClock>> {
-    let board = app.io.board;
+    let board = app.io.board();
     let safety = RpmSupervisor::for_timer(Some(*board.motor_limits), WholeHzClock);
     MotorLoop::start(safety, board.pulses_per_rev, app.motor_latched())
 }

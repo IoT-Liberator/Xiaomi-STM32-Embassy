@@ -461,3 +461,38 @@ fn a_recovery_pulse_does_not_authorize_a_particle_duty_cycle() {
     assert!(mb3::PRODUCT.check_bindings().is_ok());
     assert!(mb5::PRODUCT.check_bindings().is_ok());
 }
+
+#[test]
+fn factory_radio_composes_with_a_buffered_product_and_full_records() {
+    use purifier_profiles::{
+        BufferedModel,
+        catalogue::{Storage, mb4, rmb1},
+        numeric::Session,
+    };
+
+    for radio in [&mb4::protocol::PROFILE, &rmb1::protocol::PROFILE] {
+        for drive in [mb3::PRODUCT.drive, mb4::PRODUCT.drive] {
+            let product = Product {
+                protocol: Protocol::Numeric(Session::Factory(radio)),
+                drive,
+                ..mb3::PRODUCT
+            };
+            assert_eq!(product.check_bindings(), Ok(()));
+            assert!(matches!(product.storage, Storage::Records(_)));
+            assert!(std::ptr::eq(product.board, mb3::PRODUCT.board));
+            let control = product.control(BufferedModel::Mb3);
+            assert_eq!(control.wire.model, radio.radio_id);
+            assert_eq!(control.motor, drive.buffered(mb3::PRODUCT.board));
+        }
+    }
+
+    let sparse = Product {
+        protocol: Protocol::Numeric(Session::Factory(&rmb1::protocol::PROFILE)),
+        storage: rmb1::PRODUCT.storage,
+        ..mb3::PRODUCT
+    };
+    assert_eq!(
+        sparse.check_bindings(),
+        Err("sparse records require the individually addressed EEPROM driver")
+    );
+}

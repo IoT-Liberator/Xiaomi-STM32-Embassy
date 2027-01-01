@@ -223,6 +223,17 @@ impl Appliance {
         });
     }
 
+    #[cfg(any(feature = "board", test))]
+    pub(crate) fn factory_filter_use(&self) -> Option<u32> {
+        let filter = &self.io.filter;
+        (filter.known()
+            && !filter
+                .mirror
+                .as_ref()
+                .is_some_and(|record| record.interrupted))
+        .then(|| filter.use_s())
+    }
+
     /// Apply a local filter reset, even on an erased but recognised EEPROM.
     /// No later tag may inherit permission to lower its counter.
     pub fn reset_filter(&mut self) {

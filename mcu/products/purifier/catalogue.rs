@@ -224,9 +224,6 @@ impl Product {
             _ => {}
         }
         match self.protocol {
-            Protocol::Numeric(numeric::Session::Factory(_)) if buffered => {
-                return Err("factory snapshots require the timed numeric session");
-            }
             Protocol::Properties(_) | Protocol::Numeric(numeric::Session::Buffered(_))
                 if !buffered =>
             {
@@ -335,8 +332,17 @@ impl Product {
                 wire
             }
             Protocol::Numeric(numeric::Session::Buffered(p)) => p.bind(self.motor),
-            Protocol::Numeric(numeric::Session::Factory(_)) => {
-                panic!("factory snapshots require the timed radio session")
+            Protocol::Numeric(numeric::Session::Factory(p)) => {
+                // Shared control consumes this declaration. The timed Factory
+                // session owns UART, reporting and Factory-only operations.
+                numeric::NumericProperties {
+                    properties: p.properties,
+                    radio_id: p.radio_id,
+                    ble: p.ble,
+                    poll_ms: p.poll_ms,
+                    radio_info: numeric::RadioInfo::Clock,
+                }
+                .bind(self.motor)
             }
         };
         let panel = self.panel();

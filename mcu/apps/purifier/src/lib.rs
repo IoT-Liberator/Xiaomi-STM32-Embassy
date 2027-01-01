@@ -470,3 +470,6 @@ impl Appliance {
         (requested, outputs)
     }
 }
+
+#[cfg(any(feature = "board", test))]
+pub use miio::factory::{FactoryHal, Inputs as FactoryHalInputs};

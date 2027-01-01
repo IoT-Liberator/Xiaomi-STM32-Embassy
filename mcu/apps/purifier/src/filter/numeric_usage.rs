@@ -37,6 +37,22 @@ impl NumericUsage {
         }
     }
 
+    #[cfg(any(feature = "board", test))]
+    pub(crate) const fn available(self) -> bool {
+        self.half_seconds != UNKNOWN
+    }
+
+    #[cfg(any(feature = "board", test))]
+    pub(crate) fn project(&mut self, seconds: Option<u32>) {
+        self.half_seconds =
+            seconds.map_or(UNKNOWN, |value| value.saturating_mul(2).min(UNKNOWN - 1));
+    }
+
+    #[cfg(any(feature = "board", test))]
+    pub(crate) fn take_reset(&mut self) -> bool {
+        core::mem::take(&mut self.reset_pending)
+    }
+
     pub(crate) fn reset(&mut self) {
         self.half_seconds = 0;
         self.reset_pending = true;
@@ -60,7 +76,7 @@ impl Appliance<Numeric> {
     /// seconds counter at the 1000-day reporting ceiling as exhausted.
     pub fn restore_filter(&mut self, seconds: u32) {
         if !self.io.usage.reset_pending {
-            self.io.usage.half_seconds = match self.io.board.storage.filter {
+            self.io.usage.half_seconds = match self.io.board().storage.filter {
                 FilterRecord::Seconds if seconds >= 1000 * DAY => UNKNOWN,
                 _ => seconds.saturating_mul(2).min(UNKNOWN - 1),
             };

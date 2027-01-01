@@ -35,6 +35,10 @@ pub(super) async fn run(
     let mut read_errors = 0u32;
     let mut restored = false;
     let mut previous_contacts = 0;
+    let mut factory = purifier::FactoryHal::selected(app);
+    let mut pending = 0;
+    let mut transmit_boundary_lost = false;
+
     loop {
         let now = purifier_core::Instant::from_millis(ms());
         // Bound time between visits even with a silent radio. Cooperative
@@ -51,21 +55,30 @@ pub(super) async fn run(
             Timer::at(embassy_time::Instant::from_millis(deadline)).await;
             core::future::ready(())
         };
-        let event = purifier_runtime::wait(
-            uart.read(&mut input),
-            particles::ready(),
-            TH_READING.wait(),
-            keys::ready(),
-            status::changed(),
-            wake,
-        )
-        .await;
+        let event = if pending != 0 {
+            Either4::First(Ok(pending))
+        } else {
+            purifier_runtime::wait(
+                uart.read(&mut input),
+                particles::ready(),
+                TH_READING.wait(),
+                keys::ready(),
+                status::changed(),
+                wake,
+            )
+            .await
+        };
         note_step(step::INPUT);
         let mut climate = None;
         let bytes = match event {
             Either4::First(Ok(n)) => Some(&input[..n]),
             Either4::First(Err(_)) => {
-                app.link_mut().receive_error();
+                if purifier::FactoryHal::SELECTED {
+                    let factory = factory.as_mut().expect("selected Factory session");
+                    factory.receive_error();
+                } else {
+                    app.link_mut().receive_error();
+                }
                 read_errors = read_errors.saturating_add(1);
                 if read_errors.is_power_of_two() {
                     defmt::warn!("host UART read errors: {}", read_errors);
@@ -79,6 +92,8 @@ pub(super) async fn run(
             }
             _ => None,
         };
+        let mut frame = None;
+        let mut consumed = 0;
         let snap = purifier_runtime::pass::run(&mut BufferedPass {
             now_ms: ms(),
             app,
@@ -86,15 +101,47 @@ pub(super) async fn run(
             store,
             panel,
             bytes,
+            factory: factory.as_mut(),
+            factory_frame: &mut frame,
+            consumed: &mut consumed,
             climate,
             restored: &mut restored,
             previous_contacts: &mut previous_contacts,
             refusal: false,
             powered_before_input: false,
         });
-        let settings = app.settings();
-        send_reply(&mut uart, app.link_mut(), settings, snap, &mut output).await;
-        super::update::handover(app.link_mut(), &mut uart).await;
+        if purifier::FactoryHal::SELECTED {
+            let factory = factory.as_mut().expect("selected Factory session");
+            factory.set_snapshot(snap);
+            pending = bytes.map_or(0, |bytes| bytes.len().saturating_sub(consumed));
+            if let Some(frame) = frame {
+                note_step(step::HOST);
+                let transmit = async {
+                    if transmit_boundary_lost {
+                        // Close an incomplete outgoing line before a new frame.
+                        uart.write_all(b"\r").await?;
+                    }
+                    uart.write_all(frame.as_bytes()).await
+                };
+                transmit_boundary_lost = !matches!(
+                    embassy_time::with_timeout(Duration::from_millis(60), transmit).await,
+                    Ok(Ok(())),
+                );
+                if transmit_boundary_lost {
+                    // The peer must start another exchange. Never replay a
+                    // command that may already have changed the appliance.
+                    factory.receive_error();
+                    pending = 0;
+                }
+            }
+            if pending != 0 {
+                input.copy_within(consumed..consumed + pending, 0);
+            }
+        } else {
+            let settings = app.settings();
+            send_reply(&mut uart, app.link_mut(), settings, snap, &mut output).await;
+            super::update::handover(app.link_mut(), &mut uart).await;
+        }
         note_step(step::IDLE);
     }
 }
@@ -108,6 +155,9 @@ struct BufferedPass<'a> {
     store: &'a mut storage::Settings,
     panel: &'a mut Panel,
     bytes: Option<&'a [u8]>,
+    factory: Option<&'a mut purifier::FactoryHal>,
+    factory_frame: &'a mut Option<miot_session::Frame>,
+    consumed: &'a mut usize,
     climate: Option<purifier_sensors::climate::Sample>,
     restored: &'a mut bool,
     previous_contacts: &'a mut u8,
@@ -140,7 +190,23 @@ impl purifier_runtime::pass::Adapter for BufferedPass<'_> {
         self.refusal = motor::door_confirmed_open();
         self.powered_before_input = app.settings().power;
         app.link_mut().model_state.power_refused = self.refusal || app.refuses_power(open);
-        if let Some(bytes) = self.bytes {
+        if purifier::FactoryHal::SELECTED {
+            let factory = self.factory.as_mut().expect("selected Factory session");
+            let current = storage::tag_task::observation(app).is_some_and(|tag| tag.use_readable);
+            let refused = self.refusal || open != 0 || app.refuses_power(open);
+            (*self.consumed, *self.factory_frame) = factory.service(
+                self.now_ms,
+                app,
+                purifier::FactoryHalInputs {
+                    doors_open: open != 0 || self.refusal,
+                    motor_latched: status::latched(),
+                    refuses_power: refused,
+                    current_tag_readable: current,
+                },
+                self.bytes.unwrap_or_default(),
+            );
+            app.link_mut().model_state.fahrenheit = factory.fahrenheit();
+        } else if let Some(bytes) = self.bytes {
             let current = storage::tag_task::observation(app).is_some_and(|tag| tag.use_readable);
             app.link_mut()
                 .observe_interlocks(open != 0 || self.refusal, crate::status::latched());
@@ -228,7 +294,14 @@ impl purifier_runtime::pass::Adapter for BufferedPass<'_> {
             storage::tag_task::submit(app, contacts != 0);
             storage::filter_mirror::observe(app);
         }
-        let settings = app.settings();
+        let mut settings = app.settings();
+        if self
+            .factory
+            .as_ref()
+            .is_some_and(|factory| !factory.display_enabled())
+        {
+            settings.brightness = 0;
+        }
         let snap = link_service::Snapshot {
             filter_tag: storage::tag_task::observation(app),
             ..decision.snapshot

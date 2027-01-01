@@ -38,7 +38,13 @@ pub(super) struct Measurements {
 /// Copyable operator state and telemetry for atomic numeric MIoT commands.
 #[derive(Clone)]
 pub struct Numeric {
-    pub(super) board: &'static BoardProfile,
+    pub(super) board: Option<&'static BoardProfile>,
+    #[cfg(any(feature = "board", test))]
+    pub(crate) factory: Option<&'static crate::miio::factory::Configuration>,
+    #[cfg(any(feature = "board", test))]
+    pub(crate) factory_can_reset: bool,
+    #[cfg(any(feature = "board", test))]
+    pub(crate) factory_refuses_power: bool,
     pub(super) sensors: Measurements,
     pub(super) motor: MotorState,
     pub(super) panel: PanelState,
@@ -74,8 +80,50 @@ impl Numeric {
         }
         #[cfg(not(all(feature = "segments", target_os = "none")))]
         {
-            self.board
+            match self.board {
+                Some(board) => board,
+                None => panic!("segment-only access"),
+            }
         }
+    }
+    pub(crate) const fn protocol(&self) -> &'static purifier_profiles::numeric::ProtocolProfile {
+        #[cfg(any(feature = "board", test))]
+        if let Some(config) = self.factory {
+            return config.protocol;
+        }
+        self.board().protocol
+    }
+
+    pub(crate) const fn brightness_limit(&self) -> Option<u8> {
+        #[cfg(any(feature = "board", test))]
+        if let Some(config) = self.factory {
+            return config.brightness_limit;
+        }
+        self.board().brightness_max
+    }
+
+    pub(crate) const fn speeds(&self) -> &'static purifier_core::profile::SpeedProfile {
+        #[cfg(any(feature = "board", test))]
+        if let Some(config) = self.factory {
+            return config.speeds;
+        }
+        self.board().speeds
+    }
+
+    pub(crate) const fn filter_lifetime(&self) -> purifier_core::filter::Lifetime {
+        #[cfg(any(feature = "board", test))]
+        if let Some(config) = self.factory {
+            return config.filter_lifetime;
+        }
+        self.board().filter_lifetime
+    }
+
+    pub(crate) const fn has_climate(&self) -> bool {
+        #[cfg(any(feature = "board", test))]
+        if let Some(config) = self.factory {
+            return config.has_climate;
+        }
+        self.board().pins.climate.is_some()
     }
 }
 
@@ -100,8 +148,31 @@ impl Appliance<Numeric> {
             favorite_level: (speeds.favorite_rpm.len() - 1) as u8,
             ..DEFAULTS
         };
-        let io = Numeric {
+        let io = Numeric::initial(
+            Some(board),
+            board.brightness_max,
+            Telemetry::new(board.protocol, board.pulses_per_rev),
+            NumericUsage::initial(board.storage.filter),
+        );
+        Self::from_profile(io, settings, speeds, brightness_max)
+    }
+}
+
+impl Numeric {
+    pub(crate) fn initial(
+        board: Option<&'static BoardProfile>,
+        brightness_max: Option<u8>,
+        telemetry: Telemetry,
+        usage: NumericUsage,
+    ) -> Self {
+        Self {
             board,
+            #[cfg(any(feature = "board", test))]
+            factory: None,
+            #[cfg(any(feature = "board", test))]
+            factory_can_reset: false,
+            #[cfg(any(feature = "board", test))]
+            factory_refuses_power: false,
             sensors: Measurements {
                 pm: None,
                 particles: link_service::Particles::default(),
@@ -116,7 +187,7 @@ impl Appliance<Numeric> {
             },
             panel: PanelState {
                 keys: [Press::Released; 2],
-                display_enabled: board.brightness_max.is_some(),
+                display_enabled: brightness_max.is_some(),
                 wake_display: false,
                 temperature_unit: 1,
                 temperature_unit_requested: false,
@@ -126,21 +197,22 @@ impl Appliance<Numeric> {
             image: None,
             extension_until: 0,
             demand: purifier_runtime::Demand::default(),
-            telemetry: Telemetry::new(board),
+            telemetry,
             event: None,
-            usage: NumericUsage::initial(board.storage.filter),
+            usage,
             reset_cause: 0,
             storage_fault: false,
             host_seen_ms: 0,
             curve_epoch: 0,
-        };
-        Self::from_profile(io, settings, speeds, brightness_max)
+        }
     }
+}
 
+impl Appliance<Numeric> {
     /// Whether there is a presentation surface for display preferences.
     #[must_use]
     pub const fn has_display(&self) -> bool {
-        self.io.board().brightness_max.is_some()
+        self.io.brightness_limit().is_some()
     }
 
     /// An opening cancels the last power request even with locked controls.

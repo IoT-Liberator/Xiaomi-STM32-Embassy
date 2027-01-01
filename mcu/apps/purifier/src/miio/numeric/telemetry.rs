@@ -1,6 +1,6 @@
 //! Radio timing and report policy. A warmup value belongs only on the
 //! notification channel. The display, control loop and GET use actual samples.
-use crate::{Appliance, BoardProfile, Numeric};
+use crate::{Appliance, Numeric};
 use miot_session::{
     Fields, FollowUpPlan, FollowUpTiming, Link, MetadataCadence, PollConfirmation, Query,
     ReportPlan, Schedule, StartupPoll,
@@ -34,23 +34,26 @@ pub(crate) struct Telemetry {
 }
 
 impl Telemetry {
-    pub fn new(board: &BoardProfile) -> Self {
+    pub fn new(
+        profile: &purifier_profiles::numeric::ProtocolProfile,
+        _pulses_per_rev: u32,
+    ) -> Self {
         Self {
             cloud: false,
             filter_has_carbon: true,
             country: 0,
             #[cfg(not(target_os = "none"))]
-            replay_meter: purifier_core::RpmMeter::new(board.pulses_per_rev),
+            replay_meter: purifier_core::RpmMeter::new(_pulses_per_rev),
             rpm: 0,
             countdown: 0,
             last_countdown_set: 0,
-            tick_seconds: if board.protocol.properties == super::PropertyLayout::Indexed {
+            tick_seconds: if profile.properties == super::PropertyLayout::Indexed {
                 10
             } else {
                 2
             },
             next_tick_ms: u64::MAX,
-            warming: board.protocol.report_warmup_ms != 0,
+            warming: profile.report_warmup_ms != 0,
             power_report_at_ms: 0,
             filter_contact_opened: false,
             filter_after_poll: false,
@@ -66,7 +69,7 @@ impl Telemetry {
 impl Appliance<Numeric> {
     /// Bind the board's radio requests without changing the common session defaults.
     pub fn radio_link(&self) -> Link {
-        let profile = self.io.board().protocol;
+        let profile = self.io.protocol();
         let mut schedule = Schedule {
             announce_ms: profile.announce_ms,
             poll_ms: profile.poll_ms,
@@ -125,7 +128,7 @@ impl Appliance<Numeric> {
     /// Update the radio schedule independently of a completed RPM window.
     pub(crate) fn advance_telemetry(&mut self, now_ms: u64) {
         self.observe_time(now_ms);
-        let warmup_ms = self.io.board().protocol.report_warmup_ms;
+        let warmup_ms = self.io.protocol().report_warmup_ms;
         let radio = &mut self.io.telemetry;
         radio.warming = now_ms < warmup_ms;
         if radio.countdown > 0 && now_ms >= radio.next_tick_ms {
@@ -170,7 +173,7 @@ impl Appliance<Numeric> {
         let settle_ms = if !on && self.indexed() {
             indexed::POWER_OFF_REPORT_MS
         } else {
-            self.io.board().protocol.power_on_report_ms
+            self.io.protocol().power_on_report_ms
         };
         let radio = &mut self.io.telemetry;
         radio.power_report_at_ms = radio.now_ms.saturating_add(settle_ms);
@@ -180,7 +183,7 @@ impl Appliance<Numeric> {
     }
 
     pub(crate) fn network(&mut self, connected: bool) {
-        let cloud_snapshot = self.io.board().protocol.cloud_snapshot_ms;
+        let cloud_snapshot = self.io.protocol().cloud_snapshot_ms;
         let radio = &mut self.io.telemetry;
         if connected && !radio.cloud {
             if let Some((settle, repeat)) = cloud_snapshot {

@@ -34,9 +34,7 @@ impl Appliance<Numeric> {
                 };
                 (0, ceiling)
             }
-            (address::HUMIDITY | address::TEMPERATURE, 0)
-                if indexed && self.io.board().pins.climate.is_some() =>
-            {
+            (address::HUMIDITY | address::TEMPERATURE, 0) if indexed && self.io.has_climate() => {
                 self.io.sensors.climate.ok_or(code::FAILED)?;
                 if (query.siid, query.piid) == address::HUMIDITY {
                     drv_sht4x::HUMIDITY_PERCENT

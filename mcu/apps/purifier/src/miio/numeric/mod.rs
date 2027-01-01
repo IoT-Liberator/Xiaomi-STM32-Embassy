@@ -28,8 +28,23 @@ impl Properties for Appliance<Numeric> {
         if !self.has_display() && display_property((s, p)) {
             return Err(code::NOT_FOUND);
         }
+        #[cfg(any(feature = "board", test))]
+        if self.io.factory.is_some()
+            && s == EXTENSION_SERVICE
+            && p != miio_device::FIRMWARE_VERSION_PIID
+        {
+            return Err(code::NOT_FOUND);
+        }
         let settings = self.settings();
         let indexed = self.indexed();
+        #[cfg(any(feature = "board", test))]
+        if self.io.factory.is_some()
+            && !self.io.usage.available()
+            && (matches!((s, p), address::FILTER_LIFE | address::FILTER_HOURS)
+                || (indexed && (s, p) == address::FILTER_DAYS))
+        {
+            return Err(code::FAILED);
+        }
         Ok(match (s, p) {
             (EXTENSION_SERVICE, 1) => Int(EXTENSION_VERSION.into()),
             (EXTENSION_SERVICE, 2) => Int(i32::from(
@@ -87,7 +102,7 @@ impl Properties for Appliance<Numeric> {
             address::TEMPERATURE if indexed => {
                 Int(self.io.sensors.climate.ok_or(code::FAILED)?.0.into())
             }
-            address::FILTER_LIFE => Int(self.io.usage.remaining(self.io.board().filter_lifetime)),
+            address::FILTER_LIFE => Int(self.io.usage.remaining(self.io.filter_lifetime())),
             address::FILTER_HOURS => Int(self.io.usage.elapsed(indexed)),
             address::FILTER_DAYS if indexed => {
                 Int((i32::from(INDEXED_FILTER_DAYS) - self.io.usage.elapsed(true)).max(0))
@@ -118,7 +133,7 @@ impl Properties for Appliance<Numeric> {
     }
 
     fn model(&self) -> &'static str {
-        self.io.board().protocol.radio_id
+        self.io.protocol().radio_id
     }
     fn set_cloud(&mut self, state: bool) {
         self.network(state);
@@ -141,6 +156,10 @@ impl Properties for Appliance<Numeric> {
     }
 
     fn read_completed(&mut self, ids: &[(u16, u16)]) {
+        #[cfg(any(feature = "board", test))]
+        if self.io.factory.is_some() {
+            return;
+        }
         if ids.contains(&(EXTENSION_SERVICE, 1)) {
             if !self.extension_active() {
                 self.invalidate_particle_reports();
@@ -171,6 +190,10 @@ impl Properties for Appliance<Numeric> {
         self.io.event.take()
     }
     fn write_text(&mut self, s: u16, p: u16, text: &[u8]) -> Result<(), i32> {
+        #[cfg(any(feature = "board", test))]
+        if self.io.factory.is_some() {
+            return Err(code::NOT_FOUND);
+        }
         if s != EXTENSION_SERVICE || !(31..=33).contains(&p) {
             return self.write_numeric(s, p, Value::Unsupported);
         }
@@ -200,6 +223,16 @@ impl Properties for Appliance<Numeric> {
     }
 
     fn write_numeric(&mut self, s: u16, p: u16, value: Value) -> Result<(), i32> {
+        #[cfg(any(feature = "board", test))]
+        if self.io.factory.is_some() {
+            if s == EXTENSION_SERVICE {
+                return Err(code::NOT_FOUND);
+            }
+            if (s, p) == address::POWER && value == Bool(true) && self.io.factory_refuses_power {
+                return Err(code::FAILED);
+            }
+        }
+
         if !self.has_display() && display_property((s, p)) {
             return Err(code::UNKNOWN);
         }
@@ -284,8 +317,21 @@ impl Properties for Appliance<Numeric> {
             return Err(code::NO_HANDLER);
         }
         match (s, a) {
-            (2, 1) => self.power(!self.settings().power),
-            (4, 1) => self.io.usage.reset(),
+            (2, 1) => {
+                let on = !self.settings().power;
+                #[cfg(any(feature = "board", test))]
+                if self.io.factory.is_some() && on && self.io.factory_refuses_power {
+                    return Err(code::FAILED);
+                }
+                self.power(on);
+            }
+            (4, 1) => {
+                #[cfg(any(feature = "board", test))]
+                if self.io.factory.is_some() && !self.io.factory_can_reset {
+                    return Err(code::FAILED);
+                }
+                self.io.usage.reset();
+            }
             (9, 1) => self.cycle_mode(),
             _ => return Err(code::UNKNOWN),
         }
@@ -302,15 +348,15 @@ impl Appliance<Numeric> {
     }
 
     pub(crate) fn indexed(&self) -> bool {
-        self.io.board().protocol.properties == PropertyLayout::Indexed
+        self.io.protocol().properties == PropertyLayout::Indexed
     }
 
     fn brightness_max(&self) -> i32 {
-        self.io.board().brightness_max.unwrap_or(0).into()
+        self.io.brightness_limit().unwrap_or(0).into()
     }
 
     fn favorite_level_max(&self) -> i32 {
-        self.io.board().speeds.favorite_rpm.len() as i32 - 1
+        self.io.speeds().favorite_rpm.len() as i32 - 1
     }
 
     fn faults(&self) -> u16 {
@@ -322,7 +368,7 @@ impl Appliance<Numeric> {
             nvm_fault: self.io.storage_fault,
             pm_fault: now.saturating_sub(self.io.sensors.pm.map_or(0, |(at, _)| at))
                 >= u64::from(PM_STALE_MS.get()),
-            th_fault: self.io.board().pins.climate.is_some()
+            th_fault: self.io.has_climate()
                 && now.saturating_sub(self.io.sensors.last_climate_ms)
                     >= u64::from(TH_STALE_MS.get()),
             ..Default::default()
@@ -345,9 +391,9 @@ impl Appliance<Numeric> {
     /// GET 91:5 identifies our firmware independently of that protocol token.
     pub fn identity(&self) -> Identity {
         Identity {
-            model: self.io.board().protocol.radio_id,
-            version: self.io.board().protocol.stock_version,
-            ble: self.io.board().protocol.ble,
+            model: self.io.protocol().radio_id,
+            version: self.io.protocol().stock_version,
+            ble: self.io.protocol().ble,
         }
     }
 }
