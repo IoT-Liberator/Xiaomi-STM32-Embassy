@@ -64,16 +64,16 @@ extern "C" fn prepare() {
 /// Every block of this part that a firmware of this board uses, in the
 /// peripheral reset registers.
 /// Not the backup registers' block: they keep the notes of the last run.
-#[cfg(feature = "vb4")]
+#[cfg(feature = "wiring-ac-m15-sc-b01")]
 const APB1_BLOCKS: u32 = 0x107e_c83f;
 /// Not GPIOC: PC8 stays high from the loader on.
-#[cfg(feature = "vb4")]
+#[cfg(feature = "wiring-ac-m15-sc-b01")]
 const APB2_BLOCKS: u32 = 0x0000_ffed;
 
 /// PC8 most likely feeds the Wi-Fi module: low even for a moment, it starts
 /// again. Drive it before anything else, and put the other pins of the port
 /// back to inputs, as their reset does.
-#[cfg(feature = "vb4")]
+#[cfg(feature = "wiring-ac-m15-sc-b01")]
 fn hold_wifi() {
     RCC.apb2enr().modify(|w| w.set_gpiocen(true));
     pac::GPIOC.bsrr().write(|w| w.set_bs(8, true));
@@ -86,7 +86,10 @@ fn hold_wifi() {
 }
 
 /// Interrupt lines, 32 in each register.
-const LINES: usize = if cfg!(stm32f4) { 4 } else { 2 };
+const LINES: usize = crate::board::ACTIVE_TARGET
+    .processor()
+    .external_irqs
+    .div_ceil(u32::BITS) as usize;
 
 /// Disable SysTick and inherited interrupts. GD32 boards return to the
 /// internal oscillator before changing the PLL. Only the 4 Pro also resets
@@ -103,7 +106,7 @@ unsafe fn clean_up() -> bool {
         .iter()
         .take(LINES)
         .for_each(|r| unsafe { r.write(u32::MAX) });
-    #[cfg(feature = "vb4")]
+    #[cfg(feature = "wiring-ac-m15-sc-b01")]
     hold_wifi();
     // GD32 accepts a new multiplier only with the PLL off. Switch before
     // either the HAL clock setup or the 4 Pro's power block reset.
@@ -111,7 +114,7 @@ unsafe fn clean_up() -> bool {
     if !on_internal_clock() {
         return false;
     }
-    #[cfg(feature = "vb4")]
+    #[cfg(feature = "wiring-ac-m15-sc-b01")]
     reset_peripherals();
     // SAFETY: as above; pending PendSV and SysTick go too.
     unsafe {
@@ -121,7 +124,7 @@ unsafe fn clean_up() -> bool {
     true
 }
 
-#[cfg(feature = "vb4")]
+#[cfg(feature = "wiring-ac-m15-sc-b01")]
 fn reset_peripherals() {
     RCC.ahbenr().modify(|w| {
         w.set_dma1en(true);

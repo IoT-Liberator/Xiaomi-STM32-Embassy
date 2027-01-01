@@ -47,7 +47,17 @@ pub(crate) fn configured(
     regs: Regs,
     scl: (Gpio, usize),
     sda: (Gpio, usize),
+    timing: (u8, u16, u8),
 ) -> Configured {
+    // HAL sets up the pins using its kernel clock. Derive the register
+    // values from the actual APB1 rate, rounding CCR up on inexact ratios.
+    // The F103 HAL cannot represent GD32's extended PLL or 60 MHz PCLK1.
+    let (freq, ccr, trise) = timing;
+    regs.cr1().modify(|w| w.set_pe(false));
+    regs.cr2().modify(|w| w.set_freq(freq));
+    regs.ccr().write(|w| w.0 = ccr.into());
+    regs.trise().modify(|w| w.set_trise(trise));
+    regs.cr1().modify(|w| w.set_pe(true));
     let wires = Wires {
         regs,
         scl,
@@ -57,12 +67,12 @@ pub(crate) fn configured(
     // No handler owns the HAL's event and error interrupts in blocking mode.
     use cortex_m::peripheral::NVIC;
     use embassy_stm32::{interrupt, pac};
-    #[cfg(not(feature = "vb4"))]
+    #[cfg(not(feature = "wiring-ac-m15-sc-b01"))]
     if regs == pac::I2C1 {
         NVIC::mask(interrupt::I2C1_EV);
         NVIC::mask(interrupt::I2C1_ER);
     }
-    #[cfg(any(feature = "vb4", feature = "za1"))]
+    #[cfg(any(feature = "wiring-ac-m15-sc-b01", feature = "wiring-za1"))]
     if regs == pac::I2C2 {
         NVIC::mask(interrupt::I2C2_EV);
         NVIC::mask(interrupt::I2C2_ER);
@@ -96,16 +106,43 @@ pub(crate) fn config(hz: u32) -> embassy_stm32::i2c::Config {
     c
 }
 
+pub(crate) trait Controller {
+    const NUMBER: u8;
+}
+
+impl Controller for embassy_stm32::peripherals::I2C1 {
+    const NUMBER: u8 = 1;
+}
+impl Controller for embassy_stm32::peripherals::I2C2 {
+    const NUMBER: u8 = 2;
+}
+#[cfg(stm32f4)]
+impl Controller for embassy_stm32::peripherals::I2C3 {
+    const NUMBER: u8 = 3;
+}
+
+/// Bind the actual controller type to its precomputed bus timing. Keep
+/// the discovery participants and electrical constraints out of flash.
+pub(crate) fn timing<T: Controller + embassy_stm32::PeripheralType>(
+    _: &embassy_stm32::Peri<'_, T>,
+) -> (u32, (u8, u16, u8)) {
+    const {
+        let bus = crate::clocks::timing::BUSES.i2c_port(T::NUMBER);
+        (bus.hz(), bus.v1(crate::clocks::CLOCKS))
+    }
+}
+
 // F1 and F4 have different HAL pin bounds. Expand with the concrete pins so
 // the compiler can verify the route, including the F1 AFIO remap.
 macro_rules! configure {
-    ($bus:expr, $scl:expr, $sda:expr, $hz:expr) => {{
+    ($bus:expr, $scl:expr, $sda:expr) => {{
         use crate::drivers::i2c;
         let (port, regs) = $bus;
         let scl = i2c::pin(&mut $scl);
         let sda = i2c::pin(&mut $sda);
-        let hal = embassy_stm32::i2c::I2c::new_blocking(port, $scl, $sda, i2c::config($hz));
-        i2c::configured(hal, regs, scl, sda)
+        let (hz, timing) = i2c::timing(&port);
+        let hal = embassy_stm32::i2c::I2c::new_blocking(port, $scl, $sda, i2c::config(hz));
+        i2c::configured(hal, regs, scl, sda, timing)
     }};
 }
 pub(crate) use configure;

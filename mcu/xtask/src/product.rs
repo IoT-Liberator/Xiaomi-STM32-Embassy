@@ -1,65 +1,66 @@
-//! Pack and inspect native controller transfers (header or padded program).
+//! Purifier ELF identity, motor cutoff vectors and native transfer checks.
 use crate::{Task, size};
 use anyhow::{Context, Result, bail, ensure};
 use object::{Object, ObjectSection, ObjectSymbol};
-use purifier_boards::flash_map::Region;
-use purifier_models::{Hardware, Target};
+use purifier_profiles::{Target, boot::Transfer, memory::Region};
 use std::{fs, path::Path};
 
-fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<()> {
+pub(crate) fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<size::Report> {
     let file = object::File::parse(bytes)?;
+    let layout = t.memory();
     let table = file
         .section_by_name(".vector_table")
         .context("missing vector table")?;
-    let external = match t.oled_hardware() {
-        Some(Hardware::Meb1) => 97,
-        Some(_) => 60,
-        None => 32,
-    };
+    let cpu = t.processor();
     ensure!(
-        table.address() == t.base() as u64 && table.size() == 4 * (16 + external),
+        table.address() == u64::from(layout.runtime.start)
+            && table.size() == u64::from(cpu.vector_bytes()),
         "wrong vector layout for {}",
         t.id()
     );
-    // mb5 and vb4 have identical transport formats. Check the linked product
-    // marker before extracting segments, where that distinction would be lost.
+    // Some envelopes are indistinguishable after the symbols are stripped.
     check_marker(&file, "PURIFIER_MODEL", t.id().as_bytes())?;
-    let region = Region {
-        start: t.base(),
-        len: t.payload_limit() as u32,
-    };
+    if t.loader().handoff().is_some() {
+        check_marker(
+            &file,
+            "PURIFIER_HANDS_OVER",
+            format!("{} stock-loader", t.id()).as_bytes(),
+        )?;
+    }
     let report = size::check(
         size::flash_usage(bytes)?,
         budget.map(|v| u64::from(v) * 1024),
-        &region,
+        &layout.program,
     )?;
-    let mut static_ram = 0u64;
-    for section in file.sections() {
-        if matches!(section.name()?, ".data" | ".bss" | ".uninit" | ".reserved") {
-            let addr = section.address();
-            ensure!(
-                addr >= 0x20000000
-                    && addr + section.size() <= 0x20000000 + u64::from(t.ram_bytes()),
-                "RAM outside the map"
-            );
-            static_ram += section.size();
-        }
-    }
+    let ram = size::ram_usage(&file, layout)?;
     let raw = table.data()?;
-    audit_handlers(t, region, raw)?;
+    audit_handlers(t, layout.runtime, raw)?;
     let reset = u32::from_le_bytes(raw[4..8].try_into()?);
     ensure!(
         reset & 1 == 1 && (reset & !1) as u64 == file.entry() & !1,
         "incorrect reset entry"
     );
     println!(
-        "{} vectors={:#010x} external={} flash={} static_ram={}",
+        "{} vectors={:#010x} external={} flash={} static_ram={} retained={} stack_capacity={}",
         t.id(),
-        t.base(),
-        external,
+        layout.runtime.start,
+        cpu.external_irqs,
         report.total,
-        static_ram
+        ram.static_ram,
+        ram.retained,
+        ram.stack_capacity
     );
+    Ok(report)
+}
+
+fn check_faults(t: Target, bytes: &[u8]) -> Result<()> {
+    let layout = t.memory();
+    if layout.early.len != 0 {
+        crate::vectors::check(bytes)?;
+        crate::startup::check(bytes, layout)?;
+    } else {
+        crate::vectors::check_hardfault(&object::File::parse(bytes)?)?;
+    }
     Ok(())
 }
 
@@ -72,9 +73,9 @@ fn audit_handlers(t: Target, region: Region, raw: &[u8]) -> Result<()> {
             addr == 0 || addr & 1 == 1 && region.contains(addr & !1, 2),
             "invalid handler in vector {idx}"
         );
-        // The polled application has no peripheral handlers. Every external
-        // IRQ must enter the same motor stop path, including the final slot.
-        if matches!(t, Target::Segments(_)) && idx >= 16 {
+        // The direct-register adapter binds all unused interrupts to its motor
+        // stop path. SRAM relocation by itself says nothing about IRQ policy.
+        if t.product().board.routing.traps_external_irqs() && idx >= 16 {
             ensure!(
                 addr != 0 && word == hard_fault,
                 "external IRQ {} must use HardFault",
@@ -100,98 +101,73 @@ fn check_marker(file: &object::File<'_>, name: &str, expected: &[u8]) -> Result<
     Ok(())
 }
 
-fn from_segments(t: Target, segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
-    let mut parts: Vec<_> = segments
-        .iter()
-        .copied()
-        .filter(|(_, s)| !s.is_empty())
-        .collect();
-    parts.sort_by_key(|p| p.0);
-    ensure!(
-        parts.first().is_some_and(|p| p.0 == t.base()),
-        "wrong vector base"
-    );
-    let mut end = t.base();
-    for &(address, bytes) in &parts {
-        ensure!(address >= end, "overlapping segments");
-        end = address
-            .checked_add(u32::try_from(bytes.len())?)
-            .context("address overflow")?;
-    }
-    let used = (end - t.base()) as usize;
-    let mut image = vec![0xff; t.transfer_len(used)?];
-    for &(address, bytes) in &parts {
-        let at = t.vector_offset() + (address - t.base()) as usize;
-        image[at..at + bytes.len()].copy_from_slice(bytes);
-    }
-    t.seal(&mut image, used)?;
-    let vectors = t.verify(&image)?;
-    let reset = u32::from_le_bytes(vectors[4..8].try_into()?) & !1;
-    ensure!(
-        parts
-            .iter()
-            .any(|(start, data)| (*start..start + data.len() as u32).contains(&reset)),
-        "reset into padding"
-    );
-    Ok(image)
-}
-
 pub fn verify(t: Target, path: &Path) -> Result<()> {
     let bytes = fs::read(path)?;
-    let body = t.verify(&bytes)?;
+    let program = t.verify(&bytes)?;
+    let crc = match t.transfer() {
+        Transfer::Slot => slot_image::word(&bytes, 0),
+        _ => slot_image::word(&bytes, bytes.len() - 4),
+    };
     println!(
         "{} transfer={} executable region={} vector offset={} base={:#010x} CRC={:#010x}",
         t.id(),
         bytes.len(),
-        body.len(),
+        program.len(),
         t.vector_offset(),
         t.base(),
-        u32::from_le_bytes(bytes[bytes.len() - 4..].try_into()?)
+        crc
     );
     Ok(())
 }
 
-/// Check the ELF and put its transfer together.
-fn image(t: Target, elf: &Path) -> Result<Vec<u8>> {
+/// Verify the selected ELF before extracting and rechecking the native file.
+pub fn pack(t: Target, elf: &Path, out: &Path) -> Result<()> {
     let bytes = fs::read(elf).with_context(|| format!("read {}", elf.display()))?;
     audit(t, &bytes, None)?;
-    crate::vectors::check_hardfault(&object::File::parse(&*bytes)?)?;
-    if t.oled_hardware().is_some() {
-        check_marker(
-            &object::File::parse(&*bytes)?,
-            "PURIFIER_HANDS_OVER",
-            format!("{} stock-loader", t.id()).as_bytes(),
-        )?;
-    }
-    from_segments(t, &crate::pack::segments(&bytes)?)
-}
-
-/// Write the transfer of a board.
-pub fn pack(t: Target, elf: &Path, out: &Path) -> Result<()> {
-    crate::pack::write_image(out, &image(t, elf)?)?;
+    check_faults(t, &bytes)?;
+    let image = crate::pack::from_segments(t, &crate::pack::segments(&bytes)?)?;
+    crate::pack::write_image(out, &image)?;
     verify(t, out)
 }
 
 pub fn run(t: Target, elf: &Path, command: &Task) -> Result<()> {
-    match command {
-        Task::Build => audit(t, &fs::read(elf)?, None),
-        Task::Faults => {
-            let bytes = fs::read(elf)?;
-            audit(t, &bytes, None)?;
-            crate::vectors::check_hardfault(&object::File::parse(&*bytes)?)?;
-            Ok(())
-        }
-        Task::Size { budget_kib } => audit(t, &fs::read(elf)?, *budget_kib),
+    let bytes = fs::read(elf).with_context(|| format!("read {}", elf.display()))?;
+    let budget = match command {
+        Task::Build | Task::Faults => None,
+        Task::Size { budget_kib } => budget_kib.or_else(|| {
+            (t.transfer() == Transfer::Slot)
+                .then_some(purifier_boards::flash_map::APP_SIZE_BUDGET / 1024)
+        }),
         _ => bail!("not a task of {}", t.id()),
+    };
+    let report = audit(t, &bytes, budget)?;
+    if matches!(command, Task::Size { .. }) {
+        println!("section                  address      bytes");
+        for section in report.sections {
+            println!(
+                "{:<24} {:#010x} {:>8}",
+                section.name, section.address, section.size
+            );
+        }
+        println!("{:<24}          {:>8}", "total", report.total);
+        println!(
+            "linked span={} B, linker space remaining={} B",
+            report.linked_span, report.free
+        );
     }
+    if matches!(command, Task::Faults) {
+        check_faults(t, &bytes)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pack::from_segments;
 
     #[test]
-    fn every_external_irq_on_the_polled_runtime_must_stop_drive() {
+    fn every_external_irq_in_the_remapped_table_must_stop_drive() {
         for t in Target::SEGMENTS {
             let region = Region {
                 start: t.base(),
@@ -218,7 +194,7 @@ mod tests {
 
     #[test]
     fn only_execution_bytes_go_inside_the_envelope() {
-        for t in Target::all().filter(|t| t.transfer() != purifier_models::boot::Transfer::Slot) {
+        for t in Target::all().filter(|t| t.transfer() != purifier_profiles::boot::Transfer::Slot) {
             let mut v = [0u8; 8];
             v[..4].copy_from_slice(&0x20001000u32.to_le_bytes());
             v[4..].copy_from_slice(&(t.base() + 17).to_le_bytes());

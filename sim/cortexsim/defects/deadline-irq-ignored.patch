@@ -9,13 +9,10 @@ Fails: {board}::losing_only_the_tick_triggers_a_deadline_reset: deadline handler
 
 --- a/mcu/boards/purifier-boards/src/drivers/deadline.rs
 +++ b/mcu/boards/purifier-boards/src/drivers/deadline.rs
-@@ -65,5 +65,8 @@
-         supervisor_timer::recover_debug_halt();
+@@ -49,3 +49,5 @@
      } else {
 -        stop();
-+        #[cfg(feature = "vb4")]
-+        embassy_stm32::pac::TIM3.dier().modify(|w| w.set_uie(false));
-+        #[cfg(not(feature = "vb4"))]
-+        embassy_stm32::pac::TIM4.dier().modify(|w| w.set_uie(false));
++        crate::board::wiring::DEADLINE_TIMER
++            .dier()
++            .modify(|w| w.set_uie(false));
      }
- }

@@ -1,7 +1,7 @@
 //! CA4 polling, property requests and telemetry as UART lines.
 
+use humidifier::products::ca4::PRODUCT as CA4;
 use humidifier::{Demand, Humidifier, Observations};
-use humidifier_boards::CA4;
 use smartmi_link::{Frame, Link};
 
 fn receive_line(link: &mut Link, unit: &mut Humidifier, now_ms: u64, line: &[u8]) -> Option<Frame> {
@@ -12,8 +12,8 @@ fn receive_line(link: &mut Link, unit: &mut Humidifier, now_ms: u64, line: &[u8]
 
 #[test]
 fn radio_round_trip_sets_intent_and_reads_telemetry() {
-    let mut link = Link::new(CA4.model);
-    let mut unit = Humidifier::default();
+    let mut link = Link::new(&CA4.protocol);
+    let mut unit = Humidifier::new(&CA4);
     unit.observe(Observations {
         water_level: Some(0),
         temperature_tenths_celsius: Some(-5),

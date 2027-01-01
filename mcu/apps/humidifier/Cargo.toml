@@ -7,10 +7,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+appliance.workspace = true
 smartmi-link.workspace = true
+humidifier-boards = { path = "../../boards/humidifier" }
 
 [dev-dependencies]
-humidifier-boards = { path = "../../boards/humidifier-boards" }
+fan = { path = "../fan" }
 
 [lints]
 workspace = true

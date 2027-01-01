@@ -3,18 +3,27 @@
 //! available images. No unverified loader markers are written. See segments.x
 //! and sim/cortexsim/tests/segmented/ for the layout and interrupted-loop tests.
 //! The timer-gated equivalent is in boards/purifier-boards/src/drivers/deadline.rs.
+use super::BOARD;
 use super::registers::{RCC, read, update, write};
 use purifier_core::boot::{tagged, untagged};
-use stm32f0_wiring::{STOCK_APPLICATION_BASE as BASE, STOCK_SYSTEM_CLOCK_HZ};
+
+include!(concat!(env!("OUT_DIR"), "/startup.rs"));
 
 const SYSTICK: u32 = 0xe000_e010;
 const WATCHDOG: u32 = 0x4000_3000;
-const SRAM: u32 = 0x2000_0000;
-const VECTOR_WORDS: u32 = 48;
+unsafe extern "C" {
+    static APP_BASE: u8;
+    static PROGRAM_BYTES: u8;
+    static mut _ram_vectors: u32;
+}
+
+fn application_base() -> u32 {
+    core::ptr::addr_of!(APP_BASE) as u32
+}
 
 core::arch::global_asm!(
     ".section .irq_vectors,\"a\",%progbits",
-    ".rept 32",
+    ".rept {irqs}",
     ".word HardFault",
     ".endr",
     ".section .text.reset,\"ax\",%progbits",
@@ -28,6 +37,7 @@ core::arch::global_asm!(
     "ldr r0, ={run}",
     "bx r0",
     ".ltorg",
+    irqs = const EXTERNAL_IRQS,
     run = sym super::run,
 );
 
@@ -36,8 +46,9 @@ pub fn route_vectors() {
     write(0xe000_e180, u32::MAX); // NVIC_ICER
     write(0xe000_e280, u32::MAX); // NVIC_ICPR
     write(0xe000_ed04, (1 << 25) | (1 << 27)); // Clear SysTick and PendSV.
+    let sram = core::ptr::addr_of_mut!(_ram_vectors) as u32;
     for i in 0..VECTOR_WORDS {
-        write(SRAM + i * 4, read(BASE + i * 4));
+        write(sram + i * 4, read(application_base() + i * 4));
     }
     update(RCC + 0x18, 0, 1); // SYSCFG clock
     update(0x4001_0000, 3, 3); // MEM_MODE = SRAM
@@ -66,7 +77,6 @@ pub fn save_motor_latch(latched: bool) {
 pub fn restore_motor_latch() -> (bool, u8) {
     const CSR: u32 = RCC + 0x24;
     const CLEAR_RESET_FLAGS: u32 = 1 << 24;
-    const POWER_ON: u32 = 1 << 27;
     const INDEPENDENT_WATCHDOG: u32 = 1 << 29;
     let flags = read(CSR);
     let latched = flags & INDEPENDENT_WATCHDOG != 0
@@ -92,10 +102,15 @@ pub fn restore_motor_latch() -> (bool, u8) {
 pub fn arm() {
     write(WATCHDOG, 0xcccc);
     write(WATCHDOG, 0x5555);
-    write(WATCHDOG + 4, 2); // LSI / 16
-    write(WATCHDOG + 8, 499); // nominal 200 ms at 40 kHz
+    write(WATCHDOG + 4, BOARD.clocks.watchdog(200).pr);
+    write(WATCHDOG + 8, BOARD.clocks.watchdog(200).rlr);
     while read(WATCHDOG + 12) & 3 != 0 {}
-    write(SYSTICK + 4, STOCK_SYSTEM_CLOCK_HZ / 50 - 1);
+    write(
+        SYSTICK + 4,
+        BOARD
+            .clocks
+            .systick(purifier_core::deadline::SUPERVISOR_DEADLINE_MS),
+    );
     feed();
     write(SYSTICK, 7);
     // SAFETY: all external IRQs are disabled, the deadline vector is live.
@@ -123,12 +138,9 @@ impl ImageCheck {
     }
 
     pub fn advance(&mut self) -> Option<(u32, u32)> {
-        unsafe extern "C" {
-            static PROGRAM_BYTES: u8;
-        }
         let length = core::ptr::addr_of!(PROGRAM_BYTES) as u32;
         let crc = self.crc.as_mut()?;
-        crc.update(&read(BASE + self.offset).to_le_bytes());
+        crc.update(&read(application_base() + self.offset).to_le_bytes());
         self.offset += 4;
         if self.offset == length {
             return Some((length, self.crc.take()?.finish()));

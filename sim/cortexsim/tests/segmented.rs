@@ -64,7 +64,7 @@ struct Reference {
     announcement_ms: u64,
     country_query: bool,
     sleep_hz: u32,
-    // Nominal targets at 0, 20, 35, 55, 100 and 150 µg/m³ (docs/AUTO_CURVE.md).
+    // Nominal targets at 0, 20, 35, 55, 100 and 150 µg/m³ (docs/apps/purifier/auto-curve.md).
     auto_rpm: [i32; 6],
     settled_hz: u32,
 }
@@ -164,7 +164,7 @@ fn start(id: &str) -> ProductBoard {
     } else {
         let path = std::env::var_os(format!("{prefix}_PACK")).expect("candidate transfer");
         let transfer = std::fs::read(path).unwrap();
-        let target: purifier_models::Target = id.parse().unwrap();
+        let target: purifier_profiles::Target = id.parse().unwrap();
         assert_eq!(target.verify(&transfer).unwrap().len(), 56_316);
         ProductBoard::from_transfer(product, &transfer, options)
     }

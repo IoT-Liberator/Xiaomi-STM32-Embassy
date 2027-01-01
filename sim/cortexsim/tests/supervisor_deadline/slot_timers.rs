@@ -1,6 +1,6 @@
 //! The 3H's supervisor deadline: when the task that drives the motor comes too late, TIM4
 //! closes the gate of the fan clock and its interrupt runs the fault stop, whatever else is
-//! masked or hangs (docs/SUPERVISOR_DEADLINE.md).
+//! masked or hangs (docs/apps/purifier/motor-deadlines.md).
 
 use crate::harness::deadline_timer::{tim5_enabled_at, timer_enabled, Deadline, TIM4, TIM5};
 use crate::harness::faults::*;
@@ -44,6 +44,10 @@ fn clock_stopped_within_the_deadline_of_the_last_feed(s: &SlotSim, d: &mut Deadl
 /// fan clock must run; within 1 ms after it the clock must have stopped
 /// at a time that agrees with the observation.
 fn wait_for_timer_expiry(s: &mut SlotSim, max_ms: u64, failure: &str) {
+    wait_with(s, max_ms, failure, |s| s.run(1));
+}
+
+fn wait_with(s: &mut SlotSim, max_ms: u64, failure: &str, mut tick: impl FnMut(&mut SlotSim)) {
     let mut counting = true;
     for _ in 0..max_ms {
         counting = s.read32(TIM4) & 1 != 0;
@@ -55,11 +59,11 @@ fn wait_for_timer_expiry(s: &mut SlotSim, max_ms: u64, failure: &str) {
             DEMAND_HZ,
             "clock stopped while the deadline timer was still counting"
         );
-        s.run(1);
+        tick(s);
     }
     assert!(!counting, "{failure}");
     let observed = s.now_us() as i64;
-    s.run(1);
+    tick(s);
     assert_eq!(s.clock(), 0, "{failure}");
     let stopped = s.b.fan.borrow().last_stop_us as i64;
     assert!(
@@ -87,12 +91,34 @@ fn fan_timer_is_gated_by_the_deadline_timer() {
 /// fires and runs the fault stop.
 #[test]
 fn lost_supervisor_tick_stops_the_clock_and_requests_a_reset() {
+    lost_tick(None);
+}
+
+/// Hold thread mode in each execution context so both diagnostic contracts
+/// are mandatory at every clock rate, independent of instruction alignment.
+#[test]
+fn an_unmasked_lost_tick_reports_the_deadline() {
+    lost_tick(Some(Fault::ThreadStall));
+}
+
+#[test]
+fn a_lost_tick_in_a_critical_section_records_the_cause_without_rtt() {
+    lost_tick(Some(Fault::SectionStall));
+}
+
+fn lost_tick(context: Option<Fault>) {
     let (mut s, mut d) = prepare_fault();
     running_fan_with_an_armed_deadline(&mut s, &mut d);
+    if let Some(fault) = context {
+        inject_fault(&mut s, fault);
+    }
     let lost = s.now_us() as i64;
     // TIM4 DIER: CC1IE off, UIE on.
     s.write32(TIM4 + 0x0C, 0x1);
-    wait_for_timer_expiry(&mut s, 50, "clock did not stop within 50 ms");
+    let mut mask = None;
+    wait_with(&mut s, 50, "clock did not stop within 50 ms", |s| {
+        watch_stop_note(s, &mut mask);
+    });
     let stopped = s.b.fan.borrow().last_stop_us as i64;
     assert!(
         (0..=50_000).contains(&(stopped - lost)),
@@ -106,7 +132,21 @@ fn lost_supervisor_tick_stops_the_clock_and_requests_a_reset() {
         "the interrupt path did not stop the timer"
     );
     clock_stays_stopped(&mut s);
-    fault_log_should_contain(&s, &["fault: supervisor deadline missed"]);
+    let note = s.read32(RECORD + 8);
+    assert_eq!(note >> 16, 0x4e07, "missing retained note");
+    assert_eq!(note as u8, !((note >> 8) as u8), "partial retained note");
+    assert_eq!((note >> 12) & 7, 3, "missing deadline cause");
+    const MESSAGE: &str = "fault: supervisor deadline missed";
+    match (context, mask) {
+        (None | Some(Fault::ThreadStall), Some(0)) => fault_log_should_contain(&s, &[MESSAGE]),
+        (None | Some(Fault::SectionStall), Some(0x10)) => {
+            assert!(
+                !s.log_contains(MESSAGE),
+                "RTT re-entry during a critical section"
+            );
+        }
+        _ => panic!("unexpected deadline interrupt mask {mask:?}"),
+    }
     s.reset_should_have_been_requested("no reset after the stop");
 }
 

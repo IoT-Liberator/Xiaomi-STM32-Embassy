@@ -87,7 +87,7 @@ impl Source {
     pub fn candidate(profile: &str) -> Result<Vec<u8>, &'static str> {
         let prefix = format!("PEMU_{}", profile.to_ascii_uppercase());
         let pack = file(&format!("{}_PACK", prefix))?;
-        let model: purifier_models::Target =
+        let model: purifier_profiles::Target =
             profile.parse().map_err(|_| "unknown image profile")?;
         model
             .verify(&pack)

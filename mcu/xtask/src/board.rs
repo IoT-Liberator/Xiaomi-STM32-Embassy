@@ -1,46 +1,75 @@
-//! One application, built with exactly one board feature.
+//! Purifier build adapter. Resolve the product, physical wiring, execution
+//! dependencies and loader before passing the recipe to Cargo.
 use crate::cargo::{self, CargoOpts};
 use anyhow::Result;
-pub use purifier_models::{Model as Board, Target};
+pub use purifier_profiles::{Model, Target};
 
 pub const APP: &str = "purifier";
 const BOARDS: &str = "purifier-boards";
 
+/// Keep the Cargo dependency graph in step with the selected assembly and loader.
+/// The registration feature selects identity only. Several products can name
+/// one wiring adapter without inheriting each other's entry mechanism.
+pub fn features(product: &purifier_profiles::Product) -> String {
+    use appliance::Execution;
+    use purifier_profiles::boot::Entry;
+    let transport = match product.execution {
+        Execution::AsyncTasks => "board",
+        Execution::Cooperative => "segments",
+    };
+    let mut features = format!(
+        "{},{transport},{BOARDS}/wiring-{}",
+        product.identity.id, product.board.key
+    );
+    if matches!(product.loader.handoff(), Some((Entry::Reset, _))) {
+        features.push_str(",direct-reset");
+    }
+    features
+}
+
+pub const fn target(selection: Target) -> &'static str {
+    selection.processor().architecture.target()
+}
+
+pub fn build(selection: Target, opts: CargoOpts) -> Result<std::path::PathBuf> {
+    cargo::Firmware {
+        package: APP,
+        selector: selection.id(),
+        target: target(selection),
+        features: &features(selection.product()),
+    }
+    .build(opts)
+}
+
 pub fn lint(board: Target, opts: CargoOpts) -> Result<()> {
+    let selection = features(board.product());
     let mut args = vec![
         "clippy",
         "-p",
         APP,
         "--target",
-        cargo::target(board),
+        target(board),
         "--features",
-        board.id(),
+        &selection,
     ];
-    if let Some(hw) = board.oled_hardware() {
-        args.extend(["-p", BOARDS, "--features"]);
-        let wiring = format!("{BOARDS}/{}", hw.reference().id());
-        args.push(&wiring);
-        args.extend(["--", "-D", "warnings"]);
-        return cargo::run(&args, opts);
+    let bindings = format!("{BOARDS}/{}", board.id());
+    if board.oled_hardware().is_some() {
+        args.extend(["-p", BOARDS, "--features", &bindings]);
     }
     args.extend(["--", "-D", "warnings"]);
     cargo::run(&args, opts)
 }
 
 pub fn check(board: Target, opts: CargoOpts) -> Result<()> {
-    let (package, feature) = match board.oled_hardware() {
-        Some(hw) => (BOARDS, hw.reference().id()),
-        None => (APP, board.id()),
-    };
     cargo::run(
         &[
             "check",
             "-p",
-            package,
+            APP,
             "--target",
-            cargo::target(board),
+            target(board),
             "--features",
-            feature,
+            &features(board.product()),
         ],
         opts,
     )
@@ -51,13 +80,55 @@ pub fn file(board: Target) -> String {
     format!("{}.bin", board.id())
 }
 
+/// The ESP32 local signing procedure in the radio build guide takes this path
+/// from the default pack directory. Its simulator passes the same name via --out.
+pub fn companion_alias(board: Target) -> Option<&'static str> {
+    (board == Target::Oled(Model::Mb3)).then_some("app-3h.slot.bin")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
+    fn wiring_and_startup_follow_independent_declarations() {
+        use purifier_profiles::{
+            Product,
+            catalogue::{mb3, meb1},
+        };
+        assert_eq!(
+            features(&mb3::PRODUCT),
+            "mb3,board,purifier-boards/wiring-ac-m6-b01"
+        );
+        let alternate = Product {
+            loader: meb1::PRODUCT.loader,
+            ..mb3::PRODUCT
+        };
+        assert_eq!(
+            features(&alternate),
+            "mb3,board,purifier-boards/wiring-ac-m6-b01,direct-reset"
+        );
+        let other = Product {
+            board: mb3::PRODUCT.board,
+            ..meb1::PRODUCT
+        };
+        assert_eq!(
+            features(&other),
+            "meb1,board,purifier-boards/wiring-ac-m6-b01,direct-reset"
+        );
+    }
+
+    #[test]
     fn board_names_round_trip() {
-        for board in Board::ALL {
+        for board in Model::ALL {
             assert_eq!(board.id().parse(), Ok(board));
         }
+    }
+
+    #[test]
+    fn companion_alias_only_names_the_expected_native_image() {
+        let aliases: Vec<_> = Target::all()
+            .filter_map(|t| companion_alias(t).map(|name| (file(t), name)))
+            .collect();
+        assert_eq!(aliases, [("mb3.bin".to_owned(), "app-3h.slot.bin")]);
     }
 }

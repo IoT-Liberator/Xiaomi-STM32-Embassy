@@ -76,7 +76,7 @@ impl Unit {
     fn start(after_reset: AfterReset, host_step_ms: u64, filter_tag: bool) -> Self {
         let id = image::reference_board_id();
         let board = match super::profile::product(image::selected_model()).board {
-            purifier_models::Hardware::Mb3 => Slot(Box::new(image::slot_with(|o| {
+            purifier_profiles::Hardware::AcM6B01 => Slot(Box::new(image::slot_with(|o| {
                 (o.filter_tag, o.after_reset, o.host_step_ms) =
                     (filter_tag, after_reset, host_step_ms);
             }))),

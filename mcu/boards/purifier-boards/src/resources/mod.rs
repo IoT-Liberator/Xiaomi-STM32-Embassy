@@ -32,7 +32,7 @@ pub struct Ports {
     pub(crate) sensor: Output<'static>,
     /// EEPROM and tag reader, also climate on boards with one shared bus.
     pub(crate) storage: Option<Bus>,
-    #[cfg(any(feature = "meb1", feature = "za1"))]
+    #[cfg(any(feature = "wiring-meb1", feature = "wiring-za1"))]
     pub(crate) climate: Option<Bus>,
     pub(crate) keys: Option<KeyInputs>,
     pub(crate) speaker: Option<Speaker>,
@@ -42,7 +42,7 @@ pub struct Ports {
 
     /// PC10 (possible second sensor line) and PB9 (function unknown).
     /// Both stay high for the lifetime of the firmware.
-    #[cfg(feature = "mb3")]
+    #[cfg(feature = "wiring-ac-m6-b01")]
     pub(crate) _idle_high: [core::mem::ManuallyDrop<Output<'static>>; 2],
 }
 
@@ -81,9 +81,9 @@ impl Ports {
     /// Return the independent bus when present. Otherwise the climate
     /// task shares storage. The touch or gas controller can share climate.
     pub fn take_climate(&mut self) -> Option<Bus> {
-        #[cfg(any(feature = "meb1", feature = "za1"))]
+        #[cfg(any(feature = "wiring-meb1", feature = "wiring-za1"))]
         return Some(self.climate.take().expect("climate bus already claimed"));
-        #[cfg(not(any(feature = "meb1", feature = "za1")))]
+        #[cfg(not(any(feature = "wiring-meb1", feature = "wiring-za1")))]
         None
     }
 

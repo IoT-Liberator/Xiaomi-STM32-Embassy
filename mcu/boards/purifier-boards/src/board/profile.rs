@@ -2,65 +2,9 @@
 
 use purifier_profiles::segmented::ProtocolProfile;
 
-pub use stm32f0_wiring::{I2cBus, Pin, STOCK_APPLICATION_BASE, STOCK_SYSTEM_CLOCK_HZ, UartPins};
+pub use purifier_profiles::{boards::segment_pins::*, catalogue::KeyLayout};
 
-pub(super) const USART2_PA2_PA3: UartPins = UartPins {
-    instance: 2,
-    tx: Pin::Pa(2),
-    rx: Pin::Pa(3),
-    alternate_function: 1,
-    baud: 9600,
-};
-
-/// Local controls, in the order of the two active-low inputs.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum KeyLayout {
-    /// A combined power and mode key, then a brightness key.
-    Combined,
-    /// Separate power and mode keys with a long press to toggle lock.
-    ModeWithLock,
-    /// Separate power and mode keys. Mode wakes a dark display on tap
-    /// and clears the child lock during a seven-second hold.
-    ModeWithWake,
-}
-
-/// Timer routing observed in the controller application.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct TimerOutput {
-    /// Output pad.
-    pub pin: Pin,
-    /// GPIO alternate function.
-    pub alternate_function: u8,
-    /// Peripheral number.
-    pub timer: u8,
-    /// Output compare channel.
-    pub channel: u8,
-}
-
-/// The 3C writes MSB first. The 4 Lite adds a strobe and shifts LSB first.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct PanelBus {
-    /// Serial clock.
-    pub clock: Pin,
-    /// Serial data.
-    pub data: Pin,
-    /// Active-low strobe on the three-wire controller.
-    pub strobe: Option<Pin>,
-}
-
-/// Observed I²C2 route with fixed-function pins. The simulated sensor answers
-/// SHT4x commands at address 0x44.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ClimateBus {
-    /// Serial clock.
-    pub scl: Pin,
-    /// Serial data.
-    pub sda: Pin,
-    /// Seven-bit peripheral address.
-    pub address: u8,
-}
-
-/// Pin assignments from register setup and interaction with the simulated board.
+/// Static application binding. Product data and electrical roles are selected independently.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BoardProfile {
     /// Behaviour of short and long presses.
@@ -69,38 +13,45 @@ pub struct BoardProfile {
     pub speeds: &'static purifier_core::profile::SpeedProfile,
     /// The drive envelope can extend beyond the highest Auto speed.
     pub motor_limits: &'static purifier_core::motor::RpmLimits,
-    /// Rising tachometer edges counted per revolution.
-    pub pulses_per_rev: u32,
     /// Identity exchange and radio report schedule.
     pub protocol: &'static ProtocolProfile,
-    /// Output observed high with a running particle sensor.
-    pub particle_enable: Option<Pin>,
-    /// Output observed low on the two 3C revisions. Electrical role unconfirmed.
-    pub held_low: Option<Pin>,
-    /// Link to the radio module.
-    pub radio_uart: UartPins,
-    /// Particle measurement frames.
-    pub pms_uart: UartPins,
-    /// EEPROM with 16-bit addressing.
-    pub eeprom: I2cBus,
     /// Sparse records stored on this bus, independent of the radio map.
     pub storage: purifier_profiles::storage::SparseLayout,
-    /// Separate bus for ambient temperature and relative humidity.
-    pub climate: Option<ClimateBus>,
-    /// Segmented display link.
-    pub panel: PanelBus,
-    /// Active-low primary and secondary keys, in application order.
-    pub keys: [Pin; 2],
-    /// Filter compartment contact, high when open.
-    pub door: Pin,
-    /// Fan feedback, counted on rising edges.
-    pub fg: Pin,
-    /// Observed fan command timer.
-    pub fan_clock: TimerOutput,
-    /// Observed buzzer timer.
-    pub buzzer: TimerOutput,
-    /// Holding this input high avoided the factory test at startup.
-    pub normal_boot_high: Option<Pin>,
+    /// Electrical routes, kept together for board revision substitutions.
+    pub pins: SegmentPins,
+    /// Clocks used by the selected PCB and every register adapter.
+    pub clocks: bus_config::Clocks,
+}
+
+impl BoardProfile {
+    /// Resolve directly from the selected product, including its PCB routing.
+    pub const fn bind(product: &purifier_profiles::Product) -> Self {
+        use purifier_profiles::{
+            boards::Routing,
+            catalogue::{Equipment, Protocol, Ui},
+        };
+        let Routing::Segment(pins) = product.board.routing else {
+            panic!("segment adapter requires register pin assignments")
+        };
+        let Ui::Segmented(key_layout) = product.ui else {
+            panic!("segment adapter requires a key layout")
+        };
+        let Protocol::Numeric(protocol) = product.protocol else {
+            panic!("segment adapter requires a numeric protocol profile")
+        };
+        let Equipment::Pulse { limits, storage } = product.equipment else {
+            panic!("segment adapter requires a pulse drive and sparse records")
+        };
+        Self {
+            key_layout,
+            speeds: product.motor,
+            motor_limits: limits,
+            protocol,
+            storage,
+            pins: *pins,
+            clocks: product.board.clocks,
+        }
+    }
 }
 
 /// Role of the primary OLED key interrupt. A dedicated controller is

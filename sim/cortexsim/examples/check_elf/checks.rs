@@ -94,6 +94,20 @@ impl Probe {
         assert_ne!(self.rd(p.timebase) & 1, 0, "timebase stopped");
         assert_eq!(self.rd(0x40003800), p.spi2, "SPI2");
 
+        if p.early_vectors.is_some() {
+            // TIM13, TIM14 and TIM3 feed the three indicator channels.
+            for timer in [0x4000_1c00, 0x4000_2000, T3] {
+                let divisor = (self.rd(timer + 40) + 1) * (self.rd(timer + 44) + 1);
+                assert_eq!(divisor * 10_000, p.timer_mhz * 1_000_000, "10 kHz PWM");
+            }
+        }
+        // The slow RC watchdog stays independent of PLL changes.
+        assert_eq!(self.rd(0x4000_3004), 3, "watchdog prescaler");
+        assert_eq!(
+            self.rd(0x4000_3008),
+            if p.f4() { 3000 } else { 3750 },
+            "watchdog reload"
+        );
         for &(uart, brr) in p.uart_brr {
             match uart {
                 F4_U1 | U1 => self.vector(37, "USART1"),

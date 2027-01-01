@@ -1,9 +1,9 @@
 //! Independent expectations for shared CortexSim scenarios. Only the selector
-//! comes from purifier-models. Values here must remain independent of firmware profiles.
+//! comes from purifier-profiles. Values here must remain independent of firmware profiles.
 //! For the external board and the simulated peripherals see image.rs and peripherals.rs.
 
 use super::unit::Unit;
-use purifier_models::{Hardware, Model};
+use purifier_profiles::{Hardware, Model};
 
 /// Which board to simulate, which column to test, and what the device must call itself.
 /// Keep these expectations independent of the application's profile and pin selection.
@@ -16,27 +16,27 @@ pub struct Product {
 pub fn product(model: Model) -> Product {
     match model {
         Model::Mb3 => Product {
-            board: Hardware::Mb3,
+            board: Hardware::AcM6B01,
             column: "3H",
             model_line: "zhimi.airpurifier.mb3",
         },
         Model::Meb1 => Product {
-            board: Hardware::Meb1,
+            board: Hardware::Meb1Board,
             column: "Elite",
             model_line: "zhimi.airp.meb1",
         },
         Model::Mb5 => Product {
-            board: Hardware::Mb5,
+            board: Hardware::Mb5Board,
             column: "4",
             model_line: "zhimi.airp.mb5",
         },
         Model::Vb4 => Product {
-            board: Hardware::Vb4,
+            board: Hardware::AcM15ScB01,
             column: "4 Pro",
             model_line: "zhimi.airp.vb4",
         },
         Model::Za1 => Product {
-            board: Hardware::Za1,
+            board: Hardware::Za1Board,
             column: "Smartmi",
             model_line: "zhimi.airpurifier.za1",
         },
@@ -91,7 +91,7 @@ pub fn expected(id: &str) -> Expected {
     const SPI4: u32 = 84;
     const SPI3: u32 = 51;
     match product(id.parse::<Model>().expect("board selector")).board {
-        Hardware::Mb3 => Expected {
+        Hardware::AcM6B01 => Expected {
             motor_irq: SPI4,
             power_bytes: super::image::POWER_WORD..super::image::POWER_WORD + 4,
             air_treatment_pins: &[],
@@ -103,7 +103,7 @@ pub fn expected(id: &str) -> Expected {
             top_favorite: 14,
             auto: [390, 1005, 1363, 1506, 1721, 2150],
         },
-        Hardware::Meb1 => Expected {
+        Hardware::Meb1Board => Expected {
             motor_irq: SPI4,
             power_bytes: 0..1,
             air_treatment_pins: &[(2, 11), (1, 3)],
@@ -115,7 +115,7 @@ pub fn expected(id: &str) -> Expected {
             top_favorite: 14,
             auto: [470, 900, 1150, 1250, 1400, 1700],
         },
-        Hardware::Mb5 => Expected {
+        Hardware::Mb5Board => Expected {
             motor_irq: SPI3,
             power_bytes: 0x4c..0x50,
             air_treatment_pins: &[(2, 13)],
@@ -127,7 +127,7 @@ pub fn expected(id: &str) -> Expected {
             top_favorite: 11,
             auto: [450, 992, 1307, 1433, 1622, 2000],
         },
-        Hardware::Vb4 => Expected {
+        Hardware::AcM15ScB01 => Expected {
             motor_irq: SPI3,
             power_bytes: 0x4c..0x50,
             air_treatment_pins: &[(2, 13)],
@@ -139,7 +139,7 @@ pub fn expected(id: &str) -> Expected {
             top_favorite: 11,
             auto: [490, 896, 1131, 1226, 1367, 1650],
         },
-        Hardware::Za1 => Expected {
+        Hardware::Za1Board => Expected {
             motor_irq: SPI3,
             power_bytes: 0x1e0..0x1e1,
             air_treatment_pins: &[],

@@ -23,7 +23,7 @@ mod tag;
 mod tests;
 
 use crate::Appliance;
-pub(crate) use account::{Lifetime, TagAccount};
+pub(crate) use account::TagAccount;
 pub(crate) use numeric_usage::NumericUsage;
 use purifier_core::profile::{AirSample, Rpm};
 

@@ -107,7 +107,8 @@ fn probe(mut request: impl FnMut(&str) -> String, mask: u16) {
 
 /// Replay the shared companion vectors with each panel's documented limits.
 fn air(mut request: impl FnMut(&str) -> String, slots: usize, source_pages: bool) {
-    const TRACE: &str = include_str!("../../../../../docs/EXTERNAL_AIR_V1.tsv");
+    const TRACE: &str =
+        include_str!("../../../../../docs/protocols/service-91/external-air-v1.tsv");
     let discovery = format!("result 91 50 0 \"01{slots:02x}18303c3f01\"\r");
     assert_eq!(request("air_get 91 50"), discovery);
     for line in TRACE.lines() {

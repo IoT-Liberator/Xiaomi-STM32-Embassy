@@ -1,4 +1,4 @@
-//! Continuous Auto and Sleep curves (`docs/AUTO_CURVE.md`).
+//! Continuous Auto and Sleep curves (`docs/apps/purifier/auto-curve.md`).
 //!
 //! The curve maps the one-minute PM2.5 mean to a motor command in nominal RPM. It passes
 //! through six Auto speed anchors at common PM2.5 concentrations from 0 to 150 µg/m³.
@@ -120,7 +120,7 @@ pub fn cap_speed(y: [u16; ANCHORS], cap: u8) -> u16 {
 }
 
 /// The curve command for a mean of `pm25_x10` tenths of µg/m³, with shifted anchors `x` (from
-/// [`CurveParams::shifted`]), anchor speeds `y`, γ and cap (`docs/AUTO_CURVE.md`).
+/// [`CurveParams::shifted`]), anchor speeds `y`, γ and cap (`docs/apps/purifier/auto-curve.md`).
 #[must_use]
 pub fn command(xs: [i16; ANCHORS], ys: [u16; ANCHORS], params: CurveParams, pm25_x10: u16) -> u16 {
     let cap = cap_speed(ys, params.cap);

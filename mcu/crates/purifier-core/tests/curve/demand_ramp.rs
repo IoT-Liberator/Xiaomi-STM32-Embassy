@@ -1,4 +1,4 @@
-//! Which rule gives the demand (`docs/AUTO_CURVE.md`, section 4), its dead band and its ramp.
+//! Which rule gives the demand (`docs/apps/purifier/auto-curve.md`, section 4), its dead band and its ramp.
 use super::{Y, params};
 use purifier_core::curve::{CurveParams, CurveSet, PM25_ANCHORS};
 use purifier_core::demand_ramp::{Active, Inputs, Layer, Row};

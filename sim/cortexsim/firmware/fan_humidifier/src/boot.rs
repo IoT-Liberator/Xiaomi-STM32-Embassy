@@ -3,7 +3,7 @@
 
 use crate::registers::{MAILBOX, RCC, read, update, write};
 use core::arch::asm;
-use stm32f0_wiring::STOCK_APPLICATION_BASE;
+use stm32f0_wiring::{STOCK_APPLICATION_BASE, independent_watchdog};
 
 const SRAM: u32 = 0x2000_0000;
 const SYSCFG: u32 = 0x4001_0000;
@@ -39,8 +39,9 @@ pub extern "C" fn reset() -> ! {
     // accommodates the longest complete radio frame at 115,200 baud.
     write(IWDG, 0xcccc);
     write(IWDG, 0x5555);
-    write(IWDG + 4, 0);
-    write(IWDG + 8, 1279);
+    let timing = independent_watchdog(128);
+    write(IWDG + 4, timing.pr);
+    write(IWDG + 8, timing.rlr);
     while read(IWDG + 0x0c) & 3 != 0 {}
     feed();
     crate::probe()

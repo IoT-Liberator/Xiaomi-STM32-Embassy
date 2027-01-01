@@ -1,6 +1,6 @@
 //! Original settings (v17) that live in the EEPROM and are served on MIIO: per-mode motor speeds,
 //! filter lifetime, AQI "good" threshold, country, temperature unit and the statistics
-//! (`docs/MIIO_PARITY.md`). The application loads them from a recognised EEPROM
+//! (`docs/protocols/miio/properties.md`). The application loads them from a recognised EEPROM
 //! image, [`crate::HostLink`] changes them on a MIIO `set_properties`, and the application writes
 //! the changes back and applies the speeds.
 

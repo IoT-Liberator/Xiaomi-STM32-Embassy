@@ -5,13 +5,13 @@ use embassy_stm32::{
     Peri,
     gpio::{AfType, Flex, Level, OutputType, Pin, Speed},
 };
-#[cfg(feature = "meb1")]
+#[cfg(feature = "wiring-meb1")]
 use embassy_stm32::{
     peripherals::*,
     timer::{Ch1, Ch2, Ch3, TimerPin},
     usart::{RxPin, TxPin},
 };
-#[cfg(any(feature = "mb5", feature = "vb4"))]
+#[cfg(any(feature = "wiring-mb5", feature = "wiring-ac-m15-sc-b01"))]
 use embassy_stm32::{
     peripherals::*,
     usart::{Instance, RxPin, TxPin},
@@ -19,7 +19,7 @@ use embassy_stm32::{
 
 /// `af` takes a function number without a check, and `rx` none. This does not compile if the
 /// part has no such route from pin to peripheral.
-#[cfg(feature = "meb1")]
+#[cfg(feature = "wiring-meb1")]
 fn _routes()
 where
     PA11: TxPin<USART6>,
@@ -32,12 +32,12 @@ where
     PC8: TimerPin<TIM8, Ch3>,
 {
 }
-#[cfg(any(feature = "mb5", feature = "vb4"))]
+#[cfg(any(feature = "wiring-mb5", feature = "wiring-ac-m15-sc-b01"))]
 fn _routes() {
     fn uart<T: Instance, A, Tx: TxPin<T, A>, Rx: RxPin<T, A>>() {}
-    #[cfg(feature = "mb5")]
+    #[cfg(feature = "wiring-mb5")]
     uart::<USART2, _, PA2, PA3>();
-    #[cfg(feature = "vb4")]
+    #[cfg(feature = "wiring-ac-m15-sc-b01")]
     uart::<UART5, _, PC12, PD2>();
 }
 
@@ -48,21 +48,21 @@ pub(super) fn latch(pin: Peri<'static, impl Pin>, level: Level) -> Flex<'static>
     pin
 }
 
-#[cfg(any(feature = "mb5", feature = "vb4"))]
+#[cfg(any(feature = "wiring-mb5", feature = "wiring-ac-m15-sc-b01"))]
 pub(super) fn rx(pin: Peri<'static, impl Pin>) -> Flex<'static> {
     let mut pin = Flex::new(pin);
     pin.set_as_input(embassy_stm32::gpio::Pull::None);
     pin
 }
 
-#[cfg(not(feature = "meb1"))]
+#[cfg(not(feature = "wiring-meb1"))]
 pub(super) fn af(pin: Peri<'static, impl Pin>) -> Flex<'static> {
     let mut pin = Flex::new(pin);
     pin.set_as_af_unchecked(AfType::output(OutputType::PushPull, Speed::Low));
     pin
 }
 
-#[cfg(feature = "meb1")]
+#[cfg(feature = "wiring-meb1")]
 pub(super) fn af(pin: Peri<'static, impl Pin>, number: u8) -> Flex<'static> {
     let speed = if number == 8 {
         Speed::VeryHigh
@@ -76,7 +76,7 @@ pub(super) fn af(pin: Peri<'static, impl Pin>, number: u8) -> Flex<'static> {
 
 // Emergency stops also run before init can hand out any GPIO handles.
 // Bind each register address to the same pin type consumed at startup.
-#[cfg(not(feature = "za1"))]
+#[cfg(not(feature = "wiring-za1"))]
 macro_rules! active_high {
     ($pin:ident, $port:ident, $bit:literal) => {
         pub(crate) struct $pin;
@@ -97,11 +97,11 @@ macro_rules! active_high {
     };
 }
 
-#[cfg(feature = "meb1")]
+#[cfg(feature = "wiring-meb1")]
 active_high!(PA1, GPIOA, 1);
-#[cfg(feature = "meb1")]
+#[cfg(feature = "wiring-meb1")]
 active_high!(PB3, GPIOB, 3);
-#[cfg(feature = "meb1")]
+#[cfg(feature = "wiring-meb1")]
 active_high!(PC11, GPIOC, 11);
-#[cfg(any(feature = "mb5", feature = "vb4"))]
+#[cfg(any(feature = "wiring-mb5", feature = "wiring-ac-m15-sc-b01"))]
 active_high!(PC13, GPIOC, 13);

@@ -27,7 +27,7 @@ fn the_firmware_starts_from_the_primary_slot() {
 }
 
 #[test]
-fn the_core_runs_from_the_pll_at_56_mhz() {
+fn the_core_runs_from_the_expected_pll() {
     let mut s = slot_without_host();
     s.run(100);
     let cfgr = s.read32(0x4002_3808);
@@ -37,8 +37,8 @@ fn the_core_runs_from_the_pll_at_56_mhz() {
     assert_eq!((cfgr >> 13) & 7, 0, "APB2 is divided");
     let pll = s.read32(0x4002_3804);
     assert_eq!(
-        pll & 0x0F43_7FFF,
-        0x0240_0E08,
+        pll & 0x7F43_7FFF,
+        firmware_scenarios::clock_trial::selected().pll,
         "PLL factors or source differ"
     );
 }

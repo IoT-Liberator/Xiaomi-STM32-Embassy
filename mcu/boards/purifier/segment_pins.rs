@@ -1,0 +1,85 @@
+//! Electrical connections shared by the Cortex-M0 segment controller bindings.
+pub use stm32f0_wiring::{I2cBus, Pin, STOCK_APPLICATION_BASE, UartPins};
+
+#[cfg(any(
+    not(target_arch = "arm"),
+    feature = "wiring-mb4",
+    feature = "wiring-mb4a",
+    feature = "wiring-rmb1"
+))]
+pub(super) const USART2_PA2_PA3: UartPins = UartPins {
+    instance: 2,
+    tx: Pin::Pa(2),
+    rx: Pin::Pa(3),
+    alternate_function: 1,
+    baud: crate::devices::PARTICLES.baud,
+};
+
+/// Timer routing observed in the controller application.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TimerOutput {
+    /// Output pad.
+    pub pin: Pin,
+    /// GPIO alternate function.
+    pub alternate_function: u8,
+    /// Peripheral number.
+    pub timer: u8,
+    /// Output compare channel.
+    pub channel: u8,
+}
+
+/// The 3C writes MSB first. The 4 Lite adds a strobe and shifts LSB first.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PanelBus {
+    /// Serial clock.
+    pub clock: Pin,
+    /// Serial data.
+    pub data: Pin,
+    /// Active-low strobe on the three-wire controller.
+    pub strobe: Option<Pin>,
+}
+
+/// Observed I²C2 route with fixed-function pins. The simulated sensor answers
+/// SHT4x commands at address 0x44.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ClimateBus {
+    /// Serial clock.
+    pub scl: Pin,
+    /// Serial data.
+    pub sda: Pin,
+    /// Seven-bit peripheral address.
+    pub address: u8,
+}
+
+/// Mechanical and electrical routing for a segment panel controller.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SegmentPins {
+    /// Rising tachometer edges counted per revolution.
+    pub pulses_per_rev: u32,
+    /// Output observed high with a running particle sensor.
+    pub particle_enable: Option<Pin>,
+    /// Output observed low on the two 3C revisions. Electrical role unconfirmed.
+    pub held_low: Option<Pin>,
+    /// Link to the radio module.
+    pub radio_uart: UartPins,
+    /// Particle measurement frames.
+    pub pms_uart: UartPins,
+    /// EEPROM with 16-bit addressing.
+    pub eeprom: I2cBus,
+    /// Separate bus for ambient temperature and relative humidity.
+    pub climate: Option<ClimateBus>,
+    /// Segmented display link.
+    pub panel: PanelBus,
+    /// Active-low primary and secondary keys, in application order.
+    pub keys: [Pin; 2],
+    /// Filter compartment contact, high when open.
+    pub door: Pin,
+    /// Fan feedback, counted on rising edges.
+    pub fg: Pin,
+    /// Observed fan command timer.
+    pub fan_clock: TimerOutput,
+    /// Observed buzzer timer.
+    pub buzzer: TimerOutput,
+    /// Holding this input high avoided the factory test at startup.
+    pub normal_boot_high: Option<Pin>,
+}

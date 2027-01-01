@@ -22,7 +22,7 @@ fn read(var: &str) -> Option<Vec<u8>> {
 }
 
 /// The exact product selected by xtask, used for image and radio identity checks.
-pub fn selected_model() -> purifier_models::Model {
+pub fn selected_model() -> purifier_profiles::Model {
     // Direct runners using the original xtask environment still pass the
     // product selector under SIM_BOARD. Never substitute a hardware ID.
     std::env::var_os("SIM_PRODUCT")

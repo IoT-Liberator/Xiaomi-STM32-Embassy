@@ -2,8 +2,9 @@
 //! identity, version and integrity checks. The bytes here are independent of
 //! the physical EEPROM layout.
 
+use crate::products::{Lock, Percentage};
 use crate::{Fan, Mode, Speed, Wind, properties::Setting};
-use smartmi_link::{Dialect, Model, Revision};
+use smartmi_link::Reference;
 
 // One bit per encoded byte. The two bytes of a speed request always travel
 // together, even when the value happens to match the current preset.
@@ -25,12 +26,16 @@ impl Fan {
     }
 
     pub(super) fn settings_mask(&self, field: Option<Setting>) -> u8 {
-        let za5 = self.model() == Model::Za5;
+        let checkpoint = self.product.controls.lock != Lock::Volatile;
         match field {
-            Some(Setting::Power) if za5 && !self.on => LOCK,
-            Some(Setting::ChildLock) if za5 => LOCK,
+            Some(Setting::Power) if checkpoint && !self.on => LOCK,
+            Some(Setting::ChildLock) if checkpoint => LOCK,
             Some(Setting::Gear) => SPEED,
-            Some(Setting::Speed) if za5 => SPEED,
+            Some(Setting::Speed)
+                if self.product.controls.percentage == Percentage::StartInSelectedMode =>
+            {
+                SPEED
+            }
             // A zero natural level returns to straight wind at the same speed.
             Some(Setting::NaturalLevel) if self.wind.mode == Mode::Straight => MODE,
             Some(Setting::Speed | Setting::NaturalLevel) => SPEED | MODE,
@@ -46,7 +51,7 @@ impl Fan {
     /// The running-lock byte can also change on timer expiry or a stop
     /// requested by supervision, outside the property protocol.
     pub fn running_lock_mask(&self) -> u8 {
-        if self.model() == Model::Za5 && self.on && self.child_lock {
+        if self.product.controls.lock != Lock::Volatile && self.on && self.child_lock {
             LOCK
         } else {
             0
@@ -77,28 +82,28 @@ impl Fan {
     /// erased device has different defaults. Losing storage during a live
     /// session must never call this reset path.
     pub fn start_without_storage(&mut self) {
-        *self = Self::new(self.board);
+        *self = Self::new(self.product);
         self.buzzer = 0;
-        match self.model().dialect() {
-            Dialect::Legacy => self.angle = 0,
-            Dialect::Numeric => {
-                self.wind.mode = Mode::Natural;
-                self.brightness = 0;
-            }
-        }
+        self.brightness = 0;
+        self.wind.mode = self.product.controls.mode_without_storage;
+        self.angle = self.product.controls.angle_without_storage;
     }
 
     /// Import preferences after a boot without storage. The caller supplies
     /// a validated cold start for this model and the union of accepted field
     /// masks. Power, timers, observations and pending events stay live.
     pub fn restore_untouched(&mut self, saved: &Self, touched: u8) {
-        if saved.model() != self.model() {
+        if saved.product.identity.id != self.product.identity.id {
             return;
         }
         if touched & SPEED == 0 {
             let speed = saved.wind.active_speed();
-            if self.wind.gear() == 0 {
-                self.wind = Wind::at_boot(self.wind.mode, speed, self.model().dialect());
+            if self.wind.gear(self.product.gears) == 0 {
+                self.wind = Wind::at_boot(
+                    self.wind.mode,
+                    speed,
+                    self.product.controls.show_gear_on_boot,
+                );
             } else {
                 self.wind.select(speed);
             }
@@ -118,7 +123,7 @@ impl Fan {
         if touched & BUZZER == 0 {
             self.buzzer = saved.buzzer;
         }
-        if self.model() == Model::Za5 && touched & LOCK == 0 {
+        if self.product.controls.lock != Lock::Volatile && touched & LOCK == 0 {
             self.child_lock = saved.child_lock;
         }
     }
@@ -136,14 +141,19 @@ impl Fan {
     /// across the interruption. Both revisions cleared it after an ordinary
     /// shutdown, and 0024 also cleared it after interruption. All replacement
     /// profiles start off. A mismatched revision leaves the session untouched.
-    pub fn restore_settings_for(&mut self, revision: Revision, data: [u8; 8]) -> bool {
-        revision.model() == self.model() && self.restore(data, revision == Revision::Za5V18)
+    pub fn restore_settings_for(&mut self, reference: Reference, data: [u8; 8]) -> bool {
+        if *reference.protocol() != self.product.protocol {
+            return false;
+        }
+        let keep_lock = matches!(self.product.controls.lock,
+            Lock::Checkpoint { restore_in } if restore_in == *reference.revision());
+        self.restore(data, keep_lock)
     }
 
     fn restore(&mut self, data: [u8; 8], keep_lock: bool) -> bool {
         let [kind, value, natural, swing, angle, brightness, buzzer, lock] = data;
         let speed = match (kind, value) {
-            (0, 1..=4) => Speed::Gear(value),
+            (0, 1..) if value <= self.product.gear_count() => Speed::Gear(value),
             (1, 1..=100) => Speed::Percent(value),
             _ => return false,
         };
@@ -152,31 +162,28 @@ impl Fan {
             1 => Mode::Natural,
             _ => return false,
         };
-        if swing > 1 || angle > 120 {
+        let controls = self.product.controls;
+        if swing > 1
+            || !(controls.min_angle..=controls.max_angle).contains(&angle)
+            || brightness > controls.brightness_max
+            || lock > u8::from(controls.lock != Lock::Volatile)
+        {
             return false;
         }
-        let dialect = self.model().dialect();
-        let buzzer = match dialect {
-            Dialect::Legacy if brightness <= 2 && buzzer <= 2 && lock == 0 => {
-                // All three legacy images accepted 1 while running but
-                // rewrote it to 2 on a cold start. Zero survived unchanged.
-                if buzzer == 1 { 2 } else { buzzer }
-            }
-            Dialect::Numeric if angle >= 30 && brightness <= 100 && buzzer <= 1 && lock <= 1 => {
-                buzzer
-            }
-            _ => return false,
+        // A three-level buzzer normalizes an enabled preference to full volume.
+        let Some(buzzer) = controls.buzzer.at_boot(buzzer) else {
+            return false;
         };
         // Apply the complete record in one step. The same constructor as a
         // blank boot clears any pending shutdown and stale climate reading.
         *self = Self {
-            wind: Wind::at_boot(mode, speed, dialect),
+            wind: Wind::at_boot(mode, speed, controls.show_gear_on_boot),
             oscillating: swing == 1,
             angle,
             brightness,
             buzzer,
             child_lock: keep_lock && lock == 1,
-            ..Self::new(self.board)
+            ..Self::new(self.product)
         };
         true
     }

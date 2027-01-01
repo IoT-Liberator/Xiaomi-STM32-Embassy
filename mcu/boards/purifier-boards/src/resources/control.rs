@@ -21,7 +21,7 @@ impl Ports {
 
 /// A fixed PWM gate or an interrupt-driven note sequencer.
 pub struct Speaker {
-    #[cfg(feature = "vb4")]
+    #[cfg(feature = "wiring-ac-m15-sc-b01")]
     pub(crate) enable: embassy_stm32::gpio::Output<'static>,
     #[cfg(not(feature = "note-sequencer"))]
     pub(crate) gate: buzzer::Buzzer,
@@ -37,7 +37,7 @@ impl Speaker {
         }
         #[cfg(feature = "note-sequencer")]
         {
-            #[cfg(feature = "vb4")]
+            #[cfg(feature = "wiring-ac-m15-sc-b01")]
             self.enable.set_high();
             buzzer::play(notes);
             false

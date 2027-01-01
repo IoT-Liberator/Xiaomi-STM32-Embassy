@@ -272,7 +272,7 @@ impl Appliance<Numeric> {
             nvm_fault: self.io.storage_fault,
             pm_fault: now.saturating_sub(self.io.sensors.pm.map_or(0, |(at, _)| at))
                 >= u64::from(PM_STALE_MS.get()),
-            th_fault: self.io.board.climate.is_some()
+            th_fault: self.io.board.pins.climate.is_some()
                 && now.saturating_sub(self.io.sensors.last_climate_ms)
                     >= u64::from(TH_STALE_MS.get()),
             ..Default::default()

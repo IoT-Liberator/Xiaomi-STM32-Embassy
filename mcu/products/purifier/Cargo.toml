@@ -1,0 +1,42 @@
+[package]
+name = "purifier-profiles"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+path="lib.rs"
+
+[features]
+mb3 = []
+meb1 = []
+mb5 = []
+vb4 = []
+za1 = []
+mb4 = []
+mb4a = []
+rmb1 = []
+
+# Physical assembly modules. Host inspection always has the complete catalogue.
+wiring-ac-m6-b01 = []
+wiring-meb1 = []
+wiring-mb5 = []
+wiring-ac-m15-sc-b01 = []
+wiring-za1 = []
+wiring-mb4 = []
+wiring-mb4a = []
+wiring-rmb1 = []
+
+[dependencies]
+processors.workspace = true
+bus-config.workspace = true
+appliance.workspace = true
+purifier-core.workspace = true
+miio-device.workspace = true
+stm32f0-wiring.workspace = true
+slot-image.workspace = true
+
+[lints]
+workspace = true

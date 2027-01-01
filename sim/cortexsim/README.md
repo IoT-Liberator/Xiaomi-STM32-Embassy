@@ -1,13 +1,13 @@
 # Firmware scenarios on CortexSim
 
 The [Smartmi fan and humidifier](firmware/fan_humidifier/README.md) use a separate simulation target.
-The [function guide](../../docs/FUNCTIONS.md) links the tests by appliance.
+The [function guide](../../docs/validation/functions.md) links the tests by appliance.
 
 All eight packed purifier applications run on [CortexSim](https://github.com/IoT-Liberator/CortexSim),
 a Cortex-M simulator with models of the boards. The scenarios are Rust
 tests in virtual time, with synthetic peripherals and a MIIO peer. The
-[simulation guide](../../docs/SIMULATION.md) explains what they can
-establish, and [CI coverage](../../docs/CI.md) what runs automatically.
+[simulation guide](../../docs/simulation/README.md) explains what they can
+establish, and [CI coverage](../../docs/development/ci.md) what runs automatically.
 
 [Segment panel tests](tests/segmented.rs) exercise both 3C revisions and 4 Lite.
 The [panel guide](firmware/segmented/README.md) covers the different key
@@ -27,7 +27,7 @@ manifest. They cover startup on each board and a separate 3H loader suite.
 
 ## Run
 
-From `mcu/`, with the [firmware toolchain](../../docs/LOCAL_VALIDATION.md):
+From `mcu/`, with the [firmware toolchain](../../docs/validation/README.md):
 
 ```sh
 cargo xtask sim --board mb3           # 3H
@@ -40,7 +40,7 @@ cargo xtask sim-defects --segmented   # segment panels, or --only NAME, --shard 
 ```
 
 `cargo xtask sim` packs the selected image, prints its SHA-256 and runs the scenarios on
-the unsigned [packer output](../../docs/IMAGE_FORMAT.md#signed-files). The [OLED harness](tests/harness/image.rs)
+the unsigned [packer output](../../docs/firmware/image-formats.md#native-files). The [OLED harness](tests/harness/image.rs)
 uses the ELF for symbols and log messages. The [segment harness](tests/segmented.rs)
 checks the transfer and boots its payload. Options of the test program go after
 `--`, for example `-- --nocapture`. A scenario also fails when the firmware uses a register or an address that
@@ -82,8 +82,8 @@ when available. A [shared peer](tests/harness/miio.rs) drives the host link.
 | [Startup on OLED boards](tests/startup.rs) | Vector tables, recovery from late or mismatched EEPROM reads and boot qualification after a minute with no radio replies. The four OLED transfer profiles also inherit a running PLL, SysTick and a pending timer interrupt. |
 | [OLED transfer handoff](tests/startup/interrupts.rs) | Interrupts pending at entry or during the first eight instructions, inherited priority masks and grouping. The simulated loader must cover the interval before the first instruction. |
 | [3H startup](tests/smoke.rs), [handoff](tests/handoff.rs), [boot attempts](tests/boot_attempt.rs) | Slot vectors, clocks, pins, log output, inherited state, healthy mark and recovery |
-| [MIIO](tests/link.rs), [events](tests/events.rs) | Model announcement, host loss and extension renegotiation, [service 91](../../docs/MIIO_EXTENSIONS.md), door events and stall mask |
-| [Auto and Favorite](tests/curve.rs) | PM2.5 samples, settling time and measured clock in [one comparator](tests/curve/speeds.rs), [custom curves](../../docs/AUTO_CURVE.md), restored speeds |
+| [MIIO](tests/link.rs), [events](tests/events.rs) | Model announcement, host loss and extension renegotiation, [service 91](../../docs/protocols/service-91/README.md), door events and stall mask |
+| [Auto and Favorite](tests/curve.rs) | PM2.5 samples, settling time and measured clock in [one comparator](tests/curve/speeds.rs), [custom curves](../../docs/apps/purifier/auto-curve.md), restored speeds |
 | [Motor safety](tests/safety.rs), [fault stop](tests/fault_stop.rs) | Watchdog, stalled motor task, unexpected IRQ before and after the healthy mark, contact stops, retries, latch and air treatment power |
 | [Timing](tests/main_loop_timing.rs), [supervisor deadline](tests/supervisor_deadline.rs) | [Control and motor gaps under load](tests/control_timing.rs), lost timer interrupts, hardware gating with interrupts masked and TIM4 to TIM5 trigger timing on 3H |
 | [Restart](tests/restart.rs) | Fault, panic, hang and missed deadline, recovery of the saved mode, third-stop lockout and reason in `91:7` |
@@ -92,9 +92,9 @@ when available. A [shared peer](tests/harness/miio.rs) drives the host link.
 | [Gas sensing](tests/sensor_bus/gas.rs) | Raw index and native ppb, warm-up, conversion cadence, CRC failure and restoration. Smartmi and a synthetic optional sensor on Elite use the same I²C protocol. The simulation does not establish which part is fitted. |
 | [Particle exchange](tests/particles/dialogue.rs) and [diagnostic access](tests/particles/diagnostics.rs) | Shared UART peer, H43 response timing, calibration and fallback on eight profiles, service 91 capture and TX refusal on five OLED profiles |
 | [Active diagnostics](firmware/particle-diagnostics/README.md) | Explicit temporary authorization in an isolated SRAM probe with simulated time and UART inputs |
-| [Settings](tests/settings_memory.rs), [saved power](tests/link/start_and_link.rs), [filter](tests/filter.rs) | Two-pass reads, foreign images, EEPROM retention, [filter](../../docs/FILTER_LIFE.md) use and tag changes on all five boards |
+| [Settings](tests/settings_memory.rs), [saved power](tests/link/start_and_link.rs), [filter](tests/filter.rs) | Two-pass reads, foreign images, EEPROM retention, [filter](../../docs/apps/purifier/filter-life.md) use and tag changes on all five boards |
 | [Panel](tests/display.rs), [keys](tests/key_sampling.rs), [gestures](tests/gestures.rs), [buzzer](tests/buzzer.rs) | [Pixel comparisons](../golden/ui/), brightness, panel startup, [touch interrupts](tests/display/touch.rs), local fault recovery, lock, buzzer at fault and update entry, network reset |
-| [Filter retention](tests/update/filter.rs) | [77% fixtures](../../docs/FILTER_LIFE.md#checking-a-filter-across-an-mcu-update) across OLED update handover, Elite file reception and [segment update refusal followed by reset](tests/segmented/storage.rs) |
+| [Filter retention](tests/update/filter.rs) | [77% fixtures](../../docs/apps/purifier/filter-life.md#checking-a-filter-across-an-mcu-update) across OLED update handover, Elite file reception and [segment update refusal followed by reset](tests/segmented/storage.rs) |
 | [Loader flag](tests/update/slot_flag.rs), [flash mark](tests/update/page_mark.rs), [update handoff](tests/update/handover.rs) | Stop before update, marker or flag, reset and recovery when the handoff stalls |
 | [Elite file receiver](tests/update/receiver.rs) | Whole, damaged, interrupted and repeated transfers, with the marker only after a complete valid image |
 | [Transfer boot](tests/transfer_boot.rs) | Watchdog, inherited RAM, failed-start records and loader handover on transfer boards, plus the 4 Pro Wi-Fi supply |
@@ -103,7 +103,7 @@ Faults enter from outside the firmware. The [slot handoff](tests/harness/handoff
 uses a synthetic jump and known register state. These application scenarios run
 without the manufacturer bootloader. The [board register probe](../../mcu/boards/purifier-boards/PORTS.md)
 covers additional pin, timer, feedback and interrupt behaviour. The [update with
-the ESP32](../../docs/END_TO_END_SIMULATION.md) runs in the companion repository.
+the ESP32](../../docs/simulation/paired-controllers.md) runs in the companion repository.
 
 ## Deliberate defects
 

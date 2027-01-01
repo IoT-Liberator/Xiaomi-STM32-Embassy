@@ -5,7 +5,7 @@ use drv_pms::{Kind, Reading, encode};
 use external_air::{Channel, Sources, State};
 use product_inputs::Model::{Mb3, Vb4};
 use radio::{OLED, Radio};
-const TRACE: &str = include_str!("../../../../docs/EXTERNAL_AIR_V1.tsv");
+const TRACE: &str = include_str!("../../../../docs/protocols/service-91/external-air-v1.tsv");
 
 fn hex(bytes: &[u8]) -> String {
     use core::fmt::Write;
@@ -335,4 +335,39 @@ fn private_write_errors_count_even_for_read_only_properties() {
     let status = r.read(58);
     assert_eq!(status[12..16], 1u32.to_le_bytes());
     assert_eq!(status[16..20], (-4002i32).to_le_bytes());
+}
+
+#[test]
+fn h44_publication_preserves_acquisition_time_and_never_claims_pm10_mass() {
+    for profile in OLED {
+        let mut r = Radio::new(profile);
+        r.start();
+        for (selector, index, at, now, pm) in [(0, 8, 100, 800, 20), (1, 39, 1300, 1700, 20)] {
+            let mut words = [0; 13];
+            words[1..4].copy_from_slice(&[pm, 80, 8]);
+            words[12] = selector;
+            let frame = Reading::from_words(Kind::H44, words);
+            assert_eq!(frame.physical_pm10(), None);
+            assert_eq!(frame.compatibility_pm10(), Some(80));
+            r.app.particle_batch(at, &encode(frame));
+            r.now = now;
+            r.pass();
+
+            assert_eq!(r.snap.pm25, Some(pm));
+            assert_eq!(r.app.link().model_state.coarse, Some(index));
+            let sources = r.sources();
+            for (channel, value) in [
+                (Channel::Pm25, i32::from(pm)),
+                (Channel::Coarse, i32::from(index)),
+            ] {
+                let reading = sources.reading(0, channel, now);
+                assert_eq!(reading.valid(), Some(value));
+                assert_eq!(reading.age_ms, (now - at) as u32);
+                assert_eq!(sources.effective(channel, at + 4999).unwrap().value, value);
+                assert_eq!(sources.effective(channel, at + 5000), None);
+            }
+            assert_eq!(sources.reading(0, Channel::Pm10, now).valid(), None);
+            assert_eq!(sources.effective(Channel::Pm10, now), None);
+        }
+    }
 }

@@ -31,12 +31,16 @@ fn handle(group: u32) {
     }
 }
 
-#[cfg(any(feature = "mb3", feature = "mb5", feature = "za1"))]
+#[cfg(any(
+    feature = "wiring-ac-m6-b01",
+    feature = "wiring-mb5",
+    feature = "wiring-za1"
+))]
 #[interrupt]
 fn EXTI0() {
     handle(1);
 }
-#[cfg(feature = "mb5")]
+#[cfg(feature = "wiring-mb5")]
 #[interrupt]
 fn EXTI2() {
     handle(1 << 2);
@@ -45,12 +49,12 @@ fn EXTI2() {
 fn EXTI4() {
     handle(1 << 4);
 }
-#[cfg(not(feature = "mb5"))]
+#[cfg(not(feature = "wiring-mb5"))]
 #[interrupt]
 fn EXTI9_5() {
     handle(0x03e0);
 }
-#[cfg(any(feature = "meb1", feature = "mb5"))]
+#[cfg(any(feature = "wiring-meb1", feature = "wiring-mb5"))]
 #[interrupt]
 fn EXTI15_10() {
     handle(0xfc00);

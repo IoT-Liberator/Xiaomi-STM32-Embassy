@@ -1,8 +1,13 @@
 //! The two-wire panel shifts MSB first with a ninth clock. The three-wire
 //! panel shifts LSB first with an active-low strobe and fixed addresses.
-use super::registers::output;
+use super::registers::{TICKS_PER_SECOND, output};
 use purifier::SegmentDisplay as Display;
 use purifier_boards::PanelBus;
+
+/// The panel samples the latest display state at 20 Hz. TIM6 paces
+/// refreshes. The bit edges within a byte are GPIO instruction paced.
+/// Neither panel has a measured electrical edge limit.
+pub const REFRESH_TICKS: u64 = TICKS_PER_SECOND as u64 / 20;
 
 /// At 115200 baud the radio has only 87 µs between bytes. Shift one panel
 /// byte per pass, allowing RX, contact and tachometer checks between bytes.

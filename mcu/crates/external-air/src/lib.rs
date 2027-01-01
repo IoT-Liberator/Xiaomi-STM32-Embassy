@@ -1,5 +1,5 @@
-//! Local air measurements and optional observations from service 91.
-//! Without a radio, `gas.rs` still supplies local VOC index and native ppb
+//! Local air measurements and optional observations from other producers.
+//! Without external observations, `gas.rs` still supplies local VOC index and native ppb
 //! requests to `control.rs`. Only the local index can supply an estimate.
 //!
 //! [`Sources::reading`] always addresses one producer. [`Sources::effective`]
@@ -15,16 +15,16 @@ mod gas;
 mod reading;
 mod source;
 
-pub use control::Demand;
+pub use control::{AirControl, Demand};
 use reading::Sample;
 pub use reading::{CHANNELS, Channel, Error, MAX_MS, Observation, Reading, State, Value};
 use source::Source;
 
-/// Slots open to the radio in addition to the local sensor.
+/// External producer slots in addition to the local sensor.
 pub const CAPACITY: usize = 8;
 /// Maximum UTF-8 bytes in a complete label.
 pub const NAME_BYTES: usize = 24;
-/// The local producer is never writable by the radio.
+/// Identifier reserved for measurements made by this purifier.
 pub const LOCAL: u16 = 0;
 
 /// One presentation request consumed by a panel already allowed to show it.
@@ -52,7 +52,7 @@ pub struct Winner {
 /// Full capacity on controllers with an OLED.
 pub type Sources = SourceSet<CAPACITY>;
 
-/// Cooperative state for one consumer. The radio owns authorization, session
+/// Cooperative state for one consumer. The caller owns authorization, session
 /// ordering and mapping of opaque IDs. No source label acts as an identity.
 pub struct SourceSet<const SLOTS: usize> {
     local: [Sample; CHANNELS + 1],

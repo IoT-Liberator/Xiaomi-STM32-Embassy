@@ -61,16 +61,101 @@ macro_rules! fan_route {
 }
 pub(super) use fan_route;
 
+// The PAC uses a different debug register on each processor family;
+// the selected timer determines which freeze bit to set in that register.
+macro_rules! freeze_timer {
+    ($w:ident, TIM2) => {
+        $w.set_tim2(true)
+    };
+    ($w:ident, TIM3) => {
+        $w.set_tim3(true)
+    };
+    ($w:ident, TIM4) => {
+        $w.set_tim4(true)
+    };
+    ($w:ident, TIM5) => {
+        $w.set_tim5(true)
+    };
+}
+pub(super) use freeze_timer;
+
 macro_rules! pinout {
-    (profile: $profile:ident,
+    (
      fan: $timer:ident, $pwm:ident, $channel:tt, $trigger:ident,
      buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal,
      reserve($p:ident, $tone:ident) $reserved:expr,
      edges { tach: $tach:ident, contact: $contact:ident, key: $key:ident $(, lid: $lid:ident)? }
-     miio: $uart:ident,
+     miio: $uart:ident, particles: $pm:ident, $(gestures: $gestures:ident,)?
+     display: SPI2, $dma:ident, $dma_irq:ident,
+     deadline: $deadline:ident, timebase: $timebase:ident,
+     motor_executor: $executor:ident, motor_tick: $tick:ident, $(touch_irq: $touch_irq:ident,)?
      i2c { $($bus:ident: $controller:ident),+ }
      $($name:ident: $pin:ident),+ $(,)?) => {
-        use embassy_stm32::{Peri, pac, peripherals};
+        use embassy_stm32::{Peri, interrupt, pac, peripherals};
+        use embassy_stm32::interrupt::{Priority, typelevel::Interrupt as _};
+
+        embassy_stm32::bind_interrupts!(pub(crate) struct UartIrqs {
+            $uart => embassy_stm32::usart::BufferedInterruptHandler<peripherals::$uart>;
+            $pm => embassy_stm32::usart::BufferedInterruptHandler<peripherals::$pm>;
+            $($gestures => embassy_stm32::usart::BufferedInterruptHandler<peripherals::$gestures>;)?
+        });
+
+        embassy_stm32::bind_interrupts!(pub(crate) struct DisplayIrq {
+            $dma_irq => embassy_stm32::dma::InterruptHandler<peripherals::$dma>;
+        });
+
+        // Timeout recovery and the HAL clock adapter access SPI2 directly.
+        const _: () = assert!(
+            crate::clocks::timing::DISPLAY.instance == 2,
+            "the OLED transport requires SPI2 in the board's bus declaration",
+        );
+
+        pub(crate) use interrupt::$deadline as DEADLINE_IRQ;
+        pub(crate) use interrupt::$executor as EXECUTOR_IRQ;
+        pub(crate) use interrupt::$tick as MOTOR_TICK_IRQ;
+        pub(crate) use pac::$deadline as DEADLINE_TIMER;
+        pub(crate) use peripherals::$deadline as DeadlineTimer;
+        #[cfg(update_receiver = "application")]
+        pub(crate) use pac::{$timebase as TIMEBASE, $uart as RADIO_UART};
+
+        pub(crate) fn prioritize_motor_interrupts() {
+            use interrupt::typelevel as irq;
+            irq::$deadline::set_priority(crate::drivers::critical::UNMASKED);
+            irq::$uart::set_priority(Priority::P7);
+            irq::$pm::set_priority(Priority::P7);
+            $(irq::$gestures::set_priority(Priority::P7);)?
+            $(irq::$touch_irq::set_priority(Priority::P7);)?
+            irq::$tick::set_priority(Priority::P5);
+            irq::$executor::set_priority(Priority::P6);
+        }
+
+        #[interrupt]
+        fn $deadline() {
+            crate::drivers::deadline::on_deadline_interrupt();
+        }
+
+        #[interrupt]
+        fn $tick() {
+            crate::drivers::deadline::TICK.signal(());
+        }
+
+        #[interrupt]
+        fn $executor() {
+            crate::drivers::deadline::dispatch_motor();
+        }
+
+        pub(crate) fn freeze_supervisor_timers_on_halt() {
+            #[cfg(stm32f4)]
+            let freeze = pac::DBGMCU.apb1fzr();
+            #[cfg(not(stm32f4))]
+            let freeze = pac::DBGMCU.cr();
+            freeze.modify(|w| {
+                super::pinout::freeze_timer!(w, $timebase);
+                super::pinout::freeze_timer!(w, $deadline);
+                w.set_iwdg(true);
+            });
+        }
+
 
         use super::pinout::exti_mask;
         pub(crate) const LINES: crate::drivers::contacts::Lines = crate::drivers::contacts::Lines {
@@ -83,11 +168,9 @@ macro_rules! pinout {
         pub(crate) use pac::$tone_timer as BUZZER_TIMER;
         pub(crate) const FAN_TRIGGER: pac::timer::vals::Ts = pac::timer::vals::Ts::$trigger;
         pub(crate) use peripherals::$pwm as FanPin;
-        /// Reference wiring for the display and loader of this board.
-        pub(crate) const REFERENCE: purifier_models::Model = purifier_profiles::wire::$profile.model;
-        pub(crate) use crate::timing::$profile as CLOCKS;
-        pub(crate) const MOTOR: purifier_profiles::motor::MotorProfile =
-            purifier_profiles::wire::$profile.motor;
+        pub(crate) const CLOCKS: bus_config::Clocks =
+            super::ACTIVE_TARGET.product().board.clocks;
+        pub(crate) use super::ACTIVE_MOTOR as MOTOR;
         pub(crate) use embassy_stm32::{
             pac::$timer as FAN_TIMER, peripherals::$timer as FanTimer,
         };
@@ -100,6 +183,11 @@ macro_rules! pinout {
             pub(crate) key_irq: Peri<'static, peripherals::$key>,
             $(pub(crate) lid_irq: Peri<'static, peripherals::$lid>,)?
             pub(crate) fan_timer: Peri<'static, FanTimer>,
+            pub(crate) deadline: Peri<'static, DeadlineTimer>,
+            pub(crate) pm: Peri<'static, peripherals::$pm>,
+            $(pub(crate) gestures: Peri<'static, peripherals::$gestures>,)?
+            pub(crate) oled_spi: Peri<'static, peripherals::SPI2>,
+            pub(crate) oled_dma: Peri<'static, peripherals::$dma>,
             pub(crate) miio: Peri<'static, peripherals::$uart>,
             #[cfg(not(feature = "note-sequencer"))]
             pub(crate) buzzer_timer: Peri<'static, peripherals::$tone_timer>,
@@ -126,6 +214,11 @@ macro_rules! pinout {
                 key_irq: $p.$key,
                 $(lid_irq: $p.$lid,)?
                 fan_timer: $p.$timer,
+                deadline: $p.$deadline,
+                pm: $p.$pm,
+                $(gestures: $p.$gestures,)?
+                oled_spi: $p.SPI2,
+                oled_dma: $p.$dma,
                 miio: $p.$uart,
                 $($bus: ($p.$controller, pac::$controller),)+
                 $($name: $p.$pin,)+

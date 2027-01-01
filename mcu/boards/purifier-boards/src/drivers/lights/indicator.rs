@@ -1,11 +1,13 @@
 //! Three PWM channels with one shared air-quality indication.
 use super::pwm;
+use crate::clocks::CLOCKS;
 use embassy_stm32::{Peri, pac, peripherals};
 
-pub(super) const COUNTER_HZ: u32 = 7_000_000;
-pub(super) const STEPS: u32 = COUNTER_HZ / 10_000;
-pub(super) const PSC: u16 = (crate::clocks::CLOCKS.timer / COUNTER_HZ - 1) as u16;
-const _: () = assert!(crate::clocks::CLOCKS.timer.is_multiple_of(COUNTER_HZ) && STEPS <= 0x1_0000);
+// Nominal 700 steps per 10 kHz period. A changed timer clock may
+// reduce duty resolution while preserving the carrier frequency.
+pub(super) const PSC: u16 = CARRIER.0;
+pub(super) const STEPS: u32 = CARRIER.1;
+const CARRIER: (u16, u32) = CLOCKS.pwm(10_000, 700);
 
 type Timers = (
     Peri<'static, peripherals::TIM3>,

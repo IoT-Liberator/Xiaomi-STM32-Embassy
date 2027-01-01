@@ -1,0 +1,199 @@
+//! Native image locations and handoff protocols. An observed application
+//! limit constrains what may be packed. It does not qualify any flash erase.
+use super::{Entry, Receiver, Transfer};
+use processors::memory::{Bank, Region};
+
+const KIB: u32 = 1024;
+
+/// Flash occupied by a native image, including a header only if installed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Loader {
+    /// Installed bytes, excluding transport-only prefixes and checksums.
+    pub application: Region,
+    mechanism: Mechanism,
+}
+
+/// Only a verified receiver declares an address to write.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Mechanism {
+    SlotFlag {
+        loader: Region,
+        mark: Region,
+        staging: Region,
+        header: u32,
+    },
+    Application {
+        mark: Region,
+        staging: Region,
+    },
+    PageMark {
+        mark: Region,
+    },
+    Observed,
+}
+
+/// The loader calls the first vector of the primary slot. The native
+/// header stays in flash. Staging occupies the final two sectors.
+pub const XIAOMI_NATIVE_SLOT: Loader = Loader {
+    application: Region::new(0x0800_c000, 208 * KIB),
+    mechanism: Mechanism::SlotFlag {
+        loader: Region::new(0x0800_0000, 32 * KIB),
+        mark: Region::new(0x0800_8000, 16 * KIB),
+        staging: Region::new(0x0804_0000, 256 * KIB),
+        header: 512,
+    },
+};
+
+/// The application receives the prefixed transfer in sectors 6 and 7.
+/// The mark is in sector 1. The subsequent loader behaviour is unobserved.
+pub const APPLICATION_RECEIVER: Loader = Loader {
+    application: Region::new(0x0800_8000, 224 * KIB),
+    mechanism: Mechanism::Application {
+        mark: Region::new(0x0800_4000, 16 * KIB),
+        staging: Region::new(0x0804_0000, 256 * KIB),
+    },
+};
+
+/// Padded transfer starting 32 KiB into flash. Mark the preceding page.
+pub const PAGE_MARK_32K: Loader = Loader {
+    application: Region::new(0x0800_8000, 227_324),
+    mechanism: Mechanism::PageMark {
+        mark: Region::new(0x0800_7800, 2 * KIB),
+    },
+};
+
+/// Padded transfer starting 8 KiB into flash. The final padding byte is
+/// included in the running checksum, outside the aligned linker extent.
+pub const PAGE_MARK_8K: Loader = Loader {
+    application: Region::new(0x0800_2000, 236_689),
+    mechanism: Mechanism::PageMark {
+        mark: Region::new(0x0807_f800, 2 * KIB),
+    },
+};
+
+/// Observed Cortex-M0 application extent. No loader, spare partition or
+/// update-entry address is assumed.
+pub const OBSERVED_APPLICATION_ONLY: Loader = Loader {
+    application: Region::new(stm32f0_wiring::STOCK_APPLICATION_BASE, 56_316),
+    mechanism: Mechanism::Observed,
+};
+
+impl Loader {
+    /// Resolve the file-backed span for the current internal-flash formats.
+    /// Transfer-only verification bytes do not occupy installed addresses.
+    pub(crate) const fn flat_program(self, banks: &[Bank]) -> Region {
+        let regions = [
+            Some(self.application),
+            self.caller(),
+            self.mark(),
+            self.staging(),
+        ];
+        let mut i = 0;
+        while i < regions.len() {
+            if let Some(region) = regions[i] {
+                assert!(
+                    Bank::contains_flash(banks, region),
+                    "loader region outside processor flash"
+                );
+                let mut j = 0;
+                while j < i {
+                    if let Some(other) = regions[j] {
+                        assert!(!region.overlaps(other), "overlapping loader regions");
+                    }
+                    j += 1;
+                }
+            }
+            i += 1;
+        }
+        let header = self.header_bytes();
+        assert!(
+            header < self.application.len,
+            "native header exhausts application storage"
+        );
+        Region::new(
+            self.application.start + header,
+            self.application.len - header,
+        )
+    }
+
+    /// Transfer codec. Only the loader determines which transport bytes remain.
+    pub const fn transfer(self) -> Transfer {
+        match self.mechanism {
+            Mechanism::SlotFlag { .. } => Transfer::Slot,
+            Mechanism::Application { .. } => Transfer::LengthPrefixed,
+            Mechanism::PageMark { .. } | Mechanism::Observed => Transfer::Padded,
+        }
+    }
+
+    /// The observed-only application has no qualified loader entry protocol.
+    pub const fn handoff(self) -> Option<(Entry, Receiver)> {
+        match self.mechanism {
+            Mechanism::SlotFlag { .. } => Some((Entry::Call, Receiver::SlotFlag)),
+            Mechanism::Application { .. } => Some((Entry::Reset, Receiver::Application)),
+            Mechanism::PageMark { .. } => Some((Entry::Reset, Receiver::PageMark)),
+            Mechanism::Observed => None,
+        }
+    }
+
+    /// Called reset reserves the attempt, late stop, diagnostic and result
+    /// words above the stack. Reset entry uses no called ABI record in SRAM.
+    pub(crate) const fn call_record_bytes(self) -> u32 {
+        match self.mechanism {
+            Mechanism::SlotFlag { .. } => 4 * core::mem::size_of::<u32>() as u32,
+            Mechanism::Application { .. } | Mechanism::PageMark { .. } | Mechanism::Observed => 0,
+        }
+    }
+
+    /// Header retained in the installed application region.
+    pub const fn header_bytes(self) -> u32 {
+        match self.mechanism {
+            Mechanism::SlotFlag { header, .. } => header,
+            _ => 0,
+        }
+    }
+
+    /// The native slot has a staging copy threshold and word alignment.
+    /// The padded codec fills its fixed-size region when the image is sealed.
+    pub const fn packed_program_len(self, linked_bytes: u32) -> u32 {
+        match self.mechanism {
+            Mechanism::SlotFlag { header, .. } => {
+                let total = header + linked_bytes;
+                let padded = if total < slot_image::MIN_LEN {
+                    slot_image::MIN_LEN
+                } else {
+                    total
+                };
+                padded.next_multiple_of(4) - header
+            }
+            _ => linked_bytes,
+        }
+    }
+
+    /// Bootloader vectors to restore when returning to the caller.
+    pub const fn caller(self) -> Option<Region> {
+        match self.mechanism {
+            Mechanism::SlotFlag { loader, .. } => Some(loader),
+            _ => None,
+        }
+    }
+
+    /// Update flag erase unit, if a write protocol is known.
+    pub const fn mark(self) -> Option<Region> {
+        match self.mechanism {
+            Mechanism::SlotFlag { mark, .. }
+            | Mechanism::Application { mark, .. }
+            | Mechanism::PageMark { mark } => Some(mark),
+            Mechanism::Observed => None,
+        }
+    }
+
+    /// Region receiving the complete file before the next reset.
+    pub const fn staging(self) -> Option<Region> {
+        match self.mechanism {
+            Mechanism::SlotFlag { staging, .. } | Mechanism::Application { staging, .. } => {
+                Some(staging)
+            }
+            _ => None,
+        }
+    }
+}

@@ -19,8 +19,8 @@ impl HostLink {
             .then(|| self.miio.pending_text())
     }
 
-    /// A write of service 91. See `docs/MIIO_EXTENSIONS.md` and
-    /// `docs/PARTICLE_DIAGNOSTICS.md`.
+    /// A write of service 91. See `docs/protocols/service-91/README.md` and
+    /// `docs/protocols/service-91/particle-diagnostics.md`.
     pub(super) fn write_service91_property(
         &mut self,
         ctl: &mut Controller,

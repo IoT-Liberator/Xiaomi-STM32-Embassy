@@ -1,4 +1,5 @@
 //! One display transport, with SPI2 pins and DMA channel assigned by the board.
+use crate::clocks::timing::SPI;
 use display_core::Interface;
 use embassy_stm32::{
     self as hal,
@@ -26,6 +27,7 @@ pub struct Oled {
 struct Selected<'a>(&'a mut Output<'static>);
 impl Drop for Selected<'_> {
     fn drop(&mut self) {
+        cortex_m::asm::delay(SPI.hold_cycles);
         self.0.set_high();
     }
 }
@@ -34,9 +36,10 @@ impl Oled {
     async fn transfer(&mut self, level: Level, bytes: &[u8]) -> Result<(), TransferError> {
         self.dc.set_level(level);
         self.cs.set_low();
+        cortex_m::asm::delay(SPI.setup_cycles);
         // Release CS even if the caller cancels an outstanding DMA transfer.
         let _selected = Selected(&mut self.cs);
-        // A 6144-byte frame needs 53 ms at the slowest board's 937.5 kHz.
+        // Bound a stalled DMA transfer independently of the selected SPI divider.
         // Leave room for the rest of the executor to run after the DMA interrupt.
         let result = embassy_time::with_timeout(
             embassy_time::Duration::from_millis(100),

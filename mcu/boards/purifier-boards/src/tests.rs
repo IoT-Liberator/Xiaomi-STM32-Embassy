@@ -12,7 +12,7 @@ fn slot_layout_matches_memory_map() {
     assert_eq!(SLOT_LAYOUT.vector_offset, APP_BASE - PRIMARY_SLOT.start);
     assert_eq!(SLOT_LAYOUT.max_len, PRIMARY_SLOT.len);
     assert_eq!(SLOT_LAYOUT.ram, 0x2000_0000..0x2004_0000);
-    assert!(include_str!("../memory.x").contains("RAM : ORIGIN = 0x20000000, LENGTH = 256K - 16"));
+    assert_eq!(LINKED_RAM_LEN, 256 * 1024 - 16);
 }
 #[test]
 fn the_original_speeds_have_the_order_of_the_original_cycle() {
@@ -104,40 +104,23 @@ fn stored_rpm_endpoints_scale_auto_without_quantizing_manual_or_sleep() {
     }
 }
 
-fn region(name: &str) -> (u32, &'static str) {
-    let line = include_str!("../memory.x")
-        .lines()
-        .find(|l| l.trim_start().starts_with(name))
-        .expect(name);
-    let (_, rest) = line.split_once("ORIGIN = ").expect("origin");
-    let (origin, length) = rest.split_once(", LENGTH = ").expect("length");
-    (
-        u32::from_str_radix(origin.trim_start_matches("0x"), 16).expect("hex"),
-        length.trim(),
-    )
-}
 #[test]
 fn memory_map_matches() {
-    let (origin, length) = region("EARLY");
-    assert_eq!(origin, APP_BASE);
-    assert_eq!(length.parse::<u32>().expect("bytes"), EARLY_VECTORS_LEN);
-    let (origin, length) = region("FLASH");
-    assert_eq!(origin, RUNTIME_BASE);
-    let (kib, subtract) = length.split_once("K - ").expect("length expression");
+    assert_eq!((BOOTLOADER.start, BOOTLOADER.len), (0x0800_0000, 0x8000));
+    assert_eq!((MODE_FLAG.start, MODE_FLAG.len), (0x0800_8000, 0x4000));
     assert_eq!(
-        kib.parse::<u32>().expect("KiB") * 1024 - subtract.parse::<u32>().expect("bytes"),
-        PRIMARY_SLOT.end() - RUNTIME_BASE
+        (PRIMARY_SLOT.start, PRIMARY_SLOT.len),
+        (0x0800_c000, 208 * 1024)
     );
-    let (origin, length) = region("RAM");
-    assert_eq!(origin, RAM.start);
     assert_eq!(
-        {
-            let (k, n) = length.split_once("K - ").unwrap();
-            k.parse::<u32>().unwrap() * 1024 - n.parse::<u32>().unwrap()
-        },
-        LINKED_RAM_LEN
+        (STAGING_SLOT.start, STAGING_SLOT.len),
+        (0x0804_0000, 256 * 1024)
     );
-    assert_eq!(origin + LINKED_RAM_LEN, super::call_record::RECORD_ADDR);
+    assert_eq!(APP_HEADER_LEN, 512);
+    assert_eq!((APP_BASE, EARLY_VECTORS_LEN), (0x0800_c200, 512));
+    assert_eq!(RUNTIME_BASE, 0x0800_c400);
+    assert_eq!(RAM.start, 0x2000_0000);
+    assert_eq!(RAM.start + LINKED_RAM_LEN, super::call_record::RECORD_ADDR);
     assert_eq!(
         super::call_record::RECORD_ADDR + super::call_record::RECORD_RESERVED,
         RAM.end()

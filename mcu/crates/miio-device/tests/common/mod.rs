@@ -2,14 +2,16 @@
 //! this directory share it; not each of them uses all of it.
 #![allow(dead_code)]
 
-use miio_device::{Device, DeviceState};
+mod v17_fixture;
+
+use miio_device::{self, Device, DeviceState};
 
 pub fn device() -> Device {
     device_with_version(*b"0100")
 }
 
 pub fn device_with_version(version: [u8; 4]) -> Device {
-    Device::with_profile(0, version, &miio_device::profile::MB3)
+    Device::with_profile(0, version, &v17_fixture::V17_FIXTURE)
 }
 
 pub fn view() -> DeviceState {

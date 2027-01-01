@@ -18,7 +18,7 @@ use cortexsim_purifier::{
 };
 use harness::sim::Machine;
 use oracle::Observation;
-use purifier_models::{Hardware, Model};
+use purifier_profiles::{Hardware, Model};
 use source::Source;
 
 struct Profile {
@@ -84,7 +84,7 @@ impl Profile {
         original: bool,
         compare: bool,
     ) -> Result<Observation, &'static str> {
-        if self.oled_reference_board == Some(Hardware::Mb3) {
+        if self.oled_reference_board == Some(Hardware::AcM6B01) {
             let options = Options {
                 fan: FanParams::bench_3h(),
                 instant_log_uart: false,
@@ -98,17 +98,17 @@ impl Profile {
                 Board::from_flash_image(image, options)
             } else {
                 use cortexsim_purifier::elf::{Elf, Segment};
-                use purifier_models::MB3_SLOT;
+                let layout = purifier_profiles::Target::Oled(Model::Mb3).memory().slot();
                 let slot = Elf {
                     entry: 0,
                     segments: vec![Segment {
-                        paddr: MB3_SLOT.slot_base,
+                        paddr: layout.slot_base,
                         data: image.to_vec(),
                     }],
                     symbols: Vec::new(),
                     markers: Vec::new(),
                 };
-                Board::from_image(slot, MB3_SLOT.slot_base + MB3_SLOT.vector_offset, options)
+                Board::from_image(slot, layout.slot_base + layout.vector_offset, options)
             }
             .map_err(|_| "invalid 3H image")?;
             board.mcu.stop_on_strict = false;
@@ -283,6 +283,6 @@ fn a_regional_variant_does_not_inherit_the_references_known_accesses() {
         selector: "regional-variant",
         ..reference
     };
-    assert_eq!(alias.oled_reference_board, Some(Hardware::Vb4));
+    assert_eq!(alias.oled_reference_board, Some(Hardware::AcM15ScB01));
     assert!(!alias.known_access(address, true));
 }

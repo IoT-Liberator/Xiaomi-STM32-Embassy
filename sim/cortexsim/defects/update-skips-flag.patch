@@ -61,5 +61,5 @@ Fails: {board}::an_update_works_for_a_host_that_never_probed_service_91: flag by
 -    };
 +    let written = false;
      // A requested hand-over is not a failed start; give the next image its full attempts
-     // (BOOT_ATTEMPT.md). If the flag did not take, the restart stays a counted attempt, so
+     // (docs/firmware/boot-attempt.md). If the flag did not take, the restart stays a counted attempt, so
      // repeated failures still reach the loader window.

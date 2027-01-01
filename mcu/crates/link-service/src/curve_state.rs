@@ -1,24 +1,11 @@
 //! The state of the automatic curve as 91:30 reports it. The applications make the record in each
 //! control pass and put it into the [`crate::Snapshot`].
 
-use purifier_core::Controller;
+use purifier_core::{Controller, demand_ramp::CurveOutput};
 
 use crate::mode_code;
 
-/// What the curve layer produced in the latest control pass.
-///
-/// Both service 91 transports preserve nominal RPM, including on whole-Hz drives.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CurveOutput {
-    /// One-minute PM2.5 mean in 0.1 µg/m³.
-    pub pm25_avg_x10: Option<u16>,
-    /// Target after cap and dead band; 0 outside the curve rows.
-    pub curve_target: u16,
-    /// Command after the ramp; 0 outside the curve rows.
-    pub ramp_cmd: u16,
-}
-
-/// The fields of 91:30 in their order (`MIIO_EXTENSIONS.md` §5).
+/// The fields of 91:30 in their order (`docs/protocols/service-91/README.md` §5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CurveState {
     /// Nominal RPM on both the controller and the wire.

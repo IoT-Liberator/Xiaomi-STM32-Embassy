@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 use core::future::Future;
 use embassy_futures::select::{Either3, Either4, select3, select4};
-use link_service::SupervisorLevels;
+use purifier_core::SupervisorLevels;
 
 mod buffered;
 mod curve_run;

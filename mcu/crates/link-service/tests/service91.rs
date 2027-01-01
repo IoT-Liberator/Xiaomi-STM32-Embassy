@@ -1,4 +1,4 @@
-//! Service 91 through [`HostLink`]. See `docs/MIIO_EXTENSIONS.md` for the
+//! Service 91 through [`HostLink`]. See `docs/protocols/service-91/README.md` for the
 //! installed version, pairing code, curve writes, fault mask and capabilities.
 #![allow(
     clippy::unwrap_used,
@@ -8,10 +8,10 @@
     clippy::arithmetic_side_effects
 )]
 mod common;
+use purifier_core::demand_ramp::CurveOutput;
 
 use link_service::{
-    CurveOutput, FwVersion, HostLink, Identity, LINE_OUT, Particles, QrRequest, Snapshot,
-    curve_state,
+    FwVersion, HostLink, Identity, LINE_OUT, Particles, QrRequest, Snapshot, curve_state,
 };
 use miio_device::POLL_MS;
 use purifier_core::{Controller, Mode, Settings};

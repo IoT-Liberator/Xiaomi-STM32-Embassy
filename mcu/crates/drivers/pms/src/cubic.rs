@@ -1,4 +1,4 @@
-//! Cubic PM2008M request/answer protocol (specification V0.3, `PM2008M_UART.md`).
+//! Cubic PM2008M request/answer protocol (specification V0.3, `docs/drivers/sensors/pm2008m-uart.md`).
 //!
 //! On a tested PM2008MZ, the first identity read interrupted streaming.
 //! The shared [driver](crate::Driver) tries UART Wake before a qualified

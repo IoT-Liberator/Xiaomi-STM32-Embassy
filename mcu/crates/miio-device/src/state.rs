@@ -21,7 +21,7 @@ pub struct DeviceState {
     /// PM2.5 3:6, µg/m³.
     pub pm25: Option<u16>,
     /// 3:6 goes out up to 1000 instead of the stock 600: set while the host has probed service 91
-    /// (`MIIO_EXTENSIONS.md`), so a stock host keeps the stock range.
+    /// (`docs/protocols/service-91/README.md`), so a stock host keeps the stock range.
     pub pm25_wide: bool,
     /// Limit of the capped H42 conversion when this profile uses it.
     pub pm25_h42_limit: Option<u16>,

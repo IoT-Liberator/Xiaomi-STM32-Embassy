@@ -20,7 +20,7 @@ pub fn note_supervisor_pass() {
 }
 /// Six consecutive slices with progress provide positive evidence of supervisor operation.
 /// Once the first feed arms the deadline, a later stall ends in the fault stop
-/// (SUPERVISOR_DEADLINE.md).
+/// (docs/apps/purifier/motor-deadlines.md).
 #[embassy_executor::task]
 pub async fn healthy_task() {
     let mut gate = HealthyGate::new(SUPERVISOR_PASSES.load(Ordering::Relaxed));

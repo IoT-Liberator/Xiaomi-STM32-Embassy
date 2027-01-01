@@ -6,6 +6,9 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[path = "../../../products/humidifier/mod.rs"]
+pub mod products;
+
 mod control;
 mod power_time;
 mod properties;
@@ -14,3 +17,6 @@ mod state;
 
 pub use control::Decision;
 pub use state::{Demand, FanLevel, Humidifier, Observations};
+
+#[cfg(test)]
+mod product_tests;

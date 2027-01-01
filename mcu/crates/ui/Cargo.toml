@@ -10,6 +10,15 @@ description = "Shared purifier screens and semantic panel effects"
 [features]
 embassy = ["dep:embassy-futures", "dep:embassy-time"]
 
+mb3 = []
+meb1 = []
+mb5 = []
+vb4 = []
+za1 = []
+
+[build-dependencies]
+purifier-profiles.workspace = true
+
 [dependencies]
 external-air.workspace = true
 purifier-profiles.workspace = true

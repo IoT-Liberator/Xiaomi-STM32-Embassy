@@ -2,12 +2,12 @@
 //! slot_identity.rs reads length and CRC for 91:4. The application supplies 91:5.
 use crate::flash_map;
 /// Sector containing the mode flag.
-pub const FLAG_SECTOR: u8 = 2;
+#[cfg(feature = "hal")]
+pub const FLAG_SECTOR: u8 = super::flash::sectors::<1>(flash_map::MODE_FLAG)[0];
 /// Stock update request.
 pub const FLAG_VALUE: u8 = 0x01;
 /// Mode flag address.
 pub const FLAG_ADDR: u32 = flash_map::MODE_FLAG.start;
-const _: () = assert!(FLAG_ADDR == 0x0800_8000 && flash_map::MODE_FLAG.len == 0x4000);
 const _: () = assert!(FLAG_VALUE != 0);
 
 /// Mask interrupts with PRIMASK to prevent the deadline handler halting during erase,
@@ -74,7 +74,7 @@ pub fn enter() -> ! {
         ok
     };
     // A requested hand-over is not a failed start; give the next image its full attempts
-    // (BOOT_ATTEMPT.md). If the flag did not take, the restart stays a counted attempt, so
+    // (docs/firmware/boot-attempt.md). If the flag did not take, the restart stays a counted attempt, so
     // repeated failures still reach the loader window.
     #[cfg(target_os = "none")]
     if written {

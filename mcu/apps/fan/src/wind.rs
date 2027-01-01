@@ -1,7 +1,7 @@
 //! Gear and percentage are two views of one speed. A gear selects a preset,
 //! but writing a percentage keeps that exact value within its gear.
 
-use smartmi_link::Dialect;
+use crate::products::wind::Gear;
 
 /// Airflow pattern requested by the user.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -15,52 +15,27 @@ pub enum Mode {
 /// The form of the most recent speed request for the selected mode.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Speed {
-    /// Discrete gear, 1 through 4.
+    /// One-based preset number.
     Gear(u8),
     /// Stepless speed, 1 through 100 percent.
     Percent(u8),
-}
-
-impl Speed {
-    // Measured at each transition in both UART dialects. The inverse mapping
-    // selects one specific preset within each range.
-    fn gear(self) -> u8 {
-        match self {
-            Self::Gear(n) => n,
-            Self::Percent(1..=27) => 1,
-            Self::Percent(28..=54) => 2,
-            Self::Percent(55..=80) => 3,
-            Self::Percent(_) => 4,
-        }
-    }
-
-    fn percent(self) -> Option<u8> {
-        match self {
-            Self::Gear(1) => Some(1),
-            Self::Gear(2) => Some(35),
-            Self::Gear(3) => Some(74),
-            Self::Gear(4) => Some(100),
-            Self::Gear(_) => None,
-            Self::Percent(n) => Some(n),
-        }
-    }
 }
 
 #[derive(Clone)]
 pub(super) struct Wind {
     pub(super) mode: Mode,
     speed: Speed,
-    // At a legacy cold start, speed_level already has its stored percentage
-    // while fan_level remains zero until the first speed selection.
+    // The percentage can be available while the reported gear remains
+    // zero until the first speed selection.
     gear_visible: bool,
 }
 
 impl Wind {
-    pub(super) const fn at_boot(mode: Mode, speed: Speed, dialect: Dialect) -> Self {
+    pub(super) const fn at_boot(mode: Mode, speed: Speed, gear_visible: bool) -> Self {
         Self {
             mode,
             speed,
-            gear_visible: matches!(dialect, Dialect::Numeric),
+            gear_visible,
         }
     }
 
@@ -68,16 +43,26 @@ impl Wind {
         self.speed
     }
 
-    pub(super) fn gear(&self) -> u8 {
-        if self.gear_visible {
-            self.speed.gear()
-        } else {
-            0
+    pub(super) fn gear(&self, gears: &[Gear]) -> u8 {
+        if !self.gear_visible {
+            return 0;
+        }
+        match self.speed {
+            Speed::Gear(n) => n,
+            Speed::Percent(percent) => {
+                let below = gears.partition_point(|gear| gear.upper_percent < percent);
+                below as u8 + 1
+            }
         }
     }
 
-    pub(super) fn percent(&self) -> Option<u8> {
-        self.active_speed().percent()
+    pub(super) fn percent(&self, gears: &[Gear]) -> Option<u8> {
+        match self.speed {
+            Speed::Gear(n) => gears
+                .get(usize::from(n.checked_sub(1)?))
+                .map(|gear| gear.preset_percent),
+            Speed::Percent(percent) => Some(percent),
+        }
     }
 
     pub(super) fn select(&mut self, speed: Speed) {

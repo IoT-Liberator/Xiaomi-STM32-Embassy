@@ -5,7 +5,7 @@ On air purifiers the MCU reads the sensors, regulates the fan and drives
 the panel. Auto works without Wi-Fi. The separate [ESP32 firmware](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter)
 handles networking and Matter.
 
-[**Walk through the display**](docs/UI_GALLERY.md) · [Compare with Xiaomi](docs/UI_COMPARISON.md) · [Documentation](docs/README.md) · [Release notes](CHANGELOG.md)
+[**Walk through the display**](docs/gallery/walkthrough/README.md) · [Compare with Xiaomi](docs/gallery/comparison/README.md) · [Documentation](docs/README.md) · [Release notes](CHANGELOG.md)
 
 ![Auto at 12 micrograms per cubic meter](sim/golden/ui/main_pm12.png)
 ![External sensor controlling Auto](sim/golden/ui/binding_coarse.png)
@@ -13,16 +13,16 @@ handles networking and Matter.
 
 ## Choose an appliance
 
-| Appliance | Board IDs | Validation |
+| Appliance | Product selectors | Evidence |
 | --- | --- | --- |
-| [3H and 4 Pro](docs/UI_GALLERY.md#explore-by-model) | `mb3`, `vb4` | [Runs on real units](docs/UNITS.md) |
-| [Elite, 4 and Smartmi purifier](docs/UI_GALLERY.md#explore-by-model) | `meb1`, `mb5`, `za1` | [OLED simulation](sim/cortexsim/README.md) |
-| [3C and 4 Lite](docs/PANEL_INPUT.md#3c-and-4-lite) | `mb4` or `mb4a` for 3C, `rmb1` for 4 Lite | [Segment display simulation](sim/cortexsim/firmware/segmented/README.md) |
-| [Standing Fan 2, 2S and 3](docs/FAN.md) | `za3`, `za4`, `za5` | [Host and simulator only](docs/LOCAL_VALIDATION.md#smartmi-fans-and-humidifier) |
-| [Evaporative Humidifier 2](docs/HUMIDIFIER.md) | `ca4` | [Host and simulator only](docs/LOCAL_VALIDATION.md#smartmi-fans-and-humidifier) |
+| 3H and 4 Pro | [mb3](docs/products/purifier/mb3.md) · [vb4](docs/products/purifier/vb4.md) | [Recorded unit runs](docs/validation/units.md) |
+| Elite, 4 and Smartmi purifier | [meb1](docs/products/purifier/meb1.md) · [mb5](docs/products/purifier/mb5.md) · [za1](docs/products/purifier/za1.md) | [OLED simulation](sim/cortexsim/README.md) |
+| 3C and 4 Lite | 3C [mb4](docs/products/purifier/mb4.md) or [mb4a](docs/products/purifier/mb4a.md) · 4 Lite [rmb1](docs/products/purifier/rmb1.md) | [Segment display simulation](sim/cortexsim/firmware/segmented/README.md) |
+| Standing Fan 2, 2S and 3 | [za3](docs/products/fan/za3.md) · [za4](docs/products/fan/za4.md) · [za5](docs/products/fan/za5.md) | [Host and simulator only](docs/apps/fan/README.md) |
+| Evaporative Humidifier 2 | [ca4](docs/products/humidifier/ca4.md) | [Host and simulator only](docs/apps/humidifier/README.md) |
 
-**Installing on a device?** Check the [model and board revision](docs/PURIFIER_PROFILES.md)
-and follow the [installation and recovery guide](docs/INSTALL_AND_RELEASE.md).
+**Installing on a device?** Check the [model and board revision](docs/products/purifier/README.md)
+and read the [installation](docs/firmware/installation.md) and [recovery](docs/firmware/recovery.md) guides.
 Only 3H and 4 Pro have qualifying hardware runs. Use a matching signed
 release. Never flash an ELF or a development artifact. Fan and humidifier
 builds have no installation path.
@@ -36,19 +36,23 @@ root, build and simulate a 3H with these commands.
 cd mcu
 cargo install flip-link --version 0.1.12 --locked
 export XTASK_LOCKED=1
+cargo xtask inspect --product mb3
 cargo xtask test
 cargo xtask build --board mb3
 cargo xtask sim --board mb3
 ```
 
-[Other build targets](docs/BUILD_TARGETS.md) · [Test instructions](docs/LOCAL_VALIDATION.md) · [Development artifacts](docs/CI.md)
+[Other build targets](docs/development/build-targets.md) · [Test instructions](docs/validation/README.md) · [Development artifacts](docs/development/ci.md)
 
 ## Read the code
 
-- [Applications](mcu/apps/) contain the [purifier firmware](mcu/apps/purifier/) and simulation libraries for the [fan](mcu/apps/fan/) and [humidifier](mcu/apps/humidifier/).
-- [Board definitions](mcu/boards/) map pins and peripherals. The [purifier registry](mcu/crates/purifier-models/src/lib.rs) selects each build.
-- Follow [particle readings](mcu/crates/drivers/pms/src/driver.rs) through [Auto and the RPM ramp](mcu/crates/purifier-runtime/src/curve_run.rs) to [motor control](mcu/apps/purifier/src/motor/mod.rs).
-- The [controller](mcu/crates/purifier-core/src/controller.rs) reconciles [MIIO requests](mcu/apps/purifier/src/miio/mod.rs) and [saved preferences](mcu/apps/purifier/src/storage/mod.rs). See the [architecture](docs/ARCHITECTURE.md) and [source map](docs/SOURCE_MAP.md).
-- [CortexSim](sim/cortexsim/) tests the firmware, including [update handover](mcu/apps/purifier/src/runtime/update.rs) and [receiver scenarios](sim/cortexsim/tests/update/main.rs). [Tools](tools/) include the sensor diagnostic client. [Reference comparisons](sim/comparison/) check behavior against original firmware.
+Follow a [3H product](mcu/products/purifier/mb3/mod.rs) to its
+[AC-M6-B01 board](mcu/boards/purifier/ac_m6_b01.rs) and
+[STM32F412 processor](mcu/processors/stm32f412/mod.rs). The
+[architecture](docs/architecture/README.md) explains how one purifier
+application uses those declarations. Trace [motor safety](mcu/apps/purifier/src/motor/mod.rs),
+[bus timing](mcu/crates/drivers/timing.rs) and [loader contracts](mcu/loaders/purifier.rs)
+in code. The [registry](mcu/products/purifier/registry.rs) lists the steps for
+adding a product.
 
-[Apache 2.0](LICENSE) · [Inter font license](mcu/crates/ui/assets/LICENSE-OFL-copyright.txt) · [Display assets](docs/UI_OLED.md)
+[Apache 2.0](LICENSE) · [Inter font license](mcu/crates/ui/assets/LICENSE-OFL-copyright.txt) · [Display assets](docs/apps/purifier/oled.md)

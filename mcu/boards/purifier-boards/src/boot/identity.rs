@@ -1,10 +1,13 @@
 //! Reset reason, chip identity and running-image metadata reported to the host.
 
+use crate::board::ACTIVE_TARGET;
+
 /// The reset entry and runtime diagnostics interpret the same board flags.
-pub(super) const BOOT: purifier_models::boot::Boot =
-    crate::board::wiring::REFERENCE.hardware().boot();
+pub(super) const BOOT: purifier_profiles::boot::Boot = ACTIVE_TARGET
+    .boot()
+    .expect("selected product has no handoff");
 /// A stalled application is reset by the independent watchdog.
-pub(super) use purifier_models::boot::WATCHDOG_RESET;
+pub(super) use purifier_profiles::boot::WATCHDOG_RESET;
 
 /// Why the controller started, in MIIO 15:6 numbers. Call once per start.
 #[must_use]
@@ -25,20 +28,17 @@ pub fn take_reset_cause() -> u8 {
 /// The unique ID of the controller, in address order.
 #[must_use]
 pub fn unique_id() -> [u8; 12] {
-    const AT: usize = if cfg!(stm32f4) {
-        0x1FFF_7A10
-    } else {
-        0x1FFF_F7E8
-    };
-    // SAFETY: twelve bytes of read-only system memory from AT.
-    core::array::from_fn(|i| unsafe { core::ptr::read_volatile((AT as *const u8).add(i)) })
+    let base = embassy_stm32::pac::UID.uid(0).as_ptr().cast::<u8>();
+    // SAFETY: the selected PAC exposes three read-only 32-bit identity
+    // words. Preserve the radio's byte order and the volatile byte reads.
+    core::array::from_fn(|i| unsafe { core::ptr::read_volatile(base.add(i)) })
 }
 
 /// Length and CRC-32 of the running application, as its transfer file has them:
 /// the program with its padding, without the file's own checksums.
 #[cfg(not(slot_image))]
 #[must_use]
-pub fn program(target: purifier_models::Model) -> (u32, u32) {
+fn program() -> (u32, u32) {
     unsafe extern "C" {
         static __sidata: u32;
         static __sdata: u32;
@@ -48,11 +48,11 @@ pub fn program(target: purifier_models::Model) -> (u32, u32) {
     let used = at(&raw const __sidata)
         .wrapping_add(at(&raw const __edata))
         .wrapping_sub(at(&raw const __sdata))
-        .wrapping_sub(target.base() as usize);
-    let len = target.program_len(used);
+        .wrapping_sub(ACTIVE_TARGET.base() as usize);
+    let len = ACTIVE_TARGET.program_len(used);
     // SAFETY: flash from the application's base to the end of its region, which
     // nothing writes while it runs.
-    let bytes = unsafe { core::slice::from_raw_parts(target.base() as *const u8, len) };
+    let bytes = unsafe { core::slice::from_raw_parts(ACTIVE_TARGET.base() as *const u8, len) };
     let mut crc = slot_image::Crc::new();
     crc.update(bytes);
     (len as u32, crc.finish())
@@ -74,12 +74,11 @@ pub unsafe fn prepare_runtime() -> u8 {
 }
 
 /// Report the length and CRC through the board's loader contract.
-pub fn installed_image(model: purifier_models::Model) -> Option<(u32, u32)> {
+pub fn installed_image() -> Option<(u32, u32)> {
     #[cfg(slot_image)]
     {
-        let _ = model;
         super::slot_identity::running_slot()
     }
     #[cfg(not(slot_image))]
-    Some(program(model))
+    Some(program())
 }

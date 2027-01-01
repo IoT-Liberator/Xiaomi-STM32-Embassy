@@ -5,9 +5,10 @@
 //! For the path from demand to the timer, see apps/purifier/src/motor/mod.rs
 //! and apps/purifier/src/polling/motor.rs. Both use purifier-core/src/motor.rs.
 use crate::{CurveRun, Inputs};
-use link_service::{ControlSources, CurveOutput};
+use external_air::AirControl;
 use purifier_core::{
     Controller, Mode,
+    demand_ramp::CurveOutput,
     profile::{AirSample, Rpm},
 };
 
@@ -20,7 +21,7 @@ pub struct Cycle {
 /// Small published result, safe to copy along with a settings transaction.
 #[derive(Clone, Copy, Default)]
 pub struct Demand {
-    /// Local curve state for the radio.
+    /// Local curve state from the latest control pass.
     pub telemetry: CurveOutput,
     cached: Option<Rpm>,
 }
@@ -59,18 +60,21 @@ impl Cycle {
         input: Inputs,
         local: AirSample,
         ctl: &mut Controller,
-        host: ControlSources<'_, N>,
+        air: AirControl<'_, N>,
         demand: &mut Demand,
     ) -> Option<Rpm> {
-        let hold = host.update_hold;
-        let (sources, retired) = host.resolve();
+        let AirControl {
+            update_hold,
+            sources_retired,
+            sources,
+        } = air;
         let auto = input.nv_handed_over
-            && !hold
+            && !update_hold
             && !input.supervisor.inhibits()
             && ctl.settings().power
             && ctl.settings().mode == Mode::Auto;
         if auto
-            && !retired
+            && !sources_retired
             && let Some(rpm) = demand.cached
             && input.now_ms < self.expires
             && input.now_ms < self.deadline()
@@ -81,9 +85,9 @@ impl Cycle {
             .as_deref()
             .filter(|s| s.enabled())
             .map_or(u64::MAX, |s| s.deadline(input.now_ms));
-        let (rpm, telemetry) = self
-            .curve
-            .step_with_sources(input, local, ctl, hold, sources);
+        let (rpm, telemetry) =
+            self.curve
+                .step_with_sources(input, local, ctl, update_hold, sources);
         demand.telemetry = telemetry;
         demand.cached = rpm.filter(|_| auto);
         rpm

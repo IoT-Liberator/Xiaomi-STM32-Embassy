@@ -2,9 +2,9 @@
 //! The companion checks binding ownership before sending an internal verb.
 //! For 91:59, the display request is consumed once by Presentation::project_link
 //! in mcu/crates/ui/src/panel/sources.rs. No UART command draws a frame.
-//! The wire contract and shared vectors live in docs/EXTERNAL_AIR.md.
+//! The wire contract and shared vectors live in docs/protocols/service-91/external-air.md.
 use super::HostLink;
-use external_air::{Channel, Error, Observation, Show, SourceSet, Value};
+use external_air::{AirControl, Channel, Error, Observation, Show, SourceSet, Value};
 use miio_device::code;
 
 /// Per-radio ordering shared by the polled and buffered UART adapters.
@@ -20,40 +20,13 @@ pub struct Session {
     last_error: i32,
 }
 
-/// Air observations and their authorization at one control boundary.
-/// The UART framing, acknowledgements and retries stay with the caller.
-pub struct ControlSources<'a, const N: usize> {
-    /// Enabled for this peer and this boot.
-    pub armed: bool,
-    /// Firmware transfer inhibits control and retires remote participants.
-    pub update_hold: bool,
-    /// Replay and ordering state belonging to this link.
-    pub session: &'a mut Session,
-    /// Independently timed channels, when the service is available.
-    pub sources: Option<&'a mut SourceSet<N>>,
-}
-
-impl<'a, const N: usize> ControlSources<'a, N> {
-    /// Resolve session loss before cached demand can be reused.
-    pub fn resolve(mut self) -> (Option<&'a mut SourceSet<N>>, bool) {
-        let retired = (!self.armed || self.update_hold)
-            && self
-                .sources
-                .as_deref_mut()
-                .is_some_and(|s| self.session.close(s));
-        (self.sources, retired)
-    }
-}
-
 impl HostLink {
-    /// Borrow the active sources without transferring ownership of the link.
-    pub fn control_sources(&mut self) -> ControlSources<'_, { external_air::CAPACITY }> {
-        ControlSources {
-            armed: self.extended(),
-            update_hold: self.update_hold(),
-            session: &mut self.air_session,
-            sources: self.air.as_mut(),
-        }
+    /// Resolve peer eligibility and retire its sources before entering control.
+    pub fn control_sources(&mut self) -> AirControl<'_, { external_air::CAPACITY }> {
+        let armed = self.extended();
+        let update_hold = self.update_hold();
+        self.air_session
+            .control_sources(armed, update_hold, self.air.as_mut())
     }
 
     /// Drop remote contributions immediately and keep the epoch to reject replay.
@@ -155,6 +128,22 @@ fn observation(mut bytes: &[u8]) -> Result<Observation, i32> {
 }
 
 impl Session {
+    /// Hand off domain observations after applying link-owned session retirement.
+    pub fn control_sources<'a, const N: usize>(
+        &mut self,
+        armed: bool,
+        update_hold: bool,
+        mut sources: Option<&'a mut SourceSet<N>>,
+    ) -> AirControl<'a, N> {
+        let sources_retired =
+            (!armed || update_hold) && sources.as_deref_mut().is_some_and(|s| self.close(s));
+        AirControl {
+            update_hold,
+            sources_retired,
+            sources,
+        }
+    }
+
     /// Release external demand on link loss, keeping the epoch for replay rejection.
     pub fn close<const N: usize>(&mut self, air: &mut SourceSet<N>) -> bool {
         if self.open {

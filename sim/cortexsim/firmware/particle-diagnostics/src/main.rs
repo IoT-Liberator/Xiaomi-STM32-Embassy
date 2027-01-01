@@ -9,7 +9,7 @@ mod mailbox;
 use core::ptr::{read_volatile, write_volatile};
 use mailbox::*;
 use particle_diagnostics::{Monitor, Origin};
-use purifier_models::Model;
+use purifier_profiles::Model;
 
 fn read(address: u32) -> u32 {
     // SAFETY: all callers use aligned word offsets in the reserved mailbox.

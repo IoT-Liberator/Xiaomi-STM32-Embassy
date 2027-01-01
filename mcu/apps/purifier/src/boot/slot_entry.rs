@@ -1,4 +1,4 @@
-//! First instructions after the stock bootloader's hand-off (HANDOFF.md).
+//! First instructions after the stock bootloader's call (docs/firmware/handoff.md).
 //!
 //! The bootloader selects the vector table at the start of the slot image and calls its reset
 //! entry with interrupts enabled, four interrupt lines enabled and its own stack. A request on
@@ -13,7 +13,7 @@
 //!
 //! No run-time handler can run before RAM is initialised, whenever a request arrives.
 //!
-//! Boot recovery (docs/BOOT_ATTEMPT.md): the boot-attempt stage goes at the top of
+//! Boot recovery (docs/firmware/boot-attempt.md): the boot-attempt stage goes at the top of
 //! `__early_reset`, before the stack pointer is replaced; returning to the loader needs its
 //! stack, registers and link register intact, and until `__pre_init` they are.
 
@@ -40,10 +40,11 @@ core::arch::global_asm!(
     ".word 0",            // 13  reserved
     ".word __early_mask", // 14  PendSV
     ".word __early_mask", // 15  SysTick (still counting at the hand-off, interrupt off)
-    ".rept 97",
+    ".rept {irqs}",
     ".word __early_mask", // 16.. external interrupt lines 0-96
     ".endr",
     ".size __early_vector_table, . - __early_vector_table",
+    irqs = const purifier_boards::flash_map::EXTERNAL_IRQS,
 );
 
 core::arch::global_asm!(
@@ -142,12 +143,12 @@ core::arch::global_asm!(
 );
 // `__pre_init` is called by the runtime's reset code as its first instruction, before RAM is
 // initialised and with interrupts masked since `__early_reset`. It replaces the loader's stack
-// pointer (the loader does not load ours, STOCK_BOOTLOADER.md §4.3) and tail-calls the
+// pointer (the loader does not load ours, docs/firmware/bootloaders.md §4.3) and tail-calls the
 // clean-up, which touches registers and its own stack only and returns with interrupts still
 // masked. If the clean-up cannot put the core on HSI the clock is unknown and the firmware
 // does not start: every peripheral is in reset, so nothing is driven, and the core resets.
 // The attempt counted by `__early_reset` is kept, so repeated failures reach the loader window
-// (BOOT_ATTEMPT.md).
+// (docs/firmware/boot-attempt.md).
 core::arch::global_asm!(
     ".section .text.__pre_init,\"ax\",%progbits",
     ".global __pre_init",

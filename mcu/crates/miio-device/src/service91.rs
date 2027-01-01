@@ -13,13 +13,13 @@ use crate::wire_value::{WireValue, hex_fixed};
 
 /// Fields of the curve state, 91:30.
 pub const CURVE_FIELDS: usize = 16;
-/// The `MIoT` service of our extensions (`docs/MIIO_EXTENSIONS.md`): 91, away from the services
+/// The `MIoT` service of our extensions (`docs/protocols/service-91/README.md`): 91, away from the services
 /// stock devices use.
 pub const EXTENSION_SERVICE: u16 = 91;
 /// GET 91:5 identifies the installed application on both transports.
 pub const FIRMWARE_VERSION_PIID: u16 = 5;
 
-/// Service 91 values (`MIIO_EXTENSIONS.md` §3). The write-only ids have none.
+/// Service 91 values (`docs/protocols/service-91/README.md` §3). The write-only ids have none.
 pub(crate) fn service91_value(siid: u16, piid: u16, ext: &Service91) -> Option<WireValue> {
     if siid != EXTENSION_SERVICE {
         return None;
@@ -174,7 +174,7 @@ impl ParticleWords {
     }
 }
 
-/// Service 91 values (`docs/MIIO_EXTENSIONS.md` §3). `None` is answered [`crate::code::FAILED`].
+/// Service 91 values (`docs/protocols/service-91/README.md` §3). `None` is answered [`crate::code::FAILED`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Service91 {
     /// 91:2, capability bits ([`capabilities`]).
@@ -281,7 +281,7 @@ pub(crate) fn service91_merge(into: &mut Service91Report, sent: Service91Report)
     }
 }
 
-/// Whether a service 91 id is in `MIIO_EXTENSIONS.md` §3.
+/// Whether a service 91 id is in `docs/protocols/service-91/README.md` §3.
 #[must_use]
 pub const fn service91_listed(piid: u16) -> bool {
     matches!(piid, 1..=7 | 10..=17 | 20 | 21 | 30..=33 | 40..=46 | 50..=60)

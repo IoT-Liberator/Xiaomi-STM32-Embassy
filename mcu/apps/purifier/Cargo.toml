@@ -47,30 +47,34 @@ drv-sht3x.workspace = true
 [lints]
 workspace = true
 
-# One selector per product. Products can share the same purifier-boards feature.
-# build.rs resolves Target from ../../crates/purifier-models/src/lib.rs.
+# Product features select identities only. xtask resolves hardware, startup and execution.
+# build.rs resolves Target from ../../products/purifier/lib.rs.
 # build.rs exports PRODUCT for every selector. The OLED model follows
-# automatically in src/model.rs. Cortex-M0 pin maps live in src/runtime/segments/.
+# automatically in src/model.rs. Pin maps live in ../../boards/purifier/<assembly>/pins.rs.
 [features]
 firmware = []
 segments = ["firmware", "dep:stm32f0-wiring", "dep:slot-image", "dep:purifier-storage"]
-mb4 = ["segments"]
-mb4a = ["segments"]
-rmb1 = ["segments"]
-mb3 = ["board", "purifier-boards/mb3"]
-meb1 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/meb1"]
-mb5 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/mb5"]
-vb4 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/vb4"]
-za1 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/za1"]
-# What a board needs beside the logic that the host tests.
+mb4 = ["firmware", "purifier-boards/mb4"]
+mb4a = ["firmware", "purifier-boards/mb4a"]
+rmb1 = ["firmware", "purifier-boards/rmb1"]
+mb3 = ["firmware", "purifier-boards/mb3", "purifier-ui?/mb3"]
+meb1 = ["firmware", "purifier-boards/meb1", "purifier-ui?/meb1"]
+mb5 = ["firmware", "purifier-boards/mb5", "purifier-ui?/mb5"]
+vb4 = ["firmware", "purifier-boards/vb4", "purifier-ui?/vb4"]
+za1 = ["firmware", "purifier-boards/za1", "purifier-ui?/za1"]
+# Direct-reset bootloaders require the runtime to replace SP and VTOR.
+direct-reset = ["cortex-m-rt/set-sp", "cortex-m-rt/set-vtor"]
+# Asynchronous transport dependencies.
 board = ["firmware", "dep:purifier-storage", "dep:cortex-m", "dep:cortex-m-rt", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:purifier-ui", "dep:drv-ee24", "dep:drv-clrc663"]
 
 [dev-dependencies]
+purifier-profiles.workspace = true
 purifier-storage.workspace = true
 purifier-ui.workspace = true
 
 [build-dependencies]
-purifier-models.workspace = true
+appliance.workspace = true
+purifier-profiles.workspace = true
 
 [[bin]]
 name = "purifier"

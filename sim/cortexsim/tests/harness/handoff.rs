@@ -1,6 +1,6 @@
 //! Synthetic slot handoff. Apply the register state seen on the 3H
 //! and execute a minimal jump stub, without loading a manufacturer image.
-//! See docs/STOCK_BOOTLOADER.md, section 4.3.
+//! See docs/firmware/bootloaders.md, section 4.3.
 use super::sim::SlotSim;
 
 impl SlotSim {

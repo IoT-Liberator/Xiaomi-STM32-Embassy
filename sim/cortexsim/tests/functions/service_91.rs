@@ -1,5 +1,5 @@
 //! Rows of model_expectations.md: the model line and what service 91 adds for our companion
-//! (docs/MIIO_EXTENSIONS.md), but for its curves.
+//! (docs/protocols/service-91/README.md), but for its curves.
 
 use crate::harness::is_version;
 use crate::harness::unit::{both, MiioLink, Setup, Unit};

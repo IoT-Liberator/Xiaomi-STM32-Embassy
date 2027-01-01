@@ -3,40 +3,40 @@
 //! Each run is for one board and starts only its scenarios: those of its test files,
 //! without the ones in the module of another board (`mb5::...`).
 use crate::{
-    board::Board::{self, Mb3, Mb5, Meb1, Vb4, Za1},
+    board::Model::{self, Mb3, Mb5, Meb1, Vb4, Za1},
     cargo::CargoOpts,
 };
 use anyhow::{Context, Result, ensure};
-use purifier_models::Target;
+use purifier_profiles::Target;
 use std::{fs, path::Path, process::Command};
 
 /// The test files of sim/cortexsim/tests, or directories with a `main.rs`, and their boards.
-const SUITES: &[(&str, &[Board])] = &[
+const SUITES: &[(&str, &[Model])] = &[
     ("boot_attempt", &[Mb3]),
-    ("buzzer", &Board::ALL),
+    ("buzzer", &Model::ALL),
     ("climate", &[Mb3]),
-    ("control_timing", &Board::ALL),
-    ("curve", &Board::ALL),
-    ("display", &Board::ALL),
+    ("control_timing", &Model::ALL),
+    ("curve", &Model::ALL),
+    ("display", &Model::ALL),
     ("events", &[Mb3]),
-    ("fault_stop", &Board::ALL),
-    ("filter", &Board::ALL),
-    ("functions", &Board::ALL),
+    ("fault_stop", &Model::ALL),
+    ("filter", &Model::ALL),
+    ("functions", &Model::ALL),
     ("gestures", &[Mb3]),
     ("handoff", &[Mb3]),
     ("key_sampling", &[Mb3]),
-    ("link", &Board::ALL),
+    ("link", &Model::ALL),
     ("main_loop_timing", &[Meb1, Mb5, Vb4, Za1]),
-    ("particles", &Board::ALL),
-    ("restart", &Board::ALL),
-    ("safety", &Board::ALL),
-    ("sensor_bus", &Board::ALL),
+    ("particles", &Model::ALL),
+    ("restart", &Model::ALL),
+    ("safety", &Model::ALL),
+    ("sensor_bus", &Model::ALL),
     ("settings_memory", &[Mb3]),
     ("smoke", &[Mb3]),
-    ("startup", &Board::ALL),
-    ("supervisor_deadline", &Board::ALL),
+    ("startup", &Model::ALL),
+    ("supervisor_deadline", &Model::ALL),
     ("transfer_boot", &[Meb1, Mb5, Vb4, Za1]),
-    ("update", &Board::ALL),
+    ("update", &Model::ALL),
 ];
 
 /// `cargo test` for these test files. Without `file` the scenarios run the program inside
@@ -101,8 +101,8 @@ pub fn scenarios(
 }
 
 /// In no module of another board.
-pub(super) fn is_for(board: Board, name: &str) -> bool {
-    Board::ALL
+pub(super) fn is_for(board: Model, name: &str) -> bool {
+    Model::ALL
         .iter()
         .find(|b| name.split("::").any(|part| part == b.id()))
         .is_none_or(|b| *b == board.hardware().reference())
@@ -193,7 +193,7 @@ mod tests {
     #[test]
     fn a_scenario_in_the_module_of_a_board_is_for_that_board() {
         assert!(is_for(Mb5, "mb5::starts") && !is_for(Vb4, "mb5::starts"));
-        assert!(Board::ALL.iter().all(|b| is_for(*b, "starts")));
+        assert!(Model::ALL.iter().all(|b| is_for(*b, "starts")));
     }
 
     #[test]

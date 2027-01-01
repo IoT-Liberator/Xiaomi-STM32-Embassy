@@ -2,57 +2,45 @@
 use super::{Appliance, Request, Tone};
 use purifier_core::Settings;
 
-/// Audible panel events are independent of pitch, strike and decay.
-/// Identify is requested directly in runtime/control.rs and obeys update hold.
-#[derive(Clone, Copy)]
-pub(crate) struct FeedbackPolicy {
-    pub settings: bool,
-    pub contacts: bool,
-    pub startup: bool,
-    pub muted_lock: bool,
-    pub update: bool,
-}
-
-impl FeedbackPolicy {
-    fn transition(
-        self,
-        before: Settings,
-        now: Settings,
-        opened: bool,
-        closed: bool,
-        key: bool,
-    ) -> Option<Tone> {
-        if now.child_lock != before.child_lock && self.muted_lock {
-            return Some(Tone::Lock);
-        }
-        if !now.buzzer {
-            return None;
-        }
-        if self.contacts && opened {
-            return Some(Tone::Open);
-        }
-        if self.contacts && closed {
-            return Some(Tone::Closed);
-        }
-        if !self.settings {
-            return key.then_some(Tone::Key);
-        }
-        if now.power != before.power {
-            Some(if now.power { Tone::Up } else { Tone::Down })
-        } else if now.child_lock != before.child_lock {
-            Some(Tone::Lock)
-        } else if (now.mode, now.fan_level, now.favorite_level, now.brightness)
-            != (
-                before.mode,
-                before.fan_level,
-                before.favorite_level,
-                before.brightness,
-            )
-        {
-            Some(Tone::Key)
-        } else {
-            None
-        }
+use purifier_profiles::outputs::FeedbackPolicy;
+fn transition(
+    policy: FeedbackPolicy,
+    before: Settings,
+    now: Settings,
+    opened: bool,
+    closed: bool,
+    key: bool,
+) -> Option<Tone> {
+    if now.child_lock != before.child_lock && policy.muted_lock {
+        return Some(Tone::Lock);
+    }
+    if !now.buzzer {
+        return None;
+    }
+    if policy.contacts && opened {
+        return Some(Tone::Open);
+    }
+    if policy.contacts && closed {
+        return Some(Tone::Closed);
+    }
+    if !policy.settings {
+        return key.then_some(Tone::Key);
+    }
+    if now.power != before.power {
+        Some(if now.power { Tone::Up } else { Tone::Down })
+    } else if now.child_lock != before.child_lock {
+        Some(Tone::Lock)
+    } else if (now.mode, now.fan_level, now.favorite_level, now.brightness)
+        != (
+            before.mode,
+            before.fan_level,
+            before.favorite_level,
+            before.brightness,
+        )
+    {
+        Some(Tone::Key)
+    } else {
+        None
     }
 }
 
@@ -117,7 +105,7 @@ impl Appliance {
             return (offered && now.buzzer && policy.update).then_some(Tone::Update);
         }
         let tone = match before {
-            Some(before) => policy.transition(before, now, opened, closed, key),
+            Some(before) => transition(policy, before, now, opened, closed, key),
             None => (policy.startup && now.buzzer).then_some(if now.power {
                 Tone::Up
             } else {
@@ -164,14 +152,13 @@ mod tests {
                 SoundSet::StruckChime,
                 SoundSet::LowPiezo,
             ] {
-                let played = policy
-                    .transition(start, locked, false, false, true)
-                    .map(|t| t.notes(set));
+                let played =
+                    transition(policy, start, locked, false, false, true).map(|t| t.notes(set));
                 assert_eq!(
                     played.is_some_and(|notes| !notes.is_empty()),
                     matches!(model, Model::Mb5 | Model::Vb4)
                 );
-                assert_eq!(policy.transition(start, start, true, false, true), None);
+                assert_eq!(transition(policy, start, start, true, false, true), None);
             }
         }
     }

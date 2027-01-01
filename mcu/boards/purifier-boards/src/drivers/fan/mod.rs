@@ -1,6 +1,6 @@
 //! Fan timer output. The public motor handle in `resources/motor.rs` checks
 //! interlocks before calling `FanDrive::apply` in `crates/purifier-core/src/fan.rs`.
-//! The board map selects the encoding in `crates/profiles/src/motor.rs`.
+//! The board map selects the encoding in `products/purifier/motor.rs`.
 //! Here `gated_timer.rs` binds the codec and writes the timer registers.
 use purifier_core::fan::{Divider, FanDrive, FanHw};
 

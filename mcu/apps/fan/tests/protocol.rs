@@ -1,7 +1,7 @@
 //! Host fixtures for Smartmi fan UART and application state.
 
+use fan::products::{za3::PRODUCT as ZA3, za4::PRODUCT as ZA4, za5::PRODUCT as ZA5};
 use fan::{Climate, Demand, Fan, Mode, Oscillation, Speed};
-use fan_boards::{ZA3, ZA4, ZA5};
 use smartmi_link::{Frame, Link, Properties, Value, code};
 
 fn receive(link: &mut Link, fan: &mut Fan, now_ms: u64, bytes: &[u8]) -> Option<Frame> {
@@ -16,12 +16,12 @@ fn receive(link: &mut Link, fan: &mut Fan, now_ms: u64, bytes: &[u8]) -> Option<
 
 #[test]
 fn legacy_command_round_trips_select_the_exact_model() {
-    for (board, announcement) in [
+    for (product, announcement) in [
         (&ZA3, b"model zhimi.fan.za3\r"),
         (&ZA4, b"model zhimi.fan.za4\r"),
     ] {
-        let mut fan = Fan::new(board);
-        let mut link = Link::new(fan.model());
+        let mut fan = Fan::new(product);
+        let mut link = Link::new(fan.protocol());
         assert_eq!(link.poll(0).unwrap().as_bytes(), announcement);
         assert!(receive(&mut link, &mut fan, 1, b"ok\r").is_none());
         for (now_ms, command, expected) in [
@@ -126,7 +126,7 @@ fn legacy_angle_enables_oscillation_and_rejects_malformed_values() {
 #[test]
 fn za5_angle_enables_swing_and_percentage_preserves_natural_mode() {
     let mut fan = Fan::new(&ZA5);
-    let mut link = Link::new(fan.model());
+    let mut link = Link::new(fan.protocol());
     assert_eq!(link.poll(0).unwrap().as_bytes(), b"model zhimi.fan.za5\r");
     assert!(receive(&mut link, &mut fan, 1, b"ok\r").is_none());
     assert_eq!(link.poll(201).unwrap().as_bytes(), b"get_down\r");

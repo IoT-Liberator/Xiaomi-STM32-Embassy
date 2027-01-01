@@ -6,7 +6,7 @@ use crate::{
     signature::{hex, sha256},
 };
 use anyhow::{Result, ensure};
-use purifier_models::Target;
+use purifier_profiles::Target;
 use serde_json::json;
 use std::{fs, path::Path};
 

@@ -42,7 +42,7 @@ The oracle checks identity order and BLE product, polling, successful SET
 and GET responses, PM notification, power transitions, contact events and
 offline silence where applicable. It rejects duplicate openings, early ON,
 unexpected commands and unsolicited service 91. A negotiated host keeps
-[its extensions](../../docs/MIIO_EXTENSIONS.md), including ESP32 update
+[its extensions](../../docs/protocols/service-91/README.md), including ESP32 update
 progress.
 
 ### Report grouping and cadence
@@ -143,7 +143,7 @@ without a restart. The differences in clock timing below are deliberate. They do
 ### Auto target
 
 At 74 µg/m³ the original follows its own speed policy and the candidate
-uses [the default continuous curve](../../docs/AUTO_CURVE.md). The
+uses [the default continuous curve](../../docs/apps/purifier/auto-curve.md). The
 [profile expectations](purifiers/profiles.rs) pin both
 timer frequencies independently. The log identifies the intentional difference
 as `AutoClockHz`. A mismatch on either side fails comparison. The input,
@@ -170,7 +170,7 @@ calculation even when an original reports a different speed.
 
 #### 4 Lite counts beyond one second
 
-On [rmb1](../../docs/PINMAP_RMB1.md) 0058 each PA6 rising edge increments
+On [rmb1](../../docs/boards/purifier/rmb1-board.md) 0058 each PA6 rising edge increments
 the count. The original reports four times the count, assuming one second.
 Two timing effects extend its window.
 
@@ -192,8 +192,8 @@ duration gives about 1,895 RPM. A fixed 100 RPM correction would be wrong.
 
 #### 3C samples different parts of coast-down
 
-Both [mb4](../../docs/PINMAP_MB4.md) 0006 and
-[mb4a](../../docs/PINMAP_MB4A.md) 0012 count PA5 rising edges and multiply
+Both [mb4](../../docs/boards/purifier/mb4-board.md) 0006 and
+[mb4a](../../docs/boards/purifier/mb4a-board.md) 0012 count PA5 rising edges and multiply
 the count by four. They check elapsed SysTick milliseconds in the main loop.
 All 169 sampled windows with an active command on mb4 and 168 on mb4a
 lasted 1,000 ticks (1,000 ms at 1 ms resolution). Neither showed the long
@@ -275,7 +275,7 @@ faults, persistence and gestures on the candidate. Their results are separate
 from the paired observations. With application-only originals the actual loader,
 partition boundaries and recovery after flash loss remain unverified. For STM32F0,
 [unresolved hardware and persistence questions](../cortexsim/firmware/segmented/README.md#limits)
-preclude installation. Only [recorded unit runs](../../docs/UNITS.md) constitute
+preclude installation. Only [recorded unit runs](../../docs/validation/units.md) constitute
 physical evidence for the specific images listed there.
 
 ## Smartmi fans and humidifier

@@ -57,7 +57,7 @@ impl<P: crate::PanelProfile> Controls<P> {
     }
 
     fn map(&self) -> &'static KeyMap {
-        KeyMap::for_model(self.profile.product().model)
+        KeyMap::for_controls(self.profile.product().panel.controls)
     }
 
     /// True while a gesture or a confirmation needs time updates.

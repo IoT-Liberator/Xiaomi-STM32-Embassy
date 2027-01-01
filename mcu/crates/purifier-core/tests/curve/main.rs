@@ -1,4 +1,4 @@
-//! The curve of Auto and Sleep (`docs/AUTO_CURVE.md`), from the PM2.5 readings to the demand, one
+//! The curve of Auto and Sleep (`docs/apps/purifier/auto-curve.md`), from the PM2.5 readings to the demand, one
 //! file for each step. Here is what more than one of them needs.
 use purifier_core::mean::{self, Pm25Mean};
 use purifier_core::{

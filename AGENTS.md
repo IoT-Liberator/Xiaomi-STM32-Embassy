@@ -1,18 +1,64 @@
 # Xiaomi STM32 Embassy contributor guide
 
-A product selector names an image. Hardware determines the pins, clocks and loader. Keep the [product registry](mcu/crates/purifier-models/src/lib.rs), [application](mcu/apps/purifier/src/lib.rs), [pin maps](mcu/boards/purifier-boards/src/board/) and [drivers](mcu/boards/purifier-boards/src/drivers/) responsible for their own decisions. Keep one application per appliance family. A purifier without a panel belongs in the same family as one with a panel.
+## Declarative architecture
 
-All OLED purifier boards return [Ports](mcu/boards/purifier-boards/src/resources/mod.rs) and enter [the same startup](mcu/apps/purifier/src/runtime/ports.rs). Put physical differences in pin maps and [EEPROM layouts](mcu/crates/purifier-storage/src/layout.rs). Organize application and simulation code by responsibility. Share the test setup and assertions for a behaviour across every board that implements it. Explain hardware or protocol constraints where the execution paths diverge.
+> **Declare what exists, specify what is required, derive everything else.**
+>
+> Hardware, capabilities, constraints and product characteristics shall be described declaratively, each at its natural level of abstraction and with a single authoritative source.
+>
+> Every configuration that can be derived from these declarations shall be computed automatically at the earliest appropriate stage in the system's lifecycle. Prefer build-time derivation for embedded firmware. Use runtime derivation when hardware discovery, interchangeable components, negotiated capabilities or changing operating conditions require it.
+>
+> A configuration change shall propagate automatically to every dependent component without requiring unrelated changes to application logic, drivers or other hardware descriptions.
+>
+> Each architectural layer shall express its responsibilities in the vocabulary of its domain. Implementation details belong at the lowest appropriate level of abstraction.
+>
+> A competent engineer unfamiliar with the project and its implementation language should be able to understand the appliance, its hardware topology and its capabilities by browsing the corresponding declarations.
+>
+> Adding a product assembled from supported components should require only declarations. Changing an independent hardware parameter should require changing only its declaration.
+>
+> **The source tree should describe the machine as it exists, independently of the order in which we learned to build it.**
+
+## Type-safe configuration
+
+> **Make invalid configurations unrepresentable.**
+>
+> Each application shall expose only the configurations it can meaningfully implement.
+>
+> Shared abstractions must preserve domain-specific constraints and exhaustive handling of valid states.
+>
+> Express mutually exclusive alternatives through types. Avoid combinations of independent flags that permit contradictory configurations.
+>
+> Configuration errors that can be detected before execution shall be reported before execution, with actionable diagnostics.
+
+## Product identity and execution environment
+
+> **A product declaration describes the appliance independently of the environment in which its firmware is built, tested or executed.**
+>
+> Simulation, debugging, instrumentation, optimization and distribution are build concerns. They shall never alter the identity or hardware description of a product.
+>
+> A simulated peripheral shall implement the contract of its physical counterpart. Unknown hardware characteristics shall remain explicitly unknown until supported by evidence.
+>
+> The same product declaration shall serve firmware construction, simulation, verification and documentation.
+
+## Application boundaries
+
+Start with the [product directory](docs/products/README.md). Keep identity,
+operating limits and protocol choices in [products](mcu/products/), wiring
+in [boards](mcu/boards/) and core, clock and memory capabilities in
+[processors](mcu/processors/). Trace a change through the [source map](docs/development/source-map.md).
+Use `cargo xtask inspect --product mb3` from `mcu/` to see the resolved configuration.
+
+All OLED purifier boards return [Ports](mcu/boards/purifier-boards/src/resources/mod.rs) and enter [the same startup](mcu/apps/purifier/src/runtime/ports.rs). Use the [settings codec](mcu/crates/purifier-storage/src/layout.rs) for EEPROM field layouts. Organize application and simulation code by responsibility. Share the test setup and assertions for a behaviour across every board that implements it. Explain hardware or protocol constraints where the execution paths diverge.
 
 The [segment runtime](mcu/apps/purifier/src/runtime/segments/) binds the
 STM32F0 maps for 3C and 4 Lite. Reuse the controller, motor supervisor, particle
 decoder, settings requests and air processing across all seven purifiers.
-Keep radio timings in [protocol profiles](mcu/crates/profiles/src/segmented.rs).
+Keep radio timings in [protocol profiles](docs/protocols/miot/README.md).
 All eight profiles build native transfers. Run the same packed application in
 [CortexSim](sim/cortexsim/). Only the isolated defect harness loads mutated ELFs.
 Keep unqualified images in development artifacts and outside the installer.
 
-Preserve the motor supervisor's independence from display, host and storage tasks. A command requests motion. The motor path checks the interlocks before applying it. Keep register expectations and simulator fixtures independent from the values under test. See [local validation](docs/LOCAL_VALIDATION.md), [simulation limits](docs/SIMULATION.md) and [physical runs](docs/UNITS.md) for the scope of each result.
+Preserve the motor supervisor's independence from display, host and storage tasks. A command requests motion. The motor path checks the interlocks before applying it. Keep register expectations and simulator fixtures independent from the values under test. See [local validation](docs/validation/README.md), [simulation limits](docs/simulation/README.md) and [physical runs](docs/validation/units.md) for the scope of each result.
 
 ## First reading and evidence
 
@@ -22,4 +68,4 @@ Before adding a rule or a data table, locate its owner and check the other appli
 
 For a technical claim, give the conditions, mechanism, observable result, reproducible evidence and limitations. Distinguish reading source, running a test and observing a device. Report contradictory results, skipped cases and unresolved assumptions. Never turn an inferred value into a measurement.
 
-Use the [source readability method](docs/SOURCE_READABILITY.md) for a fresh review. Aim for ten of ten complete routes, ten correct first intuitions and ten logical locations per reader. A partial rating remains visible even when the target was found. Preserve the raw routes and compare the benefit of each proposed move with its cost and risk.
+Use the [source readability method](docs/development/readability.md) for a fresh review. Aim for ten of ten complete routes, ten correct first intuitions and ten logical locations per reader. A partial rating remains visible even when the target was found. Preserve the raw routes and compare the benefit of each proposed move with its cost and risk.

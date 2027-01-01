@@ -7,15 +7,10 @@ Board: meb1 mb5 vb4 za1
 Suite: main_loop_timing
 Fails: the_deadline_preempts_a_stalled_critical_section: {board}: IRQ
 
---- a/mcu/boards/purifier-boards/src/drivers/deadline.rs
-+++ b/mcu/boards/purifier-boards/src/drivers/deadline.rs
-@@ -25,7 +25,7 @@
-     #[cfg(feature = "vb4")]
--    irq::TIM3::set_priority(critical::UNMASKED);
-+    irq::TIM3::set_priority(critical::MASKED_FROM);
-     #[cfg(not(feature = "vb4"))]
--    irq::TIM4::set_priority(critical::UNMASKED);
-+    irq::TIM4::set_priority(critical::MASKED_FROM);
-     irq::SDIO::set_priority(Priority::P5);
-     irq::USART1::set_priority(Priority::P7);
-     #[cfg(feature = "mb3")]
+--- a/mcu/boards/purifier-boards/src/board/pinout.rs
++++ b/mcu/boards/purifier-boards/src/board/pinout.rs
+@@ -105,3 +105,3 @@
+             use interrupt::typelevel as irq;
+-            irq::$deadline::set_priority(crate::drivers::critical::UNMASKED);
++            irq::$deadline::set_priority(crate::drivers::critical::MASKED_FROM);
+             irq::$uart::set_priority(Priority::P7);

@@ -17,16 +17,29 @@ impl Profile {
     }
 
     /// The product selects artwork and speed capabilities together.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the product asks for artwork excluded from the build.
     #[must_use]
+    #[allow(clippy::panic)]
     pub const fn for_product(product: &'static purifier_profiles::wire::Product) -> Self {
         use crate::art;
-        use purifier_profiles::Hardware;
-        let art = match product.model.hardware() {
-            Hardware::Mb3 => &art::THREE_H,
-            Hardware::Meb1 => &art::ELITE,
-            Hardware::Mb5 => &art::FOUR,
-            Hardware::Vb4 => &art::FOUR_PRO,
-            Hardware::Za1 => &art::SMARTMI,
+        use purifier_profiles::catalogue::Artwork;
+        let art = match product.panel.artwork {
+            #[cfg(artwork = "ThreeH")]
+            Artwork::ThreeH => &art::THREE_H,
+            #[cfg(artwork = "Elite")]
+            Artwork::Elite => &art::ELITE,
+            #[cfg(artwork = "Four")]
+            Artwork::Four => &art::FOUR,
+            #[cfg(artwork = "FourPro")]
+            Artwork::FourPro => &art::FOUR_PRO,
+            #[cfg(artwork = "Smartmi")]
+            Artwork::Smartmi => &art::SMARTMI,
+            #[cfg(target_arch = "arm")]
+            #[allow(unreachable_patterns)]
+            _ => panic!("product artwork excluded from this build"),
         };
         Self::new(product.speeds.manual_rpm.is_some(), art)
     }

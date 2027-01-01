@@ -7,11 +7,12 @@
 //! or apps/purifier/src/polling/motor.rs for the foreground executor.
 //! Cycle::step resolves source expiry and interlocks before entering this layer.
 use crate::Inputs;
-use link_service::CurveOutput;
+
 use purifier_core::{
     Controller, Pm25Mean,
     curve::{CurveParams, CurveSet},
-    demand_ramp, mean,
+    demand_ramp::{self, CurveOutput},
+    mean,
     profile::{AirSample, Rpm},
 };
 

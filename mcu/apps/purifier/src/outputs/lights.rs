@@ -30,50 +30,46 @@ pub(crate) fn lights(
 ) -> [u8; LAMPS] {
     let level = brightness.min(2);
     let [a, b, c] = match (update_warning, band) {
-        (true, _) => layout.air.duty(5, 2),
-        (false, Some(band)) if on && level > 0 => layout.air.duty(band, level),
+        (true, _) => air_duty(layout.air, 5, 2),
+        (false, Some(band)) if on && level > 0 => air_duty(layout.air, band, level),
         _ => [0; 3],
     };
-    let [first, second] = layout.keys.map_or([0; 2], |keys| keys.duty(on, level));
+    let [first, second] = layout.keys.map_or([0; 2], |keys| key_duty(keys, on, level));
     [a, b, c, first, second]
 }
 
-impl AirLamps {
-    fn duty(self, band: u8, level: u8) -> [u8; 3] {
-        let dimmed = level == 1;
-        match self {
-            Self::OneOfThree { dim, bright } => {
-                let mut lamps = [0; 3];
-                if let Some(lamp) = lamps.get_mut(usize::from(indicator::led(band))) {
-                    *lamp = if dimmed { dim } else { bright };
-                }
-                lamps
+fn air_duty(lamps: AirLamps, band: u8, level: u8) -> [u8; 3] {
+    let dimmed = level == 1;
+    match lamps {
+        AirLamps::OneOfThree { dim, bright } => {
+            let mut lamps = [0; 3];
+            if let Some(lamp) = lamps.get_mut(usize::from(indicator::led(band))) {
+                *lamp = if dimmed { dim } else { bright };
             }
-            Self::TwoChannelMix => {
-                let [green, red] = TWO_CHANNEL_DUTY
-                    .get(usize::from(!dimmed))
-                    .and_then(|row| row.get(usize::from(band)))
-                    .copied()
-                    .unwrap_or_default();
-                [green, red, 0]
-            }
-            Self::ThreeChannelMix => THREE_CHANNEL_DUTY
-                .get(usize::from(band))
-                .copied()
-                .unwrap_or_default()
-                .map(|v| if dimmed { v / 5 } else { v }),
+            lamps
         }
+        AirLamps::TwoChannelMix => {
+            let [green, red] = TWO_CHANNEL_DUTY
+                .get(usize::from(!dimmed))
+                .and_then(|row| row.get(usize::from(band)))
+                .copied()
+                .unwrap_or_default();
+            [green, red, 0]
+        }
+        AirLamps::ThreeChannelMix => THREE_CHANNEL_DUTY
+            .get(usize::from(band))
+            .copied()
+            .unwrap_or_default()
+            .map(|v| if dimmed { v / 5 } else { v }),
     }
 }
 
-impl KeyLamps {
-    fn duty(self, on: bool, level: u8) -> [u8; 2] {
-        match (on, level) {
-            (false, _) => self.standby,
-            (true, 0) => self.dark,
-            (true, 1) => self.dim,
-            _ => self.bright,
-        }
+fn key_duty(keys: KeyLamps, on: bool, level: u8) -> [u8; 2] {
+    match (on, level) {
+        (false, _) => keys.standby,
+        (true, 0) => keys.dark,
+        (true, 1) => keys.dim,
+        _ => keys.bright,
     }
 }
 

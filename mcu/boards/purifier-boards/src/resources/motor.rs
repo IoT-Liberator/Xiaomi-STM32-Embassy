@@ -2,13 +2,21 @@
 //! For the sampled-pin path see apps/purifier/src/polling/motor.rs.
 //! `Motor::drive` passes the allowed RPM to `FanDrive::apply` (`crates/purifier-core/src/fan.rs`).
 //! `drivers/fan/gated_timer.rs` owns the register writes and emergency stop.
-#[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
+#[cfg(any(
+    feature = "wiring-meb1",
+    feature = "wiring-mb5",
+    feature = "wiring-ac-m15-sc-b01"
+))]
 use crate::drivers::air_treatment;
 use crate::drivers::{
     contacts::{EVENTS, Line},
     deadline, fan,
 };
-#[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
+#[cfg(any(
+    feature = "wiring-meb1",
+    feature = "wiring-mb5",
+    feature = "wiring-ac-m15-sc-b01"
+))]
 use embassy_stm32::gpio::{Level, Output};
 use purifier_core::{Door, Drive, profile::Rpm};
 use purifier_profiles::motor::SwitchedOutputs;
@@ -18,11 +26,15 @@ pub struct Motor {
     pub(crate) fan: fan::FanOutput,
     pub(crate) previous_pulses: u32,
     pub(crate) deadline: crate::drivers::supervisor_timer::SupervisorTimer,
-    #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
+    #[cfg(any(
+        feature = "wiring-meb1",
+        feature = "wiring-mb5",
+        feature = "wiring-ac-m15-sc-b01"
+    ))]
     pub(crate) rail: Output<'static>,
-    #[cfg(feature = "meb1")]
+    #[cfg(feature = "wiring-meb1")]
     pub(crate) release: Output<'static>,
-    #[cfg(feature = "meb1")]
+    #[cfg(feature = "wiring-meb1")]
     pub(crate) supply: purifier_profiles::motor::Supply,
     pub(crate) _tach: Line,
     pub(crate) contact: Line,
@@ -64,11 +76,15 @@ impl Motor {
     /// Sequence the fitted rails around the same interlocked drive operation.
     /// Only actual drive can enable treatment, including after a late contact edge.
     pub fn apply(&mut self, rpm: Option<Rpm>, door: Door, outputs: SwitchedOutputs) -> Drive<Rpm> {
-        #[cfg(not(feature = "meb1"))]
+        #[cfg(not(feature = "wiring-meb1"))]
         let _ = door;
-        #[cfg(not(any(feature = "meb1", feature = "mb5", feature = "vb4")))]
+        #[cfg(not(any(
+            feature = "wiring-meb1",
+            feature = "wiring-mb5",
+            feature = "wiring-ac-m15-sc-b01"
+        )))]
         let _ = outputs;
-        #[cfg(feature = "meb1")]
+        #[cfg(feature = "wiring-meb1")]
         let rpm = {
             let (rail, release, ready) = self.supply.step(
                 embassy_time::Instant::now().as_millis(),
@@ -81,16 +97,20 @@ impl Motor {
             self.motor(rail, release);
             rpm.filter(|_| ready)
         };
-        #[cfg(any(feature = "mb5", feature = "vb4"))]
+        #[cfg(any(feature = "wiring-mb5", feature = "wiring-ac-m15-sc-b01"))]
         if outputs.rail {
             self.rail(true);
         }
         let applied = self.drive(rpm);
-        #[cfg(any(feature = "mb5", feature = "vb4"))]
+        #[cfg(any(feature = "wiring-mb5", feature = "wiring-ac-m15-sc-b01"))]
         if applied == Drive::Stop && !outputs.rail {
             self.rail(false);
         }
-        #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
+        #[cfg(any(
+            feature = "wiring-meb1",
+            feature = "wiring-mb5",
+            feature = "wiring-ac-m15-sc-b01"
+        ))]
         {
             let running = matches!(applied, Drive::Run(_));
             self.air_treatment(running && outputs.ionizer, running && outputs.uv);
@@ -100,13 +120,13 @@ impl Motor {
 
     /// Outputs of the 4 and 4 Pro beside the fan. The motor output goes low
     /// only behind the fan's own stop.
-    #[cfg(any(feature = "mb5", feature = "vb4"))]
+    #[cfg(any(feature = "wiring-mb5", feature = "wiring-ac-m15-sc-b01"))]
     pub fn rail(&mut self, rail: bool) {
         self.rail.set_level(Level::from(rail));
     }
 
     /// Supply and release of the motor. The clock comes later and goes first.
-    #[cfg(feature = "meb1")]
+    #[cfg(feature = "wiring-meb1")]
     pub fn motor(&mut self, supply: bool, release: bool) {
         self.rail.set_level(Level::from(supply));
         self.release.set_level(Level::from(release));
@@ -114,7 +134,11 @@ impl Motor {
 
     /// Ionizer, or plasma and UV on Elite. An open contact, also one that was
     /// open since the last pass, keeps them off here too.
-    #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
+    #[cfg(any(
+        feature = "wiring-meb1",
+        feature = "wiring-mb5",
+        feature = "wiring-ac-m15-sc-b01"
+    ))]
     pub fn air_treatment(&mut self, ionizer_or_plasma: bool, uv: bool) {
         critical_section::with(|_| {
             let closed = !self.inhibited();

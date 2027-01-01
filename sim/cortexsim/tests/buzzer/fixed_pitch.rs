@@ -42,7 +42,8 @@ fn the_buzzer_is_silent_at_startup_and_chirps_at_2445_hz() {
     let mut s = slot_with_host();
     silent(&mut s, 1000, 10, "sounded at startup");
     let (psc, arr) = (s.read32(0x4001_0428), s.read32(0x4001_042C));
-    let hz = 56e6 / ((psc + 1) as f64 * (arr + 1) as f64);
+    let hz = f64::from(firmware_scenarios::clock_trial::selected().mhz) * 1e6
+        / ((psc + 1) as f64 * (arr + 1) as f64);
     assert!((2444.0..=2447.0).contains(&hz), "wrong frequency {hz}");
     // And on the pin: the first chirp's tone.
     s.button(true);

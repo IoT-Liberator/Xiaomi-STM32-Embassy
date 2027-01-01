@@ -40,7 +40,7 @@ The tests are ignored unless selected. The harness checks the address
 and direction of each reported access before clearing CortexSim's bounded
 diagnostic buffer. A full buffer, an unknown access or a reset fails the
 experiment. The candidate must have **no** reported accesses. The original
-flash must still match the whole input on 3H, or the [transfer payload](../../docs/IMAGE_FORMAT.md)
+flash must still match the whole input on 3H, or the [transfer payload](../../docs/firmware/image-formats.md)
 on the other boards. The seven transfer files contain no original loader.
 Booting the payload alone provides no evidence of loader acceptance,
 installation or recovery.
@@ -125,7 +125,7 @@ obsolete entry for review, including after a version change.
 
 ## 3H loader
 
-The [bootloader reference](../../docs/STOCK_BOOTLOADER.md) identifies the
+The [bootloader reference](../../docs/firmware/bootloaders.md) identifies the
 observations that apply to the original AC-M6-B01.
 
 ### Choose a starting point
@@ -144,7 +144,7 @@ to a device. Each power cut affects a private in-memory flash image.
 
 From `mcu/`, build the 3H slot and [the two stand-ins](../standin/README.md#local-build-and-tests)
 before running the complete public suite. Use the [firmware toolchain and
-linker](../../docs/LOCAL_VALIDATION.md). The stand-ins have their own
+linker](../../docs/validation/README.md). The stand-ins have their own
 Cargo target and linker configuration.
 
 ```sh
@@ -154,7 +154,7 @@ toolchain=$(rustup show active-toolchain | cut -d ' ' -f1)
 cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test bootloader
 ```
 
-[CI](../../docs/CI.md) runs the application group with the packed image
+[CI](../../docs/development/ci.md) runs the application group with the packed image
 and the other public tests with the stand-ins. Use `-- application::` or
 `-- --skip application::` respectively after the test target to run one group.
 

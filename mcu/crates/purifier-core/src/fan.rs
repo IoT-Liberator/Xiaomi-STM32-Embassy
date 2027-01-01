@@ -2,7 +2,7 @@
 //! For the full Auto path start at `mcu/apps/purifier/src/motor/mod.rs`.
 //! Under `mcu/boards/purifier-boards/src/`, `resources/motor.rs` calls apply
 //! and `drivers/fan/gated_timer.rs` implements `FanHw`. The codec comes from
-//! `mcu/crates/profiles/src/motor.rs`.
+//! `mcu/products/purifier/motor.rs`.
 use crate::{Drive, profile::Rpm};
 use core::num::NonZeroU16;
 /// Raw outputs of the fan drive. Implementations must not block.

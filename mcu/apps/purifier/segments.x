@@ -1,10 +1,7 @@
 /* Application only. Leave the first 8 KiB and unobserved flash outside
  * the padded executable untouched. The Cortex-M0 maps SRAM to address 0. */
 ENTRY(reset)
-MEMORY {
-    FLASH : ORIGIN = APP_BASE, LENGTH = PROGRAM_BYTES
-    RAM : ORIGIN = 0x20000000, LENGTH = RAM_BYTES
-}
+INCLUDE memory.x
 _stack_start = ORIGIN(RAM) + LENGTH(RAM);
 SECTIONS {
     .vector_table : {
@@ -26,14 +23,14 @@ SECTIONS {
         _ram_vectors = .;
         . += SIZEOF(.vector_table);
         _radio_rx = .;
-        . += 32;
+        . += RADIO_RX_BYTES;
         _motor_latch = .;
-        . += 4;
+        . += MOTOR_LATCH_BYTES;
         _stack_limit = .;
     } > RAM
     .data : { *(.data .data.*) } > RAM
     .bss (NOLOAD) : { *(.bss .bss.*) } > RAM
     /DISCARD/ : { *(.ARM.exidx* .ARM.extab*) }
 }
-ASSERT(SIZEOF(.vector_table) == 192, "expected 16 exceptions and 32 IRQ vectors")
+ASSERT(SIZEOF(.vector_table) == VECTOR_BYTES, "vector count disagrees with processor")
 ASSERT(SIZEOF(.data) + SIZEOF(.bss) == 0, "static RAM would overlap remapped vectors")

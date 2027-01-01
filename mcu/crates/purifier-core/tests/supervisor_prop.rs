@@ -1,4 +1,4 @@
-//! The rules of the motor supervisor (`docs/SUPERVISOR.md`) under any sequence of inputs.
+//! The rules of the motor supervisor (`docs/apps/purifier/motor-supervision.md`) under any sequence of inputs.
 use proptest::prelude::*;
 use purifier_core::*;
 use purifier_core::{

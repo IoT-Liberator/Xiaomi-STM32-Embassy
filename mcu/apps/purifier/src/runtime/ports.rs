@@ -5,21 +5,6 @@ use super::{control, shared_bus};
 use crate::{health, sensors::climate, storage};
 use embassy_executor::Spawner;
 
-#[cfg(not(slot_image))]
-mod markers {
-    // Kept by build.rs for xtask. The 4 and 4 Pro envelopes alone cannot tell
-    // whether a binary was linked for the correct set of peripherals.
-    #[unsafe(no_mangle)]
-    static PURIFIER_MODEL: [u8; env!("PRODUCT").len()] =
-        *env!("PRODUCT").as_bytes().as_array().unwrap();
-
-    /// Marks an image that can be replaced without SWD, in the ELF and in the packed file:
-    /// it hands over to the original loader, on Elite after it has taken the file itself.
-    #[unsafe(no_mangle)]
-    static PURIFIER_HANDS_OVER: [u8; HANDS_OVER.len()] = *HANDS_OVER.as_bytes().as_array().unwrap();
-    const HANDS_OVER: &str = concat!(env!("PRODUCT"), " stock-loader");
-}
-
 pub(crate) async fn start(spawner: Spawner) {
     // SAFETY: pre-init left interrupts masked. RAM is ready and no driver exists.
     let cause = unsafe { purifier_boards::prepare_runtime() };

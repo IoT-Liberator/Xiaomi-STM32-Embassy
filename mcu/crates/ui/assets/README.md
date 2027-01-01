@@ -2,8 +2,11 @@
 
 [The host generator](src/main.rs) renders a 128 × 96 panel with 16 gray levels.
 It writes [glyphs and icons](../src/assets.rs) and [pictures by model](../src/art.rs).
-The firmware consumes those two checked-in files. This directory has its own
-Cargo workspace, so the font renderer and image decoder stay on the host.
+The firmware consumes those two checked-in files. The [UI build script](../build.rs)
+reads the selected product's artwork declaration and includes that enclosure and
+its treatment graphics in the ARM build. Host rendering and tests include every
+enclosure. This directory has its own Cargo workspace, so the font renderer and
+image decoder stay on the host.
 
 ## Reproduce the tables
 
@@ -52,8 +55,8 @@ cargo test --locked --manifest-path ../../../Cargo.toml -p purifier-ui
   just part of an icon. For example, the speaker drawings contain the
   sound waves, and the renderer supplies the cone and mute bar.
 - [Device drawings](devices/) are the projected views of each enclosure
-  before downsampling. Edit a view directly. Each folder uses the hardware
-  identifier from the [board maps](../../../boards/purifier-boards/src/board/).
+  before downsampling. Edit a view directly. Each folder uses the enclosure identifier from the
+  [product artwork declarations](../../../products/purifier/).
   [The catalogue](src/devices.rs) pairs the available views and treatment
   icons with their public names. Both fan sizes come from one drawing.
 - [The filter renderer](src/filter.rs) computes both filter sizes from a

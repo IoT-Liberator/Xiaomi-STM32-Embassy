@@ -8,7 +8,7 @@ const IFCR: u32 = DMA + 4;
 const HALF: u32 = 4;
 const FULL: u32 = 2;
 const ERROR: u32 = 8;
-const SIZE: u32 = 32;
+const SIZE: u32 = stm32f0_wiring::RADIO_DMA_BYTES;
 
 /// One radio port. Only DMA reads the USART receive register.
 pub struct Buffered {

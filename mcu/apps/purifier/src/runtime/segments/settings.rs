@@ -5,12 +5,14 @@
 //! The OLED adapter applies the same precedence in `../../storage/settings.rs`.
 //! One visit handles at most one data byte. Programming never spins or
 //! sleeps in the control loop. A bus fault leaves the settings volatile.
+use super::BOARD;
 use super::registers::{RCC, alternate_function, open_drain, read, update, write};
 use core::task::Poll;
 use miot_session::Reports;
 use purifier::{Appliance, Numeric};
-use purifier_boards::{BoardProfile, I2cBus};
+use purifier_boards::I2cBus;
 use purifier_storage::segmented::{Port, Preference, Records};
+use stm32f0_wiring::standard_i2c_timing;
 
 pub struct Memory {
     records: Records,
@@ -19,10 +21,10 @@ pub struct Memory {
 }
 
 impl Memory {
-    pub fn new(board: &BoardProfile) -> Self {
+    pub fn new() -> Self {
         Self {
-            records: Records::new(board.storage),
-            bus: Bus::new(board.eeprom),
+            records: Records::new(BOARD.storage),
+            bus: Bus::new(BOARD.pins.eeprom),
             last_sample: u32::MAX,
         }
     }
@@ -130,7 +132,7 @@ impl Bus {
         let (base, gate, af) = match route.peripheral {
             Some((1, af)) => {
                 // RCC_CFGR3.I2C1SW selects SYSCLK instead of the 8 MHz HSI.
-                // I2C2 already uses the 48 MHz peripheral clock.
+                // I2C2 already uses the undivided peripheral clock.
                 update(RCC + 0x30, 0, 1 << 4);
                 (0x4000_5400, 21, af)
             }
@@ -143,7 +145,11 @@ impl Bus {
         }
         update(RCC + 0x1c, 0, 1 << gate);
         // Same nominal 100 kHz timing as the climate bus.
-        write(base + 0x10, 0x30a5_3a3b);
+        const TIMING: u32 = match BOARD.pins.eeprom.peripheral {
+            Some((instance, _)) => standard_i2c_timing(BOARD.clocks, instance),
+            None => panic!("segment settings require hardware I2C"),
+        };
+        write(base + 0x10, TIMING);
         write(base, 1);
         Self {
             base,

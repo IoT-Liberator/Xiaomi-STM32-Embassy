@@ -37,7 +37,7 @@ impl Telemetry {
             cloud: false,
             country: 0,
             #[cfg(not(target_os = "none"))]
-            replay_meter: purifier_core::RpmMeter::new(board.pulses_per_rev),
+            replay_meter: purifier_core::RpmMeter::new(board.pins.pulses_per_rev),
             rpm: 0,
             countdown: 0,
             last_countdown_set: 0,

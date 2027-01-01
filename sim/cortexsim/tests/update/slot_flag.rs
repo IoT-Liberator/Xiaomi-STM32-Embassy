@@ -86,11 +86,17 @@ pub fn slot_metadata_cannot_change_the_running_version() {
         image[28..32].copy_from_slice(&length.to_le_bytes());
         let crc = crate::harness::crc32(&image[8..]);
         image[..4].copy_from_slice(&crc.to_le_bytes());
-        slot_image::verify(&image, &purifier_models::MB3_SLOT).unwrap();
-        assert_eq!(
-            slot_image::signed_version(&image),
-            Some((fields.0[0], fields.0[1], fields.0[2], fields.1))
-        );
+        let layout = purifier_profiles::Target::Oled(purifier_profiles::Model::Mb3)
+            .memory()
+            .slot();
+        slot_image::verify(&image, &layout).unwrap();
+        // Independent V1 fixture. Only the radio interprets distribution metadata.
+        assert_eq!(&image[8..16], b"MSIG\x01\x00\x01\x01");
+        let half = |n: usize| u16::from_le_bytes([image[n], image[n + 1]]);
+        let word = |n: usize| u32::from_le_bytes(image[n..n + 4].try_into().unwrap());
+        assert_eq!([half(16), half(18), half(20)], fields.0);
+        assert_eq!(word(24), fields.1);
+        assert_eq!(word(28), length);
         let mut s = slot_with_host();
         for (i, &b) in image[..32].iter().enumerate() {
             s.write8(base + i as u32, b);

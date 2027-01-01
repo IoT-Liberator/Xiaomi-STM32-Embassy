@@ -26,6 +26,7 @@ use Edge::*;
 pub(super) struct Peer {
     script: VecDeque<Edge>,
     cursor: usize,
+    last_clock_edge: Option<u64>,
 }
 
 impl Peer {
@@ -48,6 +49,7 @@ impl Peer {
         let mut peer = Self {
             script: VecDeque::new(),
             cursor: hub.pin_events.borrow().len(),
+            last_clock_edge: None,
         };
         peer.script.push_back(Start);
         for (index, byte) in [0x88, 0x2c, 0x06, 0x89].into_iter().enumerate() {
@@ -89,6 +91,13 @@ impl Peer {
             let port = hub.ports.borrow()[1];
             assert_eq!(port.moder, (1 << 20) | (1 << 22));
             assert_eq!(port.otyper, (1 << 10) | (1 << 11));
+            // The synthetic 48 MHz peer must see at least 5 µs per half-cycle.
+            if edge.pin == 10 {
+                if let Some(previous) = self.last_clock_edge.replace(edge.cycle) {
+                    let cycles = edge.cycle - previous;
+                    assert!(cycles >= 240, "SCL changed after {cycles} CPU cycles");
+                }
+            }
             match (edge.pin, edge.level) {
                 (11, high) if hub.level(1, 10) => {
                     let event = if high { Stop } else { Start };

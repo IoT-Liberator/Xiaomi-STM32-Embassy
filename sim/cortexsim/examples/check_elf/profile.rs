@@ -40,7 +40,7 @@ pub struct Fan {
 // A full-width period can be rounded to the closest timer tick.
 fn rounded_ticks(rpm: u32) -> u32 {
     let hz = rpm / 4;
-    (56_000_000 + hz / 2) / hz
+    (firmware_scenarios::clock_trial::selected().mhz * 1_000_000 + hz / 2) / hz
 }
 fn direct_ticks(rpm: u32) -> u32 {
     4_000_000 / rpm
@@ -113,7 +113,13 @@ impl Profile {
     }
 }
 
-pub static PROFILES: &[Profile] = &[
+use firmware_scenarios::clock_trial::{self, MHZ48, MHZ56, MHZ96};
+
+const fn slot(
+    clock: &clock_trial::ClockTrial,
+    uart_brr: &'static [(u32, u32)],
+    i2c: &'static [(u32, [u32; 3])],
+) -> Profile {
     Profile {
         id: "mb3",
         chip: &STM32F412RE,
@@ -140,14 +146,14 @@ pub static PROFILES: &[Profile] = &[
         exticr: [0x0, 0x2001, 0x0],
         lines: (0, 4, None, 7),
         cfgr: 0x100a,
-        pllcfgr: 0x2400e08,
+        pllcfgr: clock.pll,
         high_drive: false,
-        timer_mhz: 56,
+        timer_mhz: clock.mhz,
         timebase: T2,
         deadline: T4,
-        spi2: 0x34c,
-        uart_brr: &[(F4_U1, 486), (F4_U6, 5833)],
-        i2c: &[(I1, [28, 140, 29]), (I3, [28, 140, 29])],
+        spi2: clock.spi,
+        uart_brr,
+        i2c,
         i2c1_pin: 6,
         fan: Fan {
             timer: T5,
@@ -163,7 +169,40 @@ pub static PROFILES: &[Profile] = &[
             390, 660, 770, 1300, 1600, 1900, 2150, 390, 390, 660, 770, 1200, 1250, 1300, 1360,
             1410, 1510, 1560, 1600, 1700, 1900, 1980, 2150, 770, 1600, 1900,
         ],
-    },
+    }
+}
+
+pub fn for_board(id: &str) -> &'static Profile {
+    if id == "mb3" {
+        static TRIALS: [Profile; 3] = [
+            slot(
+                &MHZ48,
+                &[(F4_U1, 417), (F4_U6, 5000)],
+                &[(I1, [24, 120, 25]), (I3, [24, 120, 25])],
+            ),
+            slot(
+                &MHZ56,
+                &[(F4_U1, 486), (F4_U6, 5833)],
+                &[(I1, [28, 140, 29]), (I3, [28, 140, 29])],
+            ),
+            slot(
+                &MHZ96,
+                &[(F4_U1, 833), (F4_U6, 10000)],
+                &[(I1, [48, 240, 49]), (I3, [48, 240, 49])],
+            ),
+        ];
+        return TRIALS
+            .iter()
+            .find(|p| p.timer_mhz == clock_trial::selected().mhz)
+            .expect("slot clock fixture");
+    }
+    APPLICATIONS
+        .iter()
+        .find(|p| p.id == id)
+        .expect("register profile")
+}
+
+static APPLICATIONS: &[Profile] = &[
     Profile {
         id: "meb1",
         chip: &STM32F412RE,
@@ -181,7 +220,7 @@ pub static PROFILES: &[Profile] = &[
             (Alternate(2, 0, 0, 0), "PB5"),
             (Alternate(3, 0, 0, 0), "PC7 PC8"),
             (Alternate(4, 1, 0, 1), "PA8 PB8 PB9 PC9"),
-            (Alternate(5, 0, 0, 0), "PB13 PB15"),
+            (Alternate(5, 0, 2, 0), "PB13 PB15"),
             (Alternate(7, 0, 3, 0), "PA2 PA3 PB6 PB7"),
             (Alternate(8, 0, 3, 0), "PA11 PA12"),
             (Alternate(9, 0, 0, 0), "PA7"),
@@ -192,12 +231,12 @@ pub static PROFILES: &[Profile] = &[
         exticr: [0x0, 0x1, 0x0],
         lines: (4, 5, None, 10),
         cfgr: 0x100a,
-        pllcfgr: 0x22002410,
+        pllcfgr: 0x23002410,
         high_drive: false,
         timer_mhz: 72,
         timebase: T5,
         deadline: T4,
-        spi2: 0x35c,
+        spi2: 0x354,
         uart_brr: &[(F4_U1, 625), (U2, 3750)],
         i2c: &[(I1, [36, 32798, 11]), (I3, [36, 180, 37])],
         i2c1_pin: 8,
@@ -225,7 +264,8 @@ pub static PROFILES: &[Profile] = &[
             (Nibble(2), "PA5 PA11 PA15 PB8 PB12 PB14 PC3 PC6 PC7 PC13"),
             (Nibble(4), "PA0 PA3 PA10 PC11"),
             (Nibble(8), "PB4 PB10 PB11 PC12 PD2"),
-            (Nibble(10), "PA1 PA2 PA6 PA7 PA9 PB0 PB13 PB15 PC8 PC10"),
+            (Nibble(9), "PB13 PB15"),
+            (Nibble(10), "PA1 PA2 PA6 PA7 PA9 PB0 PC8 PC10"),
             (Nibble(14), "PB6 PB7"),
         ],
         pin_count: 31,
@@ -239,7 +279,7 @@ pub static PROFILES: &[Profile] = &[
         timer_mhz: 72,
         timebase: T5,
         deadline: T4,
-        spi2: 0x364,
+        spi2: 0x354,
         uart_brr: &[(U1, 625), (U4, 3750)],
         i2c: &[(I1, [36, 180, 37])],
         i2c1_pin: 6,
@@ -267,7 +307,8 @@ pub static PROFILES: &[Profile] = &[
             (Nibble(2), "PA1 PA15 PB2 PB4 PB5 PB12 PB14 PC6 PC7 PC8 PC13"),
             (Nibble(4), "PA3 PB9 PC11 PD2"),
             (Nibble(8), "PA5 PB0 PB6 PB7 PC4"),
-            (Nibble(10), "PA2 PA9 PA10 PA11 PB8 PB13 PB15 PC9 PC10 PC12"),
+            (Nibble(9), "PB13 PB15"),
+            (Nibble(10), "PA2 PA9 PA10 PA11 PB8 PC9 PC10 PC12"),
             (Nibble(14), "PB10 PB11"),
         ],
         pin_count: 32,
@@ -281,7 +322,7 @@ pub static PROFILES: &[Profile] = &[
         timer_mhz: 72,
         timebase: T5,
         deadline: T3,
-        spi2: 0x364,
+        spi2: 0x354,
         uart_brr: &[(U4, 313), (U2, 3750)],
         i2c: &[(I2, [36, 180, 37])],
         i2c1_pin: 6,
@@ -308,7 +349,8 @@ pub static PROFILES: &[Profile] = &[
         pins: &[
             (Nibble(2), "PA15 PB8 PB12 PB14 PC2 PC6 PC12"),
             (Nibble(4), "PA0 PA3 PA10 PB4 PC7 PC11 PC15"),
-            (Nibble(10), "PA1 PA2 PA6 PA7 PB0 PB1 PB13 PB15 PC8"),
+            (Nibble(9), "PB13 PB15"),
+            (Nibble(10), "PA1 PA2 PA6 PA7 PB0 PB1 PC8"),
             (Nibble(11), "PA9 PC10"),
             (Nibble(14), "PB6 PB7 PB10 PB11"),
         ],
@@ -323,7 +365,7 @@ pub static PROFILES: &[Profile] = &[
         timer_mhz: 120,
         timebase: T5,
         deadline: T4,
-        spi2: 0x36f,
+        spi2: 0x357,
         uart_brr: &[(U2, 521), (U4, 6250), (U1, 12500)],
         i2c: &[(I1, [60, 300, 60]), (I2, [60, 300, 60])],
         i2c1_pin: 6,

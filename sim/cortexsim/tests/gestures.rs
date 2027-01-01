@@ -1,4 +1,4 @@
-//! The gestures of the 3H's two keys (docs/PANEL_INPUT.md), checked through what the MCU
+//! The gestures of the 3H's two keys (docs/apps/purifier/controls.md), checked through what the MCU
 //! reports.
 
 mod harness;

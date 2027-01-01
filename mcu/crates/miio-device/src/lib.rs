@@ -2,9 +2,9 @@
 //!
 //! The MCU polls with `get_down` and answers the properties the ESP32 firmware
 //! (<https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter>) maps, with the stock v17 grammar and
-//! result codes so the stock ESP32 works too (`docs/MIIO_PARITY.md`).
+//! result codes so the stock ESP32 works too (`docs/protocols/miio/properties.md`).
 //! Service 91 accepts explicit GET requests, including 91:5, before the probe.
-//! Reading 91:1 turns on spontaneous extension reports (`docs/MIIO_EXTENSIONS.md`).
+//! Reading 91:1 turns on spontaneous extension reports (`docs/protocols/service-91/README.md`).
 //!
 //! No allocation. No function panics on input. A byte stream that is not MIIO is discarded
 //! and does not change the [`DeviceState`] the caller supplies.
@@ -13,6 +13,12 @@
 //! and `link-service/tests/service91.rs`.
 #![no_std]
 #![forbid(unsafe_code)]
+
+#[cfg(test)]
+#[path = "../tests/common/v17_fixture.rs"]
+mod fixtures;
+#[cfg(test)]
+use crate as miio_device;
 
 mod curve;
 mod device;
@@ -53,7 +59,7 @@ pub const REPLY_MS: u64 = 1000;
 /// Pause before an identity line (`model`, `ble_config`, `mcu_version`) is sent again after a
 /// reply other than `ok`. The stock MCU repeats `model` at this cadence until it is acknowledged.
 pub const IDENTITY_RETRY_MS: u64 = 300;
-/// A host counts as extended until this long without an answer to `get_down` (`MIIO_EXTENSIONS.md` §2).
+/// A host counts as extended until this long without an answer to `get_down` (`docs/protocols/service-91/README.md` §2).
 pub const PEER_LOST_MS: u64 = 3000;
 /// Sends of the commissioning request (`event_occured 91 1`) before it is given up.
 pub const COMMISSION_TRIES: u8 = 3;
@@ -67,8 +73,6 @@ pub const ORIGINAL_HOST_MS: u64 = 30_000;
 const HOST_GAP_MS: u64 = 1000;
 /// Sends of a `restore` before giving up without an `ok`.
 pub const RESTORE_TRIES: u8 = 3;
-/// BLE product id the stock MCU announces with `ble_config set` after `model`.
-pub const BLE_PRODUCT: u16 = 1182;
 /// Properties in one `get_properties` or `set_properties`: the stock MCU's loop limit (32).
 pub const BATCH_MAX: usize = 32;
 /// Events waiting for the ESP32's `ok`.

@@ -3,7 +3,7 @@
 
 mod reports;
 
-use crate::{Dialect, Event, Frame, Model, Properties, Revision, legacy, wire::Line};
+use crate::{Dialect, Event, Frame, Properties, Protocol, Reference, Startup, legacy, wire::Line};
 use miot_session::{
     Announcement, numeric,
     session::{Delivery, Endpoint, Handshake, Session},
@@ -12,27 +12,27 @@ pub use reports::{Fields, Reports};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Profile {
-    model: Model,
-    pub(crate) revision: Option<Revision>,
+    protocol: &'static Protocol,
+    pub(crate) reference: Option<Reference>,
 }
 
 impl Handshake for Profile {
     fn announcements(self) -> &'static [Announcement] {
         use Announcement::{Ble, Model, Version};
-        match self.revision {
+        match self.reference.map(|r| r.protocol.startup) {
             None => &[Model],
-            Some(Revision::Ca4V17) => &[Version, Model, Ble],
-            Some(_) => Self::DEFAULT_ORDER,
+            Some(Startup::VersionFirst) => &[Version, Model, Ble],
+            Some(Startup::ModelFirst) => Self::DEFAULT_ORDER,
         }
     }
 
     fn announce(self, field: Announcement) -> Option<Frame> {
-        if let Some(revision) = self.revision {
-            field.frame(revision.identity())
+        if let Some(reference) = self.reference {
+            field.frame(reference.identity())
         } else {
             use core::fmt::Write;
             let mut line = Line::new();
-            write!(line, "model {}", self.model.id()).ok()?;
+            write!(line, "model {}", self.protocol.model).ok()?;
             Some(line.finish())
         }
     }
@@ -42,21 +42,21 @@ impl<A: Properties> Endpoint<A> for Profile {
     type Event = Event;
 
     fn owns(self, unit: &A) -> bool {
-        unit.model() == self.model
+        unit.protocol().model == self.protocol.model
+            && unit.protocol().dialect == self.protocol.dialect
     }
 
     fn respond(self, unit: &mut A, line: &str, command: &str) -> Option<Frame> {
-        // CA4 announces its identity at startup but rejects both downlink requests.
-        if self.revision != Some(Revision::Ca4V17) {
+        if self.reference.is_none() || self.protocol.identity_requests {
             match command {
                 "MIIO_model_req" => return self.announce(Announcement::Model),
-                "MIIO_mcu_version_req" if self.revision.is_some() => {
+                "MIIO_mcu_version_req" if self.reference.is_some() => {
                     return self.announce(Announcement::Version);
                 }
                 _ => {}
             }
         }
-        match self.model.dialect() {
+        match self.protocol.dialect {
             Dialect::Numeric => numeric::reply(line, unit, &self),
             Dialect::Legacy => legacy::reply(command, unit),
         }
@@ -67,7 +67,7 @@ impl<A: Properties> Endpoint<A> for Profile {
     }
 
     fn event(self, Event::FanStalled: Event) -> Option<Frame> {
-        Line::from_line(match self.model.dialect() {
+        Line::from_line(match self.protocol.dialect {
             Dialect::Legacy => "event fault \"motor_stuck\"",
             Dialect::Numeric => "event_occured 6 1 6 \"stuck\"",
         })
@@ -86,18 +86,18 @@ pub struct Link(Session<Profile>);
 
 impl Link {
     /// Start a model-only session without claiming a particular MCU version.
-    pub const fn new(model: Model) -> Self {
+    pub const fn new(protocol: &'static Protocol) -> Self {
         Self(Session::new(Profile {
-            model,
-            revision: None,
+            protocol,
+            reference: None,
         }))
     }
 
     /// Simulate a specific reference revision, including the version and BLE lines.
-    pub const fn simulate(revision: Revision) -> Self {
+    pub const fn simulate(reference: Reference) -> Self {
         Self(Session::new(Profile {
-            model: revision.model(),
-            revision: Some(revision),
+            protocol: reference.protocol,
+            reference: Some(reference),
         }))
     }
 

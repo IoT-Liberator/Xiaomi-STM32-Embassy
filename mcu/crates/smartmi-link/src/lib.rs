@@ -16,7 +16,8 @@ mod legacy;
 mod numeric;
 mod session;
 
-pub use identity::Revision;
+pub use identity::{Protocol, Reference, Revision, Startup};
+pub use miot_session::numeric::WriteStatus;
 use miot_session::wire;
 pub use miot_session::{Frame, UartTx, Value};
 pub use session::{Fields, Link, Reports};
@@ -27,39 +28,6 @@ pub mod code {
 
     /// Legacy setters other than power are unavailable while the fan is off.
     pub const POWER_OFF: i32 = -6011;
-}
-
-/// Selector for the observed Smartmi product IDs.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Model {
-    /// Smartmi Evaporative Humidifier 2.
-    Ca4,
-    /// Smartmi fan with model suffix za3.
-    Za3,
-    /// Smartmi fan with model suffix za4.
-    Za4,
-    /// Smartmi fan with model suffix za5.
-    Za5,
-}
-
-impl Model {
-    /// Xiaomi's exact model identifier.
-    pub const fn id(self) -> &'static str {
-        match self {
-            Self::Ca4 => "zhimi.humidifier.ca4",
-            Self::Za3 => "zhimi.fan.za3",
-            Self::Za4 => "zhimi.fan.za4",
-            Self::Za5 => "zhimi.fan.za5",
-        }
-    }
-
-    /// Dialect selected by the full model identifier.
-    pub const fn dialect(self) -> Dialect {
-        match self {
-            Self::Ca4 | Self::Za5 => Dialect::Numeric,
-            Self::Za3 | Self::Za4 => Dialect::Legacy,
-        }
-    }
 }
 
 /// Property addressing and value syntax of the radio link.
@@ -82,8 +50,18 @@ pub enum Event {
 /// Cloning must produce independent state. A SET batch is staged until its
 /// complete reply fits the radio line. Property writes must have no I/O effects.
 pub trait Properties: Clone {
-    /// Exact model whose settings this instance owns.
-    fn model(&self) -> Model;
+    /// Exact protocol whose settings this instance owns.
+    fn protocol(&self) -> &'static Protocol;
+
+    /// Wire status of a failed read in a versioned exchange.
+    fn read_error(&self, status: i32) -> i32 {
+        status
+    }
+
+    /// Wire status of a failed write in a versioned exchange.
+    fn write_error(&self, _siid: u16, _piid: u16, status: i32) -> WriteStatus {
+        WriteStatus::Rejected(status)
+    }
 
     /// Application-defined fields touched by a successful numeric SET.
     /// This also distinguishes an explicit write of the current default.

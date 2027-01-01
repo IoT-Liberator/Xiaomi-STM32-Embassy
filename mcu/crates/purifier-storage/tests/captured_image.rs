@@ -7,7 +7,7 @@ use std::ops::{Range, RangeInclusive};
 
 const IMAGE_ENV: &str = "AP3H_EEPROM_IMAGE";
 
-/// Where v17 keeps something, from `docs/EEPROM_LAYOUT.md`, sections 2 and 4.
+/// Where v17 keeps something, from `docs/apps/purifier/eeprom-layout.md`, sections 2 and 4.
 const USED: [Range<usize>; 12] = [
     0x0020..0x0030,
     0x0040..0x005C,

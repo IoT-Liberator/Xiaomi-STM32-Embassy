@@ -1,5 +1,5 @@
 //! The I2C buses of all five models when a device holds a line, for some clocks or for good, or
-//! a transfer is interrupted anywhere (docs/DRIVER_I2C.md). `functions` has the row that frees
+//! a transfer is interrupted anywhere (docs/drivers/buses/i2c.md). `functions` has the row that frees
 //! a blocked bus.
 
 mod harness;

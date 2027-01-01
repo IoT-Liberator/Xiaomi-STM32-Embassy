@@ -3,48 +3,60 @@
 //! `apps/purifier/build.rs` resolves the Cargo feature
 //! to a product. OLED builds select the physical drivers at compile time. The polling adapter
 //! selects its board map in runtime/segments/mod.rs and links with segments.x.
-//! The 3H loader enters through boot/slot_entry.rs before main. Its linker
-//! map is boards/purifier-boards/memory.x. Other maps come from build.rs.
+//! The called entry passes through boot/slot_entry.rs before main. Every
+//! linker map comes from build/linker.rs and the selected loader contract.
 //! Every OLED board passes through runtime/ports.rs for startup and task ownership.
 //! Every board uses `purifier_runtime::Cycle` and `MotorLoop::drive`.
 //! The drive path ends at the timer registers. Start in `motor/mod.rs`.
 //! MIIO requests enter `miio/mod.rs`, including GET 91:5 for the running
-//! version. Register products in `mcu/crates/purifier-models/src/lib.rs`.
+//! version. Register products in `mcu/products/purifier/lib.rs`.
 #![no_std]
 #![no_main]
 
-#[cfg(feature = "segments")]
+/// The packer checks the exact selector before extracting loadable sections.
+#[unsafe(no_mangle)]
+static PURIFIER_MODEL: [u8; env!("PRODUCT").len()] =
+    *env!("PRODUCT").as_bytes().as_array().unwrap();
+
+/// A verified path exists to request another native transfer.
+#[cfg(any(loader_entry = "call", loader_entry = "reset"))]
+#[unsafe(no_mangle)]
+static PURIFIER_HANDS_OVER: [u8; HANDS_OVER.len()] = *HANDS_OVER.as_bytes().as_array().unwrap();
+#[cfg(any(loader_entry = "call", loader_entry = "reset"))]
+const HANDS_OVER: &str = concat!(env!("PRODUCT"), " stock-loader");
+
+#[cfg(execution = "cooperative")]
 #[path = "runtime/segments/mod.rs"]
 mod segments;
-#[cfg(feature = "segments")]
+#[cfg(execution = "cooperative")]
 #[path = "../../../boards/stm32f0-wiring/peripherals/mod.rs"]
 mod stm32f030;
 
-#[cfg(feature = "board")]
+#[cfg(execution = "async_tasks")]
 use defmt_rtt as _;
-#[cfg(feature = "board")]
+#[cfg(execution = "async_tasks")]
 use embassy_executor::Spawner;
-#[cfg(feature = "board")]
+#[cfg(execution = "async_tasks")]
 use purifier::MODEL;
 
-#[cfg(feature = "board")]
+#[cfg(execution = "async_tasks")]
 mod boot;
-#[cfg(feature = "board")]
+#[cfg(execution = "async_tasks")]
 mod health;
-#[cfg(feature = "board")]
+#[cfg(execution = "async_tasks")]
 mod motor;
-#[cfg(feature = "board")]
+#[cfg(execution = "async_tasks")]
 mod runtime;
-#[cfg(feature = "board")]
+#[cfg(execution = "async_tasks")]
 mod sensors;
-#[cfg(feature = "board")]
+#[cfg(execution = "async_tasks")]
 mod status;
-#[cfg(feature = "board")]
+#[cfg(execution = "async_tasks")]
 mod storage;
-#[cfg(feature = "board")]
+#[cfg(execution = "async_tasks")]
 mod ui;
 
-#[cfg(feature = "board")]
+#[cfg(execution = "async_tasks")]
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
     runtime::ports::start(spawner).await;
@@ -67,8 +79,8 @@ core::arch::global_asm!(
 
 #[unsafe(export_name = "__fault_hard_fault_halt")]
 extern "C" fn hard_fault_halt() -> ! {
-    #[cfg(feature = "board")]
+    #[cfg(execution = "async_tasks")]
     boot::hard_fault();
-    #[cfg(feature = "segments")]
+    #[cfg(execution = "cooperative")]
     segments::stop();
 }

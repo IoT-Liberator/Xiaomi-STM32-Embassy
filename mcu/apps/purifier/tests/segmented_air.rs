@@ -76,7 +76,7 @@ fn property_ranges_describe_the_board_settings_and_climate() {
     for profile in [&MB4, &MB4A, &RMB1] {
         let mut peer = Peer::new(profile);
         peer.negotiate();
-        if profile.climate.is_some() {
+        if profile.pins.climate.is_some() {
             peer.ask("range_get 91 62 3 7 0", "91 62 -4004");
             peer.unit.environment(Some((-15, 47)));
             peer.ask("range_get 91 62 3 7 0", r#"91 62 0 "1,3,7,0,-45,129,1,0""#);

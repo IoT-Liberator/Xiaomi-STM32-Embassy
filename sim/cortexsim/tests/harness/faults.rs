@@ -57,6 +57,8 @@ pub enum Fault {
     SupervisorPanic,
     /// That task never returns.
     SupervisorStall,
+    /// Thread mode stops making progress outside a critical section.
+    ThreadStall,
     /// The main program hangs with every interrupt masked.
     MaskedStall,
     /// It hangs inside a critical section.
@@ -137,7 +139,7 @@ pub fn inject_fault(s: &mut SlotSim, fault: Fault) {
             s.write32(0xE000_E200 + 4 * (STRAY / 32), 1 << (STRAY % 32));
             s.write32(0xE000_E100 + 4 * (STRAY / 32), 1 << (STRAY % 32));
         }
-        Fault::SupervisorStall => go_to(s, SPARE + 0x80),
+        Fault::SupervisorStall | Fault::ThreadStall => go_to(s, SPARE + 0x80),
         Fault::MaskedStall => {
             s.b.mcu.cpu.regs.primask = 1;
             go_to(s, SPARE + 0x80);
@@ -166,4 +168,32 @@ pub fn fault_log_should_contain(s: &SlotSim, expected: &[&str]) {
     for t in expected {
         assert!(s.log_contains(t), "missing expected log {t}: {:?}", s.log());
     }
+}
+
+/// Advance one millisecond, observing the exception mask at the store of
+/// the first fault cause. Reset clears BASEPRI before a host can sample it.
+/// Resume each write watch without changing the instruction stream or time.
+pub fn watch_stop_note(s: &mut SlotSim, basepri: &mut Option<u32>) {
+    use cortexsim_core::mcu::Stop;
+    const NOTE: u32 = RECORD + 8;
+    let sys = s.b.mcu.sys.clone();
+    let watch = sys.swd.add_watch(1, NOTE, 4);
+    assert!(watch >= 0);
+    let end = s.b.mcu.ns() + 1_000_000;
+    loop {
+        match s.b.run_until_ns(end) {
+            Stop::Reached => break,
+            Stop::Watch(NOTE, 1) => {
+                if s.read32(NOTE) >> 12 & 7 != 0 {
+                    assert_eq!(s.b.mcu.cpu.ipsr & 0x1ff, 16 + 30, "expected TIM4 IRQ");
+                    assert!(basepri.replace(s.b.mcu.cpu.regs.basepri).is_none());
+                }
+                s.b.mcu.resume_watch();
+            }
+            other => panic!("unexpected simulation stop {other:?}"),
+        }
+    }
+    sys.swd.remove_watch(watch as u32);
+    s.log.as_mut().unwrap().poll(&s.b.mcu.mem);
+    super::nothing_unmodelled(&sys);
 }

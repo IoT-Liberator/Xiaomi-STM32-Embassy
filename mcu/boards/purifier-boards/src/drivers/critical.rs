@@ -12,7 +12,7 @@
 //!
 //! What still masks the deadline interrupt: PRIMASK (the start-up code before `main` unmasks,
 //! and the fault handlers, which never return) and a processor that executes nothing at all.
-//! For those the hardware gate remains (SUPERVISOR_DEADLINE.md).
+//! For those the hardware gate remains (docs/apps/purifier/motor-deadlines.md).
 use embassy_stm32::interrupt::Priority;
 
 /// Most urgent priority that a critical section still masks.
@@ -80,11 +80,7 @@ pub unsafe fn unmask() {
 pub fn lower_all_interrupts() {
     // SAFETY: only the NVIC priority registers are written, before interrupts are unmasked.
     let nvic = unsafe { &*cortex_m::peripheral::NVIC::PTR };
-    const LINES: usize = if cfg!(any(feature = "mb3", feature = "meb1")) {
-        97
-    } else {
-        60
-    };
+    const LINES: usize = crate::board::ACTIVE_TARGET.processor().external_irqs as usize;
     for priority in nvic.ipr.iter().take(LINES) {
         // SAFETY: any value is a valid priority; unimplemented low bits read as zero.
         unsafe { priority.write(DEFAULT as u8) };

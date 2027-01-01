@@ -9,15 +9,6 @@ use std::{
     sync::OnceLock,
 };
 
-pub const TARGET: &str = "thumbv7em-none-eabihf";
-
-pub const fn target(board: crate::board::Target) -> &'static str {
-    match board {
-        crate::board::Target::Oled(_) => TARGET,
-        crate::board::Target::Segments(_) => "thumbv6m-none-eabi",
-    }
-}
-
 #[derive(Clone, Copy)]
 pub struct CargoOpts {
     pub offline: bool,
@@ -71,28 +62,38 @@ pub(super) fn commit() -> &'static str {
     })
 }
 
-/// Build the firmware of a board: always the release image, there is no other.
-/// Returns the ELF.
-pub fn build(board: crate::board::Target, opts: CargoOpts) -> Result<PathBuf> {
-    let dir = format!("target/{}", board.id());
-    let package = crate::board::APP;
-    let args = [
-        "build",
-        "--release",
-        "-p",
-        package,
-        "--target",
-        target(board),
-        "--target-dir",
-        &dir,
-        "--no-default-features",
-        "--features",
-        board.id(),
-    ];
-    run(&args, opts)?;
-    Ok(root()?
-        .join(&dir)
-        .join(target(board))
-        .join("release")
-        .join(package))
+/// Inputs resolved by the application adapter before Cargo runs.
+pub struct Firmware<'a> {
+    pub package: &'a str,
+    pub selector: &'a str,
+    pub target: &'a str,
+    pub features: &'a str,
+}
+
+impl Firmware<'_> {
+    /// Build the same optimized image for simulation and installation.
+    pub fn build(&self, opts: CargoOpts) -> Result<PathBuf> {
+        let dir = format!("target/{}", self.selector);
+        run(
+            &[
+                "build",
+                "--release",
+                "-p",
+                self.package,
+                "--target",
+                self.target,
+                "--target-dir",
+                &dir,
+                "--no-default-features",
+                "--features",
+                self.features,
+            ],
+            opts,
+        )?;
+        Ok(root()?
+            .join(dir)
+            .join(self.target)
+            .join("release")
+            .join(self.package))
+    }
 }

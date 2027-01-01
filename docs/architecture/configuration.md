@@ -1,0 +1,65 @@
+# Read a product declaration
+
+From `mcu/`, run `cargo xtask inspect --product mb3`. This resolves the
+commercial name, radio identity, board, clocks, buses and native image
+layout. It also works for `ca4` and `za3` through `za5`, which describe
+simulation probes. Only the eight purifier configurations have packable
+applications.
+
+```mermaid
+flowchart TD
+    Selector["Product selector"] --> Spec["Declaration in products/"]
+    Spec --> Identity["Nameplate and radio name"]
+    Spec --> PCB["Board and processor"]
+    Spec --> Application["Application settings"]
+    PCB --> Pins["Pins, fitted devices, oscillator"]
+    Pins --> Constraints["Resolve shared resources"]
+    Constraints --> Peripherals["HAL handles or direct I/O"]
+    Application --> Profile["Control and presentation"]
+    Spec --> Loader["Loader and startup"]
+    Loader --> Link["Generated linker files"]
+    Peripherals & Profile & Link --> ELF["Checked application ELF"]
+    Identity --> ELF
+```
+
+## A worked example
+
+| Question | Where to look |
+| --- | --- |
+| Which Mi Air Purifier 3H is this? | [mb3/mod.rs](../../mcu/products/purifier/mb3/mod.rs) selects the appliance and its AC-M6-B01 assembly. The [protocol profile](../../mcu/products/purifier/mb3/protocol.rs) supplies the factory radio contract. |
+| What does it do? | [Motor speeds and airflow](../../mcu/products/purifier/mb3/motor.rs), [outputs](../../mcu/products/purifier/mb3/outputs.rs) and [key roles](../../mcu/crates/ui/src/keys/layout.rs) describe the choices used by the [control pass](execution.md). |
+| What is connected? | [Board](../../mcu/boards/purifier/ac_m6_b01.rs) lists devices. [Pin ownership](../../mcu/boards/purifier/ac_m6_b01/pins.rs) assigns signals to physical channels. |
+| What is derived? | [Bus clocks](clock-tree.md) and [memory layout](memory-layout.md) are shared by the build and inspection tools. |
+
+## Building one selection
+
+The [selector registry](../../mcu/products/purifier/registry.rs) supplies
+both [build selection](../../mcu/products/purifier/selection.rs) and
+[typed dispatch](../../mcu/products/purifier/selectors.rs). Host tools
+enumerate all declarations. In a controller build only the active product
+module and its shared definitions are compiled. The display dependency is
+optional. A 4 Lite build has neither a grayscale framebuffer nor the OLED
+font and art crate.
+
+An installed sensor is a runtime input. A new measurement can change the
+available channels without changing the product, its stored calibration or
+the factory property addresses. Service 91 carries the [extensions](../protocols/service-91/README.md).
+The [application](../../mcu/apps/purifier/src/lib.rs) keeps the measured and
+effective values separate.
+
+## Adding a product
+
+1. Place the specification under [products](../../mcu/products/). Reuse a
+   physical assembly if all routes match. Add a new board only for a new
+   physical configuration. Mark unconfirmed identifiers as unknown.
+2. Select the motor, radio, controls, storage and loader independently.
+   Consult the [purifier catalogue](../../mcu/products/purifier/catalogue.rs)
+   for the typed application choices. Keep unqualified families on their
+   [probe path](../simulation/README.md).
+3. Register the selector and its identity features. The [build adapter](../../mcu/xtask/src/board.rs)
+   chooses the wiring feature from the declared assembly, the runtime from
+   the execution policy and the reset options from the loader. Check the [build targets](../development/build-targets.md)
+   and the [source map](../development/source-map.md) for consumers.
+4. Supply independent fixtures and tests for the new selection. Check the
+   linked image and resource margins before considering physical qualification.
+   Build support and release eligibility are separate decisions.

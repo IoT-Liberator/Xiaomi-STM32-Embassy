@@ -1,4 +1,4 @@
-//! Static check of the start-up sequence in the application ELF (HANDOFF.md).
+//! Check the startup sequence in the application ELF (docs/firmware/handoff.md).
 //!
 //! The stock bootloader selects the vector table at the head of the slot image and calls its
 //! reset entry with interrupts enabled. The check pins the properties that close that window:
@@ -11,7 +11,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use object::{Object, ObjectSection, ObjectSymbol};
-use purifier_boards::flash_map::{APP_BASE, EARLY_VECTORS_LEN, RUNTIME_BASE};
+use purifier_profiles::memory::MemoryLayout;
 
 /// What each entry of the start-up table must point to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,7 +68,7 @@ fn check_table(words: &[u32], symbols: Symbols) -> Result<()> {
     Ok(())
 }
 
-pub fn check(bytes: &[u8]) -> Result<()> {
+pub fn check(bytes: &[u8], layout: MemoryLayout) -> Result<()> {
     let elf = object::File::parse(bytes).context("parse app ELF")?;
     let address = |name: &str| -> Result<u64> {
         elf.symbols()
@@ -79,11 +79,11 @@ pub fn check(bytes: &[u8]) -> Result<()> {
     let early = elf
         .section_by_name(".early_vectors")
         .context("missing start-up vector table (.early_vectors)")?;
-    if early.address() != u64::from(APP_BASE) {
+    if early.address() != u64::from(layout.early.start) {
         bail!("the start-up vector table must be the table the bootloader selects (APP_BASE)");
     }
     let data = early.data()?;
-    if data.len() > usize::try_from(EARLY_VECTORS_LEN)? || data.len() % 4 != 0 {
+    if data.len() > usize::try_from(layout.early.len)? || data.len() % 4 != 0 {
         bail!("invalid start-up vector table length {}", data.len());
     }
     let words: Vec<_> = data
@@ -110,7 +110,7 @@ pub fn check(bytes: &[u8]) -> Result<()> {
     let runtime = elf
         .section_by_name(".vector_table")
         .context("missing run-time vector table")?;
-    if runtime.address() != u64::from(RUNTIME_BASE)
+    if runtime.address() != u64::from(layout.runtime.start)
         || address("__vector_table")? != runtime.address()
     {
         bail!("the run-time vector table must start at RUNTIME_BASE");

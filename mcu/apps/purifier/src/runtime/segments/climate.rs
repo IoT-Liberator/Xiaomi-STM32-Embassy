@@ -1,4 +1,5 @@
 //! Nonblocking SHT4x single-shot transactions on the 4 Lite's I2C2.
+use super::BOARD;
 use super::registers::{RCC, open_drain, read, update, write};
 use drv_sht4x::{Conversion, FRAME_LEN, MEASURE};
 use purifier::{Appliance, Numeric};
@@ -29,8 +30,11 @@ impl Sensor {
         open_drain(route.scl);
         open_drain(route.sda);
         update(RCC + 0x1c, 0, 1 << 22);
-        // Nominal 100 kHz in the simulated 48 MHz clock domain.
-        write(BUS + 0x10, 0x30a5_3a3b);
+        // Nominal 100 kHz in the selected clock domain.
+        write(
+            BUS + 0x10,
+            const { stm32f0_wiring::standard_i2c_timing(BOARD.clocks, 2) },
+        );
         write(BUS, 1);
         Self {
             phase: Phase::Start,

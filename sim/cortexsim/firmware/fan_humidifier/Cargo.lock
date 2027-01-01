@@ -3,6 +3,10 @@
 version = 4
 
 [[package]]
+name = "appliance"
+version = "0.9.5"
+
+[[package]]
 name = "appliance-probe"
 version = "0.1.0"
 dependencies = [
@@ -10,11 +14,14 @@ dependencies = [
  "fan",
  "fan-boards",
  "humidifier",
- "humidifier-boards",
  "slot-image",
  "smartmi-link",
  "stm32f0-wiring",
 ]
+
+[[package]]
+name = "bus-config"
+version = "0.9.5"
 
 [[package]]
 name = "drv-sensirion"
@@ -47,6 +54,7 @@ dependencies = [
 name = "fan"
 version = "0.9.5"
 dependencies = [
+ "appliance",
  "fan-boards",
  "smartmi-link",
 ]
@@ -55,7 +63,7 @@ dependencies = [
 name = "fan-boards"
 version = "0.9.5"
 dependencies = [
- "smartmi-link",
+ "appliance",
  "stm32f0-wiring",
 ]
 
@@ -63,6 +71,8 @@ dependencies = [
 name = "humidifier"
 version = "0.9.5"
 dependencies = [
+ "appliance",
+ "humidifier-boards",
  "smartmi-link",
 ]
 
@@ -70,7 +80,6 @@ dependencies = [
 name = "humidifier-boards"
 version = "0.9.5"
 dependencies = [
- "smartmi-link",
  "stm32f0-wiring",
 ]
 
@@ -83,6 +92,13 @@ name = "miot-session"
 version = "0.9.5"
 dependencies = [
  "miio-device",
+]
+
+[[package]]
+name = "processors"
+version = "0.9.5"
+dependencies = [
+ "bus-config",
 ]
 
 [[package]]
@@ -99,3 +115,7 @@ dependencies = [
 [[package]]
 name = "stm32f0-wiring"
 version = "0.9.5"
+dependencies = [
+ "bus-config",
+ "processors",
+]

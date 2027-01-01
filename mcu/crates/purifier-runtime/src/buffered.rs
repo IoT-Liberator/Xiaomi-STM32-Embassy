@@ -1,5 +1,5 @@
 //! OLED adapter from buffered observations and host overrides to drive and lamp effects.
-//! `step_with_published_particles` prepares fresh readings and calls `Cycle::step`
+//! `step` prepares fresh readings and calls `Cycle::step`
 //! in `cycle.rs`. The polled adapter reaches the same decision from
 //! `mcu/apps/purifier/src/polling/mod.rs`.
 use crate::Inputs;
@@ -8,7 +8,8 @@ use crate::{Cycle, Demand};
 use core::num::NonZeroU32;
 use drv_pms::CoarseIndex;
 use external_air::Channel;
-use link_service::{CurveOutput, HostLink};
+use link_service::HostLink;
+use purifier_core::demand_ramp::CurveOutput;
 use purifier_core::profile::{AirSample, Rpm};
 use purifier_core::{Controller, CurveSet, Fresh, Instant, indicator};
 
@@ -89,32 +90,8 @@ impl BufferedInputs {
             .map_or(at, |t| at.min(t.as_millis()))
     }
 
-    /// Consume both mailboxes on every pass, including UART wakeups.
-    pub fn step(
-        &mut self,
-        input: Inputs,
-        coarse: Option<(u64, CoarseIndex)>,
-        ctl: &mut Controller,
-        link: &mut HostLink,
-    ) -> Effects {
-        if !input.pm_held
-            && let Some((at_ms, pm25)) = input.pm
-            && let Some(sources) = link.air.as_mut()
-        {
-            let ttl = purifier_core::freshness::PM_STALE_MS.get();
-            sources.local(Channel::Pm25, Some(i32::from(pm25)), at_ms, ttl);
-            sources.local(
-                Channel::Coarse,
-                coarse.map(|(_, index)| i32::from(index.get())),
-                coarse.map_or(at_ms, |(at, _)| at),
-                ttl,
-            );
-        }
-        self.step_with_published_particles(input, coarse, ctl, link)
-    }
-
     /// Consume both mailboxes after the receiver has published any new frames.
-    pub fn step_with_published_particles(
+    pub fn step(
         &mut self,
         input: Inputs,
         coarse: Option<(u64, CoarseIndex)>,

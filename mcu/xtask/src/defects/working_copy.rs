@@ -1,10 +1,6 @@
 //! The copy of the sources that takes the defects: it follows the tracked files, takes a patch
 //! and gives it back, and is built with the ordinary command.
-use crate::{
-    board::Target,
-    cargo::{self, CargoOpts},
-    pack::DEFECT,
-};
+use crate::{board::Target, cargo::CargoOpts, pack::DEFECT};
 use anyhow::{Context, Result, ensure};
 use std::{
     fs,
@@ -101,7 +97,7 @@ pub fn build(copy: &Path, board: Target, opts: CargoOpts) -> Result<PathBuf> {
     Ok(copy
         .join("mcu/target")
         .join(board.id())
-        .join(cargo::target(board))
+        .join(crate::board::target(board))
         .join("release")
         .join(crate::board::APP))
 }

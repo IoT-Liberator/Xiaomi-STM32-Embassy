@@ -1,18 +1,18 @@
 //! Simulated cold starts, including the distinction between resuming an
 //! exact speed and selecting its nearest gear preset.
 
+use fan::products::{za3::PRODUCT as ZA3, za4::PRODUCT as ZA4, za5::PRODUCT as ZA5};
 use fan::{Climate, Demand, Fan, Mode, Oscillation, PanelAction, Speed};
-use fan_boards::{ZA3, ZA4, ZA5};
-use smartmi_link::{Properties, Revision, Value, code};
+use smartmi_link::{Properties, Value, code};
 
 #[test]
 fn legacy_cold_start_hides_the_gear_until_first_power_on() {
-    for (board, revision) in [
-        (&ZA3, Revision::Za3V13),
-        (&ZA4, Revision::Za4V13),
-        (&ZA4, Revision::Za4V14),
+    for (product, revision) in [
+        (&ZA3, ZA3.protocol.reference("0013").unwrap()),
+        (&ZA4, ZA4.protocol.reference("0013").unwrap()),
+        (&ZA4, ZA4.protocol.reference("0014").unwrap()),
     ] {
-        let mut unit = Fan::new(board);
+        let mut unit = Fan::new(product);
         for (name, value) in [
             ("fan_level", Value::Int(3)),
             ("speed_level", Value::Int(63)),
@@ -66,8 +66,8 @@ fn legacy_cold_start_hides_the_gear_until_first_power_on() {
 
 #[test]
 fn legacy_buzzer_level_one_is_rewritten_on_boot() {
-    for board in [&ZA3, &ZA4] {
-        let mut unit = Fan::new(board);
+    for product in [&ZA3, &ZA4] {
+        let mut unit = Fan::new(product);
         for (saved, restored) in [(0, 0), (1, 2), (2, 2)] {
             unit.write_legacy("buzzer", Value::Int(saved)).unwrap();
             assert!(unit.restore_settings(unit.settings()));
@@ -78,7 +78,10 @@ fn legacy_buzzer_level_one_is_rewritten_on_boot() {
 
 #[test]
 fn only_za5_0018_retains_the_lock_after_a_running_interruption() {
-    for (revision, locked) in [(Revision::Za5V18, true), (Revision::Za5V24, false)] {
+    for (revision, locked) in [
+        (ZA5.protocol.reference("0018").unwrap(), true),
+        (ZA5.protocol.reference("0024").unwrap(), false),
+    ] {
         let mut unit = Fan::new(&ZA5);
         for (s, p, value) in [
             (6, 8, Value::Int(63)),
@@ -124,7 +127,10 @@ fn only_za5_0018_retains_the_lock_after_a_running_interruption() {
 
 #[test]
 fn za5_drops_the_lock_after_a_normal_or_timed_shutdown() {
-    for revision in [Revision::Za5V18, Revision::Za5V24] {
+    for revision in [
+        ZA5.protocol.reference("0018").unwrap(),
+        ZA5.protocol.reference("0024").unwrap(),
+    ] {
         for timed in [true, false] {
             let mut fan = Fan::new(&ZA5);
             fan.write_numeric(2, 1, Value::Bool(true)).unwrap();
@@ -146,7 +152,7 @@ fn za5_drops_the_lock_after_a_normal_or_timed_shutdown() {
 
 #[test]
 fn all_gears_and_percentages_resume_in_their_original_units() {
-    for board in [&ZA3, &ZA4, &ZA5] {
+    for product in [&ZA3, &ZA4, &ZA5] {
         for speed in (1..=4)
             .map(Speed::Gear)
             .chain((1..=100).map(Speed::Percent))
@@ -155,11 +161,11 @@ fn all_gears_and_percentages_resume_in_their_original_units() {
                 Speed::Gear(n) => (0, n),
                 Speed::Percent(n) => (1, n),
             };
-            let mut fan = Fan::new(board);
+            let mut fan = Fan::new(product);
             let record = [kind, n, 0, 0, 120, 0, 0, 0];
             assert!(fan.restore_settings(record));
             assert_eq!(fan.settings(), record);
-            if board.model() == ZA5.model() {
+            if product.protocol.dialect == smartmi_link::Dialect::Numeric {
                 fan.write_numeric(2, 1, Value::Bool(true)).unwrap();
             } else {
                 fan.write_legacy("power", Value::Text("on")).unwrap();
@@ -178,9 +184,9 @@ fn all_gears_and_percentages_resume_in_their_original_units() {
 
 #[test]
 fn rejected_records_preserve_the_live_session() {
-    for board in [&ZA3, &ZA4, &ZA5] {
-        let mut fan = Fan::new(board);
-        let numeric = board.model() == ZA5.model();
+    for product in [&ZA3, &ZA4, &ZA5] {
+        let mut fan = Fan::new(product);
+        let numeric = product.protocol.dialect == smartmi_link::Dialect::Numeric;
         if numeric {
             fan.write_numeric(2, 2, Value::Int(3)).unwrap();
             fan.write_numeric(2, 10, Value::Int(8)).unwrap();
@@ -191,7 +197,14 @@ fn rejected_records_preserve_the_live_session() {
         }
         let before = fan.settings();
         let demand = fan.demand();
-        assert!(!fan.restore_settings_for(Revision::Ca4V17, before));
+        assert!(!fan.restore_settings_for(
+            if numeric {
+                ZA3.protocol.reference("0013").unwrap()
+            } else {
+                ZA5.protocol.reference("0024").unwrap()
+            },
+            before
+        ));
         for (offset, bad) in [
             (0, 2),
             (1, 0),
@@ -221,8 +234,8 @@ fn rejected_records_preserve_the_live_session() {
 
 #[test]
 fn missing_memory_starts_off_with_the_observed_fallback_preferences() {
-    for board in [&ZA3, &ZA4] {
-        let mut unit = Fan::new(board);
+    for product in [&ZA3, &ZA4] {
+        let mut unit = Fan::new(product);
         assert_eq!(unit.settings(), [0, 1, 0, 0, 120, 0, 2, 0]);
         unit.write_legacy("fan_level", Value::Int(3)).unwrap();
         unit.start_without_storage();

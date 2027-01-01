@@ -19,7 +19,7 @@ pub(crate) mod shared_bus;
 pub(crate) fn identity(cause: u8) -> Identity {
     Identity {
         fw: FwVersion::running(),
-        image: purifier_boards::installed_image(crate::MODEL),
+        image: purifier_boards::installed_image(),
         uid: Some(purifier_boards::unique_id()),
         last_stop: Some(LastStop {
             cause,

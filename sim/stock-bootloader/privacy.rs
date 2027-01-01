@@ -66,8 +66,8 @@ fn private_material_is_absent() {
             "--",
             "sim/stock-bootloader",
             "sim/standin",
-            "docs/STOCK_BOOTLOADER.md",
-            "docs/END_TO_END_SIMULATION.md",
+            "docs/firmware/bootloaders.md",
+            "docs/simulation/paired-controllers.md",
         ])
         .output()
         .unwrap();

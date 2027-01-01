@@ -6,6 +6,6 @@ Fails: {board}: contact did not stop drive
 +++ b/mcu/apps/purifier/src/runtime/segments/mod.rs
 @@ -133,3 +133,3 @@
      fn contacts(&mut self) -> u8 {
--        u8::from(high(BOARD.door))
+-        u8::from(high(BOARD.pins.door))
 +        0
      }

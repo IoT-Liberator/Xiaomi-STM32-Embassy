@@ -12,7 +12,7 @@ use crate::{
     particle_uart::{checksum, measurement, Peer, Stack},
 };
 
-const VECTORS: &str = include_str!("../../../../docs/EXTERNAL_AIR_V1.tsv");
+const VECTORS: &str = include_str!("../../../../docs/protocols/service-91/external-air-v1.tsv");
 const SECOND_PS: u64 = 1_000_000_000_000;
 
 pub(super) struct Companion {

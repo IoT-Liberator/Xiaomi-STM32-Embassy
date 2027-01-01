@@ -3,10 +3,10 @@
 [The test runner](main.rs) compiles this table into the CortexSim suite.
 Each **yes** must work on the packed image. Each letter requires the
 corresponding absence and names the reason below. Keep the columns in
-[model order](../../../../mcu/crates/purifier-models/src/lib.rs).
-See [how the tests work](../../../../docs/FUNCTIONS.md) for what each run proves.
+[model order](../../../../mcu/products/purifier/lib.rs).
+See [how the tests work](../../../../docs/validation/functions.md) for what each run proves.
 The [segment panel suite](../segmented.rs) checks the two 3C revisions and
-4 Lite separately. Their [service 91 subset](../../../../docs/MIIO_EXTENSIONS.md#segment-panel-profiles)
+4 Lite separately. Their [service 91 subset](../../../../docs/protocols/service-91/README.md#segment-panel-profiles)
 and key layouts differ from these five.
 
 | Function | 3H | Elite | 4 | 4 Pro | Smartmi |

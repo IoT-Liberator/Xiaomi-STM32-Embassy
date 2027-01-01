@@ -9,7 +9,7 @@ Describe a concrete use case and what gets in the way today.
 
 ### Which targets would benefit?
 
-Name the purifier model, board or tool. For a new board, distinguish what you know from documentation, simulation and physical observations. Omit serial numbers and other unique identifiers.
+Name the appliance model, board or tool. For a new board, distinguish what you know from documentation, simulation and physical observations. Omit serial numbers and other unique identifiers.
 
 ### What should change?
 

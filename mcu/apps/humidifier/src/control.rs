@@ -39,7 +39,7 @@ impl Humidifier {
         }
         match sample.water_level {
             Some(0) => return Decision::Empty,
-            Some(1..=128) => {}
+            Some(level) if level <= self.product.limits.max_water_raw => {}
             _ => return Decision::Unavailable,
         }
         if let Demand::Automatic { target_percent } = demand {

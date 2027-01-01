@@ -1,4 +1,4 @@
-//! EEPROM layout selected by the hardware profile. Each map under `layout/`
+//! EEPROM layout declared by the product. Each map under `layout/`
 //! defines slot numbers, offsets, widths and write permissions.
 //! - 3H in `mb3.rs` uses a full verified image.
 //! - Elite in `meb1.rs`, Xiaomi 4 and 4 Pro in `mb5_vb4.rs`, and Smartmi in
@@ -15,7 +15,7 @@ mod za1;
 
 use crate::{Codec, Field};
 pub use mb5_vb4::{FOUR_ADDRESSES, FOUR_MARKER, decode_four_mode, encode_four_mode};
-use purifier_profiles::{Hardware, Model};
+use purifier_profiles::{Model, SettingsMap};
 pub use settings::{Auxiliary, Favorite, Stored};
 pub use za1::{GAS_OFFSET, GAS_SLOTS, GESTURE_ENABLE};
 
@@ -98,11 +98,11 @@ impl Layout {
     pub const fn new(model: Model) -> Self {
         // Select the map once so a fixed firmware image links only the
         // relevant field addresses and write permissions.
-        let field_at = match model.hardware() {
-            Hardware::Mb3 => mb3::field,
-            Hardware::Meb1 => meb1::field,
-            Hardware::Mb5 | Hardware::Vb4 => mb5_vb4::field,
-            Hardware::Za1 => za1::field,
+        let field_at = match model.settings_map() {
+            SettingsMap::FullRecords => mb3::field,
+            SettingsMap::CompactRecords => meb1::field,
+            SettingsMap::FourRecords => mb5_vb4::field,
+            SettingsMap::GasRecords => za1::field,
         };
         Self { model, field_at }
     }
@@ -111,11 +111,11 @@ impl Layout {
     #[must_use]
     #[inline(always)]
     pub const fn coverage(self) -> Coverage {
-        match self.model.hardware() {
-            Hardware::Mb3 => Coverage::Image(mb3::SIZE),
-            Hardware::Meb1 => Coverage::Prefix(meb1::PREFIX_LEN),
-            Hardware::Mb5 | Hardware::Vb4 => Coverage::Prefix(mb5_vb4::PREFIX_LEN),
-            Hardware::Za1 => Coverage::Prefix(za1::PREFIX_LEN),
+        match self.model.settings_map() {
+            SettingsMap::FullRecords => Coverage::Image(mb3::SIZE),
+            SettingsMap::CompactRecords => Coverage::Prefix(meb1::PREFIX_LEN),
+            SettingsMap::FourRecords => Coverage::Prefix(mb5_vb4::PREFIX_LEN),
+            SettingsMap::GasRecords => Coverage::Prefix(za1::PREFIX_LEN),
         }
     }
 
@@ -136,11 +136,11 @@ impl Layout {
     /// The highest logical slot plus one, including sparse and read-only entries.
     #[must_use]
     pub const fn slot_count(self) -> usize {
-        match self.model.hardware() {
-            Hardware::Mb3 => mb3::Cell::COUNT,
-            Hardware::Meb1 => meb1::SERIAL + 1,
-            Hardware::Mb5 | Hardware::Vb4 => FOUR_ADDRESSES.len(),
-            Hardware::Za1 => za1::POWER + 1,
+        match self.model.settings_map() {
+            SettingsMap::FullRecords => mb3::Cell::COUNT,
+            SettingsMap::CompactRecords => meb1::SERIAL + 1,
+            SettingsMap::FourRecords => FOUR_ADDRESSES.len(),
+            SettingsMap::GasRecords => za1::POWER + 1,
         }
     }
 
@@ -148,7 +148,7 @@ impl Layout {
     /// can refer to an unrelated field in another layout.
     #[must_use]
     pub const fn v17_slot(self, cell: mb3::Cell) -> Option<usize> {
-        if matches!(self.model.hardware(), Hardware::Mb3) {
+        if matches!(self.model.settings_map(), SettingsMap::FullRecords) {
             Some(cell.index())
         } else {
             None
@@ -184,15 +184,15 @@ impl Layout {
     /// Only this layout binds a filter ID to a wear counter across two pages.
     #[must_use]
     pub const fn mirrors_filter(self) -> bool {
-        matches!(self.model.hardware(), Hardware::Mb3)
+        matches!(self.model.settings_map(), SettingsMap::FullRecords)
     }
 
     fn slots(self) -> Slots {
-        match self.model.hardware() {
-            Hardware::Mb3 => mb3::SLOTS,
-            Hardware::Meb1 => meb1::SLOTS,
-            Hardware::Mb5 | Hardware::Vb4 => mb5_vb4::SLOTS,
-            Hardware::Za1 => za1::SLOTS,
+        match self.model.settings_map() {
+            SettingsMap::FullRecords => mb3::SLOTS,
+            SettingsMap::CompactRecords => meb1::SLOTS,
+            SettingsMap::FourRecords => mb5_vb4::SLOTS,
+            SettingsMap::GasRecords => za1::SLOTS,
         }
     }
 
@@ -209,16 +209,16 @@ impl Layout {
     #[inline(always)]
     pub const fn slot(self, property: Property) -> Option<usize> {
         use Property::*;
-        Some(match self.model.hardware() {
-            Hardware::Mb3 => match property {
+        Some(match self.model.settings_map() {
+            SettingsMap::FullRecords => match property {
                 CleanedAir => mb3::Cell::PURIFY_VOLUME.index(),
                 RunningSeconds => mb3::Cell::USE_TIME.index(),
                 Country => mb3::Cell::COUNTRY.index(),
                 TemperatureUnit => mb3::Cell::TEMP_UNIT.index(),
                 Pm25Sum | Pm25Samples => return None,
             },
-            Hardware::Meb1 => return None,
-            Hardware::Mb5 | Hardware::Vb4 => match property {
+            SettingsMap::CompactRecords => return None,
+            SettingsMap::FourRecords => match property {
                 CleanedAir => mb5_vb4::CLEANED_AIR,
                 Pm25Sum => mb5_vb4::PM25_SUM,
                 Pm25Samples => mb5_vb4::PM25_SAMPLES,
@@ -226,7 +226,7 @@ impl Layout {
                 TemperatureUnit => mb5_vb4::TEMP_UNIT,
                 RunningSeconds => return None,
             },
-            Hardware::Za1 => match property {
+            SettingsMap::GasRecords => match property {
                 CleanedAir => za1::CLEANED_AIR,
                 Pm25Sum => za1::PM25_SUM,
                 Pm25Samples => za1::PM25_SAMPLES,
@@ -244,10 +244,10 @@ impl Layout {
     #[must_use]
     pub fn matches(self, image: &[u8]) -> bool {
         image.len() >= self.prefix_len()
-            && match self.model.hardware() {
-                Hardware::Mb3 => mb3::recognises(image),
-                Hardware::Mb5 | Hardware::Vb4 => Self::has_four_marker(image),
-                Hardware::Za1 | Hardware::Meb1 => {
+            && match self.model.settings_map() {
+                SettingsMap::FullRecords => mb3::recognises(image),
+                SettingsMap::FourRecords => Self::has_four_marker(image),
+                SettingsMap::GasRecords | SettingsMap::CompactRecords => {
                     !Self::has_four_marker(image) && !mb3::has_marker(image)
                 }
             }
@@ -291,7 +291,7 @@ impl Layout {
     #[must_use]
     #[inline(always)]
     pub const fn has_gas_history(self) -> bool {
-        matches!(self.model.hardware(), Hardware::Za1)
+        matches!(self.model.settings_map(), SettingsMap::GasRecords)
     }
 
     /// Read the six-word state without decoding or rounding its floats.
@@ -328,9 +328,11 @@ impl Codec for Layout {
     }
     #[inline(always)]
     fn record(&self, slot: usize) -> Option<&'static [usize]> {
-        match self.model.hardware() {
-            Hardware::Mb3 if mb3::FILTER_ID_RECORD.contains(&slot) => Some(&mb3::FILTER_ID_RECORD),
-            Hardware::Za1 if GAS_SLOTS.contains(&slot) => Some(&GAS_SLOTS),
+        match self.model.settings_map() {
+            SettingsMap::FullRecords if mb3::FILTER_ID_RECORD.contains(&slot) => {
+                Some(&mb3::FILTER_ID_RECORD)
+            }
+            SettingsMap::GasRecords if GAS_SLOTS.contains(&slot) => Some(&GAS_SLOTS),
             _ => None,
         }
     }

@@ -1,6 +1,6 @@
 //! The settings EEPROM of the Air Purifier 3H, as its original firmware 0017 (v17) lays it out:
 //! how to recognise it and where the words are that this firmware uses. The whole layout,
-//! and how sure each field is, is in `docs/EEPROM_LAYOUT.md`.
+//! and how sure each field is, is in `docs/apps/purifier/eeprom-layout.md`.
 #![warn(clippy::pedantic)]
 
 use super::{Entry, MARKER_OFFSET, Slots};

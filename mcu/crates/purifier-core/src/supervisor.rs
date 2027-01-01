@@ -1,4 +1,4 @@
-//! Motor safety supervisor for all eight board profiles. See `docs/SUPERVISOR.md` for the
+//! Motor safety supervisor for all eight board profiles. See `docs/apps/purifier/motor-supervision.md` for the
 //! rules and tests. The shared motor loop uses [`crate::motor::RpmSupervisor`].
 use crate::{
     ParamsError,
@@ -6,6 +6,18 @@ use crate::{
     motor::RpmLimits,
     profile::Rpm,
 };
+
+/// One flag per supervisor condition: either the current levels,
+/// or the conditions that became asserted since the consumer last sampled them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SupervisorLevels {
+    /// The door is open.
+    pub door_open: bool,
+    /// A stall retry backoff is active.
+    pub stall_backoff: bool,
+    /// The motor fault is latched.
+    pub latched: bool,
+}
 
 /// Monotonic milliseconds since boot.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]

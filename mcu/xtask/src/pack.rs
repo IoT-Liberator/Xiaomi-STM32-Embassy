@@ -1,86 +1,62 @@
-//! Pack the application into the one file of its board.
+//! Extract ELF load data and pack it for the selected native transfer.
 use crate::signature::{hex, sha256};
 use crate::{board::Target, cargo::CargoOpts};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use object::read::elf::ProgramHeader;
-use slot_image::Layout;
+use purifier_profiles::boot::Transfer;
 use std::{
     fs,
     path::{Path, PathBuf},
 };
 
-/// Assemble, seal and validate a slot image from physical load segments.
-pub fn slot_from_segments(
-    segments: &[(u32, &[u8])],
-    layout: &Layout,
-    app_base: u32,
-) -> Result<Vec<u8>> {
-    if layout.slot_base.checked_add(layout.vector_offset) != Some(app_base) {
-        bail!("APP_BASE must match the slot vector offset");
+/// Dispatch load data to the selected native image format.
+pub fn from_segments(t: Target, segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
+    match t.transfer() {
+        Transfer::Slot | Transfer::LengthPrefixed | Transfer::Padded => flat_transfer(t, segments),
     }
-    let slot_end = layout
-        .slot_base
-        .checked_add(layout.max_len)
-        .context("slot end overflow")?;
-    let mut segments: Vec<_> = segments
+}
+
+/// These internal-flash formats represent the program as a flat span, with
+/// erased flash in gaps. Each codec supplies its own envelope and checksum.
+fn flat_transfer(t: Target, segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
+    let program = t.memory().program;
+    let mut parts: Vec<_> = segments
         .iter()
         .copied()
-        .filter(|(_, data)| !data.is_empty())
+        .filter(|(_, s)| !s.is_empty())
         .collect();
-    segments.sort_by_key(|(address, _)| *address);
-    for (address, data) in &segments {
-        if *address < app_base {
-            bail!("segment below APP_BASE");
-        }
-        let len = u32::try_from(data.len()).context("segment length overflow")?;
-        let end = address.checked_add(len).context("segment end overflow")?;
-        if end > slot_end {
-            bail!("segment beyond slot");
-        }
+    parts.sort_by_key(|p| p.0);
+    let mut end = program.start;
+    for &(address, bytes) in &parts {
+        ensure!(address >= program.start, "segment below APP_BASE");
+        ensure!(address >= end, "load segments overlap");
+        end = address
+            .checked_add(u32::try_from(bytes.len())?)
+            .context("segment address overflow")?;
+        ensure!(
+            end <= program.end(),
+            "segment beyond slot or application extent"
+        );
     }
-    if segments
-        .first()
-        .is_none_or(|(address, _)| *address != app_base)
-    {
-        bail!("first segment must start at APP_BASE");
+    ensure!(
+        parts.first().is_some_and(|p| p.0 == program.start),
+        "first segment must start at APP_BASE"
+    );
+    let used = t.loader().packed_program_len(end - program.start) as usize;
+    let mut image = vec![0xff; t.transfer_len(used)?];
+    for &(address, bytes) in &parts {
+        let at = t.vector_offset() + (address - program.start) as usize;
+        image[at..at + bytes.len()].copy_from_slice(bytes);
     }
-    let mut last_end = app_base;
-    for (address, data) in &segments {
-        if *address < last_end {
-            bail!("segments overlap");
-        }
-        last_end = address
-            .checked_add(u32::try_from(data.len())?)
-            .context("segment end overflow")?;
-    }
-    let len = last_end
-        .checked_sub(layout.slot_base)
-        .context("APP_BASE below slot")?
-        .max(slot_image::MIN_LEN)
-        .checked_add(3)
-        .context("image length overflow")?
-        & !3;
-    if len > layout.max_len {
-        bail!("padded image beyond slot");
-    }
-    let mut image = vec![0xff; usize::try_from(len)?];
-    for (address, data) in &segments {
-        let offset = usize::try_from(
-            address
-                .checked_sub(layout.slot_base)
-                .context("segment below slot")?,
-        )?;
-        image[offset..offset + data.len()].copy_from_slice(data);
-    }
-    slot_image::seal(&mut image, layout).context("seal slot image")?;
-    let vector = usize::try_from(layout.vector_offset)?;
-    let reset = u32::from_le_bytes(image[vector + 4..vector + 8].try_into()?) & !1;
-    if !segments.iter().any(|(address, data)| {
-        let end = address + u32::try_from(data.len()).expect("segment length already checked");
-        (*address..end).contains(&reset)
-    }) {
-        bail!("reset vector must point into file-backed segment bytes");
-    }
+    t.seal(&mut image, used)?;
+    let vectors = t.verify(&image)?;
+    let reset = slot_image::word(vectors, 4) & !1;
+    ensure!(
+        parts
+            .iter()
+            .any(|(start, data)| (*start..*start + data.len() as u32).contains(&reset)),
+        "reset vector must point into file-backed segment bytes"
+    );
     Ok(image)
 }
 
@@ -115,21 +91,18 @@ pub fn pack(board: Target, out: Option<PathBuf>, opts: CargoOpts) -> Result<(Pat
     if root.join(DEFECT).exists() {
         bail!("these sources carry a deliberate defect, nothing is packed from them");
     }
-    let elf = crate::cargo::build(board, opts)?;
-    let compatibility_copy = out.is_none() && board == Target::Oled(purifier_models::Model::Mb3);
+    let elf = crate::board::build(board, opts)?;
+    let companion_alias = match out {
+        None => crate::board::companion_alias(board),
+        Some(_) => None,
+    };
     let out = out.unwrap_or_else(|| root.join("target/pack").join(crate::board::file(board)));
     if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
     }
-    match board {
-        t if t.transfer() != purifier_models::boot::Transfer::Slot => {
-            crate::product::pack(t, &elf, &out)?
-        }
-        _ => pack_slot(&elf, &out)?,
-    }
-    if compatibility_copy {
-        // Existing ESP32 packaging clients consume this exact path.
-        fs::copy(&out, out.with_file_name("app-3h.slot.bin"))?;
+    crate::product::pack(board, &elf, &out)?;
+    if let Some(name) = companion_alias {
+        fs::copy(&out, out.with_file_name(name))?;
     }
     println!(
         "{} SHA-256 {}",
@@ -166,27 +139,6 @@ pub fn refuse_source_paths(file: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn pack_slot(elf_path: &Path, out: &Path) -> Result<()> {
-    let bytes = fs::read(elf_path).with_context(|| format!("read {}", elf_path.display()))?;
-    crate::vectors::check(&bytes)?;
-    crate::startup::check(&bytes)?;
-    let segments = segments(&bytes)?;
-    let layout = &purifier_boards::flash_map::SLOT_LAYOUT;
-    let image = slot_from_segments(&segments, layout, purifier_boards::flash_map::APP_BASE)?;
-    write_image(out, &image)?;
-    let written = fs::read(out).with_context(|| format!("read back {}", out.display()))?;
-    let header = slot_image::verify(&written, layout).context("verify written image")?;
-    let vector = usize::try_from(layout.vector_offset)?;
-    let sp = u32::from_le_bytes(written[vector..vector + 4].try_into()?);
-    let reset = u32::from_le_bytes(written[vector + 4..vector + 8].try_into()?);
-    println!("path: {}", out.display());
-    println!("length: {:#x} ({})", header.len, header.len);
-    println!("CRC: {:#010x}", header.crc);
-    println!("initial SP: {sp:#010x}");
-    println!("reset vector: {reset:#010x}");
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,7 +150,7 @@ mod tests {
         bytes
     }
     fn pack(segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
-        slot_from_segments(segments, &SLOT_LAYOUT, APP_BASE)
+        from_segments(Target::Oled(purifier_profiles::Model::Mb3), segments)
     }
     #[test]
     fn a_file_with_a_path_of_the_build_machine_is_refused() {

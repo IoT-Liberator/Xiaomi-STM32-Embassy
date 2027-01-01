@@ -1,7 +1,7 @@
 //! Polled 8N1 transport for either the radio or a particle sensor.
 //! The board supplies the UART instance, pins and baud rate for each link.
 use super::{RCC, alternate_function, read, update, write};
-use stm32f0_wiring::{STOCK_SYSTEM_CLOCK_HZ, UartPins};
+use stm32f0_wiring::{UartPins, UartTiming};
 
 #[allow(dead_code, reason = "The radio-only simulator uses direct polling.")]
 pub mod dma;
@@ -15,19 +15,21 @@ const TDR: u32 = 0x28;
 pub struct Uart(u32);
 
 impl Uart {
-    pub fn start(pins: UartPins) -> Self {
+    #[inline(always)]
+    pub fn start(pins: UartPins, timing: UartTiming) -> Self {
         alternate_function(pins.tx, pins.alternate_function);
         alternate_function(pins.rx, pins.alternate_function);
         let (uart, enable, gate) = match pins.instance {
-            1 => (USART1, RCC + 0x18, 14),
+            1 => {
+                // A loader may leave another kernel clock selected.
+                update(RCC + 0x30, 3, 0); // USART1SW = APB2
+                (USART1, RCC + 0x18, 14)
+            }
             2 => (USART2, RCC + 0x1c, 17),
             _ => panic!(),
         };
         update(enable, 0, 1 << gate);
-        write(
-            uart + 0x0c,
-            (STOCK_SYSTEM_CLOCK_HZ + pins.baud / 2) / pins.baud,
-        );
+        write(uart + 0x0c, u32::from(timing.brr));
         write(uart, 1 << 3 | 1 << 2 | 1); // TE, RE and UE, 8N1
         Self(uart)
     }

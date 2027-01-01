@@ -1,0 +1,160 @@
+//! Motor calibration, contact and restart contracts, and observed waveforms.
+//! The board owns the physical interlocks and emergency stop. All OLED boards
+//! use the same request and feedback path in apps/purifier/src/motor/mod.rs.
+mod supply;
+use purifier_core::{
+    fan::RpmTimer,
+    motor::{RpmLimits, RpmSupervisor},
+    profile::{Rpm, SpeedProfile},
+};
+pub use supply::Supply;
+
+/// When an opening withdraws demand. Every opening inhibits drive immediately.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum OpeningPolicy {
+    /// Require a fresh command even after a short opening in stall backoff.
+    StopOnEdge,
+    /// Cancel only a run interrupted by a sustained opening.
+    ConfirmRunning {
+        /// Minimum continuous open interval before refusing a new power request.
+        after_ms: u16,
+    },
+}
+
+/// The panel gestures allowed to acknowledge a latched stall.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RestartPolicy {
+    /// Only an explicit restart confirmation on the fault screen.
+    Confirmation,
+    /// A locally initiated off-to-on transition also counts with closed covers.
+    ConfirmationOrPower,
+}
+
+/// Secondary outputs requested in the same control pass as the RPM.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct SwitchedOutputs {
+    /// Switched motor rail of the 4 and 4 Pro.
+    pub rail: bool,
+    /// Ionizer or plasma stage.
+    pub ionizer: bool,
+    /// UV lamp.
+    pub uv: bool,
+}
+
+/// An edge counted by the tachometer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Edge {
+    /// Count a low-to-high transition.
+    Rising,
+    /// Count a high-to-low transition.
+    Falling,
+}
+
+/// Physical drive configuration and its operating contract.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct MotorProfile {
+    /// Independent drive limits, when the speed table alone
+    /// does not describe the drive's allowed range.
+    pub limits: Option<RpmLimits>,
+    /// Cancellation policy after the immediate hardware stop.
+    pub open: OpeningPolicy,
+    /// Accepted local acknowledgement of a fault.
+    pub restart: RestartPolicy,
+    /// Nominal RPM to register conversion.
+    pub codec: RpmTimer,
+    /// True for inverted PWM1.
+    pub active_low: bool,
+    /// Selected feedback edge.
+    pub tach: Edge,
+    /// Counted edges per revolution.
+    pub pulses_per_rev: u32,
+}
+
+impl MotorProfile {
+    /// Drive envelope for the selected motor. When the hardware has no
+    /// separate limits, use its unmodified factory speed endpoints.
+    #[must_use]
+    pub fn limits_for(self, speeds: &SpeedProfile) -> Option<RpmLimits> {
+        let limits = self.limits.or_else(|| {
+            let minimum = Rpm::new(speeds.sleep_rpm)?;
+            let maximum = Rpm::new(*speeds.auto_rpm.last()?)?;
+            Some(RpmLimits::for_range(minimum, maximum))
+        })?;
+        limits.validate().ok()?;
+        Some(limits)
+    }
+
+    /// Build the same safety authority for host replay and the motor executor.
+    /// Missing or invalid limits inhibit drive.
+    #[must_use]
+    pub fn supervisor(self, speeds: &SpeedProfile) -> RpmSupervisor {
+        RpmSupervisor::for_timer(self.limits_for(speeds), self.codec)
+    }
+}
+
+// On both segment drives monitoring starts with the first output. The first
+// millisecond beyond six seconds without feedback latches, without a retry.
+#[cfg(any(product = "mb4", product = "mb4a", product = "rmb1"))]
+const fn segment_limits(minimum: u16, maximum: u16) -> RpmLimits {
+    RpmLimits {
+        spinup_grace_ms: 0,
+        stall_window_ms: 6001,
+        max_retries: 0,
+        ..RpmLimits::for_range(Rpm::new(minimum).unwrap(), Rpm::new(maximum).unwrap())
+    }
+}
+
+/// Both 3C revisions accept the full direct Favorite range.
+#[cfg(any(product = "mb4", product = "mb4a"))]
+pub const MB4_LIMITS: RpmLimits = segment_limits(
+    *crate::segmented::DIRECT_FAVORITE_RPM.start() as u16,
+    *crate::segmented::DIRECT_FAVORITE_RPM.end() as u16,
+);
+/// 4 Lite uses the calibrated endpoints of its indexed speed table.
+#[cfg(product = "rmb1")]
+pub const RMB1_LIMITS: RpmLimits = segment_limits(crate::RMB1.sleep_rpm, crate::RMB1.auto_rpm[5]);
+
+#[cfg(product = "mb3")]
+/// Electrical drive resolved by the selected product.
+pub const MB3: MotorProfile = crate::catalogue::mb3::PRODUCT.controlled().drive;
+#[cfg(product = "mb3")]
+pub use crate::catalogue::mb3::motor::LIMITS as MB3_LIMITS;
+#[cfg(any(product = "meb1", product = "mb5"))]
+pub(crate) const COUNTER_HZ: u32 = 1_000_000;
+
+#[cfg(product = "meb1")]
+/// Electrical drive resolved by the selected product.
+pub const MEB1: MotorProfile = crate::catalogue::meb1::PRODUCT.controlled().drive;
+#[cfg(any(product = "mb5", product = "vb4", product = "za1"))]
+pub(crate) const fn truncated_drive(codec: RpmTimer) -> MotorProfile {
+    MotorProfile {
+        limits: None,
+        open: OpeningPolicy::StopOnEdge,
+        restart: RestartPolicy::ConfirmationOrPower,
+        codec,
+        active_low: false,
+        tach: Edge::Falling,
+        pulses_per_rev: 15,
+    }
+}
+
+#[cfg(product = "mb5")]
+/// Electrical drive resolved by the selected product.
+pub const MB5: MotorProfile = crate::catalogue::mb5::PRODUCT.controlled().drive;
+// These drives write the divisor itself to PSC, leaving one extra clock
+// per counter tick. Preserve the observed waveform and numerator.
+#[cfg(any(product = "vb4", product = "za1"))]
+pub(crate) const fn slow_counter(board: &crate::Board) -> RpmTimer {
+    let numerator = 125_000;
+    RpmTimer::Truncated16 {
+        psc: board.clocks.prescaler(numerator) + 1,
+        numerator,
+    }
+}
+
+#[cfg(product = "vb4")]
+/// Electrical drive resolved by the selected product.
+pub const VB4: MotorProfile = crate::catalogue::vb4::PRODUCT.controlled().drive;
+#[cfg(product = "za1")]
+/// Electrical drive resolved by the selected product.
+pub const ZA1: MotorProfile = crate::catalogue::za1::PRODUCT.controlled().drive;

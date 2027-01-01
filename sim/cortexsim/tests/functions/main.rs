@@ -15,7 +15,7 @@ mod unit;
 mod update_and_recovery;
 
 use harness::{image, profile};
-use purifier_models::Model;
+use purifier_profiles::Model;
 
 const TABLE: &str = include_str!("model_expectations.md");
 
@@ -185,7 +185,7 @@ fn the_table_is_complete() {
 #[test]
 fn every_function_is_as_the_table_says() {
     let model = image::selected_model().id();
-    // model_expectations.md follows the build order defined in purifier-models.
+    // model_expectations.md follows the build order defined in purifier-profiles.
     let column = Model::ALL.iter().position(|m| m.id() == model).unwrap();
     // Independent boards: one thread each.
     let results: Vec<_> = std::thread::scope(|scope| {

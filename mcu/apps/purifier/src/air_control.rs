@@ -2,7 +2,7 @@
 //!
 //! `particle_batch` receives UART bytes stamped at acquisition. `Appliance::control`
 //! passes new readings through `step_with_coarse` to `BufferedInputs` in
-//! `mcu/crates/purifier-runtime/src/buffered.rs`. Its `step_with_published_particles`
+//! `mcu/crates/purifier-runtime/src/buffered.rs`. Its `step`
 //! supplies the local air sample to `Cycle::step` in that crate's `cycle.rs`.
 //! The polled adapter calls the same cycle from `polling/mod.rs`.
 use super::{Appliance, Decision, Feedback, ParticleFrame, ParticleSnapshot, particle_fields};
@@ -212,12 +212,10 @@ impl Appliance {
             );
         }
         let coarse = inputs.pm.zip(coarse).map(|((at, _), index)| (at, index));
-        let effect = self.io.buffered.step_with_published_particles(
-            inputs,
-            coarse,
-            &mut self.ctl,
-            &mut self.io.link,
-        );
+        let effect = self
+            .io
+            .buffered
+            .step(inputs, coarse, &mut self.ctl, &mut self.io.link);
         self.io.link.model_state.coarse = effect.air.coarse;
         effect
     }

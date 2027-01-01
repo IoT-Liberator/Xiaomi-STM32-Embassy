@@ -31,7 +31,7 @@ impl Appliance<Numeric> {
                 };
                 (0, ceiling)
             }
-            (3, 1 | 7, 0) if indexed && self.io.board.climate.is_some() => {
+            (3, 1 | 7, 0) if indexed && self.io.board.pins.climate.is_some() => {
                 self.io.sensors.climate.ok_or(code::FAILED)?;
                 if query.piid == 1 {
                     drv_sht4x::HUMIDITY_PERCENT

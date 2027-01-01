@@ -76,6 +76,25 @@ fn a_delayed_snapshot_cannot_restart_mode_feedback() {
 }
 
 #[test]
+fn the_declared_panel_supplies_artwork_and_key_roles_independently_of_the_model() {
+    use purifier_profiles::{Model, catalogue, wire::Product};
+    use purifier_ui::art;
+
+    static APPLIANCE: catalogue::Product = catalogue::Product {
+        ui: catalogue::Ui::Oled(Model::Meb1.panel()),
+        ..*Model::Mb3.product()
+    };
+    static CONTROL: Product = APPLIANCE.control(Model::Mb3);
+
+    let (_, mut ctl) = product::session(&CONTROL, settings());
+    let mut keys = KeyRig::new(&CONTROL);
+    assert!(std::ptr::eq(keys.panel.ui().profile().art, &art::ELITE));
+    assert_eq!(keys.sample(0, 0, &mut ctl), None);
+    assert_eq!(keys.sample(100, 8, &mut ctl), None);
+    assert_eq!(keys.sample(190, 0, &mut ctl), Some(Effect::NextBrightness));
+}
+
+#[test]
 fn elite_taps_use_four_separate_channels_and_a_three_state_brightness() {
     let (_, mut ctl) = product::session(&MEB1, settings());
     let mut keys = KeyRig::new(&MEB1);

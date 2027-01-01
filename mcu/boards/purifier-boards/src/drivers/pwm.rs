@@ -40,7 +40,7 @@ pub(super) use channel;
 
 /// Switch a group of pins in one alternate-function register to their timer
 /// after it has started with zero duty. The 3H assigns these pins at task setup.
-#[cfg(feature = "mb3")]
+#[cfg(feature = "wiring-ac-m6-b01")]
 pub(super) fn connect<const N: usize>(
     gpio: embassy_stm32::pac::gpio::Gpio,
     pins: [usize; N],

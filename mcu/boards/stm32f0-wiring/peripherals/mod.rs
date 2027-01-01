@@ -1,5 +1,5 @@
 //! STM32F030C8 clocks and GPIO mux shared by polled peripherals (RM0360).
-use stm32f0_wiring::Pin;
+use stm32f0_wiring::{Clocks, Pin, flash_access_register, pll_register};
 pub mod uart;
 
 pub const RCC: u32 = 0x4002_1000;
@@ -20,7 +20,7 @@ pub fn update(address: u32, mask: u32, bits: u32) {
     write(address, read(address) & !mask | bits);
 }
 
-pub fn clocks() {
+pub fn clocks(clocks: Clocks) {
     // A loader may leave the PLL running. Select HSI before changing PLLMUL.
     update(RCC, 0, 1);
     while read(RCC) & 2 == 0 {}
@@ -28,9 +28,9 @@ pub fn clocks() {
     while read(RCC + 4) & 0x0c != 0 {}
     update(RCC, 1 << 24, 0);
     while read(RCC) & (1 << 25) != 0 {}
-    // HSI / 2 × 12. Set one flash wait state before switching SYSCLK.
-    write(FLASH_ACR, 0x11);
-    write(RCC + 4, 10 << 18);
+    // RM0360. Enable prefetch and select latency before switching SYSCLK.
+    write(FLASH_ACR, flash_access_register(clocks));
+    write(RCC + 4, pll_register(clocks));
     update(RCC, 0, 1 << 24);
     while read(RCC) & (1 << 25) == 0 {}
     update(RCC + 4, 3, 2);

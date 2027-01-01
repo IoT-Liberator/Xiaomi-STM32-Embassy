@@ -8,15 +8,15 @@ use harness::{
     image, profile,
     unit::{both, MiioLink, Unit},
 };
-use purifier_models::Hardware;
+use purifier_profiles::Hardware;
 
 /// Independent of the firmware layout. Include the last partial 16-byte read.
 fn settings_chunks(board: Hardware) -> u64 {
     match board {
-        Hardware::Mb3 => 512,
-        Hardware::Meb1 => 23,
-        Hardware::Mb5 | Hardware::Vb4 => 16,
-        Hardware::Za1 => 48,
+        Hardware::AcM6B01 => 512,
+        Hardware::Meb1Board => 23,
+        Hardware::Mb5Board | Hardware::AcM15ScB01 => 16,
+        Hardware::Za1Board => 48,
     }
 }
 
@@ -24,8 +24,8 @@ fn settings_chunks(board: Hardware) -> u64 {
 fn application_selects_its_vectors_and_repeats_a_mismatched_read() {
     let board = profile::product(image::selected_model()).board;
     let (entry, runtime) = match board {
-        Hardware::Mb3 => (0x0800_c200, 0x0800_c400),
-        Hardware::Za1 => (0x0800_2000, 0x0800_2000),
+        Hardware::AcM6B01 => (0x0800_c200, 0x0800_c400),
+        Hardware::Za1Board => (0x0800_2000, 0x0800_2000),
         _ => (0x0800_8000, 0x0800_8000),
     };
     let mut unit = Unit::startup();
@@ -130,11 +130,11 @@ fn local_auto_without_radio_replies() {
     // Interpolate 19/45 of the 55–100 µg/m³ span. Include timer divider
     // quantization in the expected clock measured at the motor pin.
     let expected_hz = match profile::product(image::selected_model()).board {
-        Hardware::Mb3 => 399,
-        Hardware::Meb1 => 328,
-        Hardware::Mb5 => 378,
-        Hardware::Vb4 => 321,
-        Hardware::Za1 => 402,
+        Hardware::AcM6B01 => 399,
+        Hardware::Meb1Board => 328,
+        Hardware::Mb5Board => 378,
+        Hardware::AcM15ScB01 => 321,
+        Hardware::Za1Board => 402,
     };
     if let Slot(s) = &mut u.board {
         // The standard slot fixture restores power on. Start from a saved off state.

@@ -3,7 +3,7 @@
 use super::{GESTURE_ENABLE, Layout, decode_four_mode, encode_four_mode, mb5_vb4, meb1};
 use purifier_core::{FAVORITE_RPM, Mode, Settings};
 use purifier_profiles::wire::product;
-use purifier_profiles::{Hardware, Model};
+use purifier_profiles::{Model, SettingsMap};
 
 /// Persistent settings and model-specific switches, before interlocks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,30 +55,32 @@ impl Layout {
     const BRIGHTNESS_MAX: u8 = 2;
 
     const fn brightness(self, level: u8) -> u8 {
-        match self.model.hardware() {
-            Hardware::Mb3 | Hardware::Za1 => Self::BRIGHTNESS_MAX.saturating_sub(level),
-            Hardware::Meb1 | Hardware::Mb5 | Hardware::Vb4 => level,
+        match self.model.settings_map() {
+            SettingsMap::FullRecords | SettingsMap::GasRecords => {
+                Self::BRIGHTNESS_MAX.saturating_sub(level)
+            }
+            SettingsMap::CompactRecords | SettingsMap::FourRecords => level,
         }
     }
 
     /// Storage representation, independent of Manual mode encoding.
     #[must_use]
     pub const fn favorite(self) -> Favorite {
-        match self.model.hardware() {
-            Hardware::Mb3 => Favorite::RawRpm,
-            Hardware::Mb5 | Hardware::Vb4 => Favorite::Rpm,
-            Hardware::Za1 | Hardware::Meb1 => Favorite::Level,
+        match self.model.settings_map() {
+            SettingsMap::FullRecords => Favorite::RawRpm,
+            SettingsMap::FourRecords => Favorite::Rpm,
+            SettingsMap::GasRecords | SettingsMap::CompactRecords => Favorite::Level,
         }
     }
 
     /// Auxiliary controls restored before accepting commands for them.
     #[must_use]
     pub const fn auxiliary(self) -> Auxiliary {
-        match self.model.hardware() {
-            Hardware::Mb3 => Auxiliary::None,
-            Hardware::Meb1 => Auxiliary::PlasmaAndUv,
-            Hardware::Mb5 | Hardware::Vb4 => Auxiliary::Ionizer,
-            Hardware::Za1 => Auxiliary::Gestures,
+        match self.model.settings_map() {
+            SettingsMap::FullRecords => Auxiliary::None,
+            SettingsMap::CompactRecords => Auxiliary::PlasmaAndUv,
+            SettingsMap::FourRecords => Auxiliary::Ionizer,
+            SettingsMap::GasRecords => Auxiliary::Gestures,
         }
     }
 }
@@ -86,8 +88,8 @@ impl Layout {
 /// A single mode word also encodes the manual level.
 fn compound_mode(model: Model) -> bool {
     matches!(
-        model.hardware(),
-        Hardware::Mb3 | Hardware::Mb5 | Hardware::Vb4
+        model.settings_map(),
+        SettingsMap::FullRecords | SettingsMap::FourRecords
     )
 }
 
@@ -165,9 +167,9 @@ impl Stored {
         }
         let raw = read(slots.mode)?;
         let mode = if compound {
-            match (model.hardware(), raw) {
-                (Hardware::Mb3, 2) => Some((3, 3)),
-                (Hardware::Mb3, 3) => None,
+            match (model.settings_map(), raw) {
+                (SettingsMap::FullRecords, 2) => Some((3, 3)),
+                (SettingsMap::FullRecords, 3) => None,
                 _ => decode_four_mode(raw),
             }
         } else {
@@ -289,7 +291,7 @@ impl Stored {
                 if let Some(value) = encode_four_mode(code, next.fan_level) {
                     set(
                         slots.mode,
-                        if model.hardware() == Hardware::Mb3 && value == 3 {
+                        if model.settings_map() == SettingsMap::FullRecords && value == 3 {
                             2
                         } else {
                             value

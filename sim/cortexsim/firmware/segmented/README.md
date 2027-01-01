@@ -14,13 +14,13 @@ synthetic loader area. [Protection scenarios](../../tests/segmented/protection.r
 inject an undefined instruction, a blocked loop and a blocked loop with
 interrupts masked. The masked case relies on the watchdog.
 
-Both directions of the particle UART use the same [Cubic session](../../../../docs/DRIVER_PMS.md)
+Both directions of the particle UART use the same [Cubic session](../../../../docs/drivers/sensors/particles.md)
 as the OLED boards. The dispatcher sends at most one command byte per pass.
 The display shifts one byte per pass. [Circular DMA](../../../../mcu/boards/stm32f0-wiring/peripherals/uart/dma.rs)
 preserves radio input during Auto calculations. A receive error invalidates
 the current line through its delimiter. The [UART scenarios](../../tests/segmented/air.rs)
 include concurrent reads and two full turns of the buffer. MIoT formatting borrows the parsed property batch
-to avoid another copy in the 8 KiB SRAM. The [4 KiB diagnostic ring](../../../../docs/PARTICLE_DIAGNOSTICS.md)
+to avoid another copy in the 8 KiB SRAM. The [4 KiB diagnostic ring](../../../../docs/protocols/service-91/particle-diagnostics.md)
 would exceed available stack headroom. It is absent from these images.
 The [stack probe](../../tests/harness/particle_uart.rs) counts consecutive
 untouched words at the bottom of the painted region. An allocation can
@@ -79,7 +79,7 @@ exercise cancellation and the threshold. CortexSim checks the lock after a
 
 An opening or a stall cancels a held Power key. Releasing it must
 leave the fan stopped. A new press after closure or feedback recovery
-must work. On 4 Lite both stops end the temporary display wake. A [motor latch](../../../../docs/SUPERVISOR.md) inhibits radio restart
+must work. On 4 Lite both stops end the temporary display wake. A [motor latch](../../../../docs/apps/purifier/motor-supervision.md) inhibits radio restart
 after a watchdog reset or a stall across warm reset. These are candidate
 safety policies tested in simulation.
 
@@ -144,7 +144,7 @@ profile enables automatic MCU updates.
 ### Service 91
 
 The [numeric link](../../../../mcu/apps/purifier/src/miio/numeric/mod.rs) implements
-the [segment subset](../../../../docs/MIIO_EXTENSIONS.md#segment-panel-profiles).
+the [segment subset](../../../../docs/protocols/service-91/README.md#segment-panel-profiles).
 GET `91:1` enables [change reports](../../../../mcu/apps/purifier/src/miio/numeric/telemetry.rs)
 for faults, curve context and available PM1.0 and PM10 fields, even on an
 offline 4 Lite. A changing mean alone does not trigger a curve report.
@@ -180,7 +180,7 @@ a valid preference. An erased 3C counter stays volatile.
 The [host tests](../../../../mcu/crates/purifier-storage/src/segmented/tests.rs)
 and [firmware scenarios](../../tests/segmented/storage.rs) cover startup
 races, invalid records, delayed programming, protection of adjacent bytes
-and failed readback. The [EEPROM layout](../../../../docs/EEPROM_LAYOUT.md)
+and failed readback. The [EEPROM layout](../../../../docs/apps/purifier/eeprom-layout.md)
 documents the two counter formats. The original controller can still
 restore its own saved power request if installed again.
 
@@ -206,8 +206,8 @@ Only the unmodified workspace can pack transfers. The fault runner uses ELFs.
 
 | Question | Evidence and remaining work |
 | --- | --- |
-| Auto timing | [Local Auto](../../../../docs/AUTO_CURVE.md) follows fresh samples until the mean is valid. The fan timer buffers period changes while running. The 3C radio warm-up affects reporting only. |
+| Auto timing | [Local Auto](../../../../docs/apps/purifier/auto-curve.md) follows fresh samples until the mean is valid. The fan timer buffers period changes while running. The 3C radio warm-up affects reporting only. |
 | Safety | The simulated controller inhibits the clock on the open contact and latches missing feedback after six seconds. This is a conservative test policy. The SysTick stop requires unmasked interrupts. Confirm signal polarity, time limits, speed scaling, stop behaviour, watchdog and reset handling on a bench. |
 | Segment display | Digit frames and the observed mode indicators are exercised. Controller part numbers, all icon meanings, buzzer patterns, brightness transitions and physical key behaviour still need qualification. |
 | State | Only mapped preferences and filter usage are persisted. Verify EEPROM timing, endurance and page boundaries on a bench, including the four bytes starting at 0x0d on 4 Lite. |
-| Loader and recovery | The reference files contain applications. They cannot establish actual loader entry, partition ownership, installation, backup or rollback. The unsigned [applications](../../../../docs/IMAGE_FORMAT.md) are development artifacts. Retain the manufacturer's firmware on the device. |
+| Loader and recovery | The reference files contain applications. They cannot establish actual loader entry, partition ownership, installation, backup or rollback. The unsigned [applications](../../../../docs/firmware/image-formats.md) are development artifacts. Retain the manufacturer's firmware on the device. |

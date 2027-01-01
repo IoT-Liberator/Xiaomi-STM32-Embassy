@@ -1,4 +1,4 @@
-//! The 3H's supervisor deadline as its registers show it (docs/SUPERVISOR_DEADLINE.md): TIM4
+//! The 3H's supervisor deadline as its registers show it (docs/apps/purifier/motor-deadlines.md): TIM4
 //! in one-pulse mode gates the fan clock of TIM5 through ITR2. A write watch on both timers
 //! and TIM4's TRGO history show the feeds, stray count writes and gate stops.
 

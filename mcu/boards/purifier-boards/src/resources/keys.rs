@@ -4,7 +4,7 @@ use crate::KeyLine;
 use crate::board::wiring::KEY_LINE;
 pub use crate::drivers::contacts::TouchInput;
 use crate::drivers::contacts::{EVENTS, Line};
-#[cfg(feature = "za1")]
+#[cfg(feature = "wiring-za1")]
 use crate::drivers::io::Serial;
 use embassy_stm32::gpio::Input;
 
@@ -60,7 +60,7 @@ impl DedicatedTouch {
 pub struct Scanned {
     pub(crate) key: Line,
     pub(crate) other_keys: [Option<Input<'static>>; 2],
-    #[cfg(feature = "za1")]
+    #[cfg(feature = "wiring-za1")]
     pub(crate) gestures: Serial,
 }
 
@@ -80,9 +80,9 @@ impl Scanned {
 
     /// Take one pending byte if the wiring includes a gesture UART.
     pub fn gesture_read(&mut self) -> Option<u8> {
-        #[cfg(feature = "za1")]
+        #[cfg(feature = "wiring-za1")]
         return crate::drivers::io::byte(&mut self.gestures);
-        #[cfg(not(feature = "za1"))]
+        #[cfg(not(feature = "wiring-za1"))]
         None
     }
 

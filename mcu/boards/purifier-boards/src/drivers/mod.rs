@@ -19,7 +19,11 @@ mod oled;
 pub use oled::{Oled, TransferError};
 pub mod supervisor_timer;
 
-#[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
+#[cfg(any(
+    feature = "wiring-meb1",
+    feature = "wiring-mb5",
+    feature = "wiring-ac-m15-sc-b01"
+))]
 pub(crate) mod air_treatment;
 #[cfg(feature = "hal")]
 pub mod buzzer;

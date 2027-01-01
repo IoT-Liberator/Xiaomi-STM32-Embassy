@@ -262,6 +262,7 @@ fn check_peripherals(m: &Mcu, route: Route, i2c2: bool, software_i2c: bool, capt
     if capture {
         let tim = 0x4001_4000;
         assert_eq!(reg(tim), 1, "TIM15 running");
+        assert_eq!(reg(tim + 0x28), 47, "48 MHz divided to a 1 MHz counter");
         assert_eq!(reg(tim + 0x0c), 0, "no interrupts or DMA");
         assert_eq!(reg(tim + 0x18), 1 << 8, "direct input on CH2");
         assert_eq!(reg(tim + 0x20), 1 << 4, "only input capture enabled");
@@ -275,6 +276,13 @@ fn check_peripherals(m: &Mcu, route: Route, i2c2: bool, software_i2c: bool, capt
     if i2c2 {
         let i2c = 0x4000_5800;
         assert_eq!(reg(i2c), 1, "I2C2 enabled without interrupts or DMA");
+        // At 48 MHz, four kernel clocks per tick and 59 + 60 ticks
+        // plus four synchronizer clocks produce the 100 kHz model bus.
+        let timing = reg(i2c + 0x10);
+        assert_eq!((timing >> 28) + 1, 4);
+        assert_eq!(((timing >> 8) & 0xff) + 1, 59);
+        assert_eq!((timing & 0xff) + 1, 60);
+        assert_eq!((timing >> 16) & 0xff, 0xe3, "SCL and SDA delays");
         assert_eq!(
             reg(i2c + 0x18),
             1,

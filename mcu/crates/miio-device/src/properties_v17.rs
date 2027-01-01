@@ -1,74 +1,7 @@
-//! MIIO v17 property cache, encodings and report order.
+//! MIIO v17 property cache and encodings.
 use super::V17Values;
-use crate::profile::{Address, Bindings, Field, ranges};
+use crate::profile::ranges;
 use crate::wire_value::{WireValue, big};
-use Field::{
-    Brightness, Buzzer, ChildLock, DisplayOn, Door, Fault, Favorite, FilterHours, FilterLife,
-    Humidity, Mode, MotorRpm, Pm25, Power, Preset, TargetRpm, Temperature,
-};
-
-const fn stored(siid: u16, piid: u16) -> (Address, Field) {
-    ((siid, piid), Field::Stored((siid, piid)))
-}
-
-pub(super) const REPORT: Bindings = &[
-    ((2, 2), Power),
-    ((2, 5), Mode),
-    ((2, 4), Preset),
-    ((10, 10), Favorite),
-    ((3, 6), Pm25),
-    ((3, 7), Humidity),
-    ((3, 8), Temperature),
-    ((2, 1), Fault),
-    ((4, 3), FilterLife),
-    ((4, 5), FilterHours),
-    ((7, 1), ChildLock),
-    ((6, 1), Brightness),
-    ((5, 1), Buzzer),
-    stored(12, 1),
-    stored(13, 1),
-    stored(13, 6),
-    stored(14, 1),
-    stored(15, 9),
-    ((15, 10), Preset),
-    stored(15, 12),
-];
-
-/// Addresses present in the GET cache but absent from `properties_changed`.
-pub(super) const QUIET: Bindings = &[
-    ((6, 6), DisplayOn),
-    stored(9, 1),
-    stored(9, 2),
-    stored(10, 1),
-    stored(10, 2),
-    stored(10, 3),
-    stored(10, 4),
-    stored(10, 5),
-    stored(10, 6),
-    stored(10, 7),
-    ((10, 8), MotorRpm),
-    ((10, 9), TargetRpm),
-    stored(13, 2),
-    stored(13, 3),
-    stored(13, 4),
-    stored(13, 5),
-    stored(13, 7),
-    stored(13, 8),
-    stored(13, 9),
-    stored(14, 2),
-    stored(14, 3),
-    stored(14, 4),
-    stored(14, 5),
-    stored(15, 1),
-    stored(15, 2),
-    stored(15, 3),
-    stored(15, 4),
-    ((15, 5), Door),
-    stored(15, 6),
-    stored(15, 8),
-    stored(15, 11),
-];
-
 /// Values from [`V17Values`], in the v17 formats.
 pub(super) fn value(siid: u16, piid: u16, ext: &V17Values) -> Option<WireValue> {
     match (siid, piid) {

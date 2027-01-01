@@ -2,7 +2,7 @@
 //! pending reply. A SET must contain one complete quoted value.
 //! In link-service, `host_link/write_service91.rs` forwards decoded SET bytes
 //! with the radio origin. The monitor in `particle-diagnostics/src/wire.rs`
-//! checks the grant. See `docs/PARTICLE_DIAGNOSTICS.md` for the binary fields.
+//! checks the grant. See `docs/protocols/service-91/particle-diagnostics.md` for the binary fields.
 
 use super::{Device, DueReply};
 use crate::{EXTENSION_SERVICE, WrittenValue};

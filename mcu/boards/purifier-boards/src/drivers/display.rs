@@ -1,9 +1,37 @@
 //! Choose the controller by the hardware in the pin map. Each driver owns
 //! the SPI bus and the last successful brightness. A concrete driver type
 //! keeps unused DMA futures and command sequences out of the flash image.
-use display_core::{Brightness, Framebuffer, Interface, Panel, Window};
+#[cfg(any(
+    not(target_arch = "arm"),
+    any(
+        feature = "wiring-meb1",
+        feature = "wiring-mb5",
+        feature = "wiring-ac-m15-sc-b01"
+    )
+))]
+use display_core::{Brightness, Framebuffer, Window};
+use display_core::{Interface, Panel};
+#[cfg(any(not(target_arch = "arm"), feature = "wiring-za1"))]
 use drv_ssd1320::Ssd1320;
-use drv_ssd1327::{Ssd1327, Variant};
+#[cfg(any(
+    not(target_arch = "arm"),
+    any(
+        feature = "wiring-ac-m6-b01",
+        feature = "wiring-meb1",
+        feature = "wiring-mb5",
+        feature = "wiring-ac-m15-sc-b01"
+    )
+))]
+use drv_ssd1327::Ssd1327;
+#[cfg(any(
+    not(target_arch = "arm"),
+    any(
+        feature = "wiring-meb1",
+        feature = "wiring-mb5",
+        feature = "wiring-ac-m15-sc-b01"
+    )
+))]
+use drv_ssd1327::Variant;
 use purifier_profiles::Hardware;
 
 /// The generic argument is the discriminant of a [Hardware] value.
@@ -19,7 +47,8 @@ pub trait DisplayWiring {
     fn attach<I: Interface>(bus: I) -> Self::Driver<I>;
 }
 
-impl DisplayWiring for OledPanel<{ Hardware::Mb3 as u8 }> {
+#[cfg(any(not(target_arch = "arm"), feature = "wiring-ac-m6-b01"))]
+impl DisplayWiring for OledPanel<{ Hardware::AcM6B01 as u8 }> {
     const RESET_MS: (u64, u64) = (1, 10);
     type Driver<I: Interface> = Ssd1327<I>;
     fn attach<I: Interface>(bus: I) -> Self::Driver<I> {
@@ -27,7 +56,8 @@ impl DisplayWiring for OledPanel<{ Hardware::Mb3 as u8 }> {
     }
 }
 
-impl DisplayWiring for OledPanel<{ Hardware::Za1 as u8 }> {
+#[cfg(any(not(target_arch = "arm"), feature = "wiring-za1"))]
+impl DisplayWiring for OledPanel<{ Hardware::Za1Board as u8 }> {
     const RESET_MS: (u64, u64) = (10, 20);
     type Driver<I: Interface> = Ssd1320<I>;
     fn attach<I: Interface>(bus: I) -> Self::Driver<I> {
@@ -35,6 +65,14 @@ impl DisplayWiring for OledPanel<{ Hardware::Za1 as u8 }> {
     }
 }
 
+#[cfg(any(
+    not(target_arch = "arm"),
+    any(
+        feature = "wiring-meb1",
+        feature = "wiring-mb5",
+        feature = "wiring-ac-m15-sc-b01"
+    )
+))]
 macro_rules! timed {
     ($board:ident, $variant:ident) => {
         impl DisplayWiring for OledPanel<{ Hardware::$board as u8 }> {
@@ -51,17 +89,36 @@ macro_rules! timed {
     };
 }
 
-timed!(Meb1, Elite);
-timed!(Mb5, Fourth);
-timed!(Vb4, Fourth);
+#[cfg(any(not(target_arch = "arm"), feature = "wiring-meb1"))]
+timed!(Meb1Board, Elite);
+#[cfg(any(not(target_arch = "arm"), feature = "wiring-mb5"))]
+timed!(Mb5Board, Fourth);
+#[cfg(any(not(target_arch = "arm"), feature = "wiring-ac-m15-sc-b01"))]
+timed!(AcM15ScB01, Fourth);
 
 /// Timed initialization with the brightness sequence of the selected panel.
+#[cfg(any(
+    not(target_arch = "arm"),
+    any(
+        feature = "wiring-meb1",
+        feature = "wiring-mb5",
+        feature = "wiring-ac-m15-sc-b01"
+    )
+))]
 pub struct TimedSsd1327<I> {
     bus: I,
     variant: Variant,
     brightness: Option<Brightness>,
 }
 
+#[cfg(any(
+    not(target_arch = "arm"),
+    any(
+        feature = "wiring-meb1",
+        feature = "wiring-mb5",
+        feature = "wiring-ac-m15-sc-b01"
+    )
+))]
 impl<I: Interface> Panel for TimedSsd1327<I> {
     type Error = I::Error;
 
@@ -88,7 +145,13 @@ impl<I: Interface> Panel for TimedSsd1327<I> {
 impl super::Oled {
     /// The reset pin starts low. Only the display task may release the panel.
     pub async fn connect(mut self) -> impl Panel<Error = super::TransferError> {
-        type Selected = OledPanel<{ crate::board::wiring::REFERENCE.hardware() as u8 }>;
+        type Selected = OledPanel<
+            {
+                crate::board::ACTIVE_TARGET
+                    .oled_hardware()
+                    .expect("missing OLED board") as u8
+            },
+        >;
         let (low, settle) = Selected::RESET_MS;
         self.reset.set_low();
         embassy_time::Timer::after_millis(low).await;

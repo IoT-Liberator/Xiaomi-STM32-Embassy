@@ -30,9 +30,9 @@ pub(crate) fn new(timer: Peri<'static, FanTimer>, pin: Peri<'static, FanPin>) ->
     };
     #[cfg(stm32f4)]
     let pin = PwmPin::new_with_config(pin, config);
-    #[cfg(any(feature = "mb5", feature = "za1"))]
+    #[cfg(any(feature = "wiring-mb5", feature = "wiring-za1"))]
     let pin = PwmPin::<_, _, embassy_stm32::gpio::AfioRemap<0>>::new_with_config(pin, config);
-    #[cfg(feature = "vb4")]
+    #[cfg(feature = "wiring-ac-m15-sc-b01")]
     let pin =
         PwmPin::<_, _, embassy_stm32::gpio::AfioRemapBool<false>>::new_with_config(pin, config);
 
@@ -81,7 +81,11 @@ impl FanHw for Fan {
 /// so the supervisor learns of a stop even after a short pulse.
 pub fn emergency_stop() {
     stop_clock();
-    #[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
+    #[cfg(any(
+        feature = "wiring-meb1",
+        feature = "wiring-mb5",
+        feature = "wiring-ac-m15-sc-b01"
+    ))]
     crate::drivers::air_treatment::off();
 }
 

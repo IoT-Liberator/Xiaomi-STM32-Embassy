@@ -1,0 +1,112 @@
+//! Synthetic product substitutions use the same types as the production catalogue.
+//! None of these declarations registers a distributable product.
+use appliance::{Evidence, Execution, Identity};
+use purifier_core::{Controller, Mode, Settings};
+use purifier_profiles::{
+    Target,
+    catalogue::{Product, Protocol, Ui, mb3, mb5, meb1, vb4},
+    memory::MemoryLayout,
+};
+
+const TEST_PRODUCT: Product = Product {
+    identity: Identity {
+        id: "fixture",
+        name: "Test bench",
+        model_number: Evidence::Unknown,
+    },
+    motor: meb1::PRODUCT.motor,
+    protocol: Protocol::Properties(&vb4::protocol::PROFILE),
+    ..mb5::PRODUCT
+};
+
+#[test]
+fn replacing_a_radio_and_speed_table_does_not_change_the_board_or_loader() {
+    let original = &mb5::PRODUCT;
+    let test = &TEST_PRODUCT;
+    assert!(std::ptr::eq(original.board, test.board));
+    assert_eq!(original.loader, test.loader);
+    assert_eq!(original.ui, test.ui);
+    assert_eq!(original.execution, test.execution);
+    assert_ne!(original.protocol.radio_id(), test.protocol.radio_id());
+    assert_eq!(test.protocol.radio_id(), vb4::PRODUCT.protocol.radio_id());
+    assert_eq!(
+        test.motor.speeds().unwrap().auto_rpm,
+        meb1::PRODUCT.motor.speeds().unwrap().auto_rpm
+    );
+    assert_ne!(test.motor.auto_rpm, original.motor.auto_rpm);
+    assert!(
+        Controller::for_profile(
+            Settings {
+                power: true,
+                mode: Mode::Auto,
+                ..Settings::FACTORY
+            },
+            test.motor
+        )
+        .is_some()
+    );
+    assert!(test.identity.id.parse::<Target>().is_err());
+    assert_eq!(Target::selected(test.identity.id), None);
+}
+
+#[test]
+fn the_selected_protocol_announces_itself_and_the_selected_table_drives_the_motor() {
+    use miio_device::{Device, DeviceState};
+    use purifier_core::Request;
+    use purifier_profiles::Model;
+
+    static ACTIVE: purifier_profiles::wire::Product = TEST_PRODUCT.control(Model::Mb5);
+    let mut device = Device::with_profile(0, *b"0100", &ACTIVE.wire);
+    let mut out = [0; 512];
+    let mut announced = false;
+    for ms in 0..6 {
+        let n = device.poll_tx(ms, &DeviceState::default(), &mut out);
+        if out[..n].starts_with(b"model ") {
+            assert_eq!(&out[..n], b"model zhimi.airp.vb4\r");
+            announced = true;
+            break;
+        }
+        device.push(ms, b"ok\r");
+    }
+    assert!(announced);
+    let mut ctl = Controller::for_profile(Settings::FACTORY, ACTIVE.speeds).unwrap();
+    ctl.apply(Request::SetPower(true)).unwrap();
+    ctl.apply(Request::SetMode(Mode::Manual)).unwrap();
+    ctl.apply(Request::SetFanLevel(2)).unwrap();
+    assert_eq!(ctl.fixed_demand().unwrap().get(), 1150);
+    assert_eq!(mb5::PRODUCT.motor.manual_rpm.unwrap()[1], 1250);
+}
+
+#[test]
+fn scheduling_is_not_inferred_from_the_panel_or_memory() {
+    let fixture = Product {
+        execution: Execution::Cooperative,
+        ..mb3::PRODUCT
+    };
+    assert!(matches!(fixture.ui, Ui::Oled(_)));
+    assert_ne!(fixture.execution, mb3::PRODUCT.execution);
+    assert_eq!(fixture.motor.auto_rpm, mb3::PRODUCT.motor.auto_rpm);
+    let resolve =
+        |p: &Product| MemoryLayout::resolve(p.board.processor, p.loader, p.board.reservations);
+    assert_eq!(resolve(&fixture), resolve(&mb3::PRODUCT));
+}
+
+#[test]
+fn every_selector_agrees_with_its_declaration_and_control_projection() {
+    for target in Target::all() {
+        let spec = target.product();
+        assert_eq!(Target::selected(spec.identity.id), Some(target));
+        assert_eq!(spec.identity.id.parse::<Target>(), Ok(target));
+        assert!(!spec.protocol.radio_id().is_empty());
+        assert!(spec.motor.speeds().is_some());
+        if let Target::Oled(model) = target {
+            let control = purifier_profiles::wire::product(model);
+            assert_eq!(control.model, model);
+            assert_eq!(control.wire.model, spec.protocol.radio_id());
+            assert_eq!(control.speeds, spec.motor);
+            assert_eq!(spec.ui, Ui::Oled(model.panel()));
+            assert_eq!(model.hardware().board().id, spec.board.id);
+            assert!(control.motor.limits_for(spec.motor).is_some());
+        }
+    }
+}

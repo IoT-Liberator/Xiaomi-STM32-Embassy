@@ -5,7 +5,7 @@ use purifier::{Appliance, Numeric};
 
 pub fn buffered(uart: Uart) -> Buffered {
     unsafe extern "C" {
-        static mut _radio_rx: [u8; 32];
+        static mut _radio_rx: [u8; stm32f0_wiring::RADIO_DMA_BYTES as usize];
     }
     // SAFETY: segments.x reserves these 32 bytes after the vector table.
     // No other peripheral on the segment boards uses DMA.

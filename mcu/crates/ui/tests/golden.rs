@@ -443,12 +443,12 @@ fn particle_scene(name: &str, board: &'static Product, readings: ParticleBar) ->
     link.model_state.gas = air.index(T0);
     link.air = Some(air);
     match board.model.hardware() {
-        Hardware::Mb5 | Hardware::Vb4 => link.model_state.ionizer = true,
-        Hardware::Meb1 => {
+        Hardware::Mb5Board | Hardware::AcM15ScB01 => link.model_state.ionizer = true,
+        Hardware::Meb1Board => {
             link.model_state.plasma.on = true;
             link.model_state.uv = true;
         }
-        Hardware::Mb3 | Hardware::Za1 => {}
+        Hardware::AcM6B01 | Hardware::Za1Board => {}
     }
     let snapshot = Snapshot {
         pm25: Some(20),

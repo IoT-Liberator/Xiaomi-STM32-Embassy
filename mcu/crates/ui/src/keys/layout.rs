@@ -1,8 +1,7 @@
 //! Button roles and timing of each panel, in logical mask order (bit 0 first).
 //! The press tracker only needs the wired bits and the permitted two-key chord.
 //! Controls resolves these roles against the current power, lock and host state.
-use purifier_profiles::Hardware;
-use purifier_profiles::Model;
+use purifier_profiles::catalogue::Controls;
 
 /// A missing Elite sample is tolerable only within its tap window.
 pub(crate) const ELITE_TAP_END_MS: u64 = 500;
@@ -58,10 +57,10 @@ pub(crate) struct KeyMap {
 }
 
 impl KeyMap {
-    pub const fn for_model(model: Model) -> &'static Self {
+    pub const fn for_controls(controls: Controls) -> &'static Self {
         use Role::*;
-        match model.hardware() {
-            Hardware::Mb3 => &Self {
+        match controls {
+            Controls::TouchAndRear => &Self {
                 tone: KeyTone::Press,
                 roles: &[TouchModeHoldPower, BrightnessSoundCode],
                 pair: 0b11,
@@ -74,7 +73,7 @@ impl KeyMap {
                 tap_end_ms: None,
                 hold_ms: 0,
             },
-            Hardware::Meb1 => &Self {
+            Controls::FourKeys => &Self {
                 tone: KeyTone::Setting,
                 roles: &[Power, ModeAndLock, Plasma, BrightnessAndPair],
                 pair: 0b0110,
@@ -87,7 +86,7 @@ impl KeyMap {
                 tap_end_ms: Some(ELITE_TAP_END_MS),
                 hold_ms: HOLD_RING_MS as u64 + 1,
             },
-            Hardware::Mb5 | Hardware::Vb4 => &Self {
+            Controls::ThreeKeys => &Self {
                 tone: KeyTone::Setting,
                 roles: &[Power, ModeAndLock, BrightnessAndPair],
                 pair: 0b011,
@@ -100,7 +99,7 @@ impl KeyMap {
                 tap_end_ms: None,
                 hold_ms: HOLD_RING_MS as u64,
             },
-            Hardware::Za1 => &Self {
+            Controls::SerialGestures => &Self {
                 tone: KeyTone::Action,
                 roles: &[StartOrAdvance, Brightness],
                 pair: 0b11,

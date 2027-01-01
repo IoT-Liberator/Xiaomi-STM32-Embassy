@@ -1,6 +1,6 @@
 //! Motor deadline interrupt and executor dispatch.
 //! The timer programmed by `supervisor_timer.rs` raises the deadline IRQ above
-//! BASEPRI. On a tick it pends SDIO, which signals the motor task. The task
+//! BASEPRI. On a tick it pends the board’s dispatch interrupt, which signals the motor task. The task
 //! executor runs on a spare SPI interrupt vector.
 //! `fan/gated_timer.rs` owns the clock gated by the deadline timer, so the clock
 //! can stop even if the task stalls. Timing policy is in
@@ -11,16 +11,12 @@
 //! With a debugger attached, `missed` rearms the timer through
 //! `supervisor_timer::recover_debug_halt` to allow a breakpoint to resume.
 use super::{critical, supervisor_timer};
+use crate::board::wiring::{
+    DEADLINE_IRQ, EXECUTOR_IRQ, MOTOR_TICK_IRQ, prioritize_motor_interrupts,
+};
 use cortex_m::peripheral::NVIC;
 use embassy_executor::{InterruptExecutor, SendSpawner};
-use embassy_stm32::interrupt;
-use embassy_stm32::interrupt::{Priority, typelevel::Interrupt as _};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
-
-#[cfg(feature = "vb4")]
-use interrupt::TIM3 as DEADLINE;
-#[cfg(not(feature = "vb4"))]
-use interrupt::TIM4 as DEADLINE;
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 pub(crate) static TICK: Signal<CriticalSectionRawMutex, ()> = Signal::new();
@@ -28,41 +24,18 @@ pub(crate) static TICK: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// Set priorities after all drivers have claimed their lines, before unmasking
 /// interrupts. The returned spawner is reserved for the motor task.
 pub fn start_motor_executor() -> SendSpawner {
-    use interrupt::typelevel as irq;
     #[cfg(loader_entry = "reset")]
     super::debug_halt::freeze_supervisor_timers_on_halt();
     critical::lower_all_interrupts();
-    #[cfg(feature = "vb4")]
-    irq::TIM3::set_priority(critical::UNMASKED);
-    #[cfg(not(feature = "vb4"))]
-    irq::TIM4::set_priority(critical::UNMASKED);
-    irq::SDIO::set_priority(Priority::P5);
-    irq::USART1::set_priority(Priority::P7);
-    #[cfg(feature = "mb3")]
-    {
-        irq::USART6::set_priority(Priority::P7);
-        irq::EXTI9_5::set_priority(Priority::P7);
-    }
-    #[cfg(not(feature = "mb3"))]
-    irq::USART2::set_priority(Priority::P7);
-    #[cfg(not(stm32f4))]
-    irq::UART4::set_priority(Priority::P7);
-    #[cfg(stm32f4)]
-    irq::SPI4::set_priority(Priority::P6);
-    #[cfg(not(stm32f4))]
-    irq::SPI3::set_priority(Priority::P6);
-    NVIC::unpend(DEADLINE);
-    NVIC::unpend(interrupt::SDIO);
-    // SAFETY: the deadline vector and SDIO are bound before interrupts are enabled.
+    prioritize_motor_interrupts();
+    NVIC::unpend(DEADLINE_IRQ);
+    NVIC::unpend(MOTOR_TICK_IRQ);
+    // SAFETY: the deadline and motor dispatch vectors are bound before interrupts are enabled.
     unsafe {
-        NVIC::unmask(DEADLINE);
-        NVIC::unmask(interrupt::SDIO);
+        NVIC::unmask(DEADLINE_IRQ);
+        NVIC::unmask(MOTOR_TICK_IRQ);
     }
-    #[cfg(stm32f4)]
-    let line = interrupt::SPI4;
-    #[cfg(not(stm32f4))]
-    let line = interrupt::SPI3;
-    EXECUTOR.start(line)
+    EXECUTOR.start(EXECUTOR_IRQ)
 }
 
 /// A late feed and the timer interrupt share one stop path.
@@ -80,43 +53,17 @@ pub(crate) fn missed() {
     }
 }
 
-/// The deadline IRQ preempts critical sections. Signal only through SDIO.
+/// The deadline IRQ preempts critical sections. Signal only through the dispatch interrupt.
 #[inline(always)]
-fn on_deadline_interrupt() {
+pub(crate) fn on_deadline_interrupt() {
     match supervisor_timer::take_event() {
-        supervisor_timer::TickEvent::Tick => NVIC::pend(interrupt::SDIO),
+        supervisor_timer::TickEvent::Tick => NVIC::pend(MOTOR_TICK_IRQ),
         supervisor_timer::TickEvent::DeadlineMissed => missed(),
         supervisor_timer::TickEvent::None => {}
     }
 }
 
-#[cfg(feature = "vb4")]
-#[interrupt]
-fn TIM3() {
-    on_deadline_interrupt();
-}
-
-#[cfg(not(feature = "vb4"))]
-#[interrupt]
-fn TIM4() {
-    on_deadline_interrupt();
-}
-
-#[interrupt]
-fn SDIO() {
-    TICK.signal(());
-}
-
-#[cfg(stm32f4)]
-#[interrupt]
-fn SPI4() {
-    // SAFETY: only this vector runs the executor on the STM32F412.
-    unsafe { EXECUTOR.on_interrupt() }
-}
-
-#[cfg(not(stm32f4))]
-#[interrupt]
-fn SPI3() {
-    // SAFETY: only this vector runs the executor on the GD32 boards.
+pub(crate) fn dispatch_motor() {
+    // SAFETY: only the board's dedicated executor vector calls this function.
     unsafe { EXECUTOR.on_interrupt() }
 }

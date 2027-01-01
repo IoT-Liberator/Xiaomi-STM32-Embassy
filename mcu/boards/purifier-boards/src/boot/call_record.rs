@@ -2,9 +2,10 @@
 //! stack, clocks or Rust runtime. Its first instruction sequence addresses
 //! this word directly. The adjacent motor and diagnostic words are separate.
 /// Record address, outside linker RAM.
-pub const RECORD_ADDR: u32 = 0x2003_fff0;
+pub const RECORD_ADDR: u32 = crate::flash_map::LAYOUT.retained.start;
 /// Bytes reserved at the top of physical RAM.
-pub const RECORD_RESERVED: u32 = 16;
+pub const RECORD_RESERVED: u32 = crate::flash_map::LAYOUT.retained.len;
+const _: () = assert!(RECORD_RESERVED >= 4 * core::mem::size_of::<u32>() as u32);
 const _: () = assert!(RECORD_ADDR == crate::flash_map::RAM.end() - RECORD_RESERVED);
 
 #[cfg(feature = "hal")]

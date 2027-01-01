@@ -1,0 +1,39 @@
+//! Mi Air Purifier 3H · AC-M6-B01. See ac_m6_b01/pins.rs for physical pin assignments.
+//! The 16 MHz crystal is inferred from the original clock setup.
+//! Pulse length includes one extra millisecond for timestamp truncation.
+use super::*;
+// Device addresses and electrical limits live in mcu/crates/drivers/timing.rs.
+// mcu/crates/bus-config/src resolves rates from those limits and this clock tree.
+use crate::devices::*;
+use bus_config::SpiPort;
+use bus_config::{I2cBus, UartPort};
+use processors::stm32f412::SPI_VERY_HIGH;
+use processors::stm32f412::STM32F412RE as CHIP;
+
+/// Mi Air Purifier 3H assembly and bus topology.
+pub const AC_M6_B01: Board = Board {
+    key: "ac-m6-b01",
+    id: "AC-M6-B01",
+    revision: Evidence::Confirmed("REV 3-XR"),
+    marking: Evidence::Confirmed("STM32F412RET6"),
+    routing: Routing::Hal(crate::Hardware::AcM6B01),
+    processor: &CHIP,
+    clocks: CHIP
+        .clocks
+        .resolve(Oscillator::Crystal(16_000_000), 56_000_000)
+        .with_rtc(),
+    buses: Buses {
+        spi: Some(SpiPort::new(2, SSD1327, SPI_VERY_HIGH)),
+        i2c: &[
+            I2cBus::standard(1, &[EEPROM, SHT3X, RFID]),
+            I2cBus::standard(3, &[TOUCH]),
+        ],
+        serial: &[UartPort::new(1, RADIO), UartPort::new(6, PARTICLES)],
+    },
+    reservations: Reservations::NONE,
+    reset: ResetCircuit::POWER_AND_BROWNOUT,
+    climate: Some(Climate::Periodic),
+    gas: None,
+    alternate_reader: false,
+    particle_recovery_ms: Some(1001),
+};

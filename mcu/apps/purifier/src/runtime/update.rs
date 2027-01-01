@@ -18,7 +18,7 @@
 //! the board's `handoff.rs` and `mcu/apps/purifier/src/boot/slot_entry.rs`.
 use link_service::HostLink;
 
-/// Run exactly the receiver selected by Hardware::boot() in purifier-models.
+/// Run exactly the receiver selected by Target::boot() in purifier-profiles.
 /// The slot loader must drain the UART before setting its request flag.
 /// Give the last 3H reply a bounded time to drain before changing the boot flag.
 #[cfg(update_receiver = "slot_flag")]

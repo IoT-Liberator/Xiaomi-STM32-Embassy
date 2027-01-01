@@ -1,4 +1,5 @@
-use smartmi_link::Revision;
+use crate::products::{ProductSpec, ReferenceProfile};
+use smartmi_link::Reference;
 
 /// The selected fan level. The wire value zero selects automatic mode.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -64,7 +65,8 @@ pub struct Observations {
 /// Volatile CA4 settings and observations for the host model.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Humidifier {
-    pub(crate) revision: Option<Revision>,
+    pub(crate) product: &'static ProductSpec,
+    pub(crate) observed: Option<&'static ReferenceProfile>,
     // None selects the startup values. A supplied pair can independently
     // mark either channel unavailable without reintroducing a startup value.
     pub(crate) auxiliary_override: Option<[Option<u16>; 2]>,
@@ -81,15 +83,17 @@ pub struct Humidifier {
     pub(crate) temperature_tenths_fahrenheit: Option<i16>,
 }
 
-impl Default for Humidifier {
-    fn default() -> Self {
+impl Humidifier {
+    /// Model-only exchange. No measured firmware defaults are assumed.
+    pub fn new(product: &'static ProductSpec) -> Self {
         Self {
-            revision: None,
+            product,
+            observed: None,
             auxiliary_override: None,
             on: false,
             power_time: Default::default(),
             fan_level: FanLevel::Auto,
-            target_humidity: 50,
+            target_humidity: 50_u8.clamp(product.limits.min_humidity, product.limits.max_humidity),
             dry_enabled: false,
             alarm_enabled: false,
             brightness: 0,
@@ -99,25 +103,22 @@ impl Default for Humidifier {
             temperature_tenths_fahrenheit: None,
         }
     }
-}
 
-impl Humidifier {
-    /// Select protocol defaults for an identified revision. Generic sessions
-    /// and other revisions do not inherit CA4 0017 startup values.
-    pub fn for_revision(revision: Revision) -> Self {
-        let mut unit = Self {
-            revision: Some(revision),
-            ..Self::default()
-        };
-        // Revision 0017 writes these preferences when initializing its storage.
-        // Power, manual operation and lock remain off at a fresh start.
-        if revision == Revision::Ca4V17 {
-            unit.target_humidity = 70;
-            unit.dry_enabled = true;
-            unit.alarm_enabled = true;
-            unit.brightness = 2;
+    /// A versioned exchange must name an observed revision of this product.
+    /// Power, manual operation and lock remain off after preference initialization.
+    pub fn for_revision(product: &'static ProductSpec, reference: Reference) -> Option<Self> {
+        if *reference.protocol() != product.protocol {
+            return None;
         }
-        unit
+        let defaults = &product.observed;
+        Some(Self {
+            observed: Some(defaults),
+            target_humidity: defaults.target_humidity,
+            dry_enabled: defaults.dry,
+            alarm_enabled: defaults.alarm,
+            brightness: defaults.brightness,
+            ..Self::new(product)
+        })
     }
 
     /// Override the current snapshot's raw fields independently. A subsequent
@@ -131,18 +132,21 @@ impl Humidifier {
             return fields;
         }
         if let Some([_, first, second]) = self.observations.auxiliary {
-            // Old host fixtures use three u16 words. Keep their generic
-            // interface while respecting the byte-wide 2:10 in revision 0017.
-            let first = match self.revision {
-                Some(Revision::Ca4V17) => u8::try_from(first).ok().map(u16::from),
+            // The versioned contract limits 2:10 to a byte. A model-only
+            // observation can carry a full-width word.
+            let first = match self.observed {
+                Some(_) => u8::try_from(first).ok().map(u16::from),
                 _ => Some(first),
             };
             return [first, Some(second)];
         }
-        match self.revision {
+        match self.observed {
             // In the simulated application 2:10 starts zeroed and 2:11 is
             // initialized separately. Neither field is the 7:1 speed reading.
-            Some(Revision::Ca4V17) => [Some(0), Some(200)],
+            Some(values) => [
+                Some(values.auxiliary_byte.into()),
+                Some(values.auxiliary_word),
+            ],
             _ => [None, None],
         }
     }

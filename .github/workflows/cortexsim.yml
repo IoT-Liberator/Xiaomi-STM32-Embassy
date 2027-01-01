@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         # Each selector needs an independent profile and a named stock_images! test.
-        # See mcu/crates/purifier-models/src/lib.rs for the pin and UART oracles.
+        # See mcu/products/purifier/lib.rs for the pin and UART oracles.
         batch: [fan_humidifier, particle_diagnostics, mb3, meb1, mb5, vb4, za1, mb4, mb4a, rmb1, defects-1, defects-2, defects-3, defects-4, defects-5, defects-6, defects-7, defects-8]
     defaults:
       run:

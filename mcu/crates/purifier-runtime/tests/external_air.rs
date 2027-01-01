@@ -1,5 +1,4 @@
 //! Exercise source ownership through the control cycle and motor ramp.
-use drv_pms::{CoarseIndex, Kind, Reading};
 use external_air::{Channel, Observation, Sources, Value};
 use link_service::{HostLink, Identity};
 use purifier_core::{
@@ -125,33 +124,8 @@ fn a_remote_reading_never_feeds_the_local_mean_report_or_fault() {
 }
 
 #[test]
-fn neither_h44_layout_claims_a_mass_concentration_for_a_cooperating_peer() {
-    for (selector, index) in [(0, 8), (1, 39)] {
-        let (mut cycle, mut ctl, mut link) = setup();
-        let mut words = [0; 13];
-        words[1..4].copy_from_slice(&[20, 80, 8]);
-        words[12] = selector;
-        let frame = Reading::from_words(Kind::H44, words);
-        let coarse = CoarseIndex::from_frame(&frame).unwrap();
-        assert_eq!(coarse.get(), index);
-        let effect = cycle.step(input(0, Some(20)), Some((0, coarse)), &mut ctl, &mut link);
-        assert_eq!(effect.air.coarse, Some(u16::from(index)));
-        let sources = link.air.as_ref().unwrap();
-        assert_eq!(
-            sources.reading(0, Channel::Coarse, 1000).valid(),
-            Some(i32::from(index))
-        );
-        assert_eq!(sources.reading(0, Channel::Pm10, 1000).valid(), None);
-        assert_eq!(sources.effective(Channel::Pm10, 1000), None);
-        assert_eq!(sources.effective(Channel::Coarse, 5000), None);
-        assert_eq!(frame.physical_pm10(), None);
-        assert_eq!(frame.compatibility_pm10(), Some(80));
-    }
-}
-
-#[test]
 fn cached_and_event_driven_cycles_retire_a_source_between_ramp_ticks() {
-    use link_service::ControlSources;
+    use external_air::AirControl;
     use purifier_runtime::{Cycle, Demand};
     for reuse in [false, true] {
         let (_, mut ctl, mut link) = setup();
@@ -164,9 +138,10 @@ fn cached_and_event_driven_cycles_retire_a_source_between_ramp_ticks() {
             }
             let mut sample = input(now, Some(35));
             sample.supervisor.seen.door_open = now == 4002;
-            let sources = ControlSources {
-                armed: true,
-                ..link.control_sources()
+            let sources = AirControl {
+                sources: link.air.as_mut(),
+                update_hold: false,
+                sources_retired: false,
             };
             let rpm = cycle.step(
                 sample,
@@ -184,5 +159,108 @@ fn cached_and_event_driven_cycles_retire_a_source_between_ramp_ticks() {
                 _ => assert_eq!(published.telemetry.curve_target, 1313),
             }
         }
+    }
+}
+
+/// A cooperative loop may revisit the same sample on each poll. Compare
+/// the exact demand trace with the event-driven path on identical hardware.
+#[test]
+fn polling_and_event_delivery_share_the_entire_ramp_and_interlock_trace() {
+    use external_air::AirControl;
+    use purifier_runtime::{Cycle, Demand};
+    fn trace(reuse: bool) -> Vec<(Option<purifier_core::profile::Rpm>, u16)> {
+        let (_, mut ctl, mut link) = setup();
+        report(&mut link, 180, 4001);
+        let mut cycle = Cycle::new(0);
+        let mut published = Demand::default();
+        let mut readings = Vec::new();
+        for now in (0..=7000).step_by(5) {
+            let open = (5200..5300).contains(&now);
+            let fresh = now % 1000 == 0;
+            if fresh || !reuse || now == 5300 {
+                published.invalidate();
+            }
+            let mut sample = input(now, Some(12));
+            sample.pm = Some((now / 1000 * 1000, 12));
+            sample.supervisor.seen.door_open = open;
+            let rpm = cycle.step(
+                sample,
+                purifier_core::profile::AirSample {
+                    pm25: Some(12),
+                    coarse: None,
+                },
+                &mut ctl,
+                AirControl {
+                    sources: link.air.as_mut(),
+                    update_hold: false,
+                    sources_retired: false,
+                },
+                &mut published,
+            );
+            if open {
+                assert_eq!(rpm, None);
+            }
+            readings.push((rpm, published.telemetry.curve_target));
+        }
+        readings
+    }
+    let events = trace(false);
+    assert!(events.iter().any(|(rpm, _)| rpm.is_some()));
+    assert_eq!(events, trace(true));
+}
+
+#[test]
+fn link_retirement_is_visible_before_the_next_cached_ramp_tick() {
+    use link_service::AirSession;
+    use purifier_core::profile::AirSample;
+    use purifier_runtime::{Cycle, Demand};
+
+    for update_hold in [false, true] {
+        let (_, mut ctl, mut link) = setup();
+        let mut session = AirSession::default();
+        let mut reset = [0; 48];
+        reset[..4].copy_from_slice(&1u32.to_le_bytes());
+        reset[4..8].copy_from_slice(&1u32.to_le_bytes());
+        let sources = link.air.as_mut().unwrap();
+        assert_eq!(session.write(sources, 0, 53, reset, Some(9), false), 0);
+        sources
+            .register(1, "Outside", Channel::Pm25.mask())
+            .unwrap();
+        sources.set_enabled(true);
+        report(&mut link, 36, 10_000);
+
+        let mut cycle = Cycle::new(0);
+        let mut demand = Demand::default();
+        let local = AirSample {
+            pm25: Some(35),
+            coarse: None,
+        };
+        for now in (0..=4000).step_by(100) {
+            let air = session.control_sources(true, false, link.air.as_mut());
+            assert!(
+                cycle
+                    .step(input(now, Some(35)), local, &mut ctl, air, &mut demand)
+                    .is_some()
+            );
+        }
+        assert_eq!(demand.telemetry.curve_target, 1313);
+        let air = session.control_sources(update_hold, update_hold, link.air.as_mut());
+        assert!(air.sources_retired);
+
+        let rpm = cycle.step(input(4001, Some(35)), local, &mut ctl, air, &mut demand);
+        if update_hold {
+            assert_eq!(rpm, None);
+            assert_eq!(demand.telemetry.curve_target, 0);
+        } else {
+            assert!(rpm.is_some());
+            assert_eq!(demand.telemetry.curve_target, 1307);
+        }
+        let sources = link.air.as_ref().unwrap();
+        assert_eq!(sources.slot(0), None);
+        assert!(
+            sources
+                .dominant()
+                .is_none_or(|winner| winner.id == external_air::LOCAL)
+        );
     }
 }

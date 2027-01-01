@@ -5,14 +5,16 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[path = "../../../products/fan/mod.rs"]
+pub mod products;
+
 mod panel;
 mod properties;
 mod settings;
 mod wind;
 
-use fan_boards::BoardProfile;
 pub use panel::PanelAction;
-use smartmi_link::{Dialect, Model};
+use products::ProductSpec;
 use wind::Wind;
 pub use wind::{Mode, Speed};
 
@@ -44,7 +46,7 @@ pub enum Demand {
     },
 }
 
-/// An observed ZA5 climate reading provided by a sensor adapter or simulation.
+/// A fan climate reading provided by a sensor adapter or simulation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Climate {
     temperature_tenths_c: i16,
@@ -64,7 +66,7 @@ impl Climate {
 /// A host-testable application instance for one evidence-backed board profile.
 #[derive(Clone)]
 pub struct Fan {
-    board: &'static BoardProfile,
+    product: &'static ProductSpec,
     on: bool,
     wind: Wind,
     oscillating: bool,
@@ -81,26 +83,26 @@ pub struct Fan {
 
 impl Fan {
     /// Start off with the defaults observed on an erased simulated EEPROM.
-    pub const fn new(board: &'static BoardProfile) -> Self {
-        let legacy = matches!(board.model().dialect(), Dialect::Legacy);
+    pub const fn new(product: &'static ProductSpec) -> Self {
+        let controls = product.controls;
         Self {
-            board,
+            product,
             on: false,
-            wind: Wind::at_boot(Mode::Straight, Speed::Gear(1), board.model().dialect()),
+            wind: Wind::at_boot(Mode::Straight, Speed::Gear(1), controls.show_gear_on_boot),
             oscillating: false,
-            angle: 120,
+            angle: controls.max_angle,
             child_lock: false,
-            buzzer: if legacy { 2 } else { 1 },
-            brightness: if legacy { 0 } else { 100 },
+            buzzer: controls.buzzer.max(),
+            brightness: controls.brightness_at_boot,
             remaining_ms: 0,
             climate: None,
             stall_pending: false,
         }
     }
 
-    /// The exact model for selecting the matching UART protocol.
-    pub const fn model(&self) -> Model {
-        self.board.model()
+    /// Physical observations and controls for this fan.
+    pub const fn product(&self) -> &'static ProductSpec {
+        self.product
     }
 
     /// The current request for the purposes of application simulation.
@@ -136,9 +138,9 @@ impl Fan {
         }
     }
 
-    /// Supply or clear a ZA5 reading. Legacy models do not expose these readings.
+    /// Supply or clear a reading on boards with an identified climate path.
     pub fn observe_climate(&mut self, reading: Option<Climate>) {
-        if self.model() == Model::Za5 {
+        if self.product.board.sht3x_addresses.value().is_some() {
             self.climate = reading;
         }
     }
@@ -165,7 +167,7 @@ impl Fan {
 
     fn set_power(&mut self, on: bool) {
         if on {
-            // An initial power-on also reveals the restored speed’s gear on legacy models.
+            // An initial power-on also reveals the restored speed’s gear if it was hidden.
             self.select_speed(self.wind.active_speed());
         } else {
             self.on = false;
@@ -173,3 +175,6 @@ impl Fan {
         }
     }
 }
+
+#[cfg(test)]
+mod product_tests;

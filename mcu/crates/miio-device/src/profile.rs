@@ -96,6 +96,7 @@ pub type Bindings = &'static [(Address, Field)];
 pub type Properties = (Bindings, Bindings);
 
 /// A static MIIO description supplied by the application.
+#[derive(Clone, Copy)]
 pub struct Profile {
     /// Argument of the model announcement.
     pub model: &'static str,
@@ -279,58 +280,23 @@ impl Profile {
     }
 }
 
-/// The 3H.
-pub const MB3: Profile = Profile {
-    model: "zhimi.airpurifier.mb3",
-    radio_info: RadioInfo::Clock,
-    factory_poll_ms: 180,
-    command_slot_ms: 100,
-    active_poll_ms: None,
-    reporting: ReportStyle::PowerMode,
-    notifications: Notifications::Always,
-    startup: Startup::BleBeforeVersion(super::BLE_PRODUCT),
-    dialect: Dialect::V17,
-    fault_encoding: FaultEncoding::Priority,
-    properties: (crate::properties_v17::REPORT, &[]),
-    unreported: crate::properties_v17::QUIET,
-    controls: ranges::Controls {
-        manual_levels: Some((1, 3)),
-        favorite_level_max: 14,
-        favorite_rpm: None,
-        brightness_max: 2,
-    },
-    rpm_limit: 3000,
-    inverted_brightness: true,
-    pm_limit: 600,
-    h44_min: 0,
-    h44_max: 600,
-    hours_limit: 10000,
-    filter_days_limit: None,
-    door_opened_event: Some((9, 2)),
-    grille_opened_event: None,
-    filter_spent_event: (9, 1),
-    locked_key_event: (8, 1),
-    motor_stalled_event: None,
-    actions: [Some((8, 1)), Some((8, 2)), None, None],
-    takes_update_words: false,
-};
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixtures::V17_FIXTURE;
 
     #[test]
     fn boot_order_does_not_select_property_semantics() {
         let v17_with_version_first = Profile {
             startup: Startup::VersionFirst {
                 echo_off: false,
-                ble: Some(crate::BLE_PRODUCT),
+                ble: Some(1182),
             },
-            ..MB3
+            ..V17_FIXTURE
         };
         let mapped_with_ble_first = Profile {
             dialect: Dialect::Mapped,
-            ..MB3
+            ..V17_FIXTURE
         };
         let state = DeviceState {
             pm25: Some(900),

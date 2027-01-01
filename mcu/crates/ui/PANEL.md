@@ -1,10 +1,10 @@
 # Panel service
 
-[Display wiring and commands](../../../docs/DRIVER_OLED.md) · [UI and fonts](../../../docs/UI_OLED.md) · [Panel actions](../../../docs/PANEL_INPUT.md)
+[Display wiring and commands](../../../docs/drivers/displays/oled.md) · [UI and fonts](../../../docs/apps/purifier/oled.md) · [Panel actions](../../../docs/apps/purifier/controls.md)
 
 The control task owns [Panel](../../apps/purifier/src/ui/panel.rs).
 The input tasks supply timestamped samples and the display task receives
-replaceable pictures. The same [product](../profiles/src/wire.rs)
+replaceable pictures. The same [product declaration](../../../docs/products/purifier/README.md)
 selects the controller's speeds, key roles, pictures and link protocol for all
 five OLED boards.
 
@@ -63,9 +63,10 @@ publication interval permits a later snapshot to replace a pending one.
 
 ## Adding an OLED board
 
-Use the [board guide](../../../docs/SOURCE_MAP.md) to register the
-hardware. Bind the physical keys and controller, add a
-[key map](src/keys/layout.rs) and select the [pictures](src/profile.rs).
+Use the [board guide](../../../docs/development/source-map.md) to register the
+hardware. Bind the physical keys and controller in the board adapter.
+Select key roles and enclosure artwork in the
+[product declaration](../../products/purifier/mb3/mod.rs).
 Reuse the control task, `ProductPanel` and `Screen`. A revision that
 shares the same hardware reuses its controller and keys.
 

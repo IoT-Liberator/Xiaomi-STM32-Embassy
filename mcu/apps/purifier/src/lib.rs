@@ -25,7 +25,7 @@ pub use polling::Polling;
 mod segment_keys;
 use filter::TagAccount;
 use link_service::{HostLink, Identity, Snapshot};
-#[cfg(feature = "board")]
+#[cfg(execution = "async_tasks")]
 pub use model::MODEL;
 pub use model::{motor, sounds};
 use outputs::{Account, SensorPower, lights};
@@ -159,7 +159,7 @@ pub struct ParticleSnapshot {
 pub struct Oled {
     /// UART session and negotiated capabilities.
     link: HostLink,
-    #[cfg(not(all(feature = "board", target_arch = "arm")))]
+    #[cfg(not(all(execution = "async_tasks", target_arch = "arm")))]
     model: Model,
     /// Sensor freshness, Auto and protocol deadlines owned by the control task.
     buffered: BufferedInputs,
@@ -189,11 +189,11 @@ impl Oled {
     /// Firmware is compiled for one wiring. Host replay uses a runtime profile.
     #[inline(always)]
     fn model(&self) -> Model {
-        #[cfg(all(feature = "board", target_arch = "arm"))]
+        #[cfg(all(execution = "async_tasks", target_arch = "arm"))]
         {
             MODEL
         }
-        #[cfg(not(all(feature = "board", target_arch = "arm")))]
+        #[cfg(not(all(execution = "async_tasks", target_arch = "arm")))]
         {
             self.model
         }
@@ -287,7 +287,7 @@ impl Appliance {
             ctl: Controller::for_profile(DEFAULTS, p.speeds).expect("invalid purifier profile"),
             io: Oled {
                 link: HostLink::new(identity, now, model),
-                #[cfg(not(all(feature = "board", target_arch = "arm")))]
+                #[cfg(not(all(execution = "async_tasks", target_arch = "arm")))]
                 model,
                 buffered: BufferedInputs::new(now, PM_STALE_MS, TH_STALE_MS),
                 latest: None,

@@ -1,4 +1,4 @@
-//! Service 91 on the device side (`docs/MIIO_EXTENSIONS.md` §2, §3, §6): the probe that turns it on,
+//! Service 91 on the device side (`docs/protocols/service-91/README.md` §2, §3, §6): the probe that turns it on,
 //! the value formats, the reports of their own, and the commissioning request.
 #![allow(
     clippy::unwrap_used,

@@ -27,11 +27,11 @@ const DEFAULT: Stored = Stored {
 fn small_images() -> impl Iterator<Item = Model> {
     Model::ALL
         .into_iter()
-        .filter(|model| model.hardware() != Hardware::Mb3)
+        .filter(|model| model.hardware() != Hardware::AcM6B01)
 }
 
 fn has_four_layout(model: Model) -> bool {
-    matches!(model.hardware(), Hardware::Mb5 | Hardware::Vb4)
+    matches!(model.hardware(), Hardware::Mb5Board | Hardware::AcM15ScB01)
 }
 
 fn unknown(model: Model) -> [u8; 0x300] {
@@ -43,7 +43,7 @@ fn unknown(model: Model) -> [u8; 0x300] {
 }
 fn requested(model: Model) -> Stored {
     let hardware = model.hardware();
-    let manual = hardware != Hardware::Za1;
+    let manual = hardware != Hardware::Za1Board;
     Stored {
         settings: Settings {
             power: true,
@@ -54,14 +54,14 @@ fn requested(model: Model) -> Stored {
             buzzer: false,
             brightness: 0,
         },
-        gestures: hardware == Hardware::Za1,
-        plasma: hardware == Hardware::Meb1,
-        plasma_in_sleep: hardware == Hardware::Meb1,
-        uv: hardware == Hardware::Meb1,
+        gestures: hardware == Hardware::Za1Board,
+        plasma: hardware == Hardware::Meb1Board,
+        plasma_in_sleep: hardware == Hardware::Meb1Board,
+        uv: hardware == Hardware::Meb1Board,
         ionizer: has_four_layout(model),
         favorite_rpm: match model.hardware() {
-            Hardware::Mb5 => Some(1450),
-            Hardware::Vb4 => Some(1280),
+            Hardware::Mb5Board => Some(1450),
+            Hardware::AcM15ScB01 => Some(1280),
             _ => None,
         },
     }
@@ -153,13 +153,13 @@ fn nothing_is_written_for_unchanged_or_unsupported_settings() {
         assert!(!before.update(model, &mut image, &before));
         let mut next = before;
         match model.hardware() {
-            Hardware::Mb3 => unreachable!("the 3H has its own full-size image test"),
-            Hardware::Meb1 => next.ionizer = true,
-            Hardware::Mb5 | Hardware::Vb4 => {
+            Hardware::AcM6B01 => unreachable!("the 3H has its own full-size image test"),
+            Hardware::Meb1Board => next.ionizer = true,
+            Hardware::Mb5Board | Hardware::AcM15ScB01 => {
                 next.settings.fan_level = 3;
                 next.uv = true;
             }
-            Hardware::Za1 => {
+            Hardware::Za1Board => {
                 next.settings.child_lock = true;
                 next.plasma = true;
             }
@@ -177,8 +177,8 @@ fn a_changed_setting_touches_only_its_bytes_and_reads_back() {
         let next = requested(model);
         assert!(next.update(model, &mut image, &DEFAULT));
         match model.hardware() {
-            Hardware::Mb3 => unreachable!("the 3H has its own full-size image test"),
-            Hardware::Meb1 => {
+            Hardware::AcM6B01 => unreachable!("the 3H has its own full-size image test"),
+            Hardware::Meb1Board => {
                 expected[..4].copy_from_slice(&[1, 3, 6, 3]);
                 for (offset, value) in [
                     (0x20, 0),
@@ -191,9 +191,9 @@ fn a_changed_setting_touches_only_its_bytes_and_reads_back() {
                     expected[offset] = value;
                 }
             }
-            Hardware::Mb5 | Hardware::Vb4 => {
+            Hardware::Mb5Board | Hardware::AcM15ScB01 => {
                 expected[0x40] = 3;
-                let rpm: u32 = if model.hardware() == Hardware::Mb5 {
+                let rpm: u32 = if model.hardware() == Hardware::Mb5Board {
                     1450
                 } else {
                     1280
@@ -209,7 +209,7 @@ fn a_changed_setting_touches_only_its_bytes_and_reads_back() {
                     expected[addr..addr + 4].copy_from_slice(&v.to_le_bytes());
                 }
             }
-            Hardware::Za1 => {
+            Hardware::Za1Board => {
                 for (offset, value) in [
                     (0x40, 2),
                     (0x44, 6),
@@ -227,8 +227,8 @@ fn a_changed_setting_touches_only_its_bytes_and_reads_back() {
         assert!(!next.update(model, &mut image, &DEFAULT));
         let back = Stored {
             favorite_rpm: match model.hardware() {
-                Hardware::Mb5 => Some(450),
-                Hardware::Vb4 => Some(490),
+                Hardware::Mb5Board => Some(450),
+                Hardware::AcM15ScB01 => Some(490),
                 _ => None,
             },
             ..DEFAULT
@@ -321,7 +321,7 @@ fn three_h_v17_words_survive_while_power_and_manual_level_change() {
     }
     for model in Model::ALL
         .into_iter()
-        .filter(|m| m.hardware() == Hardware::Mb3)
+        .filter(|m| m.hardware() == Hardware::AcM6B01)
     {
         let mut image = image;
         let before = Stored::decode(model, &image, DEFAULT).unwrap();
@@ -354,7 +354,7 @@ fn a_restart_between_power_and_buzzer_writes_preserves_each_completed_field() {
         let mut initial = [0xff; mb3::SIZE];
         let len = Layout::new(model).prefix_len();
         let initial = &mut initial[..len];
-        if model.hardware() == Hardware::Mb3 {
+        if model.hardware() == Hardware::AcM6B01 {
             initial[0x20..0x30].copy_from_slice(b"smartmi_air_ma4\0");
         } else if has_four_layout(model) {
             initial[0x20..0x30].copy_from_slice(&FOUR_MARKER);

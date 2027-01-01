@@ -359,7 +359,7 @@ mod tests {
     fn filter_identity_keeps_its_last_slot_when_a_power_refresh_is_already_due() {
         let profile = Profile {
             reporting: ReportStyle::FilterDetails,
-            ..crate::profile::MB3
+            ..crate::fixtures::V17_FIXTURE
         };
         let mut reports = Reports::default();
         reports.network.start(0, packets::online(profile.reporting));

@@ -66,24 +66,28 @@ impl Appliance<Numeric> {
     pub fn demand_rpm(&mut self, now_ms: u64, inputs: &mut Polling) -> Option<Rpm> {
         let mut input = Inputs {
             now_ms,
+            // The fixed speed table is ready while sparse records load.
             nv_handed_over: true,
             pm: self.io.sensors.pm,
             ..Inputs::default()
         };
         input.supervisor.now.door_open = self.io.motor.open;
+        input.supervisor.now.stall_backoff = self.io.motor.backoff;
         input.supervisor.now.latched = self.io.motor.stalled;
         let air = purifier_core::profile::AirSample {
             pm25: self.io.sensors.pm.map(|(_, value)| value),
             coarse: inputs.coarse(now_ms),
         };
-        let host = link_service::ControlSources {
-            armed: now_ms < self.io.extension_until,
-            update_hold: false,
-            session: &mut inputs.air_session,
-            sources: Some(&mut inputs.air),
-        };
+        let sources = inputs.air_session.control_sources(
+            now_ms < self.io.extension_until,
+            false, // The numeric adapter has no MCU firmware-transfer receiver.
+            Some(&mut inputs.air),
+        );
         inputs
             .cycle
-            .step(input, air, &mut self.ctl, host, &mut self.io.demand)
+            .step(input, air, &mut self.ctl, sources, &mut self.io.demand)
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,6 +1,6 @@
 //! Compile only the selected entry stubs and update receiver. The application
 //! and the peripheral crate import this build helper to agree on the same ABI.
-use purifier_models::boot::{Boot, Entry, Receiver, Transfer};
+use purifier_profiles::boot::{Boot, Entry, Receiver, Transfer};
 
 /// Emit the settings used by the board and application build scripts.
 pub fn select(boot: Option<Boot>) {

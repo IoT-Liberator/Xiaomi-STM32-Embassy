@@ -213,7 +213,7 @@ pub fn sensor_silence_raises_and_clears_the_pm_sensor_fault() {
 }
 
 /// A header-0x43 sensor (Cubic PM2008MZ) is asked for its identity, which
-/// stops its stream until the 1 s SET pulse (bench, DRIVER_PMS.md); the
+/// stops its stream until the 1 s SET pulse (bench, docs/drivers/sensors/particles.md); the
 /// serial number reaches 91:13 and the stream comes back.
 pub fn a_header_0x43_sensor_is_identified_and_streams_again() {
     let mut s = slot_with_host();
@@ -242,7 +242,7 @@ pub fn a_header_0x43_sensor_is_identified_and_streams_again() {
         "the stream did not come back after the SET pulse"
     );
     // With the coefficient read (1.15) the value is reported with it
-    // divided out: 300 * 100 / 115 = 260 (DRIVER_PMS.md).
+    // divided out: 300 * 100 / 115 = 260 (docs/drivers/sensors/particles.md).
     s.b.pms.borrow_mut().pm25 = 300;
     s.wait_value(3, 6, "260", 2500, 200)
         .expect("readings did not resume");

@@ -2,10 +2,11 @@ Board: mb3 meb1 mb5 vb4 za1
 Suite: link
 Fails: {board}::host_loss_keeps_the_fan_running_and_the_interlock_alive: the clock after host loss
 
---- a/mcu/crates/purifier-runtime/src/cycle.rs
-+++ b/mcu/crates/purifier-runtime/src/cycle.rs
-@@ -61,3 +61,3 @@
-     ) -> Option<Rpm> {
--        let hold = host.update_hold;
-+        let hold = host.update_hold || !host.armed;
-         let (sources, retired) = host.resolve();
+--- a/mcu/crates/link-service/src/host_link/external_air_session.rs
++++ b/mcu/crates/link-service/src/host_link/external_air_session.rs
+@@ -26,4 +26,4 @@
+         let armed = self.extended();
+-        let update_hold = self.update_hold();
++        let update_hold = self.update_hold() || !armed;
+         self.air_session
+             .control_sources(armed, update_hold, self.air.as_mut())

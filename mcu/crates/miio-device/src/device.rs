@@ -1,5 +1,5 @@
 //! The device side of the link: what it is waiting for, what it owes the host and what it has
-//! reported. The caller feeds it bytes and asks it for lines; `docs/LINK_SERVICE.md` describes the
+//! reported. The caller feeds it bytes and asks it for lines; `docs/protocols/miio/README.md` describes the
 //! exchange.
 //! `device/service91_hex.rs` validates the single-property hex transport for
 //! particle diagnostics. The caller supplies origin and authorizes operations.
@@ -133,7 +133,7 @@ pub struct Device {
     factory_poll_at: u64,
     extended_poll_at: u64,
     version: Option<[u8; 4]>,
-    /// The host read 91:1: service 91 is sent (`MIIO_EXTENSIONS.md` §2).
+    /// The host read 91:1: service 91 is sent (`docs/protocols/service-91/README.md` §2).
     extended: bool,
     /// The host has read 91:1 since this device was made.
     ever_armed: bool,

@@ -1,4 +1,4 @@
-//! The rules of the motor supervisor. `docs/SUPERVISOR.md` lists them with the tests here.
+//! The rules of the motor supervisor. `docs/apps/purifier/motor-supervision.md` lists them with the tests here.
 use purifier_core::*;
 use purifier_core::{
     motor::{RpmLimits, Safety},

@@ -5,12 +5,11 @@ use purifier::{Appliance, DEFAULTS, product};
 use purifier_core::{Mode, Settings};
 use purifier_profiles::wire::{MB3, Product};
 use purifier_storage::layout::{Layout, Stored};
-use purifier_ui::{Profile, panel::ProductPanel};
+use purifier_ui::{Profile, art, panel::ProductPanel};
 
 const fn panel_with_keys(model: product_inputs::Model) -> Product {
     Product {
-        model,
-        wire: miio_device::profile::MB3,
+        panel: model.panel(),
         ..MB3
     }
 }
@@ -30,16 +29,13 @@ fn the_storage_map_and_panel_art_cannot_replace_the_drive_or_particle_parser() {
     let mut words = [0; 13];
     words[..4].copy_from_slice(&[0, 20, 80, 39]);
     let frame = encode(Reading::from_words(Kind::H44, words));
-    let run = |settings: Settings, panel_product: &'static Product| {
+    let run = |settings: Settings, panel_product: &'static Product, expected_art: &art::Art| {
         let mut unit = Appliance::new(Mb3, Default::default(), 0);
         unit.restore(Some(settings));
         let mut panel = ProductPanel::new(panel_product);
         let ui = panel.ui();
         ui.boot(0);
-        assert!(std::ptr::eq(
-            ui.profile().art,
-            Profile::for_product(product(panel_product.model)).art
-        ));
+        assert!(std::ptr::eq(ui.profile().art, expected_art));
         assert_eq!(
             ui.profile().cycle(),
             Profile::for_product(product(Mb3)).cycle()
@@ -58,8 +54,8 @@ fn the_storage_map_and_panel_art_cannot_replace_the_drive_or_particle_parser() {
         let open = unit.control(20, 1, Default::default());
         (target, first.speed, open.speed)
     };
-    let initial = run(stored.settings, &SMARTMI_PANEL);
-    let same_panel = run(stored.settings, &MB3);
+    let initial = run(stored.settings, &SMARTMI_PANEL, &art::SMARTMI);
+    let same_panel = run(stored.settings, &MB3, &art::THREE_H);
     assert_eq!(initial, same_panel);
     let independent = run(
         Settings {
@@ -67,6 +63,7 @@ fn the_storage_map_and_panel_art_cannot_replace_the_drive_or_particle_parser() {
             ..DEFAULTS
         },
         &SMARTMI_PANEL,
+        &art::SMARTMI,
     );
     assert_eq!(initial, independent);
     let mut saved = stored;
@@ -74,7 +71,10 @@ fn the_storage_map_and_panel_art_cannot_replace_the_drive_or_particle_parser() {
     assert!(saved.update(Meb1, &mut image, &stored));
     let restored = Stored::decode(Meb1, &image, Stored::from_settings(DEFAULTS)).unwrap();
     assert_eq!(restored.settings, saved.settings);
-    assert_eq!(run(restored.settings, &SMARTMI_PANEL), initial);
+    assert_eq!(
+        run(restored.settings, &SMARTMI_PANEL, &art::SMARTMI),
+        initial
+    );
 }
 
 #[test]
@@ -129,7 +129,7 @@ fn treatment_follows_the_controller_when_only_the_panel_changes() {
                     (pass.outputs.ionizer, pass.outputs.uv),
                     (f.ionizer || f.plasma, f.uv),
                     "drive for {model:?}, panel {:?}, {mode:?}",
-                    board.model
+                    board.panel
                 );
                 let stopped = unit.control(12, 1, Default::default());
                 assert!(!stopped.outputs.ionizer && !stopped.outputs.uv);
@@ -141,7 +141,7 @@ fn treatment_follows_the_controller_when_only_the_panel_changes() {
                         uv && uv_on
                     ),
                     "controller {model:?}, panel {:?}, {mode:?}",
-                    board.model,
+                    board.panel,
                 );
             }
         }

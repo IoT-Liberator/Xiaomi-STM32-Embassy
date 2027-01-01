@@ -1,4 +1,4 @@
-//! The addresses of the cells, written down from `docs/EEPROM_LAYOUT.md` a second time.
+//! The addresses of the cells, written down from `docs/apps/purifier/eeprom-layout.md` a second time.
 use purifier_profiles::Model;
 use purifier_storage::layout::{
     Layout, V17Counter,

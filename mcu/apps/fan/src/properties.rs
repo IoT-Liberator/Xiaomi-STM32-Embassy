@@ -1,8 +1,8 @@
 //! Fan-specific property IDs and named settings, independent of UART framing.
 
-use smartmi_link::{Dialect, Properties, Value, code};
+use smartmi_link::{Dialect, Properties, Protocol, Value, WriteStatus, code};
 
-use crate::{Fan, Mode, Speed};
+use crate::{Fan, Mode, Speed, products::Percentage};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum Setting {
@@ -22,12 +22,13 @@ pub(super) enum Setting {
 }
 
 impl Setting {
-    fn requires_power(self, dialect: Dialect) -> bool {
-        // A gear can switch on any fan. Only ZA5 also allows a percentage
-        // to switch it on. The named level setters need power first.
+    fn requires_power(self, percentage: Percentage) -> bool {
+        // A gear can start any fan. Starting from a percentage depends
+        // on the selected wind controls.
         match self {
             Self::Mode | Self::Angle | Self::Swing | Self::OffDelay => true,
-            Self::Speed | Self::NaturalLevel => dialect == Dialect::Legacy,
+            Self::Speed => percentage == Percentage::StraightWhenRunning,
+            Self::NaturalLevel => true,
             _ => false,
         }
     }
@@ -69,8 +70,25 @@ impl Setting {
 }
 
 impl Properties for Fan {
-    fn model(&self) -> smartmi_link::Model {
-        self.board.model()
+    fn protocol(&self) -> &'static Protocol {
+        &self.product.protocol
+    }
+
+    fn read_error(&self, status: i32) -> i32 {
+        if status == code::NOT_FOUND {
+            -4005
+        } else {
+            status
+        }
+    }
+
+    fn write_error(&self, _: u16, _: u16, status: i32) -> WriteStatus {
+        match status {
+            // Omit the address only for a single missing setter.
+            code::NOT_WRITABLE | code::UNKNOWN => WriteStatus::NoHandler(status),
+            code::BAD_VALUE => WriteStatus::Rejected(-4003),
+            _ => WriteStatus::Rejected(status),
+        }
     }
 
     fn numeric_mask(&self, siid: u16, piid: u16) -> u8 {
@@ -86,7 +104,7 @@ impl Properties for Fan {
     }
 
     fn report_fields(&self) -> smartmi_link::Fields {
-        match self.model().dialect() {
+        match self.product.protocol.dialect {
             Dialect::Legacy => smartmi_link::Fields::Legacy(&[
                 "speed_level",
                 "natural_level",
@@ -117,7 +135,7 @@ impl Properties for Fan {
     }
 
     fn read_legacy(&self, name: &str) -> Result<Value, i32> {
-        if self.model().dialect() != Dialect::Legacy {
+        if self.product.protocol.dialect != Dialect::Legacy {
             return Err(code::NOT_FOUND);
         }
         let setting = Setting::legacy(name).ok_or(code::NOT_FOUND)?;
@@ -125,7 +143,7 @@ impl Properties for Fan {
     }
 
     fn write_legacy(&mut self, name: &str, value: Value) -> Result<(), i32> {
-        if self.model().dialect() != Dialect::Legacy {
+        if self.product.protocol.dialect != Dialect::Legacy {
             return Err(code::UNKNOWN);
         }
         let setting = Setting::legacy(name).ok_or(code::UNKNOWN)?;
@@ -133,7 +151,7 @@ impl Properties for Fan {
     }
 
     fn read_numeric(&self, siid: u16, piid: u16) -> Result<Value, i32> {
-        if self.model().dialect() != Dialect::Numeric {
+        if self.product.protocol.dialect != Dialect::Numeric {
             return Err(code::NOT_FOUND);
         }
         let setting = Setting::numeric(siid, piid).ok_or(code::NOT_FOUND)?;
@@ -141,7 +159,7 @@ impl Properties for Fan {
     }
 
     fn write_numeric(&mut self, siid: u16, piid: u16, value: Value) -> Result<(), i32> {
-        if self.model().dialect() != Dialect::Numeric {
+        if self.product.protocol.dialect != Dialect::Numeric {
             return Err(code::UNKNOWN);
         }
         let setting = Setting::numeric(siid, piid).ok_or(code::UNKNOWN)?;
@@ -159,11 +177,14 @@ impl Fan {
                 (Mode::Natural, Dialect::Numeric) => Value::Int(0),
                 (Mode::Straight, Dialect::Numeric) => Value::Int(1),
             },
-            Setting::Gear => Value::Int(self.wind.gear().into()),
+            Setting::Gear => Value::Int(self.wind.gear(self.product.gears).into()),
             Setting::NaturalLevel if self.wind.mode == Mode::Straight => Value::Int(0),
-            Setting::Speed | Setting::NaturalLevel => {
-                Value::Int(self.wind.percent().ok_or(code::FAILED)?.into())
-            }
+            Setting::Speed | Setting::NaturalLevel => Value::Int(
+                self.wind
+                    .percent(self.product.gears)
+                    .ok_or(code::FAILED)?
+                    .into(),
+            ),
             Setting::Swing => flag_value(self.oscillating, dialect),
             Setting::Angle => Value::Int(self.angle.into()),
             Setting::ChildLock => flag_value(self.child_lock, dialect),
@@ -184,7 +205,8 @@ impl Fan {
 
     fn write(&mut self, setting: Setting, dialect: Dialect, value: Value) -> Result<(), i32> {
         let legacy = dialect == Dialect::Legacy;
-        if !self.on && setting.requires_power(dialect) {
+        let controls = self.product.controls;
+        if !self.on && setting.requires_power(controls.percentage) {
             return Err(if legacy {
                 code::POWER_OFF
             } else {
@@ -194,26 +216,34 @@ impl Fan {
         match setting {
             Setting::Power => self.set_power(flag(value, dialect)?),
             Setting::Mode => self.wind.mode = mode(value, dialect)?,
-            Setting::Gear => self.select_speed(Speed::Gear(level(value, 1, 4)?)),
+            Setting::Gear => {
+                self.select_speed(Speed::Gear(level(value, 1, self.product.gear_count())?))
+            }
             Setting::Speed => {
                 let percent = level(value, 1, 100)?;
                 self.select_speed(Speed::Percent(percent));
-                if legacy {
+                if controls.percentage == Percentage::StraightWhenRunning {
                     self.wind.mode = Mode::Straight;
                 }
             }
             Setting::NaturalLevel => self.wind.set_natural_percent(level(value, 0, 100)?),
             Setting::Swing => self.oscillating = flag(value, dialect)?,
             Setting::Angle => {
-                self.angle = level(value, if legacy { 0 } else { 30 }, 120)?;
+                self.angle = level(value, controls.min_angle, controls.max_angle)?;
                 self.oscillating = true;
             }
             Setting::ChildLock => self.child_lock = flag(value, dialect)?,
-            Setting::Buzzer if legacy => self.buzzer = level(value, 0, 2)?,
-            Setting::Buzzer => self.buzzer = u8::from(flag(value, dialect)?),
-            Setting::Brightness => self.brightness = level(value, 0, if legacy { 2 } else { 100 })?,
+            Setting::Buzzer if legacy => self.buzzer = level(value, 0, controls.buzzer.max())?,
+            Setting::Buzzer => {
+                self.buzzer = if flag(value, dialect)? {
+                    controls.buzzer.max()
+                } else {
+                    0
+                }
+            }
+            Setting::Brightness => self.brightness = level(value, 0, controls.brightness_max)?,
             Setting::OffDelay => {
-                let maximum = if legacy { i32::MAX } else { 36_000 };
+                let maximum = controls.max_delay_seconds;
                 let Value::Int(seconds @ 0..) = value else {
                     return Err(code::BAD_VALUE);
                 };

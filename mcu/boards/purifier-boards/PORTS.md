@@ -1,11 +1,11 @@
 # Board bindings and register checks
 
-[Documentation](../../../docs/README.md) · [Board comparison](../../../docs/PURIFIER_PROFILES.md) · [Build targets](../../../docs/BUILD_TARGETS.md)
+[Documentation](../../../docs/README.md) · [Board comparison](../../../docs/apps/purifier/README.md) · [Build targets](../../../docs/development/build-targets.md)
 
 All eight profiles share [the purifier application](../../apps/purifier/src/lib.rs).
-The [3C](src/board/mb4.rs), [second 3C revision](src/board/mb4a.rs) and
-[4 Lite](src/board/rmb1.rs) use a [polling loop](../../apps/purifier/src/runtime/segments/mod.rs).
-See [route assertions](tests/routes.rs) and the [segment profile comparison](../../../docs/PURIFIER_PROFILES.md#segment-display-controllers)
+The [3C](../purifier/mb4_board/pins.rs), [second 3C revision](../purifier/mb4a_board/pins.rs) and
+[4 Lite](../purifier/rmb1_board/pins.rs) use a [polling loop](../../apps/purifier/src/runtime/segments/mod.rs).
+See [route assertions](tests/routes.rs) and the [segment profile comparison](../../../docs/apps/purifier/README.md#segment-display-controllers)
 for their separate pin, timing and simulation checks.
 
 ## OLED resources
@@ -36,7 +36,7 @@ uses the next three words. The reset entry uses
 The probe covers all five OLED boards. For loader behaviour see the separate
 [bootloader tests](../../../sim/stock-bootloader/README.md). Register checks
 cannot establish electrical loads or motor dynamics. See the separate
-[record of runs on real units](../../../docs/UNITS.md).
+[record of runs on real units](../../../docs/validation/units.md).
 
 From `mcu`, use the pinned toolchain with `llvm-tools`, the ARM target,
 and OpenSSL. No vendor firmware or capture files are needed.
@@ -60,11 +60,11 @@ an update to the probe.
 
 | Profile | Checked pins | Positive requests | FG edges | Contact stops | First PSC / ARR / CCR |
 | --- | ---: | ---: | ---: | ---: | --- |
-| [3H (mb3)](../../../docs/PINMAP_MB3.md) | 26 | 26 | 225 | 1 | 0 / 577319 / 288660 |
-| [Elite (meb1)](../../../docs/PINMAP_MEB1.md) | 36 | 25 | 225 | 1 | 71 / 8509 / 4255 |
-| [4 (mb5)](../../../docs/PINMAP_MB5.md) | 31 | 22 | 225 | 2 | 71 / 8927 / 4463 |
-| [4 Pro (vb4)](../../../docs/PINMAP_VB4.md) | 32 | 22 | 225 | 2 | 576 / 1023 / 511 |
-| [Smartmi (za1)](../../../docs/PINMAP_ZA1.md) | 29 | 22 | 225 | 1 | 960 / 1189 / 594 |
+| [3H (mb3)](../../../docs/boards/purifier/ac-m6-b01.md) | 26 | 26 | 225 | 1 | 0 / 577319 / 288660 |
+| [Elite (meb1)](../../../docs/boards/purifier/meb1-board.md) | 36 | 25 | 225 | 1 | 71 / 8509 / 4255 |
+| [4 (mb5)](../../../docs/boards/purifier/mb5-board.md) | 31 | 22 | 225 | 2 | 71 / 8927 / 4463 |
+| [4 Pro (vb4)](../../../docs/boards/purifier/ac-m15-sc-b01.md) | 32 | 22 | 225 | 2 | 576 / 1023 / 511 |
+| [Smartmi (za1)](../../../docs/boards/purifier/za1-board.md) | 29 | 22 | 225 | 1 | 960 / 1189 / 594 |
 
 The tachometer counts rising edges on 3H and falling edges on the other boards.
 Repeated nominal speeds are intentional. Each table includes Auto, Sleep,
@@ -78,13 +78,13 @@ for application interaction, serial traffic, sensor reads and display transfers.
 
 | Profile | SYS / APB1 MHz | Motor | Tach | Open contacts | MIIO / particles |
 | --- | --- | --- | --- | --- | --- |
-| [mb3](src/board/mb3.rs) | 56 / 28 | TIM5 ch2 PA1 | PA0 | PB4 | USART1 / USART6 |
-| [meb1](src/board/meb1.rs) | 72 / 36 | TIM3 ch2 PB5 active low | PB4 | PA5 | USART1 / USART2 |
-| [mb5](src/board/mb5.rs) | 72 / 36 | TIM2 ch2 PA1 | PA0 | PB4 / PD2 | USART1 / UART4 |
-| [vb4](src/board/vb4.rs) | 72 / 36 | TIM4 ch3 PB8 | PB9 | PC4 / PA5 | UART4 / USART2 |
-| [za1](src/board/za1.rs) | 120 / 60 | TIM2 ch2 PA1 | PA0 | PB4 | USART2 / UART4 |
+| [mb3](../purifier/ac_m6_b01/pins.rs) | 56 / 28 | TIM5 ch2 PA1 | PA0 | PB4 | USART1 / USART6 |
+| [meb1](../purifier/meb1_board/pins.rs) | 72 / 36 | TIM3 ch2 PB5 active low | PB4 | PA5 | USART1 / USART2 |
+| [mb5](../purifier/mb5_board/pins.rs) | 72 / 36 | TIM2 ch2 PA1 | PA0 | PB4 / PD2 | USART1 / UART4 |
+| [vb4](../purifier/ac_m15_sc_b01/pins.rs) | 72 / 36 | TIM4 ch3 PB8 | PB9 | PC4 / PA5 | UART4 / USART2 |
+| [za1](../purifier/za1_board/pins.rs) | 120 / 60 | TIM2 ch2 PA1 | PA0 | PB4 | USART2 / UART4 |
 
-- The [3H clock tree](src/clocks/crystal.rs) assumes a 16 MHz crystal and uses TIM2 for
+- The [3H clock tree](../purifier/ac_m6_b01.rs) assumes a 16 MHz crystal and uses TIM2 for
   Embassy time. The other four boards use TIM5. Elite uses the native HSI16 PLL.
   The 4 uses HSE16 divided by two and multiplied by nine. Its unused
   ADC retains the F103 HAL's default prescaler.
@@ -92,20 +92,21 @@ for application interaction, serial traffic, sensor reads and display transfers.
   18 and 30 with high-drive status. [The adapter](src/clocks/mod.rs)
   reprograms TIM5 before its first use. The F103 HAL's private frequency
   table still describes bootstrap clocks. New peripherals on these boards
-  must use [the effective frequencies](src/clocks/timing.rs). The port supplies
-  explicit SPI divisors, UART BRR and I²C timings. Smartmi uses 60 / 300 / 60
-  for FREQ, CCR and TRISE on both buses.
+  must use [the effective frequencies](src/clocks/timing.rs). The
+  [bus resolver](../../crates/bus-config/src/) combines those clocks with
+  [device timing limits](../../crates/drivers/timing.rs) to derive SPI
+  divisors, UART baud rates and I²C timings.
 - A rising [contact edge](src/drivers/contacts/interrupts.rs) stops the
   [fan output](src/drivers/fan/gated_timer.rs) and sets a latch. The next
   sample consumes that latch and also reads the live contact levels.
   Pro EXTI9_5 handles PB9, PB7 and PA5 from a single pending snapshot.
-  The first supervisor feed arms the independent one-pulse [deadline](../../../docs/SUPERVISOR_DEADLINE.md),
+  The first supervisor feed arms the independent one-pulse [deadline](../../../docs/apps/purifier/motor-deadlines.md),
   TIM3 on 4 Pro and TIM4 on the others. In normal operation a missed 20 ms
   deadline triggers an interrupt that disables PWM
   and any air treatment outputs, then resets the controller. Even with the
   interrupt masked, the timer gate stops the fan clock and the
   [watchdog](src/drivers/watchdog.rs) resets the unit.
-- The [I²C driver](src/drivers/i2c.rs) uses a [blocking master](../../../docs/DRIVER_I2C.md)
+- The [I²C driver](src/drivers/i2c.rs) uses a [blocking master](../../../docs/drivers/buses/i2c.md)
   with a 5 ms transaction timeout and masked event and error interrupts.
   The shared EEPROM driver reads 16-byte chunks. A full 32-byte page write
   takes about 3.2 ms at 100 kHz before the device's separate programming interval.

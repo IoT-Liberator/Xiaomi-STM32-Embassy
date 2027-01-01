@@ -11,6 +11,16 @@ use purifier_core::{
     profile::AirSample,
 };
 
+/// Air inputs after the caller applies any changes in source eligibility.
+pub struct AirControl<'a, const N: usize> {
+    /// A firmware update or other maintenance operation holds the motor stopped.
+    pub update_hold: bool,
+    /// Previously eligible observations were retired before this pass.
+    pub sources_retired: bool,
+    /// Independently timed local and optional external measurements.
+    pub sources: Option<&'a mut SourceSet<N>>,
+}
+
 /// Attribution of the largest eligible request, independent of which
 /// producer supplies the large PM2.5 digits.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
