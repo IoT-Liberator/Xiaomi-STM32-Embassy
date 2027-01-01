@@ -6,6 +6,9 @@ version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+delegated = []
+
 [dependencies]
 miio-device.workspace = true
 

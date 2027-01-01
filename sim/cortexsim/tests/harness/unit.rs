@@ -149,7 +149,7 @@ impl Unit {
         let from = self.host().lines.len();
         for down in [true, false] {
             if self.board.b.dedicated_touch.is_some() {
-                self.board.b.set_pad(down);
+                self.board.b.set_dedicated_touch(down);
                 self.board.b.set_key(0, down);
             } else {
                 self.board

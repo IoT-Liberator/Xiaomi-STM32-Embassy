@@ -80,7 +80,7 @@ impl Device {
                     self.ready_at = Some(now_ms);
                 }
                 self.heard_ms = now_ms;
-                self.accept_down(parsed);
+                self.accept_down(parsed, None);
             }
             Phase::Await(Wait::SentLine {
                 kind: kind @ (SentLine::Net | SentLine::Time | SentLine::Mac | SentLine::Country),

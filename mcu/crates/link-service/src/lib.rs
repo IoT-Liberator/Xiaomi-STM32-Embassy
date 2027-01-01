@@ -17,6 +17,7 @@ mod curve_write;
 pub use curve_write::{StartInterlock, apply_curve_write};
 pub mod eeprom_values;
 mod host_link;
+pub use host_link::FactoryProperties;
 mod identify;
 pub use identify::{IDENTIFY_BLINK_MS, IDENTIFY_MAX_S, Identify};
 mod firmware_version;

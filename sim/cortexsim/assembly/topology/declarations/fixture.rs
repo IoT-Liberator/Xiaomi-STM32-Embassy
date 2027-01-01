@@ -1,4 +1,4 @@
-//! Reference fixture state and the standalone legacy mb5a assembly.
+//! Reference fixture state and the observed mb5a assembly without a firmware target.
 use super::*;
 use purifier_profiles::catalogue::Storage;
 
@@ -48,7 +48,6 @@ pub static MB5A: Product = Product {
     treatment: &[],
     miio: 1,
     gestures: None,
-    touch: None,
     panel: Panel::Ssd1327 {
         dc: (1, 14),
         reset: (2, 6),

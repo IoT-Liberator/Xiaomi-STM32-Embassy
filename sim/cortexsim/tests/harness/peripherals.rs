@@ -145,7 +145,7 @@ impl Sim {
         key_events_between(before, self.key_counts())
     }
     pub fn touch(&mut self, on: bool) {
-        self.b.set_pad(on);
+        self.b.set_dedicated_touch(on);
     }
     pub fn button(&mut self, pressed: bool) {
         self.b.set_key(0, pressed);

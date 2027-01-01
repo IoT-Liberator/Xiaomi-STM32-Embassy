@@ -135,14 +135,14 @@ impl ProductBoard {
     pub fn now_us(&self) -> u64 {
         self.now_ps() / 1_000_000
     }
-    pub fn set_pad(&mut self, touched: bool) {
+    pub fn set_dedicated_touch(&mut self, touched: bool) {
         self.dedicated_touch
             .as_ref()
             .expect("single touch pad")
             .borrow_mut()
             .set_at(self.now_ps(), touched);
     }
-    pub fn oled(&self) -> &Rc<RefCell<Ssd1327>> {
+    pub fn ssd1327(&self) -> &Rc<RefCell<Ssd1327>> {
         let Display::Ssd1327(panel) = &self.display else {
             panic!("expected SSD1327")
         };
@@ -260,7 +260,7 @@ impl ProductBoard {
                 s.borrow_mut().apply(&io, false);
                 s.borrow_mut().changes = 0;
             }
-            if let Some(t) = p.touch {
+            if let Some(t) = p.touch_device.map(TouchDevice::interrupt) {
                 io.drive(t.0, t.1, Some(touch.is_some()));
             }
             io.drive(p.fan_fg.0, p.fan_fg.1, Some(false));

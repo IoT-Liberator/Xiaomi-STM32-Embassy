@@ -240,7 +240,7 @@ impl CosimBoard for ProductBoard {
         let on = || range(name, v, 0, 1).map(|v| v == 1);
         let word = || range(name, v, 0, 0xFFFF).map(|v| v as u16);
         match name {
-            "touch" => self.set_pad(on()?),
+            "touch" => self.set_dedicated_touch(on()?),
             "button" => self.set_key(0, on()?),
             "door_open" => self.set_guard(on()?),
             "lid_open" => self.set_lid(on()?),

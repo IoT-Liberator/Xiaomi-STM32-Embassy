@@ -4,13 +4,20 @@
 use crate::text::Writer;
 use crate::{CURVE_FIELDS, Service91Identity};
 
+/// A decoded property value with its MIIO representation.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum WireValue {
+pub enum WireValue {
+    /// A boolean literal.
     Bool(bool),
+    /// The unquoted null literal.
     Null,
+    /// An unsigned 16-bit integer.
     Num(u16),
+    /// A signed fixed-point number in tenths.
     Deci(i16),
+    /// A signed 32-bit integer.
     Int(i32),
+    /// An unsigned 32-bit integer.
     Big(u32),
     /// A fixed quoted word.
     Word(&'static str),
@@ -28,6 +35,7 @@ pub(crate) enum WireValue {
     Cola([u8; 32]),
     /// 91:30.
     Csv([Option<i32>; CURVE_FIELDS]),
+    /// An identity value such as the running firmware version.
     Identity(Service91Identity),
 }
 

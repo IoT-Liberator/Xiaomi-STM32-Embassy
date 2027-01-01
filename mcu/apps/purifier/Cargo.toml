@@ -56,9 +56,10 @@ segments = ["firmware", "dep:stm32f0-wiring", "dep:slot-image", "dep:purifier-st
 # Direct-reset bootloaders require the runtime to replace SP and VTOR.
 direct-reset = ["cortex-m-rt/set-sp", "cortex-m-rt/set-vtor"]
 # Asynchronous transport dependencies.
-board = ["firmware", "dep:purifier-storage", "dep:cortex-m", "dep:cortex-m-rt", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:purifier-ui", "dep:drv-ee24", "dep:drv-clrc663"]
+board = ["firmware", "miot-session/delegated", "dep:purifier-storage", "dep:cortex-m", "dep:cortex-m-rt", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:purifier-ui", "dep:drv-ee24", "dep:drv-clrc663"]
 
 [dev-dependencies]
+miot-session = { workspace = true, features = ["delegated"] }
 purifier-profiles.workspace = true
 purifier-storage.workspace = true
 purifier-ui.workspace = true

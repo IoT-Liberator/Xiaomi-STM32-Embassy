@@ -35,6 +35,7 @@ mod state;
 mod text;
 pub use text::Number;
 mod wire_value;
+pub use wire_value::WireValue;
 
 pub use device::{CommissioningAnswer, Device, decode_service91_hex};
 pub use line::{PropertyRequest, parse_network_reply, with_property_request};

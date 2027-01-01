@@ -99,6 +99,18 @@ pub struct HostLink {
     start_interlock: crate::StartInterlock,
 }
 
+/// OEM properties interleaved with a Service 91 command on a delegated link.
+pub trait FactoryProperties {
+    /// Controller whose accepted changes the application publishes.
+    fn controller(&mut self) -> &mut Controller;
+    /// Read one ordinary OEM property.
+    fn read(&self, siid: u16, piid: u16) -> Result<miio_device::WireValue, i32>;
+    /// Apply one ordinary OEM write, after the complete reply has been bounded.
+    fn write(&mut self, item: miio_device::PropertyWrite, text: Option<&[u8]>) -> i32;
+    /// Report a domain belonging to the OEM dialect.
+    fn domain(&self, query: miio_device::range::Query) -> Result<miio_device::range::Domain, i32>;
+}
+
 impl HostLink {
     /// Use the wire profile of the same model selected for the board and loader.
     #[must_use]
@@ -358,6 +370,87 @@ impl HostLink {
         self.curve_ready = snap.curve.is_some_and(|c| c.ready);
         let view = self.build_property_state(settings, snap, now_ms);
         self.miio_events(settings, &view, snap.latched);
+        self.fill_extension_reply(now_ms);
+        let n = self.miio.poll_tx(now_ms, &view, out);
+        self.check_host_session();
+        if n == 0 {
+            return None;
+        }
+        out.get(..n)
+    }
+
+    /// Observe the Factory link's accepted command poll without starting a second schedule.
+    pub fn factory_peer(&mut self, now_ms: u64, downlink: bool) {
+        self.miio.delegated_peer(now_ms, downlink);
+        self.check_host_session();
+    }
+
+    /// A complete solicited command from the Factory scheduler. Ordinary
+    /// Factory requests continue to use their existing endpoint and frame.
+    pub fn factory_extension(
+        &mut self,
+        now_ms: u64,
+        line: &[u8],
+        settings: Settings,
+        snap: Snapshot,
+        factory: &mut impl FactoryProperties,
+        out: &mut [u8; LINE_OUT],
+    ) -> Option<usize> {
+        self.factory_peer(now_ms, true);
+        if self.miio.delegated_command(line, out)?.is_err() {
+            let error = b"error \"command error\" -5001\r";
+            out.get_mut(..error.len())?.copy_from_slice(error);
+            return Some(error.len());
+        }
+        self.received_ms = now_ms;
+        self.curve_ready = snap.curve.is_some_and(|c| c.ready);
+        let mut codes = [miio_device::code::UNKNOWN; miio_device::BATCH_MAX];
+        for (index, status) in codes
+            .iter_mut()
+            .enumerate()
+            .take(self.miio.pending_set_len())
+        {
+            if let Some(item) = self.miio.pending_write(index) {
+                *status = if item.siid == miio_device::EXTENSION_SERVICE {
+                    self.write_service91_property(factory.controller(), index, item)
+                } else {
+                    let text = (self.miio.pending_text_index() == index
+                        && self.miio.pending_text_complete())
+                    .then(|| self.miio.pending_text());
+                    factory.write(item, text)
+                };
+            }
+        }
+        self.miio.answer_set(&codes);
+        self.fill_extension_reply(now_ms);
+        let view = self.build_property_state(settings, snap, now_ms);
+        self.miio.delegated_result(
+            now_ms,
+            &view,
+            out,
+            |s, p| factory.read(s, p),
+            |q| factory.domain(q),
+        )
+    }
+
+    /// A negotiated notification. Factory still owns the UART opportunity.
+    pub fn factory_notice(
+        &mut self,
+        now_ms: u64,
+        settings: Settings,
+        snap: Snapshot,
+        out: &mut [u8; LINE_OUT],
+    ) -> Option<usize> {
+        let view = self.build_property_state(settings, snap, now_ms);
+        self.miio.delegated_notice(now_ms, &view, out)
+    }
+
+    /// Pass bytes for an outstanding negotiated notice to the shared ACK parser.
+    pub fn factory_notice_input(&mut self, now_ms: u64, bytes: &[u8]) {
+        self.miio.push(now_ms, bytes);
+    }
+
+    fn fill_extension_reply(&mut self, now_ms: u64) {
         if let (Some(piid), Some(sensor)) = (self.miio.diagnostic_get(), &self.particles) {
             let mut out = [0; 60];
             let n = sensor.read(now_ms, piid, &mut out);
@@ -368,12 +461,6 @@ impl HostLink {
         if let Some(piid) = self.miio.air_get() {
             self.reply_air(now_ms, piid);
         }
-        let n = self.miio.poll_tx(now_ms, &view, out);
-        self.check_host_session();
-        if n == 0 {
-            return None;
-        }
-        out.get(..n)
     }
 
     /// Absolute time of the next useful [`Self::poll_tx`].

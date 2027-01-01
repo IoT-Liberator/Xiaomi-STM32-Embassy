@@ -4,8 +4,9 @@ use crate::{
     Appliance, Numeric,
     numeric::{Configuration, Projection},
 };
-use link_service::Snapshot;
-use miot_session::{Frame, Link, Reports};
+use link_service::{FactoryProperties, Snapshot};
+use miio_device::{PropertyWrite, WireValue, WrittenValue, range};
+use miot_session::{Frame, Link, Properties, Reports, Value, code, session::Endpoint};
 
 #[derive(Clone, Copy)]
 struct Factory {
@@ -40,7 +41,44 @@ impl Projection for Factory {
 
 type FactoryWire = Numeric<Factory>;
 
+impl FactoryProperties for Appliance<FactoryWire> {
+    fn controller(&mut self) -> &mut purifier_core::Controller {
+        &mut self.ctl
+    }
+
+    fn read(&self, siid: u16, piid: u16) -> Result<WireValue, i32> {
+        match self.read_numeric(siid, piid)? {
+            Value::Bool(v) => Ok(WireValue::Bool(v)),
+            Value::Int(v) => Ok(WireValue::Int(v)),
+            Value::DecimalTenths(v) => Ok(WireValue::Deci(v)),
+            Value::Text(v) => Ok(WireValue::Word(v)),
+            Value::Identity(v) => Ok(WireValue::Identity(v)),
+            Value::Curve(v, _) => Ok(WireValue::Csv(v.fields())),
+            Value::Unsupported => Err(code::UNKNOWN),
+        }
+    }
+
+    fn write(&mut self, item: PropertyWrite, text: Option<&[u8]>) -> i32 {
+        let value = match item.value {
+            WrittenValue::Bool(v) => Value::Bool(v),
+            WrittenValue::Int(v) => Value::Int(v),
+            WrittenValue::Text | WrittenValue::Unsupported => Value::Unsupported,
+        };
+        let result = if let Some(text) = text {
+            self.write_text(item.siid, item.piid, text)
+        } else {
+            self.write_numeric(item.siid, item.piid, value)
+        };
+        result.err().unwrap_or(code::OK)
+    }
+
+    fn domain(&self, query: range::Query) -> Result<range::Domain, i32> {
+        self.factory_oem_domain(query)
+    }
+}
+
 /// Current interlock and filter authorization from the control pass.
+#[derive(Clone, Copy)]
 pub struct Inputs {
     /// The physical contact or debounced door is open.
     pub doors_open: bool,
@@ -119,8 +157,9 @@ impl FactoryHal {
     }
 
     /// Abandon an incomplete UART record after a receive error.
-    pub fn receive_error(&mut self) {
+    pub fn receive_error(&mut self, app: &mut Appliance) {
         self.link.receive_error();
+        app.io.link.receive_error();
     }
 
     /// Publish the completed control pass for the next radio visit.
@@ -147,14 +186,51 @@ impl FactoryHal {
         input: &[u8],
     ) -> (usize, Option<Frame>) {
         let mut unit = self.project(now, app, inputs);
+        let link = &mut app.io.link;
+        link.observe_interlocks(inputs.doors_open, inputs.motor_latched);
+        link.observe_filter_tag(inputs.doors_open, inputs.current_tag_readable);
+        link.factory_peer(now, false);
+        let snapshot = self.snapshot;
         let mut used = 0;
         let mut frame = None;
         if input.is_empty() {
             frame = self.reports.poll(&mut self.link, now, &mut unit);
+            if frame.is_none() && link.extended() {
+                frame = self.link.offer_delegated(now, || {
+                    Frame::write_bounded(|out| {
+                        link.factory_notice(now, unit.settings(), snapshot, out)
+                    })
+                });
+            }
         } else {
             for &byte in input {
                 used += 1;
-                frame = self.reports.receive(&mut self.link, byte, now, &mut unit);
+                if self.link.awaiting_delegated(now) {
+                    link.factory_notice_input(now, core::slice::from_ref(&byte));
+                }
+                let polling = self.link.awaiting_downlink(now);
+                frame = self.reports.receive_with(
+                    &mut self.link,
+                    byte,
+                    now,
+                    &mut unit,
+                    |id, unit, line, command| {
+                        Frame::write_bounded(|out| {
+                            link.factory_extension(
+                                now,
+                                line.as_bytes(),
+                                unit.settings(),
+                                snapshot,
+                                unit,
+                                out,
+                            )
+                        })
+                        .or_else(|| id.respond(unit, line, command))
+                    },
+                );
+                if polling && !self.link.awaiting_downlink(now) {
+                    link.factory_peer(now, true);
+                }
                 if frame.is_some() {
                     break;
                 }
@@ -313,6 +389,232 @@ mod tests {
         assert!(!bridge.fahrenheit());
         assert_eq!(app.preference(Preference::TemperatureUnit), Some(1));
         assert!(!app.can_restore_preference(Preference::TemperatureUnit));
+    }
+
+    #[test]
+    fn buffered_factory_arms_service_91_only_after_a_solicited_probe() {
+        let mut app = appliance();
+        let mut bridge = FactoryHal::configured(&app, &INDEXED);
+        bridge.link = Link::new(bridge.project(0, &app, CLOSED).identity());
+        assert!(
+            bridge
+                .service(0, &mut app, CLOSED, b"")
+                .1
+                .unwrap()
+                .as_bytes()
+                .starts_with(b"model ")
+        );
+        for _ in 0..3 {
+            assert!(bridge.service(0, &mut app, CLOSED, b"ok\r").1.is_some());
+        }
+        bridge.service(0, &mut app, CLOSED, b"offline\r");
+        assert!(
+            bridge
+                .service(1, &mut app, CLOSED, b"down get_properties 91 1\r")
+                .1
+                .is_none()
+        );
+        assert!(!app.link().extended());
+        let now = 200;
+        assert_eq!(
+            bridge
+                .service(now, &mut app, CLOSED, b"")
+                .1
+                .unwrap()
+                .as_bytes(),
+            b"get_down\r"
+        );
+        assert_eq!(
+            bridge
+                .service(now, &mut app, CLOSED, b"down get_properties 91 1\r")
+                .1
+                .unwrap()
+                .as_bytes(),
+            b"result 91 1 0 1\r",
+        );
+        assert!(app.link().extended());
+    }
+
+    #[test]
+    fn delegated_extensions_share_oem_batches_and_keep_diagnostic_origin() {
+        let mut app = appliance();
+        let mut bridge = FactoryHal::configured(&app, &INDEXED);
+        bridge.link = Link::new(bridge.project(0, &app, CLOSED).identity());
+        bridge.service(0, &mut app, CLOSED, b"");
+        for _ in 0..3 {
+            bridge.service(0, &mut app, CLOSED, b"ok\r");
+        }
+        bridge.service(0, &mut app, CLOSED, b"offline\r");
+
+        let mut now = 200;
+        let mut exchange = |bridge: &mut FactoryHal, app: &mut Appliance, input| {
+            let frame = loop {
+                now += 1;
+                if let Some(frame) = bridge.service(now, app, CLOSED, b"").1 {
+                    if frame.as_bytes() == b"get_down\r" {
+                        break bridge.service(now, app, CLOSED, input).1.unwrap();
+                    }
+                    assert!(app.link().extended(), "unarmed notification");
+                    bridge.service(now, app, CLOSED, b"ok\r");
+                }
+                assert!(now < 3000, "Factory poll did not resume");
+            };
+            bridge.service(now, app, CLOSED, b"ok\r");
+            frame
+        };
+
+        assert_eq!(
+            exchange(&mut bridge, &mut app, b"down get_properties 91 50\r").as_bytes(),
+            b"result 91 50 -4004\r",
+        );
+        assert_eq!(
+            exchange(&mut bridge, &mut app, b"down range_get 91 62 91 21 1\r").as_bytes(),
+            b"result 91 62 -4004\r",
+        );
+        assert!(
+            exchange(&mut bridge, &mut app, b"down get_properties 91 40\r")
+                .as_bytes()
+                .starts_with(b"result 91 40 0 \"")
+        );
+        assert!(!app.link().extended());
+        let reply = exchange(&mut bridge, &mut app, b"down get_properties 2 1 91 1 2 2\r");
+        assert_eq!(reply.as_bytes(), b"result 2 1 0 false 91 1 0 1 2 2 0 0\r");
+        assert!(app.link().extended());
+        assert_eq!(
+            exchange(&mut bridge, &mut app, b"down range_get 91 62 91 21 1\r").as_bytes(),
+            b"result 91 62 0 \"1,91,21,1,0,600,1,0\"\r",
+        );
+        assert_eq!(
+            exchange(&mut bridge, &mut app, b"down range_get 91 62 13 2 1\r").as_bytes(),
+            b"result 91 62 0 \"1,13,2,1,0,2,1,0\"\r",
+        );
+        assert!(
+            exchange(&mut bridge, &mut app, b"down air_get 91 50\r")
+                .as_bytes()
+                .starts_with(b"result 91 50 0 \"")
+        );
+        assert!(
+            exchange(&mut bridge, &mut app, b"down get_properties 91 40\r")
+                .as_bytes()
+                .starts_with(b"result 91 40 0 \"")
+        );
+        assert_eq!(
+            exchange(
+                &mut bridge,
+                &mut app,
+                b"down set_properties 91 43 \"0100000001dc0511011ed0\"\r",
+            )
+            .as_bytes(),
+            b"result 91 43 -4005\r",
+        );
+        assert_eq!(
+            exchange(
+                &mut bridge,
+                &mut app,
+                b"down set_properties 91 43 \"010000000060ea\"\r",
+            )
+            .as_bytes(),
+            b"result 91 43 0\r",
+        );
+        assert_eq!(
+            exchange(
+                &mut bridge,
+                &mut app,
+                b"down set_properties 6 1 false 91 21 5\r"
+            )
+            .as_bytes(),
+            b"result 6 1 0 91 21 0\r",
+        );
+        assert!(!app.settings().buzzer);
+        assert_eq!(app.link_mut().take_identify(), Some(5));
+
+        bridge.service(6000, &mut app, CLOSED, b"");
+        assert!(!app.link().extended());
+        assert_eq!(app.link_mut().take_identify(), Some(0));
+    }
+
+    #[test]
+    fn delegated_notice_keeps_its_own_ack_slot_and_a_mixed_overflow_commits_nothing() {
+        use core::fmt::Write;
+        use miio_device::CommissioningAnswer;
+        use miot_session::wire::Line;
+
+        let mut app = appliance();
+        let mut bridge = FactoryHal::configured(&app, &INDEXED);
+        bridge.link = Link::new(bridge.project(0, &app, CLOSED).identity());
+        bridge.service(0, &mut app, CLOSED, b"");
+        for _ in 0..3 {
+            bridge.service(0, &mut app, CLOSED, b"ok\r");
+        }
+        bridge.service(0, &mut app, CLOSED, b"offline\r");
+        bridge.service(200, &mut app, CLOSED, b"");
+        bridge.service(200, &mut app, CLOSED, b"down get_properties 91 1\r");
+        // An early ACK may only acknowledge the result that was sent.
+        assert!(app.link_mut().request_commissioning());
+        bridge.service(200, &mut app, CLOSED, b"ok\r");
+        assert_eq!(app.link_mut().take_commissioning(), None);
+        let frame = bridge.service(201, &mut app, CLOSED, b"").1.unwrap();
+        assert_eq!(frame.as_bytes(), b"event_occured 91 1\r");
+        assert!(
+            bridge
+                .service(201, &mut app, CLOSED, b"down set_properties 91 21 5\r")
+                .1
+                .is_none()
+        );
+        assert_eq!(app.link_mut().take_identify(), None);
+        // A non-ACK cannot complete the outer command schedule.
+        assert_eq!(app.link_mut().take_commissioning(), None);
+
+        let mut mixed = Line::new();
+        mixed
+            .write_str("down set_properties 6 1 false 91 21 5")
+            .unwrap();
+        for _ in 2..miio_device::BATCH_MAX {
+            mixed.write_str(" 65535 65535 1").unwrap();
+        }
+        let mixed = mixed.finish();
+        let mut now = 201;
+        loop {
+            now += 1;
+            if let Some(frame) = bridge.service(now, &mut app, CLOSED, b"").1 {
+                if frame.as_bytes() == b"get_down\r" {
+                    break;
+                }
+                bridge.service(now, &mut app, CLOSED, b"ok\r");
+            }
+            assert!(now < 2000, "Factory poll did not resume");
+        }
+        let frame = bridge
+            .service(now, &mut app, CLOSED, mixed.as_bytes())
+            .1
+            .unwrap();
+        assert_eq!(frame.as_bytes(), b"error \"command error\" -5001\r");
+        assert!(app.settings().buzzer);
+        assert_eq!(app.link_mut().take_identify(), None);
+
+        bridge.service(now, &mut app, CLOSED, b"ok\r");
+        loop {
+            now += 1;
+            if let Some(frame) = bridge.service(now, &mut app, CLOSED, b"").1 {
+                match frame.as_bytes() {
+                    b"get_down\r" => {
+                        bridge.service(now, &mut app, CLOSED, b"down none\r");
+                    }
+                    b"event_occured 91 1\r" => {
+                        bridge.service(now, &mut app, CLOSED, b"ok\r");
+                        break;
+                    }
+                    _ => {
+                        bridge.service(now, &mut app, CLOSED, b"ok\r");
+                    }
+                }
+            }
+            assert!(now < 2800, "Factory did not offer the pending retry");
+        }
+        assert_eq!(
+            app.link_mut().take_commissioning(),
+            Some(CommissioningAnswer::Accepted)
+        );
     }
 
     #[test]

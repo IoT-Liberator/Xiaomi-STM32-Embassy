@@ -171,7 +171,7 @@ impl Outputs {
                     }
                     i += 1;
                 }
-                // The board names the older RGB channels by colour.
+                // The three independent light channels are named by colour.
                 let lamp_roles = [
                     "air_light_1",
                     "air_light_2",
@@ -241,12 +241,6 @@ const fn buffered(
     } else {
         None
     };
-    let touch = match touch_device {
-        Some(
-            TouchDevice::Dedicated { interrupt, .. } | TouchDevice::SharedReader { interrupt, .. },
-        ) => Some(interrupt),
-        None => None,
-    };
     let (panel, oled_bus) = match source.ui {
         Ui::None => (Panel::None, None),
         Ui::Oled(_) => {
@@ -284,7 +278,6 @@ const fn buffered(
             Some(wire) => Some(wire.instance as usize),
             None => None,
         },
-        touch,
         panel,
         reader_reset: match optional_pin(routing, "rfid_rst") {
             Some(reset) => reset,
@@ -384,7 +377,6 @@ const fn polled(
         miio: pins.radio_uart.instance as usize,
         particles: pins.pms_uart.instance as usize,
         gestures: None,
-        touch: None,
         panel,
         reader_reset: NONE,
         pulses_per_rev: source.drive.pulses_per_rev(),

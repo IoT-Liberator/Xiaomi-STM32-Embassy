@@ -19,7 +19,7 @@ use crate::{
 };
 
 impl Device {
-    pub(super) fn accept_down(&mut self, parsed: &Parsed) {
+    pub(super) fn accept_down(&mut self, parsed: &Parsed, delegated_line: Option<&[u8]>) {
         self.air_request = matches!(parsed, Parsed::AirGet(_) | Parsed::AirSet(..));
         match *parsed {
             Parsed::AirGet(piid) => {
@@ -30,7 +30,7 @@ impl Device {
             Parsed::AirSet(item, text) => {
                 let mut props = [PropertyWrite::EMPTY; BATCH_MAX];
                 props[0] = item;
-                self.queue_set(1, &props, text);
+                self.queue_set(1, &props, text, delegated_line);
             }
             Parsed::DownNet(state) => {
                 self.network_changed(state);
@@ -44,7 +44,7 @@ impl Device {
             }
             Parsed::RangeGet(query) => self.owe = DueReply::Range(query),
             Parsed::DownSet { n, ref prop, text } => {
-                self.queue_set(n, prop, text);
+                self.queue_set(n, prop, text, delegated_line);
             }
             Parsed::DownAction { siid, aiid } => {
                 self.owe = DueReply::Action {
@@ -85,6 +85,27 @@ impl Device {
         view: &DeviceState,
         out: &mut [u8],
     ) -> Option<usize> {
+        let profile = self.profile;
+        self.write_owed(
+            now_ms,
+            out,
+            |siid, piid| lookup(siid, piid, view, profile),
+            |query| {
+                if view.service91.capabilities & range::CAPABILITY == 0 {
+                    return Err(code::UNKNOWN);
+                }
+                profile.range(query, view)
+            },
+        )
+    }
+
+    pub(super) fn write_owed(
+        &mut self,
+        now_ms: u64,
+        out: &mut [u8],
+        mut lookup: impl FnMut(u16, u16) -> Result<WireValue, i32>,
+        domain: impl FnOnce(range::Query) -> Result<range::Domain, i32>,
+    ) -> Option<usize> {
         let mut writer = Writer::new(out);
         match self.owe {
             DueReply::None => return None,
@@ -96,7 +117,7 @@ impl Device {
             DueReply::Get { n, id } => {
                 // A partial GET can omit the probe. Only a serialized 91:1
                 // establishes the extension session.
-                if write_get(&mut writer, n, &id, view, self.profile).ok()? {
+                if write_get(&mut writer, n, &id, &mut lookup).ok()? {
                     if !self.extended {
                         self.reported = None;
                     }
@@ -108,10 +129,7 @@ impl Device {
                 if !self.extended {
                     return Err(code::FAILED);
                 }
-                if view.service91.capabilities & range::CAPABILITY == 0 {
-                    return Err(code::UNKNOWN);
-                }
-                self.profile.range(query, view)
+                domain(query)
             })
             .ok()?,
             DueReply::Hex {
@@ -147,7 +165,12 @@ impl Device {
 }
 
 /// Service 91 is shared. Only the 3H uses the EEPROM-backed property list.
-fn lookup(siid: u16, piid: u16, view: &DeviceState, profile: &Profile) -> Result<WireValue, i32> {
+pub(super) fn lookup(
+    siid: u16,
+    piid: u16,
+    view: &DeviceState,
+    profile: &Profile,
+) -> Result<WireValue, i32> {
     if siid == EXTENSION_SERVICE && service91_listed(piid) {
         return service91_value(siid, piid, &view.service91).ok_or(code::FAILED);
     }
@@ -159,22 +182,21 @@ fn write_get(
     writer: &mut Writer<'_>,
     n: u8,
     id: &[(u16, u16); BATCH_MAX],
-    view: &DeviceState,
-    profile: &Profile,
+    lookup: &mut impl FnMut(u16, u16) -> Result<WireValue, i32>,
 ) -> Result<bool, ()> {
     let mut probed = false;
     let mut index = 0usize;
     while index < usize::from(n) {
         let (siid, piid) = *id.get(index).ok_or(())?;
         let mark = writer.len();
-        let written = write_get_one(writer, siid, piid, view, profile);
+        let written = write_get_one(writer, siid, piid, lookup(siid, piid));
         // One byte stays free for the CR. Entries that do not fit are left out; the ESP32
         // keeps its own pending status (-4004) for them, as with the stock 300-byte buffer.
         if written.is_err() || writer.room() == 0 {
             writer.rewind(mark);
             break;
         }
-        probed |= (siid, piid) == (EXTENSION_SERVICE, 1);
+        probed |= written.unwrap_or(false) && (siid, piid) == (EXTENSION_SERVICE, 1);
         index = index.saturating_add(1);
     }
     Ok(probed)
@@ -184,29 +206,41 @@ fn write_get_one(
     writer: &mut Writer<'_>,
     siid: u16,
     piid: u16,
-    view: &DeviceState,
-    profile: &Profile,
-) -> Result<(), ()> {
+    value: Result<WireValue, i32>,
+) -> Result<bool, ()> {
     writer.sp()?;
     writer.u16(siid)?;
     writer.sp()?;
     writer.u16(piid)?;
     writer.sp()?;
-    match lookup(siid, piid, view, profile) {
+    match value {
         Ok(spell) => {
             writer.i32(code::OK)?;
             writer.sp()?;
-            write_value(writer, spell)
+            write_value(writer, spell)?;
+            Ok(true)
         }
-        Err(status) => writer.i32(status),
+        Err(status) => {
+            writer.i32(status)?;
+            Ok(false)
+        }
     }
 }
 
 impl Device {
-    fn queue_set(&mut self, n: u8, prop: &[PropertyWrite; BATCH_MAX], text: (u16, u16, u8)) {
+    fn queue_set(
+        &mut self,
+        n: u8,
+        prop: &[PropertyWrite; BATCH_MAX],
+        text: (u16, u16, u8),
+        delegated_line: Option<&[u8]>,
+    ) {
         self.text_index = text.2;
         let (start, end) = (usize::from(text.0), usize::from(text.1));
-        let bytes = self.rx.get(start..end).unwrap_or_default();
+        let bytes = delegated_line
+            .unwrap_or(&self.rx)
+            .get(start..end)
+            .unwrap_or_default();
         let len = bytes.len().min(TEXT_MAX);
         self.text_complete = bytes.len() <= TEXT_MAX;
         if let (Some(dst), Some(src)) = (self.text.get_mut(..len), bytes.get(..len)) {
@@ -222,7 +256,7 @@ impl Device {
     }
 }
 
-fn write_set(
+pub(super) fn write_set(
     writer: &mut Writer<'_>,
     n: u8,
     prop: &[PropertyWrite; BATCH_MAX],

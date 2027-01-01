@@ -66,6 +66,7 @@ pub(super) fn check(image: &str, elf: &str, layout: Layout) {
     assert!(board.rfid.is_some());
     if layout == Layout::Indexed {
         check_indexed(&mut board);
+        check_extensions(&mut board);
         return;
     }
     assert_eq!(
@@ -107,16 +108,16 @@ pub(super) fn check(image: &str, elf: &str, layout: Layout) {
     assert_eq!(ask(&mut board, "get_properties 7 1"), "result 7 1 0 false");
     run(&mut board, 400);
     assert!(
-        !board.oled().borrow().on,
+        !board.ssd1327().borrow().on,
         "display command had no physical simulated effect"
     );
     assert_eq!(ask(&mut board, "set_properties 7 1 true"), "result 7 1 0");
     assert_eq!(ask(&mut board, "get_properties 7 1"), "result 7 1 0 true");
     run(&mut board, 400);
-    assert!(board.oled().borrow().on);
-    board.set_pad(true);
+    assert!(board.ssd1327().borrow().on);
+    board.set_dedicated_touch(true);
     run(&mut board, 3_150);
-    board.set_pad(false);
+    board.set_dedicated_touch(false);
     run(&mut board, 250);
     assert_eq!(ask(&mut board, "get_properties 2 1"), "result 2 1 0 false");
     assert_eq!(board.fan.borrow().clock_hz(), 0);
@@ -141,8 +142,8 @@ pub(super) fn check(image: &str, elf: &str, layout: Layout) {
     assert!(reports
         .iter()
         .any(|(_, line)| line.contains(" 7 1 ") && line.contains(" 7 2 ")));
-    let oled = board.oled().borrow();
-    assert!(oled.data_bytes >= 6_144);
+    assert!(board.ssd1327().borrow().data_bytes >= 6_144);
+    check_extensions(&mut board);
     println!(
         "PASS: factory-direct: startup, timer, EEPROM, motor, OLED, local touch and unavailable wear"
     );
@@ -221,5 +222,20 @@ fn check_indexed(board: &mut ProductBoard) {
             && line.contains(" 14 1 ")));
     println!(
         "PASS: factory-indexed: startup, timer, region echo and current-tag guarded RFID reset"
+    );
+}
+
+// The timed OEM exchange above is unchanged until a companion opts in.
+// The fitted display and buffered sensor tasks still provide their services.
+fn check_extensions(board: &mut ProductBoard) {
+    let range = "range_get 91 62 91 21 1";
+    assert_eq!(ask(board, range), "result 91 62 -4004");
+    assert_eq!(ask(board, "get_properties 91 1"), "result 91 1 0 1");
+    assert_eq!(ask(board, range), "result 91 62 0 \"1,91,21,1,0,600,1,0\"");
+    assert!(ask(board, "air_get 91 50").starts_with("result 91 50 0 \""));
+    assert!(ask(board, "get_properties 91 40").starts_with("result 91 40 0 \""));
+    assert_eq!(
+        ask(board, "get_properties 91 60 91 63"),
+        "result 91 60 0 2 91 63 0 1"
     );
 }

@@ -169,7 +169,7 @@ pub fn source_pages_and_cancellation() {
 fn mode_tap(u: &mut Unit) {
     for pressed in [true, false] {
         if u.board.b.dedicated_touch.is_some() {
-            u.board.b.set_pad(pressed);
+            u.board.b.set_dedicated_touch(pressed);
         } else if u.board.b.touch.is_some() {
             u.board.b.set_touch(u8::from(pressed) << 1);
         } else {

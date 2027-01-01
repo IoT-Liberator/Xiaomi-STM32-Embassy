@@ -149,6 +149,23 @@ impl Line {
 }
 
 impl Frame {
+    /// Build a frame with the shared wire formatter, which supplies the
+    /// terminator. Keep the output in the frame that owns it.
+    #[cfg(feature = "delegated")]
+    pub fn write_bounded(write: impl FnOnce(&mut [u8; CAPACITY]) -> Option<usize>) -> Option<Self> {
+        let mut line = Line::new();
+        let size = write(&mut line.data)?;
+        let (&end, body) = line.data.get(..size)?.split_last()?;
+        if end != b'\r' || body.iter().any(|b| matches!(b, b'\r' | b'\n')) {
+            return None;
+        }
+        line.len = size;
+        Some(Self {
+            line,
+            accepted: None,
+        })
+    }
+
     /// Whether this frame acknowledges at least one successful SET.
     pub fn accepted_set(&self) -> bool {
         self.accepted.is_some()

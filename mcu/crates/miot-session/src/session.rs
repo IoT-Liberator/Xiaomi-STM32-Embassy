@@ -83,6 +83,10 @@ enum Phase {
     AwaitDown {
         deadline: u64,
     },
+    #[cfg(feature = "delegated")]
+    AwaitDelegated {
+        deadline: u64,
+    },
     AwaitResult {
         deadline: u64,
     },
@@ -179,6 +183,8 @@ impl<P: Handshake> Session<P> {
                 let query = self.queries.periodic(now_ms, P::NETWORK)?;
                 self.query(query, now_ms)
             }
+            #[cfg(feature = "delegated")]
+            Phase::AwaitDelegated { deadline } if now_ms >= deadline => self.next_query(now_ms),
             Phase::AwaitDown { deadline }
             | Phase::AwaitQuery { deadline, .. }
             | Phase::AwaitEvent { deadline }
@@ -190,6 +196,36 @@ impl<P: Handshake> Session<P> {
             }
             _ => None,
         }
+    }
+
+    /// Whether a complete command can still be accepted in the current poll slot.
+    #[cfg(feature = "delegated")]
+    pub fn awaiting_downlink(&self, now_ms: u64) -> bool {
+        matches!(self.phase, Phase::AwaitDown { deadline } if now_ms < deadline)
+    }
+
+    /// The identified peer can receive an extension line while the same
+    /// scheduler is idle. Such a line owns the next ACK slot.
+    #[cfg(feature = "delegated")]
+    pub fn offer_delegated(
+        &mut self,
+        now_ms: u64,
+        offer: impl FnOnce() -> Option<Frame>,
+    ) -> Option<Frame> {
+        if !self.ready_for_report() {
+            return None;
+        }
+        let frame = offer()?;
+        self.phase = Phase::AwaitDelegated {
+            deadline: reply_deadline(now_ms),
+        };
+        Some(frame)
+    }
+
+    /// Whether input belongs to the delegated line's ACK slot.
+    #[cfg(feature = "delegated")]
+    pub fn awaiting_delegated(&self, now_ms: u64) -> bool {
+        matches!(self.phase, Phase::AwaitDelegated { deadline } if now_ms < deadline)
     }
 
     /// A lost character could turn a malformed SET into a different valid
@@ -308,6 +344,13 @@ impl<P: Handshake> Session<P> {
                 } else {
                     self.schedule_poll(now_ms);
                 }
+                None
+            }
+            #[cfg(feature = "delegated")]
+            Phase::AwaitDelegated { deadline }
+                if now_ms < deadline && (line == "ok" || line.starts_with("error")) =>
+            {
+                self.schedule_poll(now_ms);
                 None
             }
             Phase::AwaitResult { deadline } if now_ms < deadline && line == "ok" => {

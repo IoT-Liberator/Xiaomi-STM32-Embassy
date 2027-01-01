@@ -5,6 +5,7 @@
 //! particle diagnostics. The caller supplies origin and authorizes operations.
 
 mod commissioning;
+mod delegated;
 mod downlink;
 mod factory;
 mod receive;

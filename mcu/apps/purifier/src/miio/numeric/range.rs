@@ -19,6 +19,10 @@ impl<B: Projection> Appliance<Numeric<B>> {
         if !self.extension_active() {
             return Err(code::FAILED);
         }
+        self.factory_oem_domain(query)
+    }
+
+    pub(in crate::miio) fn factory_oem_domain(&self, query: Query) -> Result<Domain, i32> {
         if !self.has_display() && super::display_property((query.siid, query.piid)) {
             return Err(code::UNKNOWN);
         }

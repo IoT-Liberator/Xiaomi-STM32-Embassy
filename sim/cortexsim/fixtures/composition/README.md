@@ -32,6 +32,11 @@ literal MIIO UART expectations. It keeps the independent timing, wear and
 I/O expectations in the fixture. The example stays outside the normal
 scenario inventory.
 
+The two timed sessions also check a rejected range query before the
+Service 91 probe, then the accepted query, air descriptor, passive sensor
+diagnostics and carbon setting after negotiation. These checks use the
+same UART as the timed reports.
+
 Indexed describes the radio property layout. The [sparse cases](../../examples/composition/sparse.rs)
 verify each byte of a cold-start image, including the unmapped bytes.
 The wear record belongs to the unit and has no tag identity. On a board

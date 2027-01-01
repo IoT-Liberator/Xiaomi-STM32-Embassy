@@ -66,11 +66,12 @@ To build another purifier from existing parts, add its declaration and one
 [registry row](mcu/products/purifier/registry.rs). Review [simulation, CI and distribution](docs/development/source-map.md#adding-a-purifier) separately.
 [MIIO requests](mcu/apps/purifier/src/miio/mod.rs) expose the
 [running version](mcu/crates/link-service/src/firmware_version.rs) at 91:5.
+[Cargo tooling](mcu/xtask/src/cargo.rs) supplies the build identifier.
 The [signed package verifier](mcu/xtask/src/package.rs) extracts the image
 specified by the [native loader contract](mcu/loaders/purifier.rs).
 
 [Restore settings](mcu/apps/purifier/src/storage/settings.rs) · [Filter checkpoints](mcu/apps/purifier/src/filter/mod.rs) · [EEPROM and RFID](mcu/apps/purifier/src/storage/mod.rs)
 
-[Virtual boards](sim/cortexsim/assembly/) · [ESP32 co-simulation](sim/cortexsim/run-paired.sh) · [Fault injection](sim/cortexsim/defects/) · [Independent wiring checks](sim/cortexsim/wiring_reference.rs)
+[Virtual boards](sim/cortexsim/assembly/) · [ESP32 co-simulation](sim/cortexsim/run-paired.sh) · [Defects](sim/cortexsim/defects/) · [Injection runner](mcu/xtask/src/defects.rs) · [Independent wiring checks](sim/cortexsim/wiring_reference.rs)
 
 [Apache 2.0](LICENSE) · [Inter font license](mcu/crates/ui/assets/LICENSE-OFL-copyright.txt) · [Display assets](docs/apps/purifier/oled.md)

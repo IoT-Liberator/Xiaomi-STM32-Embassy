@@ -258,9 +258,9 @@ fn main() {
     assert_eq!(ask(&mut board, "set_properties 91 21 0"), "result 91 21 0");
 
     // A long independent touch is the existing local power gesture.
-    board.set_pad(true);
+    board.set_dedicated_touch(true);
     run(&mut board, 3_150);
-    board.set_pad(false);
+    board.set_dedicated_touch(false);
     run(&mut board, 250);
     assert_eq!(ask(&mut board, "get_properties 2 1"), "result 2 1 0 false");
     assert_eq!(board.fan.borrow().clock_hz(), 0);
@@ -283,7 +283,7 @@ fn main() {
         return;
     }
 
-    let oled = board.oled().borrow();
+    let oled = board.ssd1327().borrow();
     if has_oled {
         assert!(oled.cmd_bytes > 0 && oled.data_bytes >= 6_144);
     } else {

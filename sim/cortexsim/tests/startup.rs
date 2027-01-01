@@ -173,7 +173,7 @@ fn local_auto_without_radio_replies() {
     let hold_ms = if u.id == "mb3" { 3200 } else { 200 };
     for down in [true, false] {
         if u.board.b.dedicated_touch.is_some() {
-            u.board.b.set_pad(down);
+            u.board.b.set_dedicated_touch(down);
         } else if u.board.b.touch.is_some() {
             u.board.b.set_touch(u8::from(down));
         } else {

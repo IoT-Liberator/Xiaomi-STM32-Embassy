@@ -116,7 +116,12 @@ share addresses and value contracts. `Session::Buffered` binds
 `NumericProperties` to the queued polling and change-reporting service.
 `Session::Factory` uses timed snapshots and implements the factory
 countdown, independent display switch, region echo or filter action where
-the selected layout defines them.
+the selected layout defines them. When that timed session runs on buffered
+hardware, it owns polling and acknowledgements. A solicited command can
+[delegate Service 91](../../mcu/crates/miio-device/src/device/delegated.rs)
+to the same [controller link](../../mcu/crates/link-service/src/host_link.rs)
+that supplies the queued protocol. The Factory schedule alone cannot arm
+the extensions or authorize sensor transmission.
 
 The [standalone trial](../../sim/cortexsim/fixtures/composition/README.md)
 adds one registry entry for the AC-M6-B01 in a temporary copy. It exercises

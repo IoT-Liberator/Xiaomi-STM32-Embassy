@@ -41,6 +41,14 @@ pub enum TouchDevice {
     SharedReader { bus: usize, interrupt: Pin },
 }
 
+impl TouchDevice {
+    pub(crate) const fn interrupt(self) -> Pin {
+        match self {
+            Self::Dedicated { interrupt, .. } | Self::SharedReader { interrupt, .. } => interrupt,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Panel {
     None,
@@ -75,8 +83,6 @@ pub struct Product {
     pub miio: usize,
     pub particles: usize,
     pub gestures: Option<usize>,
-    /// Interrupt line of the touch key controller.
-    pub touch: Option<Pin>,
     pub panel: Panel,
     /// Reset of the tag reader (`NONE`: the board has no reader).
     pub reader_reset: Pin,
@@ -120,7 +126,7 @@ pub struct Product {
 }
 
 impl Product {
-    /// The standalone legacy rig specifies its reference contact levels here.
+    /// The observed board fixture supplies its own reference contact levels.
     pub(crate) fn contact_levels(&self) -> purifier_profiles::boards::Contacts {
         use purifier_profiles::boards::{Contacts, OpenLevel};
         self.board.map_or(

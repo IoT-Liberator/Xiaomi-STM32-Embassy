@@ -40,7 +40,7 @@ pub fn the_touch_interrupt_leaves_pending_motor_and_door_edges_armed() {
     assert_eq!(lines(EXTI_PR), motor_lines);
     let before = reads(&mut u);
     if u.board.b.dedicated_touch.is_some() {
-        u.board.b.set_pad(true);
+        u.board.b.set_dedicated_touch(true);
     } else {
         u.board.b.set_touch(2);
     }

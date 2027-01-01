@@ -1,5 +1,7 @@
-//! One product selector supplies the image identity, startup ABI and
-//! generated memory.x. Both startup templates use the same resolved map.
+//! Product selection supplies the startup ABI and generated memory.x.
+//! Both startup templates use the same resolved map. For the application
+//! build identifier in GET 91:5, see xtask/src/cargo.rs and the decoder
+//! in crates/link-service/src/firmware_version.rs, relative to mcu/.
 #[path = "../../boards/purifier-boards/build/boot.rs"]
 mod boot;
 #[path = "build/linker.rs"]

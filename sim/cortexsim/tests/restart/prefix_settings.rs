@@ -35,9 +35,9 @@ pub fn unstable_reads_cannot_restore_an_unverified_power_request() {
 pub fn local_controls_and_contact_protection_survive_unreadable_storage() {
     let mut u = noisy_start();
     if u.board.b.dedicated_touch.is_some() {
-        u.board.b.set_pad(true);
+        u.board.b.set_dedicated_touch(true);
         u.board.run(3200);
-        u.board.b.set_pad(false);
+        u.board.b.set_dedicated_touch(false);
     } else {
         u.board.press_and_release(1, 150);
     }

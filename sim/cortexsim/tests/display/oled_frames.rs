@@ -25,7 +25,7 @@ fn frame_dir() -> std::path::PathBuf {
 }
 
 fn frame(s: &Sim) -> Vec<u8> {
-    s.b.oled().borrow().ram_frame(96)
+    s.b.ssd1327().borrow().ram_frame(96)
 }
 
 fn save(s: &Sim, name: &str) -> Vec<u8> {
@@ -65,12 +65,12 @@ fn region_should_match_golden(f: &[u8], name: &str, r: (usize, usize, usize, usi
 fn wait_for_oled(s: &mut Sim, on: bool, contrast: u8, failure: &str) {
     for _ in 0..50 {
         s.run(20);
-        let o = s.b.oled().borrow();
+        let o = s.b.ssd1327().borrow();
         if o.on == on && (!on || o.contrast == contrast) {
             return;
         }
     }
-    let o = s.b.oled().borrow();
+    let o = s.b.ssd1327().borrow();
     panic!("{failure} (on {}, contrast {:#x})", o.on, o.contrast);
 }
 
@@ -88,7 +88,7 @@ pub fn panel_starts_like_stock_and_shows_the_boot_screen() {
     }
     assert!(s.pin_out(1, 12), "display chip select remained asserted");
     {
-        let o = s.b.oled().borrow();
+        let o = s.b.ssd1327().borrow();
         assert!(o.on, "panel not switched on");
         assert_eq!(o.contrast, 0x80, "bright contrast differs from stock");
         for (name, v, want) in [
@@ -126,7 +126,7 @@ pub fn panel_starts_like_stock_and_shows_the_boot_screen() {
     assert!(lit > 200, "main screen almost empty ({lit} lit pixels)");
     // The panel's own view (offset 0x60, 96 rows, remap 0x42) of the
     // boot frame, for review.
-    let panel = s.b.oled().borrow().panel_frame();
+    let panel = s.b.ssd1327().borrow().panel_frame();
     std::fs::write(
         frame_dir().join("display-main-panel.png"),
         cortexsim_host::png::png_gray8(128, panel.len() / 128, &panel),
@@ -205,7 +205,7 @@ pub fn a_touch_leaves_the_panel_dark_while_powered_off() {
     for _ in 0..25 {
         s.run(20);
         assert!(
-            !s.b.oled().borrow().on,
+            !s.b.ssd1327().borrow().on,
             "a touch lit the panel with the purifier off"
         );
     }

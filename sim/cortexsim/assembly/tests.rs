@@ -21,13 +21,8 @@ fn no_pin_has_two_uses() {
             .filter(|&&x| x != NONE),
         );
         pins.extend(p.held.iter().map(|h| h.0));
-        pins.extend(
-            [&p.guard]
-                .into_iter()
-                .chain(&p.lid)
-                .chain(&p.touch)
-                .chain(p.indicators),
-        );
+        pins.extend([&p.guard].into_iter().chain(&p.lid).chain(p.indicators));
+        pins.extend(p.touch_device.map(TouchDevice::interrupt));
         pins.extend(p.keys.iter().map(|k| k.0));
         let n = pins.len();
         assert_eq!(
