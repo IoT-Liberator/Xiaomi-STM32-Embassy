@@ -1,11 +1,11 @@
 #!/bin/sh
-# Exercise alternative AC-M6-B01 declarations without editing the checkout.
-# Usage: sim/cortexsim/clock_trial.sh EXISTING_SCRATCH_DIRECTORY
+# Exercise independent changes to the control schedule and CPU clock.
+# Usage: sim/cortexsim/configuration_trial.sh EXISTING_SCRATCH_DIRECTORY
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 scratch=$(cd "${1:?provide an existing scratch directory}" && pwd)
-trial=$(mktemp -d "$scratch/clock-trial.XXXXXX")
-printf 'Synthetic clock builds in %s\n' "$trial"
+trial=$(mktemp -d "$scratch/configuration-trial.XXXXXX")
+printf 'Synthetic builds in %s\n' "$trial"
 export TMPDIR="$trial"
 unset CARGO_TARGET_DIR
 export XTASK_LOCKED=1
@@ -15,10 +15,21 @@ rsync -a --exclude=target --exclude='.evidence*' --exclude='*.pem' mcu "$trial/"
 rsync -a --exclude=target --exclude='.evidence*' --exclude='*.pem' sim/cortexsim "$trial/sim/"
 cd "$trial/mcu"
 board=boards/purifier/ac_m6_b01.rs
-cp "$board" "$trial/production.rs"
-for mhz in 48 96; do
-    printf '\nAC-M6-B01 at %s MHz\n' "$mhz"
-    sed "s/56_000_000/${mhz}_000_000/" "$trial/production.rs" > "$board"
+product=products/purifier/mb3/mod.rs
+cp "$board" "$trial/assembly.rs"
+cp "$product" "$trial/product.rs"
+for mhz in 56 48 96; do
+    if [ "$mhz" = 56 ]; then
+        sed 's/Execution::AsyncTasks/Execution::Cooperative/' "$trial/product.rs" > "$product"
+        schedule=Cooperative
+    else
+        cp "$trial/product.rs" "$product"
+        sed "s/56_000_000/${mhz}_000_000/" "$trial/assembly.rs" > "$board"
+        schedule=AsyncTasks
+    fi
+    printf '\nAC-M6-B01 at %s MHz, %s\n' "$mhz" "$schedule"
+    cargo xtask inspect --product mb3 > "$trial/$mhz.txt"
+    grep -E "Execution +$schedule$" "$trial/$mhz.txt"
     # This variable selects an independent test fixture. It never sets RCC.
     export SIM_MB3_CLOCK_MHZ="$mhz"
     cargo xtask pack --board mb3

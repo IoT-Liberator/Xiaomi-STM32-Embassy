@@ -100,6 +100,33 @@ impl Port for Machine {
 }
 
 #[test]
+fn startup_resolves_after_preferences_are_applied_or_storage_fails() {
+    for layout in [CHECKSUMMED, PLAIN] {
+        let mut records = Records::new(layout);
+        let mut machine = Machine::new(layout);
+        machine.pending = true;
+        records.step(&mut machine);
+        assert!(!records.startup_resolved());
+
+        machine.pending = false;
+        for _ in 0..(2 + 2 * records.fields.len()) {
+            records.step(&mut machine);
+            assert!(!records.startup_resolved());
+        }
+        assert!(machine.live.is_empty());
+        records.step(&mut machine);
+        assert!(records.startup_resolved());
+        assert_eq!(machine.live[&Mode], 1);
+
+        let mut records = Records::new(layout);
+        machine.fail_read = true;
+        records.step(&mut machine);
+        assert!(records.startup_resolved());
+        assert!(records.faulted());
+    }
+}
+
+#[test]
 fn only_complete_valid_requests_are_restored_and_only_changes_are_written() {
     for layout in [CHECKSUMMED, PLAIN] {
         let mut machine = Machine::new(layout);

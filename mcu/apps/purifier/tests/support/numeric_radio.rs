@@ -72,7 +72,7 @@ impl Peer {
         }
         self.now = deadline.checked_add_signed(i64::from(offset_ms)).unwrap();
         let reply = self.line("");
-        self.inputs.drive_hz(&mut self.unit, self.now, false);
+        self.inputs.drive_hz(&mut self.unit, self.now, false, true);
         reply.map(|line| {
             self.line("ok");
             std::str::from_utf8(line.as_bytes()).unwrap().to_owned()
@@ -97,7 +97,7 @@ impl Peer {
             self.local();
             hz = self
                 .unit
-                .demand_rpm(self.now, &mut self.inputs)
+                .demand_rpm(self.now, &mut self.inputs, true)
                 .map_or(0, purifier_core::profile::Rpm::whole_hz);
         }
         hz

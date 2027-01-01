@@ -8,7 +8,7 @@ the regions against the processor's banks before the firmware is linked.
 
 | Purifier | Entry and receiver | Evidence boundary |
 | --- | --- | --- |
-| Mi Air Purifier 3H (`mb3`) | [Call into a native slot](handoff.md). A flag requests reception by the original loader. | Full flash capture for board AC-M6-B01 and application v17. The rest of this page describes that loader. |
+| Mi Air Purifier 3H (`mb3`) | [Call into a native slot](handoff.md). A flag requests reception by the original loader. | The complete flash image from AC-M6-B01 running v17 includes the loader examined below. |
 | Xiaomi Smart Air Purifier Elite (`meb1`) | Reset entry. The [application receives and stages the file](update-entry.md#elite). | The receiver can be simulated. The subsequent loader copy is unobserved. |
 | Xiaomi Smart Air Purifier 4 and 4 Pro (`mb5`, `vb4`), Smartmi (`za1`) | Reset entry. The application [marks a page](update-entry.md#4-4-pro-and-smartmi) for the loader. | Mark locations differ. A completed transfer on one 4 Pro establishes no result for the other boards. |
 | Mi Air Purifier 3C (`mb4`, `mb4a`), Xiaomi Smart Air Purifier 4 Lite (`rmb1`) | Observed application only. SRAM remaps the vectors. | Simulation only. The applications reject update requests. The transfer length does not establish a flash partition or a recovery route. |
@@ -52,7 +52,7 @@ The detailed timings and failure cases below come from simulation. See §9
 for model limits and [the 3H hardware observations](../apps/purifier/README.md#verification-by-model) for the scope of device testing.
 In this document “boots X” means that the bootloader set VTOR and transferred
 control to the reset vector of image X, and the primary slot holds X byte for
-byte. Application behaviour requires separate tests.
+byte. Separate tests check what the firmware does after reset.
 
 ## 1. Observed behavior
 

@@ -8,7 +8,7 @@ fn only_polled_commands_are_accepted_and_updates_remain_unavailable() {
         let mut inputs = Polling::new(false);
         let mut link = Link::new(unit.identity());
         assert!(receive(&mut link, &mut unit, 0, b"down set_properties 2 1 true\r").is_none());
-        assert_eq!(unit.demand_rpm(0, &mut inputs), None);
+        assert_eq!(unit.demand_rpm(0, &mut inputs, true), None);
         assert!(link.poll(0).unwrap().as_bytes().starts_with(b"model "));
         for _ in 0..3 {
             receive(&mut link, &mut unit, 1, b"ok\r").unwrap();
@@ -27,7 +27,7 @@ fn only_polled_commands_are_accepted_and_updates_remain_unavailable() {
             assert_eq!(reply.as_bytes(), b"error \"command error\" -5001\r");
             receive(&mut link, &mut unit, now + 2, b"ok\r");
         }
-        assert_eq!(unit.demand_rpm(now + 2, &mut inputs), None);
+        assert_eq!(unit.demand_rpm(now + 2, &mut inputs, true), None);
     }
 }
 
@@ -73,7 +73,7 @@ fn radio_region_and_countdown_do_not_authorize_a_restart() {
         );
         unit.sample_feedback(130_000, 0);
         assert_eq!(unit.read_numeric(service, 4), Ok(Int(0)));
-        assert_eq!(unit.demand_rpm(130_000, &mut inputs), None);
+        assert_eq!(unit.demand_rpm(130_000, &mut inputs, true), None);
     }
 }
 

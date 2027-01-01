@@ -39,10 +39,13 @@ pub struct PanelBus {
     pub strobe: Option<Pin>,
 }
 
-/// Observed I²C2 route with fixed-function pins. The simulated sensor answers
-/// SHT4x commands at address 0x44.
+/// Hardware I²C route to the ambient sensor.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ClimateBus {
+    /// I²C peripheral number.
+    pub instance: u8,
+    /// GPIO mux for the two bus pins.
+    pub pin_mux: stm32f0_wiring::I2cPinMux,
     /// Serial clock.
     pub scl: Pin,
     /// Serial data.

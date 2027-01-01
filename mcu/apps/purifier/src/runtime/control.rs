@@ -37,15 +37,27 @@ pub(super) async fn run(
     let mut previous_contacts = 0;
     loop {
         let now = purifier_core::Instant::from_millis(ms());
-        // Service the particle and panel deadlines even with a silent host.
-        let deadline = app.deadline(now).min(now.as_millis().saturating_add(5));
+        // Bound time between visits even with a silent radio. Cooperative
+        // delivery samples the next ready input at each tick. The motor and
+        // its hardware deadline remain independent in either schedule.
+        #[cfg(execution = "async_tasks")]
+        let wake = {
+            let deadline = app.deadline(now).min(now.as_millis().saturating_add(5));
+            Timer::at(embassy_time::Instant::from_millis(deadline))
+        };
+        #[cfg(execution = "cooperative")]
+        let wake = {
+            let deadline = app.deadline(now).min(now.as_millis().saturating_add(1));
+            Timer::at(embassy_time::Instant::from_millis(deadline)).await;
+            core::future::ready(())
+        };
         let event = purifier_runtime::wait(
             uart.read(&mut input),
             particles::ready(),
             TH_READING.wait(),
             keys::ready(),
             status::changed(),
-            Timer::at(embassy_time::Instant::from_millis(deadline)),
+            wake,
         )
         .await;
         note_step(step::INPUT);

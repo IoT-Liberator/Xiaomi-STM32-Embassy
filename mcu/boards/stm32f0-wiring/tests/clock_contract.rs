@@ -52,3 +52,38 @@ fn one_clock_change_derives_each_peripheral_without_moving_time_contracts() {
 fn rejects_a_clock_above_the_processor_limit() {
     internal_clock(96_000_000);
 }
+
+#[test]
+fn routed_i2c_uses_the_selected_peripherals_clock_and_gate() {
+    use stm32f0_wiring::{I2cPinMux, I2cSetup};
+
+    let clocks = internal_clock(48_000_000);
+    let eeprom = I2cSetup::resolve(clocks, 1, Pin::Pb(8), Pin::Pb(9), I2cPinMux::Alternate(1));
+    let climate = I2cSetup::resolve(clocks, 2, Pin::Pf(6), Pin::Pf(7), I2cPinMux::Fixed);
+    assert_eq!(
+        (eeprom.base, eeprom.enable, eeprom.select_sysclk),
+        (0x4000_5400, 1 << 21, true)
+    );
+    assert_eq!(
+        (climate.base, climate.enable, climate.select_sysclk),
+        (0x4000_5800, 1 << 22, false)
+    );
+    assert_eq!(eeprom.pin_mux, I2cPinMux::Alternate(1));
+    assert_eq!(climate.pin_mux, I2cPinMux::Fixed);
+    assert_eq!(eeprom.timing, 0x30e3_3a3b);
+    assert_eq!(climate.timing, 0x30e3_3a3b);
+}
+
+#[test]
+#[should_panic(expected = "fixed STM32F030 route requires I2C2 on PF6/PF7")]
+fn rejects_fixed_pin_routing_on_i2c1() {
+    use stm32f0_wiring::{I2cPinMux, I2cSetup};
+
+    I2cSetup::resolve(
+        internal_clock(48_000_000),
+        1,
+        Pin::Pf(6),
+        Pin::Pf(7),
+        I2cPinMux::Fixed,
+    );
+}

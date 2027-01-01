@@ -153,6 +153,35 @@ pub struct Controlled {
 }
 
 impl Product {
+    /// Check the implemented transport and device bindings before linking.
+    /// The HAL can poll its buffered inputs or wait on their events. The
+    /// register adapter has no wake interrupt or executor for input tasks.
+    pub const fn check_bindings(&self) -> Result<(), &'static str> {
+        use crate::boards::Routing;
+        match (self.board.routing, self.equipment, self.protocol, self.ui) {
+            (Routing::Hal(_), Equipment::Controlled(_), Protocol::Properties(_), Ui::Oled(_)) => {
+                Ok(())
+            }
+            (
+                Routing::Segment(_),
+                Equipment::Pulse { .. },
+                Protocol::Numeric(_),
+                Ui::Segmented(_),
+            ) => match self.execution {
+                Execution::Cooperative => Ok(()),
+                Execution::AsyncTasks => Err(
+                    "register inputs require cooperative polling, no interrupt wake source is bound",
+                ),
+            },
+            (Routing::Hal(_), ..) => Err(
+                "HAL adapter requires controlled outputs, property bindings and an OLED presenter",
+            ),
+            (Routing::Segment(_), ..) => {
+                Err("register adapter requires pulse drive, numeric bindings and segment controls")
+            }
+        }
+    }
+
     /// Derive the application input from the declaration during compilation.
     pub const fn controlled(&self) -> &'static Controlled {
         let Equipment::Controlled(equipment) = self.equipment else {

@@ -1,5 +1,5 @@
-//! One display transport, with SPI2 pins and DMA channel assigned by the board.
-use crate::clocks::timing::SPI;
+//! Display transport on the SPI peripheral and DMA channel assigned by the board.
+use crate::{board::wiring::DISPLAY_SPI, clocks::timing::SPI};
 use display_core::Interface;
 use embassy_stm32::{
     self as hal,
@@ -16,7 +16,7 @@ pub enum TransferError {
     Timeout,
 }
 
-/// SPI2 TX on DMA1, with explicit D/C and active-low chip select.
+/// SPI TX with DMA, explicit D/C and active-low chip select.
 pub struct Oled {
     pub(crate) reset: Output<'static>,
     pub(crate) spi: spi::Spi<'static, hal::mode::Async, spi::mode::Master>,
@@ -49,9 +49,9 @@ impl Oled {
         match result {
             Ok(result) => result.map_err(TransferError::Spi),
             Err(_) => {
-                // Cancellation stops DMA. SPI2 still has the DMA request enabled.
-                hal::pac::SPI2.cr2().modify(|w| w.set_txdmaen(false));
-                hal::pac::SPI2.cr1().modify(|w| w.set_spe(false));
+                // Cancellation stops DMA. SPI still has the DMA request enabled.
+                DISPLAY_SPI.cr2().modify(|w| w.set_txdmaen(false));
+                DISPLAY_SPI.cr1().modify(|w| w.set_spe(false));
                 Err(TransferError::Timeout)
             }
         }

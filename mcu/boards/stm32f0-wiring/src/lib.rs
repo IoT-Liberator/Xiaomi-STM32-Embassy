@@ -54,6 +54,66 @@ pub struct I2cBus {
     pub addresses: &'static [u8],
 }
 
+/// GPIO mux used by the board's hardware I²C route.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum I2cPinMux {
+    /// Program the same alternate function on SCL and SDA.
+    Alternate(u8),
+    /// Preserve the board's observed fixed routing without writing AFR.
+    Fixed,
+}
+
+/// Register selection and Standard-mode timing derived from an I²C route.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct I2cSetup {
+    /// Peripheral register base address.
+    pub base: u32,
+    /// Bit to enable the peripheral on APB1.
+    pub enable: u32,
+    /// Whether the I²C kernel clock requires selecting SYSCLK.
+    pub select_sysclk: bool,
+    /// SCL and SDA in bus order.
+    pub pins: [Pin; 2],
+    /// GPIO routing for both pins.
+    pub pin_mux: I2cPinMux,
+    /// TIMINGR value for Standard-mode operation.
+    pub timing: u32,
+}
+
+impl I2cSetup {
+    /// Resolve register selection, GPIO mode and timing for a hardware route.
+    pub const fn resolve(
+        clocks: Clocks,
+        instance: u8,
+        scl: Pin,
+        sda: Pin,
+        pin_mux: I2cPinMux,
+    ) -> Self {
+        match pin_mux {
+            I2cPinMux::Fixed => assert!(
+                matches!((instance, scl, sda), (2, Pin::Pf(6), Pin::Pf(7))),
+                "fixed STM32F030 route requires I2C2 on PF6/PF7"
+            ),
+            I2cPinMux::Alternate(af) => {
+                assert!(af < 16, "I2C alternate function exceeds GPIO width")
+            }
+        }
+        let (base, enable, select_sysclk) = match instance {
+            1 => (0x4000_5400, 1 << 21, true),
+            2 => (0x4000_5800, 1 << 22, false),
+            _ => panic!("STM32F030 I2C instance has no configured registers"),
+        };
+        Self {
+            base,
+            enable,
+            select_sysclk,
+            pins: [scl, sda],
+            pin_mux,
+            timing: standard_i2c_timing(clocks, instance),
+        }
+    }
+}
+
 /// Resolve an internal-oscillator clock plan for the STM32F030 build model.
 pub const fn internal_clock(system_hz: u32) -> Clocks {
     processors::stm32f030::STM32F030C8

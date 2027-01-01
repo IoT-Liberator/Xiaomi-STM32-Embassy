@@ -56,9 +56,10 @@ into working peripherals.
 
 The [motor loop](mcu/crates/purifier-core/src/motor.rs) has
 [interrupt and polling adapters](mcu/apps/purifier/src/motor/) for independent protection.
-See the [4 Lite declaration](mcu/products/purifier/rmb1/mod.rs) for cooperative execution,
-the [architecture](docs/architecture/README.md) for shared behavior and the
-[registry](mcu/products/purifier/registry.rs) for adding a product.
+See the [4 Lite declaration](mcu/products/purifier/rmb1/mod.rs) for cooperative execution
+and the [architecture](docs/architecture/README.md) for shared behavior.
+The [product registry](mcu/products/purifier/registry.rs) lists what to declare,
+which independent tests to add and how distribution is qualified.
 The [signed package verifier](mcu/xtask/src/package.rs) extracts the image
 specified by the [native loader contract](mcu/loaders/purifier.rs).
 

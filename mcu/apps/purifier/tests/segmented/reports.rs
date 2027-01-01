@@ -46,7 +46,7 @@ impl Radio {
                 self.unit.particles(Some((self.now, pm)));
             }
             self.unit.sample_feedback(self.now, 0);
-            self.unit.demand_rpm(self.now, &mut self.inputs);
+            self.unit.demand_rpm(self.now, &mut self.inputs, true);
             let mut frame = self.inputs.service_radio(
                 &mut self.link,
                 &mut self.reports,
@@ -188,7 +188,7 @@ fn lite_power_and_filter_reports_use_separate_idle_slots() {
     assert!(
         radio
             .unit
-            .demand_rpm(radio.now, &mut radio.inputs)
+            .demand_rpm(radio.now, &mut radio.inputs, true)
             .is_some()
     );
     radio.advance(500);
@@ -315,7 +315,10 @@ fn online_and_offline_contact_notifications_keep_their_wire_order() {
                 assert_eq!(radio.notices(), ["properties_changed 2 1 true 2 4 0"]);
             }
             radio.unit.contact(true);
-            assert_eq!(radio.unit.demand_rpm(radio.now, &mut radio.inputs), None);
+            assert_eq!(
+                radio.unit.demand_rpm(radio.now, &mut radio.inputs, true),
+                None
+            );
             radio.advance(1000);
             let off = "properties_changed 2 1 false";
             let event = "event_occured 9 3";
@@ -347,7 +350,7 @@ fn missing_off_acks_do_not_delay_contact_or_stall_events() {
             assert!(
                 radio
                     .unit
-                    .demand_rpm(radio.now, &mut radio.inputs)
+                    .demand_rpm(radio.now, &mut radio.inputs, true)
                     .is_some()
             );
 
@@ -359,7 +362,10 @@ fn missing_off_acks_do_not_delay_contact_or_stall_events() {
                 radio.unit.contact(true);
                 "event_occured 9 3"
             };
-            assert_eq!(radio.unit.demand_rpm(radio.now, &mut radio.inputs), None);
+            assert_eq!(
+                radio.unit.demand_rpm(radio.now, &mut radio.inputs, true),
+                None
+            );
             radio.advance(3000);
             let notices = radio.notices();
             if notices != [off, event, off, off] {

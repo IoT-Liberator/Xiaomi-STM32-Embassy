@@ -6,13 +6,12 @@
 //! One visit handles at most one data byte. Programming never spins or
 //! sleeps in the control loop. A bus fault leaves the settings volatile.
 use super::BOARD;
-use super::registers::{RCC, alternate_function, open_drain, read, update, write};
+use super::registers::{init_i2c, read, write};
 use core::task::Poll;
 use miot_session::Reports;
 use purifier::{Appliance, Numeric};
-use purifier_boards::I2cBus;
 use purifier_storage::segmented::{Port, Preference, Records};
-use stm32f0_wiring::standard_i2c_timing;
+use stm32f0_wiring::{I2cPinMux, I2cSetup};
 
 pub struct Memory {
     records: Records,
@@ -24,9 +23,13 @@ impl Memory {
     pub fn new() -> Self {
         Self {
             records: Records::new(BOARD.storage),
-            bus: Bus::new(BOARD.pins.eeprom),
+            bus: Bus::new(),
             last_sample: u32::MAX,
         }
+    }
+
+    pub fn startup_resolved(&self) -> bool {
+        self.records.startup_resolved()
     }
 
     /// Merge verified settings into the live unit and its report baseline.
@@ -120,47 +123,37 @@ enum Phase {
     Stop,
 }
 
+const SETUP: I2cSetup = {
+    let route = BOARD.pins.eeprom;
+    let Some((instance, af)) = route.peripheral else {
+        panic!("segment settings require hardware I2C");
+    };
+    I2cSetup::resolve(
+        BOARD.clocks,
+        instance,
+        route.scl,
+        route.sda,
+        I2cPinMux::Alternate(af),
+    )
+};
+
 struct Bus {
-    base: u32,
-    address: u32,
     phase: Phase,
     started: u32,
 }
 
 impl Bus {
-    fn new(route: I2cBus) -> Self {
-        let (base, gate, af) = match route.peripheral {
-            Some((1, af)) => {
-                // RCC_CFGR3.I2C1SW selects SYSCLK instead of the 8 MHz HSI.
-                // I2C2 already uses the undivided peripheral clock.
-                update(RCC + 0x30, 0, 1 << 4);
-                (0x4000_5400, 21, af)
-            }
-            Some((2, af)) => (0x4000_5800, 22, af),
-            _ => unreachable!(),
-        };
-        for pin in [route.scl, route.sda] {
-            open_drain(pin);
-            alternate_function(pin, af);
-        }
-        update(RCC + 0x1c, 0, 1 << gate);
-        // Same nominal 100 kHz timing as the climate bus.
-        const TIMING: u32 = match BOARD.pins.eeprom.peripheral {
-            Some((instance, _)) => standard_i2c_timing(BOARD.clocks, instance),
-            None => panic!("segment settings require hardware I2C"),
-        };
-        write(base + 0x10, TIMING);
-        write(base, 1);
+    fn new() -> Self {
+        init_i2c(SETUP);
         Self {
-            base,
-            address: u32::from(route.addresses[0]) << 1,
             phase: Phase::Idle,
             started: 0,
         }
     }
 
     fn transfer(&mut self, now: u32, offset: u16, data: &[u8], out: &mut [u8]) -> Poll<bool> {
-        let base = self.base;
+        let base = SETUP.base;
+        const ADDRESS: u32 = (BOARD.pins.eeprom.addresses[0] as u32) << 1;
         let send_len = 2 + data.len();
         let elapsed = now.wrapping_sub(self.started);
         if matches!(self.phase, Phase::Idle | Phase::Programming) {
@@ -169,10 +162,7 @@ impl Bus {
             if matches!(self.phase, Phase::Idle) || elapsed >= 6 {
                 // A random read needs a repeated START after the address.
                 let end = if out.is_empty() { AUTO_END } else { 0 };
-                write(
-                    base + 4,
-                    self.address | START | end | (send_len as u32) << 16,
-                );
+                write(base + 4, ADDRESS | START | end | (send_len as u32) << 16);
                 self.phase = Phase::Send(0);
                 self.started = now;
             }
@@ -200,7 +190,7 @@ impl Bus {
             Phase::Send(2) if !out.is_empty() && status & COMPLETE != 0 => {
                 write(
                     base + 4,
-                    self.address | START | READ | AUTO_END | (out.len() as u32) << 16,
+                    ADDRESS | START | READ | AUTO_END | (out.len() as u32) << 16,
                 );
                 self.phase = Phase::Receive(0);
             }

@@ -22,15 +22,18 @@ fn main() {
         panic!("choose a single product through cargo xtask build --board MODEL");
     };
     let product = target.product();
-    let (executor, dependencies) = match product.execution {
-        appliance::Execution::AsyncTasks => ("async_tasks", "BOARD"),
-        appliance::Execution::Cooperative => ("cooperative", "SEGMENTS"),
-    };
     let enabled = |name| env::var_os(format!("CARGO_FEATURE_{name}")).is_some();
+    let executor = match product.execution {
+        appliance::Execution::AsyncTasks => "async_tasks",
+        appliance::Execution::Cooperative => "cooperative",
+    };
+    if let Err(reason) = product.check_bindings() {
+        panic!("{} on {}: {reason}", target.id(), product.board.id);
+    }
+    let buffered = matches!(target, Target::Oled(_));
     assert!(
-        enabled(dependencies),
-        "{} needs its {executor} adapter. Build through cargo xtask build --board {}",
-        target.id(),
+        enabled("BOARD") == buffered && enabled("SEGMENTS") != buffered,
+        "select the declared peripheral bindings through cargo xtask build --board {}",
         target.id()
     );
     assert_eq!(

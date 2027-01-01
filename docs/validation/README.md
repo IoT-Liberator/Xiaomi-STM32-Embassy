@@ -134,19 +134,21 @@ The four panel shards use `--shard 1/4` through `--shard 4/4`. For one shared dr
 fault, use `--only cubic-wrong-wake` once with each panel family. For a panel-only
 fault, use its relative path, e.g. `--segmented --only segmented/keys-ignore-lock`.
 
-## Alternative board clocks
+## Alternative execution and clocks
 
-From the repository root, run the [clock trial](../../sim/cortexsim/clock_trial.sh)
+From the repository root, run the [configuration trial](../../sim/cortexsim/configuration_trial.sh)
 with an existing scratch directory. It copies the build inputs into a
-temporary subdirectory, changes the AC-M6-B01 clock declaration to 48 MHz
-and 96 MHz in turn, then packs and verifies each image. The register probe
+temporary subdirectory. At the nominal 56 MHz it switches the buffered
+control pass to cooperative polling. With the production event schedule
+restored it changes the AC-M6-B01 clock declaration to 48 MHz and 96 MHz
+in turn. It packs and verifies each image. The register probe
 uses independent expectations for each frequency. The selected scenarios
 check startup, panel I/O, buzzer, UART, scheduling and motor protection.
 The trial uses the same product and leaves the production declaration
 untouched. It provides simulator evidence for the tested frequencies.
 
 ```sh
-sh sim/cortexsim/clock_trial.sh "$SCRATCH_DIR"
+sh sim/cortexsim/configuration_trial.sh "$SCRATCH_DIR"
 ```
 
 ## ESP32 sender and esp-emu

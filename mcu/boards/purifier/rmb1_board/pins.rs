@@ -28,6 +28,9 @@ pub const PINS: SegmentPins = SegmentPins {
         addresses: &[crate::devices::EEPROM.address],
     },
     climate: Some(ClimateBus {
+        instance: 2,
+        // The observed model uses PF6/PF7 with no alternate-function writes.
+        pin_mux: stm32f0_wiring::I2cPinMux::Fixed,
         scl: Pf(6),
         sda: Pf(7),
         address: crate::devices::SHT4X.address,

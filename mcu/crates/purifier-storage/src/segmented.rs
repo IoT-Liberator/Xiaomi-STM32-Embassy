@@ -171,6 +171,24 @@ impl Records {
         self.invalid || matches!(self.phase, Phase::Held)
     }
 
+    /// The verified boot settings are applied, or startup reached a terminal
+    /// fault and the caller can continue with its live settings.
+    pub fn startup_resolved(&self) -> bool {
+        match self.phase {
+            Phase::ReadFilter
+            | Phase::VerifyFilter
+            | Phase::Load
+            | Phase::Verify
+            | Phase::Restore => false,
+            Phase::Track
+            | Phase::Program(_)
+            | Phase::Confirm(_)
+            | Phase::WriteFilter
+            | Phase::ConfirmFilter
+            | Phase::Held => true,
+        }
+    }
+
     /// The caller can pace scans of live settings independently of I²C.
     pub fn tracking(&self) -> bool {
         matches!(self.phase, Phase::Track)

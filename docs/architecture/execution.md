@@ -95,19 +95,18 @@ Image length controls I/O only. The [capability test](../../mcu/apps/purifier/te
 combines an Elite settings image, Smartmi panel art, a 3H drive and an H44
 input without registering a new product.
 
-The record adapter starts off and can honor a live power command while
-individual records are pending. It can already apply and validate each
-command against the board's fixed speed table. The image adapter hands
-control over after the grouped restore has settled, including the case
-where no usable image exists. This also lets image-backed calibration and
-auxiliary settings settle before drive. The segmented protocol exposes no
-MCU firmware-transfer receiver, so it has no update hold.
+Both adapters hold the motor off while starting up. An accepted power
+request can change the live settings while EEPROM reads are pending.
+Drive waits until the restore has finished or storage has reported its
+terminal failure. This keeps the motor from starting on a default speed
+just before a saved mode or Favorite takes effect. A failed read leaves
+the accepted changes and safe defaults in force. The segmented protocol
+has no MCU firmware-transfer receiver, so it has no update hold.
 
 The [adapter parity tests](../../mcu/apps/purifier/src/polling/tests.rs)
 drive both application entry points with the same speed table, settings
 and timestamped frames. They check the commanded RPM through an Auto ramp,
-stall retry backoff and contact opening, as well as the distinct storage
-handoff behavior. The buffered adapter samples the interrupt supervisor's
+stall retry backoff, contact opening and the shared startup interlock. The buffered adapter samples the interrupt supervisor's
 levels and sticky edges. The foreground adapter consumes the last motor
 decision and samples contact twice per pass. The independent motor path
 still decides whether the requested RPM can reach the timer.
@@ -161,6 +160,17 @@ flowchart LR
     Intent --> Screen["Display task"]
     Intent --> Digits["Segment I/O"]
 ```
+
+The board supplies the I/O adapter. The product selects when the control
+pass runs. On a buffered board the production schedule waits for an input
+event or the next deadline, with a five millisecond ceiling. The
+[configuration trial](../../sim/cortexsim/configuration_trial.sh) changes
+only that schedule to cooperative polling at 56 MHz. It samples the same
+queues once per millisecond or at an earlier deadline. Peripheral tasks,
+the interrupt-driven motor, timer gate and display transport keep their
+owners. Register-only boards poll their peripherals directly. Their
+[bindings](../../mcu/products/purifier/catalogue.rs) reject an event-driven
+schedule at build time because the required wake interrupts are unavailable.
 
 **Buffered I/O.** [Startup](../../mcu/apps/purifier/src/runtime/ports.rs)
 calls [board preparation](../../mcu/boards/purifier-boards/src/boot/identity.rs)

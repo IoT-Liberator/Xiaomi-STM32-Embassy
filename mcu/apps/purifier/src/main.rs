@@ -25,39 +25,39 @@ static PURIFIER_HANDS_OVER: [u8; HANDS_OVER.len()] = *HANDS_OVER.as_bytes().as_a
 #[cfg(any(loader_entry = "call", loader_entry = "reset"))]
 const HANDS_OVER: &str = concat!(env!("PRODUCT"), " stock-loader");
 
-#[cfg(execution = "cooperative")]
+#[cfg(feature = "segments")]
 #[path = "runtime/segments/mod.rs"]
 mod segments;
-#[cfg(execution = "cooperative")]
+#[cfg(feature = "segments")]
 #[path = "../../../boards/stm32f0-wiring/peripherals/mod.rs"]
 mod stm32f030;
 
-#[cfg(execution = "async_tasks")]
+#[cfg(feature = "board")]
 use defmt_rtt as _;
-#[cfg(execution = "async_tasks")]
+#[cfg(feature = "board")]
 use embassy_executor::Spawner;
-#[cfg(execution = "async_tasks")]
+#[cfg(feature = "board")]
 use purifier::MODEL;
 
-#[cfg(execution = "async_tasks")]
+#[cfg(feature = "board")]
 mod boot;
-#[cfg(execution = "async_tasks")]
+#[cfg(feature = "board")]
 mod health;
-#[cfg(execution = "async_tasks")]
+#[cfg(feature = "board")]
 #[path = "motor/interrupt.rs"]
 mod motor;
-#[cfg(execution = "async_tasks")]
+#[cfg(feature = "board")]
 mod runtime;
-#[cfg(execution = "async_tasks")]
+#[cfg(feature = "board")]
 mod sensors;
-#[cfg(execution = "async_tasks")]
+#[cfg(feature = "board")]
 mod status;
-#[cfg(execution = "async_tasks")]
+#[cfg(feature = "board")]
 mod storage;
-#[cfg(execution = "async_tasks")]
+#[cfg(feature = "board")]
 mod ui;
 
-#[cfg(execution = "async_tasks")]
+#[cfg(feature = "board")]
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
     runtime::ports::start(spawner).await;
@@ -80,8 +80,8 @@ core::arch::global_asm!(
 
 #[unsafe(export_name = "__fault_hard_fault_halt")]
 extern "C" fn hard_fault_halt() -> ! {
-    #[cfg(execution = "async_tasks")]
+    #[cfg(feature = "board")]
     boot::hard_fault();
-    #[cfg(execution = "cooperative")]
+    #[cfg(feature = "segments")]
     segments::stop();
 }

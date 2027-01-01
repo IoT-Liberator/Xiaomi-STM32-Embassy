@@ -11,11 +11,10 @@ const BOARDS: &str = "purifier-boards";
 /// The selector is passed separately. Several products can name
 /// one wiring adapter without inheriting each other's entry mechanism.
 pub fn features(product: &purifier_profiles::Product) -> String {
-    use appliance::Execution;
-    use purifier_profiles::boot::Entry;
-    let transport = match product.execution {
-        Execution::AsyncTasks => "board",
-        Execution::Cooperative => "segments",
+    use purifier_profiles::{boards::Routing, boot::Entry};
+    let transport = match product.board.routing {
+        Routing::Hal(_) => "board",
+        Routing::Segment(_) => "segments",
     };
     let mut features = format!("{transport},{BOARDS}/wiring-{}", product.board.key);
     if matches!(product.loader.handoff(), Some((Entry::Reset, _))) {
@@ -112,6 +111,16 @@ mod tests {
             features(&other),
             "board,purifier-boards/wiring-ac-m6-b01,direct-reset"
         );
+    }
+
+    #[test]
+    fn changing_control_wakes_does_not_replace_the_peripherals() {
+        use purifier_profiles::{Product, catalogue::mb3};
+        let alternate = Product {
+            execution: appliance::Execution::Cooperative,
+            ..mb3::PRODUCT
+        };
+        assert_eq!(features(&alternate), features(&mb3::PRODUCT));
     }
 
     #[test]

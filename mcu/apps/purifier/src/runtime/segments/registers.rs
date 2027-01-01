@@ -3,6 +3,7 @@ use super::BOARD;
 use crate::stm32f030::gpio;
 pub use crate::stm32f030::{RCC, alternate_function, clocks, read, update, write};
 use purifier_boards::Pin;
+use stm32f0_wiring::{I2cPinMux, I2cSetup};
 
 pub fn input(pin: Pin, pull_up: bool) {
     let (port, n) = gpio(pin);
@@ -71,10 +72,26 @@ pub fn waveform(route: purifier_boards::TimerOutput, hz: u16) {
     write(base, (1 << 7) | 1);
 }
 
-/// PF6 and PF7 on this board have fixed I2C2 routing in the model.
-pub fn open_drain(pin: Pin) {
+#[inline(always)]
+pub fn init_i2c(setup: I2cSetup) {
+    if setup.select_sysclk {
+        // RCC_CFGR3.I2C1SW selects SYSCLK instead of the 8 MHz HSI.
+        update(RCC + 0x30, 0, 1 << 4);
+    }
+    i2c_pin(setup.pins[0], setup.pin_mux);
+    i2c_pin(setup.pins[1], setup.pin_mux);
+    update(RCC + 0x1c, 0, setup.enable);
+    write(setup.base + 0x10, setup.timing);
+    write(setup.base, 1);
+}
+
+#[inline(always)]
+fn i2c_pin(pin: Pin, mux: I2cPinMux) {
     let (port, n) = gpio(pin);
     update(port + 4, 0, 1 << n);
     update(port + 0x0c, 3 << (2 * n), 1 << (2 * n));
-    update(port, 3 << (2 * n), 2 << (2 * n));
+    match mux {
+        I2cPinMux::Alternate(af) => alternate_function(pin, af),
+        I2cPinMux::Fixed => update(port, 3 << (2 * n), 2 << (2 * n)),
+    }
 }

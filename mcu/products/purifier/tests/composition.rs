@@ -83,6 +83,7 @@ fn scheduling_is_not_inferred_from_the_panel_or_memory() {
         execution: Execution::Cooperative,
         ..mb3::PRODUCT
     };
+    assert_eq!(fixture.check_bindings(), Ok(()));
     assert!(matches!(fixture.ui, Ui::Oled(_)));
     assert_ne!(fixture.execution, mb3::PRODUCT.execution);
     assert_eq!(fixture.motor.auto_rpm, mb3::PRODUCT.motor.auto_rpm);
@@ -92,9 +93,35 @@ fn scheduling_is_not_inferred_from_the_panel_or_memory() {
 }
 
 #[test]
+fn register_inputs_reject_missing_interrupt_wakes_before_linking() {
+    use purifier_profiles::catalogue::rmb1;
+    let unsupported = Product {
+        execution: Execution::AsyncTasks,
+        ..rmb1::PRODUCT
+    };
+    assert!(
+        unsupported
+            .check_bindings()
+            .unwrap_err()
+            .contains("wake source")
+    );
+    let wrong_board = Product {
+        board: rmb1::PRODUCT.board,
+        ..mb3::PRODUCT
+    };
+    assert!(
+        wrong_board
+            .check_bindings()
+            .unwrap_err()
+            .contains("pulse drive")
+    );
+}
+
+#[test]
 fn every_selector_agrees_with_its_declaration_and_control_projection() {
     for target in Target::all() {
         let spec = target.product();
+        assert_eq!(spec.check_bindings(), Ok(()));
         assert_eq!(Target::selected(spec.identity.id), Some(target));
         assert_eq!(spec.identity.id.parse::<Target>(), Ok(target));
         assert!(!spec.protocol.radio_id().is_empty());

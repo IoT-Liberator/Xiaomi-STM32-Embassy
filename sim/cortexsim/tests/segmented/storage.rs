@@ -160,10 +160,11 @@ fn exercise(id: &str) {
 
 // Two real key sequences during the double read. Power is never stored.
 // A second short press selects Sleep over a saved Favorite. Untouched
-// preferences and the Favorite speed must be restored in either case.
+// preferences and the Favorite speed must be restored on a valid read.
+// An I²C timeout must also release the motor interlock using live settings.
 profile_tests!(boot_race);
 fn boot_race(id: &str) {
-    for select_sleep in [true, false] {
+    for (select_sleep, timeout) in [(true, false), (false, false), (false, true)] {
         let mut b = start(id);
         let mut expected = fixture(indexed(id));
         if select_sleep {
@@ -184,6 +185,11 @@ fn boot_race(id: &str) {
                 assert_eq!(b.run_until_ns(at), super::Stop::Reached);
             }
             assert_eq!(b.ee.borrow().reads, count);
+            assert_eq!(
+                b.fan.borrow().run_episodes,
+                0,
+                "{id}: motor started before applying verified settings (read {count})"
+            );
             if count == 6 && select_sleep {
                 b.set_key(mode_key, true);
             }
@@ -191,8 +197,12 @@ fn boot_race(id: &str) {
             // deadline. Five visits span a debounced short press.
             let saved = b.mcu.cpu.regs;
             b.mcu.cpu.regs.r[15] = 0x0800_0101;
-            run(&mut b, 8);
+            let time_out_read = timeout && count == 7;
+            run(&mut b, if time_out_read { 12 } else { 8 });
             b.mcu.cpu.regs = saved;
+            if time_out_read {
+                break;
+            }
             if count == 5 {
                 b.set_key(0, false);
             }
@@ -200,6 +210,17 @@ fn boot_race(id: &str) {
         b.set_key(mode_key, false);
         run(&mut b, 3000);
         let actual = reply(&mut b, "get_properties 2 1 2 4 6 1 8 1");
+        if timeout {
+            assert_eq!(actual, "result 2 1 0 true 2 4 0 0 6 1 0 true 8 1 0 false");
+            assert_eq!(
+                b.fan.borrow().run_episodes,
+                1,
+                "{id}: motor stayed inhibited"
+            );
+            assert_eq!(b.ee.borrow().reads, 7);
+            assert_eq!(b.ee.borrow().write_cycles, 0);
+            continue;
+        }
         assert_eq!(
             actual,
             if indexed(id) {

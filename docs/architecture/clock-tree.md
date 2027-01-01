@@ -79,7 +79,7 @@ The EEPROM's internal page write time still applies after the bus is free.
 
 Run `cargo xtask inspect --product mb3` from `mcu/` for rates, addresses,
 BRR values and signed baud errors. To exercise 48 and 96 MHz without
-changing the production declaration, run the [clock experiment](../../sim/cortexsim/clock_trial.sh)
+changing the production declaration, run the [clock experiment](../../sim/cortexsim/configuration_trial.sh)
 from the repository root with an existing scratch directory. The fixture
 checks the configured registers independently from the resolver.
 

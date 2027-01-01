@@ -8,7 +8,7 @@ fn hold_particles(inputs: &mut Polling, unit: &mut Appliance<Numeric>, now: &mut
         *now += 100;
         unit.particles(Some((*now, pm)));
         // No radio or feedback sampling is needed to advance the local curve.
-        unit.demand_rpm(*now, inputs);
+        unit.demand_rpm(*now, inputs, true);
     }
 }
 
@@ -50,14 +50,14 @@ fn pm_sweeps_in_both_directions() {
         let mut now = 0;
         hold_particles(&mut inputs, &mut unit, &mut now, 74);
         assert_eq!(
-            unit.demand_rpm(now, &mut inputs).unwrap().get(),
+            unit.demand_rpm(now, &mut inputs, true).unwrap().get(),
             expected_74_rpm
         );
         // A 1 µg/m³ rise here changes the ideal target by 5 RPM on 3C
         // and 4 RPM on 4 Lite. Both changes are inside the dead band.
         hold_particles(&mut inputs, &mut unit, &mut now, 75);
         assert_eq!(
-            unit.demand_rpm(now, &mut inputs).unwrap().get(),
+            unit.demand_rpm(now, &mut inputs, true).unwrap().get(),
             expected_74_rpm
         );
 
@@ -66,7 +66,7 @@ fn pm_sweeps_in_both_directions() {
             let target = if lite { lite_rpm } else { three_c_rpm };
             let expected = (target - tolerance)..=(target + tolerance);
             hold_particles(&mut inputs, &mut unit, &mut now, pm);
-            let measured = unit.demand_rpm(now, &mut inputs).unwrap().get();
+            let measured = unit.demand_rpm(now, &mut inputs, true).unwrap().get();
             assert!(
                 expected.contains(&measured),
                 "{} at {pm} µg/m³: {measured} RPM, expected {expected:?}",
@@ -86,15 +86,15 @@ fn favorite_range_and_rejected_writes() {
         for (rpm, hz) in [(300, 75), (1300, 325), (2000, 500), (2200, 550)] {
             unit.write_numeric(9, 3, Int(rpm)).unwrap();
             assert_eq!(
-                unit.demand_rpm(now, &mut inputs).unwrap().get(),
+                unit.demand_rpm(now, &mut inputs, true).unwrap().get(),
                 u16::try_from(rpm).unwrap()
             );
-            assert_eq!(inputs.drive_hz(&mut unit, now, false), hz);
+            assert_eq!(inputs.drive_hz(&mut unit, now, false, true), hz);
             now += 500;
         }
         for rpm in [299, 2201] {
             assert_eq!(unit.write_numeric(9, 3, Int(rpm)), Err(-4003));
-            assert_eq!(inputs.drive_hz(&mut unit, now, false), 550);
+            assert_eq!(inputs.drive_hz(&mut unit, now, false, true), 550);
         }
         assert_eq!(unit.read_numeric(2, 2), Ok(Text("null")));
         assert_eq!(unit.read_numeric(3, 1), Err(-4005));
@@ -109,10 +109,13 @@ fn favorite_range_and_rejected_writes() {
     .enumerate()
     {
         unit.write_numeric(9, 11, Int(i as i32)).unwrap();
-        assert_eq!(inputs.drive_hz(&mut unit, i as u64 * 500, i % 2 == 0), hz);
+        assert_eq!(
+            inputs.drive_hz(&mut unit, i as u64 * 500, i % 2 == 0, true),
+            hz
+        );
     }
     assert_eq!(unit.write_numeric(9, 11, Int(15)), Err(-4005));
-    assert_eq!(inputs.drive_hz(&mut unit, 7500, false), 474);
+    assert_eq!(inputs.drive_hz(&mut unit, 7500, false, true), 474);
 }
 
 #[test]
@@ -132,8 +135,11 @@ fn a_favorite_edit_within_one_clock_step_keeps_the_next_change_available() {
         ] {
             unit.write_numeric(9, 3, Int(rpm)).unwrap();
             assert_eq!(unit.read_numeric(9, 3), Ok(Int(rpm)));
-            assert_eq!(unit.demand_rpm(now, &mut inputs).unwrap().get(), rpm as u16);
-            assert_eq!(inputs.drive_hz(&mut unit, now, false), hz, "{now} ms");
+            assert_eq!(
+                unit.demand_rpm(now, &mut inputs, true).unwrap().get(),
+                rpm as u16
+            );
+            assert_eq!(inputs.drive_hz(&mut unit, now, false, true), hz, "{now} ms");
         }
     }
 }
@@ -153,13 +159,13 @@ fn interlocks_take_priority_over_lock_and_remote_commands() {
         assert_eq!(unit.take_event(), Some((9, 3)));
         unit.write_numeric(2, 1, Bool(true)).unwrap();
         unit.contact(false);
-        assert_eq!(unit.demand_rpm(0, &mut inputs), None);
+        assert_eq!(unit.demand_rpm(0, &mut inputs, true), None);
         unit.write_numeric(2, 1, Bool(true)).unwrap();
-        assert!(unit.demand_rpm(0, &mut inputs).is_some());
+        assert!(unit.demand_rpm(0, &mut inputs, true).is_some());
         unit.stall();
         assert_eq!(unit.take_event(), Some((9, 1)));
         unit.write_numeric(2, 1, Bool(true)).unwrap();
-        assert_eq!(unit.demand_rpm(0, &mut inputs), None);
+        assert_eq!(unit.demand_rpm(0, &mut inputs, true), None);
     }
 }
 
@@ -168,17 +174,17 @@ fn only_a_new_feedback_edge_renews_the_running_deadline() {
     for board in [&MB4, &MB4A, &RMB1] {
         let mut unit = running(board);
         let mut inputs = Polling::new(true);
-        inputs.drive_hz(&mut unit, 100, true);
-        inputs.drive_hz(&mut unit, 101, false);
-        inputs.drive_hz(&mut unit, 6000, true);
-        inputs.drive_hz(&mut unit, 12000, true);
-        assert!(unit.demand_rpm(12_000, &mut inputs).is_some());
-        inputs.drive_hz(&mut unit, 12001, true);
+        inputs.drive_hz(&mut unit, 100, true, true);
+        inputs.drive_hz(&mut unit, 101, false, true);
+        inputs.drive_hz(&mut unit, 6000, true, true);
+        inputs.drive_hz(&mut unit, 12000, true, true);
+        assert!(unit.demand_rpm(12_000, &mut inputs, true).is_some());
+        inputs.drive_hz(&mut unit, 12001, true, true);
         assert!(!unit.settings().power);
         unit.write_numeric(2, 1, Bool(true)).unwrap();
-        assert_eq!(unit.demand_rpm(12_001, &mut inputs), None);
+        assert_eq!(unit.demand_rpm(12_001, &mut inputs, true), None);
         unit.release(0, 100);
-        assert!(unit.demand_rpm(12_001, &mut inputs).is_some());
+        assert!(unit.demand_rpm(12_001, &mut inputs, true).is_some());
     }
 }
 
@@ -243,10 +249,10 @@ fn a_key_pressed_behind_an_open_contact_is_not_a_restart() {
         unit.contact(false);
         unit.sample_keys(200, [true, false]);
         unit.sample_keys(300, [false, false]);
-        assert_eq!(unit.demand_rpm(300, &mut inputs), None);
+        assert_eq!(unit.demand_rpm(300, &mut inputs, true), None);
         unit.sample_keys(400, [true, false]);
         unit.sample_keys(600, [false, false]);
-        assert!(unit.demand_rpm(600, &mut inputs).is_some());
+        assert!(unit.demand_rpm(600, &mut inputs, true).is_some());
     }
 }
 
@@ -283,7 +289,7 @@ fn feedback_follows_the_rotor_across_power_transitions() {
         unit.sample_feedback(2000, 212);
         assert_eq!(unit.read_numeric(9, 1), Ok(Int(848)));
         unit.contact(true);
-        assert_eq!(unit.demand_rpm(2000, &mut inputs), None);
+        assert_eq!(unit.demand_rpm(2000, &mut inputs, true), None);
         unit.sample_feedback(3000, 44);
         assert_eq!(unit.read_numeric(9, 1), Ok(Int(176)));
         unit.sample_feedback(4000, 0);
@@ -299,14 +305,14 @@ fn reported_particle_warmup_never_enters_control_or_hides_expiry() {
         for now in (100..ms).step_by(100) {
             unit.particles(Some((now, 74)));
             unit.sample_feedback(now, 0);
-            unit.demand_rpm(now, &mut inputs);
+            unit.demand_rpm(now, &mut inputs, true);
         }
         unit.sample_feedback(ms - 1, 0);
         assert_eq!(unit.report_value(3, 4), Ok(Int(20)));
         assert_eq!(unit.read_numeric(3, 4), Ok(Int(74)));
         // 20 µg/m³ would hold a 3C at 952 RPM. Both revisions are already
         // above that speed, even when the radio is still reporting 20.
-        assert!(unit.demand_rpm(ms - 1, &mut inputs).unwrap().get() > 952);
+        assert!(unit.demand_rpm(ms - 1, &mut inputs, true).unwrap().get() > 952);
 
         unit.particles(None);
         assert_eq!(unit.read_numeric(3, 4), Err(-4004));
@@ -345,11 +351,11 @@ fn switching_particle_sensors_replaces_both_auto_inputs() {
                 for byte in bytes {
                     unit.particles(inputs.particles(now, Some(byte)));
                 }
-                unit.demand_rpm(now, &mut inputs);
+                unit.demand_rpm(now, &mut inputs, true);
             }
             assert_eq!(unit.read_numeric(3, 4), Ok(Int(20)), "{kind:?}");
             assert_eq!(
-                unit.demand_rpm(now, &mut inputs).unwrap().get(),
+                unit.demand_rpm(now, &mut inputs, true).unwrap().get(),
                 expected,
                 "{kind:?}"
             );

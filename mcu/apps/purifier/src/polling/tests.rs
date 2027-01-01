@@ -49,7 +49,7 @@ fn adapters_share_auto_ramp_and_interlock_decisions() {
         polled.io.motor.backoff = backoff;
         polled.contact(open);
         let expected = buffered.control(now, u8::from(open), feedback);
-        let actual = polled.demand_rpm(now, &mut loop_io);
+        let actual = polled.demand_rpm(now, &mut loop_io, true);
         assert_eq!(actual, expected.speed, "at {now} ms");
         if now == 0 {
             assert!(expected.snapshot.pm25.is_some_and(|pm| pm > 0));
@@ -71,17 +71,18 @@ fn adapters_share_auto_ramp_and_interlock_decisions() {
 }
 
 #[test]
-fn pending_image_gates_drive_but_record_board_honors_live_power() {
+fn pending_settings_gate_drive_but_preserve_live_power() {
     let (mut buffered, mut polled, mut loop_io) = paired();
     buffered.io.settled = false;
     polled.power(false);
-    assert_eq!(polled.demand_rpm(0, &mut loop_io), None);
+    assert_eq!(polled.demand_rpm(0, &mut loop_io, false), None);
     polled.power(true);
     assert_eq!(buffered.control(0, 0, Feedback::default()).speed, None);
-    assert!(polled.demand_rpm(0, &mut loop_io).is_some());
+    assert_eq!(polled.demand_rpm(0, &mut loop_io, false), None);
+    assert!(polled.settings().power);
     buffered.restore(None);
     assert_eq!(
         buffered.control(100, 0, Feedback::default()).speed,
-        polled.demand_rpm(100, &mut loop_io)
+        polled.demand_rpm(100, &mut loop_io, true)
     );
 }

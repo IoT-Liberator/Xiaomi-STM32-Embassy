@@ -64,11 +64,15 @@ impl Appliance<Numeric> {
     /// telemetry nor tachometer readings are being refreshed.
     // Release the curve's working space before formatting a radio reply.
     #[inline(never)]
-    pub fn demand_rpm(&mut self, now_ms: u64, inputs: &mut Polling) -> Option<Rpm> {
+    pub fn demand_rpm(
+        &mut self,
+        now_ms: u64,
+        inputs: &mut Polling,
+        settings_resolved: bool,
+    ) -> Option<Rpm> {
         let mut input = Inputs {
             now_ms,
-            // The fixed speed table is ready while sparse records load.
-            nv_handed_over: true,
+            nv_handed_over: settings_resolved,
             pm: self.io.sensors.pm,
             ..Inputs::default()
         };

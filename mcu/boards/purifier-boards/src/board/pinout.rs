@@ -79,6 +79,21 @@ macro_rules! freeze_timer {
 }
 pub(super) use freeze_timer;
 
+// Compare the numeric bus declaration with the HAL/PAC instance supplied by the
+// wiring. STM32 names these peripherals SPI1 through SPI6.
+pub(super) const fn display_bus_matches(controller: &str, instance: u8) -> bool {
+    match controller.as_bytes() {
+        [b'S', b'P', b'I', number @ b'1'..=b'6'] => *number - b'0' == instance,
+        _ => false,
+    }
+}
+
+const _: () = {
+    assert!(display_bus_matches("SPI1", 1));
+    assert!(display_bus_matches("SPI2", 2));
+    assert!(!display_bus_matches("SPI1", 2));
+};
+
 macro_rules! pinout {
     (
      fan: $timer:ident, $pwm:ident, $channel:tt, $trigger:ident,
@@ -86,7 +101,7 @@ macro_rules! pinout {
      reserve($p:ident, $tone:ident) $reserved:expr,
      edges { tach: $tach:ident, contact: $contact:ident, key: $key:ident $(, lid: $lid:ident)? }
      miio: $uart:ident, particles: $pm:ident, $(gestures: $gestures:ident,)?
-     display: SPI2, $dma:ident, $dma_irq:ident,
+     display: $spi:ident, $dma:ident, $dma_irq:ident,
      deadline: $deadline:ident, timebase: $timebase:ident,
      motor_executor: $executor:ident, motor_tick: $tick:ident, $(touch_irq: $touch_irq:ident,)?
      i2c { $($bus:ident: $controller:ident),+ }
@@ -104,16 +119,20 @@ macro_rules! pinout {
             $dma_irq => embassy_stm32::dma::InterruptHandler<peripherals::$dma>;
         });
 
-        // Timeout recovery and the HAL clock adapter access SPI2 directly.
         const _: () = assert!(
-            crate::clocks::timing::DISPLAY.instance == 2,
-            "the OLED transport requires SPI2 in the board's bus declaration",
+            super::pinout::display_bus_matches(
+                stringify!($spi),
+                crate::clocks::timing::DISPLAY.instance,
+            ),
+            "OLED bus declaration disagrees with the SPI peripheral in the board wiring",
         );
 
         pub(crate) use interrupt::$deadline as DEADLINE_IRQ;
         pub(crate) use interrupt::$executor as EXECUTOR_IRQ;
         pub(crate) use interrupt::$tick as MOTOR_TICK_IRQ;
         pub(crate) use pac::$deadline as DEADLINE_TIMER;
+        pub(crate) use pac::$spi as DISPLAY_SPI;
+        pub(crate) use peripherals::$spi as DisplaySpi;
         pub(crate) use peripherals::$deadline as DeadlineTimer;
         #[cfg(update_receiver = "application")]
         pub(crate) use pac::{$timebase as TIMEBASE, $uart as RADIO_UART};
@@ -186,7 +205,7 @@ macro_rules! pinout {
             pub(crate) deadline: Peri<'static, DeadlineTimer>,
             pub(crate) pm: Peri<'static, peripherals::$pm>,
             $(pub(crate) gestures: Peri<'static, peripherals::$gestures>,)?
-            pub(crate) oled_spi: Peri<'static, peripherals::SPI2>,
+            pub(crate) oled_spi: Peri<'static, DisplaySpi>,
             pub(crate) oled_dma: Peri<'static, peripherals::$dma>,
             pub(crate) miio: Peri<'static, peripherals::$uart>,
             #[cfg(not(feature = "note-sequencer"))]
@@ -217,7 +236,7 @@ macro_rules! pinout {
                 deadline: $p.$deadline,
                 pm: $p.$pm,
                 $(gestures: $p.$gestures,)?
-                oled_spi: $p.SPI2,
+                oled_spi: $p.$spi,
                 oled_dma: $p.$dma,
                 miio: $p.$uart,
                 $($bus: ($p.$controller, pac::$controller),)+

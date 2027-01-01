@@ -57,8 +57,10 @@ effective values separate.
    for the typed application choices. Keep unqualified families on their
    [probe path](../simulation/README.md).
 3. Add one row to the product registry. The [build adapter](../../mcu/xtask/src/board.rs)
-   chooses the wiring feature from the declared assembly, the runtime from
-   the execution policy and the reset options from the loader. Check the [build targets](../development/build-targets.md)
+   selects peripheral dependencies from the board routes. The loader
+   determines reset options. The [application build](../../mcu/apps/purifier/build.rs)
+   checks the bindings and applies the declared control schedule.
+   Check the [build targets](../development/build-targets.md)
    and the [source map](../development/source-map.md) for consumers.
 4. Supply independent fixtures and tests for the new selection. Check the
    linked image and resource margins before considering physical qualification.

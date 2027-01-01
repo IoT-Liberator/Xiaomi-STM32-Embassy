@@ -135,6 +135,8 @@ The [radio baseline](../../../mcu/crates/miot-session/src/session/reports.rs)
 absorbs only restored fields. Pending changes and events retain their
 acknowledgement state. Power always starts off and remains under live
 control. An early power key press cannot cancel preference restore.
+The [control pass](../../architecture/execution.md) holds the drive off
+while startup reads are pending, even after acknowledging an ON command.
 
 The [preference contract test](../../../mcu/apps/purifier/tests/segmented/restore.rs)
 varies one stored field at a time through all its byte or word values on

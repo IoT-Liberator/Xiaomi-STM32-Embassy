@@ -1,6 +1,6 @@
 //! Buffered serial ports, display DMA and pin setup. I2C owns its own IRQ policy.
-use crate::clocks::CLOCKS;
 use crate::clocks::timing::{BUSES, DISPLAY, SPI};
+use crate::{board::wiring::DisplaySpi, clocks::CLOCKS};
 use embassy_stm32::{self as hal, peripherals, spi, time::Hertz, usart};
 #[cfg(feature = "wiring-za1")]
 use embedded_io::{Read, ReadReady};
@@ -66,7 +66,7 @@ pub(crate) fn spi_config() -> spi::Config {
         }
     };
     // Ask HAL for a divider, not an absolute rate in its old clock domain.
-    let kernel = hal::rcc::frequency::<hal::peripherals::SPI2>();
+    let kernel = hal::rcc::frequency::<DisplaySpi>();
     c.frequency = Hertz(kernel.0 / SPI.divider);
     c.mode = match DISPLAY.device.mode {
         bus_config::SpiMode::Mode0 => spi::MODE_0,

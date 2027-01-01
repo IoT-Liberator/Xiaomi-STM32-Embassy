@@ -97,13 +97,13 @@ fn wear_follows_drive_and_checkpoints_do_not_rewrite_each_tick() {
         let mut inputs = Polling::new(false);
         unit.restore_filter(3599);
         for ms in 0..=1200 {
-            inputs.drive_hz(&mut unit, ms, (ms / 2) % 2 == 0);
+            inputs.drive_hz(&mut unit, ms, (ms / 2) % 2 == 0, true);
         }
         assert_eq!(unit.filter_checkpoint(3599), None);
         unit.contact(true);
         assert_eq!(unit.filter_checkpoint(3599), Some(3600));
         for ms in 1201..=4500 {
-            assert_eq!(inputs.drive_hz(&mut unit, ms, false), 0);
+            assert_eq!(inputs.drive_hz(&mut unit, ms, false, true), 0);
         }
         assert_eq!(unit.filter_checkpoint(3599), Some(3600));
     }

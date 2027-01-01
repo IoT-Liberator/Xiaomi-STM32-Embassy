@@ -4,6 +4,8 @@
 
 - All eight purifier profiles share the [control pass](docs/architecture/execution.md).
   The five OLED controllers also share input, display and storage tasks.
+  A power request during startup takes effect at the motor only after
+  the settings read completes or fails.
 - [Filter synchronization](docs/apps/purifier/filter-life.md#synchronizing-the-same-tag)
   preserves the higher wear count for a matching tag. Only an explicit
   adjustment or reset can reduce it.

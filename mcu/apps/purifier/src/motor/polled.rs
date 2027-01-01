@@ -19,11 +19,17 @@ impl Polling {
     /// The application latch guards restarts. Coasting edges still reach
     /// the radio RPM meter.
     #[inline(never)]
-    pub fn drive_hz(&mut self, app: &mut Appliance<Numeric>, now_ms: u64, high: bool) -> u16 {
+    pub fn drive_hz(
+        &mut self,
+        app: &mut Appliance<Numeric>,
+        now_ms: u64,
+        high: bool,
+        settings_resolved: bool,
+    ) -> u16 {
         let tach_pulses = u32::from(!self.feedback_high && high);
         self.feedback_high = high;
         app.advance_telemetry(now_ms);
-        let requested = app.demand_rpm(now_ms, self);
+        let requested = app.demand_rpm(now_ms, self, settings_resolved);
         let motor = self.motor.get_or_insert_with(|| motor_supervisor(app));
         let mut port = PolledMotor {
             // Only a fresh local press can remove the application latch.

@@ -57,7 +57,7 @@ fn run() -> ! {
     if latched {
         state.restore_motor_latch();
     }
-    let mut sensor = BOARD.pins.climate.map(climate::Sensor::new);
+    let mut sensor = climate::Sensor::new();
     let mut panel = display::Transfer::default();
     let mut settings = settings::Memory::new();
     let mut refresh = 0;
@@ -175,8 +175,12 @@ impl purifier_runtime::pass::Adapter for PolledPass<'_> {
 
     fn apply(&mut self, _: u8) -> Self::Output {
         (
-            self.inputs
-                .drive_hz(self.state, self.now, high(BOARD.pins.fg)),
+            self.inputs.drive_hz(
+                self.state,
+                self.now,
+                high(BOARD.pins.fg),
+                self.settings.startup_resolved(),
+            ),
             self.chirp,
         )
     }
