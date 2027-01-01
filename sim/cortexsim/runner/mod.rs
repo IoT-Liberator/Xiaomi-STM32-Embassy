@@ -7,7 +7,7 @@ mod storage;
 #[cfg(test)]
 use cortexsim_core::chip::Family;
 use cortexsim_core::mcu::{Mcu, Stop};
-use cortexsim_core::{chip::Model, f0};
+use cortexsim_core::soc::Context;
 use std::sync::OnceLock;
 
 /// Keep the protocol-1 enumeration stable for clients that read the list
@@ -58,17 +58,7 @@ fn ports(p: &Product) -> &'static Ports {
         PRODUCTS
             .iter()
             .map(|product| {
-                let mut uarts: Vec<_> = product
-                    .chip
-                    .periphs
-                    .iter()
-                    .filter_map(|descriptor| match descriptor.model {
-                        Model::UsartV1 { index } | Model::F0(f0::Kind::Usart { index }) => {
-                            Some((index as usize, descriptor.base))
-                        }
-                        _ => None,
-                    })
-                    .collect();
+                let mut uarts: Vec<_> = product.uart_ports().collect();
                 // Protocol 1 enumerates by port number. A chip's memory map
                 // can put the APB1 registers before USART1 on APB2.
                 uarts.sort_unstable_by_key(|&(port, _)| port);
@@ -346,7 +336,7 @@ impl CosimBoard for ProductBoard {
             self.product
                 .treatment_outputs()
                 .iter()
-                .map(|&(name, (port, pin))| (name, self.mcu.sys.p.f4.level(port, pin) as i64)),
+                .map(|&(name, (port, pin))| (name, self.mcu.sys.pin_level(port, pin) as i64)),
         );
         v
     }

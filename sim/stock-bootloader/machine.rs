@@ -3,6 +3,7 @@
 //! Peripheral time follows the simulated clocks, including flash busy time.
 use super::{host::Host, image::*};
 use cortexsim_core::{
+    board::Board,
     chip::STM32F412RE,
     cpu::Memory,
     mcu::{Mcu, Stop},
@@ -74,10 +75,10 @@ impl Machine {
         assert_eq!(bytes.len(), SIZE);
         let mut mcu = Mcu::new(&STM32F412RE);
         mcu.load(bytes, BASE);
-        mcu.sys.p.f4.hse_hz.set(16_000_000);
+        mcu.sys.p.st.hse_hz.set(16_000_000);
         // Keep the entire peer response queued. The stand-in reads RXNE once
         // per scheduler tick. UART timing itself belongs to the board scenarios.
-        mcu.sys.p.f4.uart_rx_fifo.set(1 << 1);
+        mcu.sys.p.st.uart_rx_fifo.set(1 << 1);
         mcu.start_at_vector_table(BASE);
         let mut m = Self {
             mcu,
@@ -119,9 +120,9 @@ impl Machine {
         next.mcu
             .sys
             .p
-            .f4
+            .st
             .uart_instant_tx
-            .set(self.mcu.sys.p.f4.uart_instant_tx.get());
+            .set(self.mcu.sys.p.st.uart_instant_tx.get());
         next.fill = self.fill;
         next.stop_at_app = self.stop_at_app;
         next.chunk_ms = self.chunk_ms;
@@ -212,16 +213,16 @@ impl Machine {
             let stop = self.mcu.run_until(until, &mut |sys, _| {
                 let mut reply = Vec::new();
                 {
-                    let mut tx = sys.p.f4.uart_tx.borrow_mut();
+                    let mut tx = sys.p.st.uart_tx.borrow_mut();
                     debug.extend(tx[2].drain(..).map(|event| event.byte));
                     for sent in tx[1].drain(..) {
-                        let ms = sys.p.f4.clocks.borrow().ns(sent.cycle) / 1_000_000;
+                        let ms = sys.p.soc.clocks.borrow().ns(sent.cycle) / 1_000_000;
                         host.on_byte(ms, sent.byte, &mut reply);
                     }
                 }
                 if !reply.is_empty() {
-                    sys.p.f4.uart_rx.borrow_mut()[1].extend(reply);
-                    sys.p.rx_byte(sys, USART1, 0);
+                    sys.uart_send(1, USART1, &reply)
+                        .expect("loader requires USART1");
                 }
                 Ok(None)
             });
@@ -291,7 +292,7 @@ impl Machine {
         assert_eq!(self.mcu.sys.strict_errors(), 0);
         assert!(self.requested.get().is_none());
         assert_eq!(
-            self.mcu.sys.p.f4.flash_programmed.get(),
+            self.mcu.sys.p.st.flash_programmed.get(),
             self.changes.writes.len() as u64
         );
     }

@@ -1,7 +1,7 @@
 //! Bind models to the addresses and controllers declared for this assembly.
 //! A probe-only location describes traffic, not a fitted responder.
 use bus_config::{AmbiguousI2cRole, I2cBus, I2cDevice};
-use cortexsim_core::f4::I2cRef;
+use cortexsim_core::{board::Board, soc::I2cRef};
 
 #[derive(Clone, Copy)]
 pub(crate) struct I2cDevices(&'static [I2cBus]);
@@ -43,15 +43,16 @@ impl I2cDevices {
 
     pub(crate) fn attach(
         self,
-        controllers: &mut [Vec<(u8, I2cRef)>],
+        board: &impl Board,
         kind: I2cDevice,
         device: I2cRef,
     ) -> Result<(), String> {
         let (port, address) = self
             .route(kind)?
             .ok_or_else(|| format!("{} has no I2C route", kind.name))?;
+        let controllers = board.soc().i2c_devs.borrow();
         let bus = controllers
-            .get_mut(port)
+            .get(port)
             .ok_or_else(|| format!("{} requires unavailable I2C{port}", kind.name))?;
         if bus.iter().any(|(id, _)| *id == address) {
             return Err(format!(
@@ -59,7 +60,8 @@ impl I2cDevices {
                 kind.name
             ));
         }
-        bus.push((address, device));
+        drop(controllers);
+        board.attach_i2c(port, address, device);
         Ok(())
     }
 }

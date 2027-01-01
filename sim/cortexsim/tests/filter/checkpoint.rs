@@ -262,7 +262,7 @@ pub fn explicit_filter_reduction_survives_reader_reset() {
     // first attempt must fail before reading or writing any tag data.
     for _ in 0..400 {
         filter.unit.run(5);
-        if refused.get() > 0 && filter.unit.board.b.mcu.sys.p.f4.level(reset.0, reset.1) {
+        if refused.get() > 0 && filter.unit.board.b.mcu.sys.p.st.level(reset.0, reset.1) {
             assert_eq!(filter.reads(), reads_before);
             assert!(filter
                 .reader

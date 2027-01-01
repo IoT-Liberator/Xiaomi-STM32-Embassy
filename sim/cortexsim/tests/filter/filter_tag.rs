@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use cortexsim_core::f4::I2cDevice;
+use cortexsim_core::soc::{Context, I2cDevice};
 use cortexsim_core::system::System;
 use firmware_scenarios::devices::{filter_tag, Clrc663, Ntag, Password};
 
@@ -405,21 +405,21 @@ struct Hanging {
     refused: Rc<Cell<u32>>,
 }
 impl I2cDevice for Hanging {
-    fn start(&mut self, sys: &System, read: bool) -> bool {
+    fn start(&mut self, ctx: &dyn Context, read: bool) -> bool {
         if self.hangs.get() {
             self.refused.set(self.refused.get() + 1);
             return false;
         }
-        self.reader.borrow_mut().start(sys, read)
+        self.reader.borrow_mut().start(ctx, read)
     }
-    fn write(&mut self, sys: &System, byte: u8) -> bool {
-        self.reader.borrow_mut().write(sys, byte)
+    fn write(&mut self, ctx: &dyn Context, byte: u8) -> bool {
+        self.reader.borrow_mut().write(ctx, byte)
     }
-    fn read(&mut self, sys: &System) -> u8 {
-        self.reader.borrow_mut().read(sys)
+    fn read(&mut self, ctx: &dyn Context) -> u8 {
+        self.reader.borrow_mut().read(ctx)
     }
-    fn stop(&mut self, sys: &System) {
-        self.reader.borrow_mut().stop(sys);
+    fn stop(&mut self, ctx: &dyn Context) {
+        self.reader.borrow_mut().stop(ctx);
     }
 }
 
@@ -429,7 +429,7 @@ pub(super) fn interrupt_reader(
 ) -> (Rc<Cell<bool>>, Rc<Cell<u32>>) {
     let (hangs, refused) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(0)));
     let mut attached = 0;
-    for bus in sys.p.f4.i2c_devs.borrow_mut().iter_mut() {
+    for bus in sys.p.soc.i2c_devs.borrow_mut().iter_mut() {
         for (_, device) in bus.iter_mut().filter(|(address, _)| *address == 0x28) {
             *device = Rc::new(RefCell::new(Hanging {
                 reader: reader.clone(),

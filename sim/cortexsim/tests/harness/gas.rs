@@ -1,8 +1,8 @@
 //! Exercise the gas path on the real simulated bus. Keep independent
 //! observations of feature discovery and IAQ cadence around the SGP30.
 use super::unit::Unit;
-use cortexsim_core::{f4::I2cDevice, system::System};
-use cortexsim_devices::{Io, RawSignals, Sgp30};
+use cortexsim_core::soc::{Context, I2cDevice};
+use cortexsim_devices::{RawSignals, Sgp30};
 use std::{cell::RefCell, rc::Rc};
 
 pub struct Gas {
@@ -50,20 +50,20 @@ impl Gas {
             corrupt: false,
         }));
         let system = &unit.transfer().mcu.sys;
-        let mut buses = system.p.f4.i2c_devs.borrow_mut();
+        let mut buses = system.p.soc.i2c_devs.borrow_mut();
         let devices = &mut buses[bus];
         devices.retain(|(existing, _)| *existing != address);
         devices.push((address, gas.clone()));
         gas
     }
 
-    fn observe_command(&mut self, system: &System) {
+    fn observe_command(&mut self, ctx: &dyn Context) {
         if self.command.is_empty() {
             return;
         }
         let iaq = self.command == [0x20, 0x08];
         if iaq {
-            self.iaq_ms.push(Io::new(system).now_ps() / 1_000_000_000);
+            self.iaq_ms.push(ctx.now_ps() / 1_000_000_000);
         } else if self.command == [0x20, 0x2F] {
             self.feature_reads += 1;
         }
@@ -76,21 +76,21 @@ impl Gas {
 }
 
 impl I2cDevice for Gas {
-    fn start(&mut self, system: &System, read: bool) -> bool {
-        self.observe_command(system);
-        self.device.start(system, read)
+    fn start(&mut self, ctx: &dyn Context, read: bool) -> bool {
+        self.observe_command(ctx);
+        self.device.start(ctx, read)
     }
 
-    fn write(&mut self, system: &System, byte: u8) -> bool {
-        let accepted = self.device.write(system, byte);
+    fn write(&mut self, ctx: &dyn Context, byte: u8) -> bool {
+        let accepted = self.device.write(ctx, byte);
         if accepted {
             self.command.push(byte);
         }
         accepted
     }
 
-    fn read(&mut self, system: &System) -> u8 {
-        let value = self.device.read(system);
+    fn read(&mut self, ctx: &dyn Context) -> u8 {
+        let value = self.device.read(ctx);
         let index = self.read_index;
         self.read_index += 1;
         // The shared model inverts every CRC in the selected response.
@@ -102,8 +102,8 @@ impl I2cDevice for Gas {
         }
     }
 
-    fn stop(&mut self, system: &System) {
-        self.observe_command(system);
-        self.device.stop(system);
+    fn stop(&mut self, ctx: &dyn Context) {
+        self.observe_command(ctx);
+        self.device.stop(ctx);
     }
 }

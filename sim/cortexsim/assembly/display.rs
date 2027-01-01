@@ -52,7 +52,6 @@ impl Display {
 
 impl Display {
     pub(super) fn attach(p: &Product, sys: &System) -> Result<Self, String> {
-        let hub = &sys.p.f4;
         let display = match p.panel {
             Panel::None => Display::None,
             Panel::Ssd1327 { dc, reset } => {
@@ -60,7 +59,7 @@ impl Display {
                     .oled_bus
                     .ok_or("OLED controller missing its SPI connection")?;
                 let d = Rc::new(RefCell::new(Ssd1327::new(bus.cs, dc, reset)));
-                hub.spi_devs.borrow_mut()[bus.instance] = Some(d.clone());
+                sys.attach_spi(bus.instance, d.clone());
                 Display::Ssd1327(d)
             }
             Panel::Ssd1320 { dc, reset } => {
@@ -68,7 +67,7 @@ impl Display {
                     .oled_bus
                     .ok_or("OLED controller missing its SPI connection")?;
                 let d = Rc::new(RefCell::new(Ssd1320::new(bus.cs, dc, reset)));
-                hub.spi_devs.borrow_mut()[bus.instance] = Some(d.clone());
+                sys.attach_spi(bus.instance, d.clone());
                 Display::Ssd1320(d)
             }
             Panel::Digits(wires) => Display::Digits(Rc::new(RefCell::new(LedDigits::new(wires)))),

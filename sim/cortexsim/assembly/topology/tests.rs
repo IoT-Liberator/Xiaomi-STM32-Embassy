@@ -128,7 +128,7 @@ fn reference_loader_envelopes_keep_distinct_checksum_rules() {
 fn moved_reader_uses_its_own_controller_and_address() {
     use crate::assembly::{ProductBoard, ProductOptions};
     use bus_config::{I2cBus, I2cDevice};
-    use cortexsim_core::f4::I2cRef;
+    use cortexsim_core::soc::I2cRef;
     use purifier_profiles::{
         devices::{EEPROM, RFID, SHT3X, TOUCH},
         Model,
@@ -169,7 +169,7 @@ fn moved_reader_uses_its_own_controller_and_address() {
         bytes.extend((start + 9).to_le_bytes());
         bytes.extend(0xe7feu16.to_le_bytes());
         let board = ProductBoard::from_payload(p, &bytes, ProductOptions::streaming()).unwrap();
-        let buses = board.mcu.sys.p.f4.i2c_devs.borrow();
+        let buses = board.mcu.sys.p.soc.i2c_devs.borrow();
         let attached = |bus: usize, address: u8, device: I2cRef| {
             assert_eq!(
                 buses

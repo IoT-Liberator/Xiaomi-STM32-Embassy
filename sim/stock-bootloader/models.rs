@@ -50,7 +50,7 @@ fn flash_needs_unlock_and_only_erasure_restores_ones() {
         assert_eq!(m.mem.read8(at), 0x55);
         let _ = m.run_until(m.now() + 16_000, &mut |_, _| Ok(None));
     }
-    assert_eq!(m.sys.p.f4.flash_programmed.get(), 2);
+    assert_eq!(m.sys.p.st.flash_programmed.get(), 2);
     m.mem.write32(FLASH + 16, 2 | (2 << 3) | (1 << 16));
     assert_eq!(
         m.run_until(m.now() + 16_000_000, &mut |_, _| Ok(None)),

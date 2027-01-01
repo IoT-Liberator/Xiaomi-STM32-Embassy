@@ -1,6 +1,6 @@
 // Adapted from IoT-Liberator/CortexSim 72932f29. See CortexSim-LICENSE and CortexSim-NOTICE.
 use super::{Device, Io, PwmOut};
-use cortexsim_core::f4::{PinEvent, WaveEvent};
+use cortexsim_core::soc::{PinEvent, WaveEvent};
 /// The Elite's chime: a pulse on a second line starts each note, and the
 /// tone line then keeps toggling at the note's frequency for good. So a note
 /// sounds at the end of the pulse and dies away by itself; how long it is
@@ -53,7 +53,7 @@ impl Device for Chime {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cortexsim_core::f4::Wave;
+    use cortexsim_core::soc::Wave;
 
     #[test]
     fn a_note_needs_the_pulse_on_the_second_line() {

@@ -276,7 +276,7 @@ struct RecoveryLine {
 }
 
 impl firmware_scenarios::devices::Device for RecoveryLine {
-    fn pin(&mut self, io: &firmware_scenarios::devices::Io, e: &cortexsim_core::f4::PinEvent) {
+    fn pin(&mut self, io: &firmware_scenarios::devices::Io, e: &cortexsim_core::soc::PinEvent) {
         if (e.port, e.pin) == (0, 15) {
             if !e.level {
                 self.falling_ps = Some(io.ps(e.cycle));

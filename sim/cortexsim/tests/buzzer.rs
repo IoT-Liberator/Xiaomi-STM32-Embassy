@@ -121,7 +121,7 @@ mod transfer {
                 .iter()
                 .find(|w| w.2 & (2 << 16) != 0)
                 .expect("key strike held");
-            let clock = sys.p.f4.clocks.borrow();
+            let clock = sys.p.soc.clocks.borrow();
             let ns = clock.ns(end.0) - clock.ns(writes[start].0);
             assert!(
                 (5_900_000..=6_100_000).contains(&ns),
@@ -167,7 +167,7 @@ mod transfer {
             "buzzer not silenced"
         );
         if u.transfer().chime.is_some() {
-            assert!(!sys.p.f4.level(0, 1), "chime strike active");
+            assert!(!sys.p.st.level(0, 1), "chime strike active");
         }
         u.run(2000);
         assert!(!u.transfer().buzzer.borrow().toggling());

@@ -173,7 +173,7 @@ impl Unit {
         self.board.b.reset_log.len()
     }
     pub fn blocked(&mut self, bus: usize) -> bool {
-        let f = self.board.b.mcu.sys.p.f4.i2c_faults.get()[bus];
+        let f = self.board.b.mcu.sys.p.soc.i2c_faults.get()[bus];
         f.stuck || f.held > 0
     }
     /// Failed starts so far, with a check. A healthy one leaves 0.

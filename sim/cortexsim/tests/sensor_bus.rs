@@ -21,7 +21,7 @@ fn a_line_held_for_good_costs_the_sensors_and_not_the_settings() {
     {
         let b = &mut u.board.b;
         b.ee.borrow_mut().memory = stored.clone();
-        b.mcu.sys.p.f4.i2c_hold(&b.mcu.sys, bus, u32::MAX);
+        b.mcu.sys.p.st.i2c_hold(&b.mcu.sys, bus, u32::MAX);
     };
     u.run(15_000);
     assert_eq!(u.get(91, 1), "1", "the host has an answer");
@@ -36,7 +36,7 @@ fn a_line_held_for_good_costs_the_sensors_and_not_the_settings() {
     u.run(4000);
     assert_eq!(u.get(power.0, power.1), "true");
     u.set(sound.0, sound.1, "true");
-    u.board.b.mcu.sys.p.f4.i2c_hold(&u.board.b.mcu.sys, bus, 0);
+    u.board.b.mcu.sys.p.st.i2c_hold(&u.board.b.mcu.sys, bus, 0);
     u.run(8000);
     assert!(u.number(temperature).is_some(), "the sensor is back");
     let now = u.board.b.ee.borrow().memory.clone();
@@ -73,7 +73,7 @@ fn no_delay_in_a_transfer_blocks_a_bus() {
                     // It was not blocked and freed again either: SDA was never pulled by hand.
                     let by_hand = {
                         let b = &mut u.board.b;
-                        let faults = b.mcu.sys.p.f4.i2c_faults.get();
+                        let faults = b.mcu.sys.p.soc.i2c_faults.get();
                         let sda = |port, pin| {
                             faults
                                 .iter()
@@ -82,7 +82,7 @@ fn no_delay_in_a_transfer_blocks_a_bus() {
                         b.mcu
                             .sys
                             .p
-                            .f4
+                            .soc
                             .pin_events
                             .borrow()
                             .iter()
@@ -131,13 +131,13 @@ fn a_blocked_bus_does_not_fail_the_start() {
                             .mcu
                             .sys
                             .p
-                            .f4
+                            .st
                             .i2c_hold(&u.board.b.mcu.sys, *bus, clocks);
                     }
                 } else {
                     u.run(300);
                     for bus in buses {
-                        u.board.b.mcu.sys.p.f4.i2c_stick(*bus);
+                        u.board.b.mcu.sys.p.soc.i2c_stick(*bus);
                     }
                 }
                 let (mut marked, mut busy) = (None, 0);
@@ -153,7 +153,7 @@ fn a_blocked_bus_does_not_fail_the_start() {
                                 .mcu
                                 .sys
                                 .p
-                                .f4
+                                .st
                                 .i2c_hold(&u.board.b.mcu.sys, *bus, u32::MAX);
                         }
                         let (s, p, _) = u.favorite_run()[1];

@@ -9,8 +9,7 @@
 //! - the register number counts up with every byte.
 
 use super::{Device, Io};
-use cortexsim_core::f4::I2cDevice;
-use cortexsim_core::system::System;
+use cortexsim_core::soc::{Context, I2cDevice};
 use std::collections::VecDeque;
 
 pub const ADDRESS: u8 = 0x15;
@@ -48,13 +47,13 @@ impl TouchKeys {
 }
 
 impl I2cDevice for TouchKeys {
-    fn start(&mut self, _sys: &System, read: bool) -> bool {
+    fn start(&mut self, _ctx: &dyn Context, read: bool) -> bool {
         if !read {
             self.addressed = false;
         }
         true
     }
-    fn write(&mut self, _sys: &System, byte: u8) -> bool {
+    fn write(&mut self, _ctx: &dyn Context, byte: u8) -> bool {
         if !self.addressed {
             self.register = byte;
             self.addressed = true;
@@ -64,14 +63,14 @@ impl I2cDevice for TouchKeys {
         }
         true
     }
-    fn read(&mut self, sys: &System) -> u8 {
+    fn read(&mut self, ctx: &dyn Context) -> u8 {
         let r = self.register;
         self.register = r.wrapping_add(1);
         if r != STATUS {
             return self.regs[r as usize];
         }
         self.status_reads += 1;
-        sys.p.f4.drive_pin(sys, self.irq.0, self.irq.1, Some(true));
+        ctx.drive_pin(self.irq.0, self.irq.1, Some(true));
         self.keys
     }
 }
@@ -96,11 +95,11 @@ mod tests {
     use super::*;
     use cortexsim_core::mcu::Mcu;
 
-    fn read(t: &mut TouchKeys, sys: &System, register: u8, n: usize) -> Vec<u8> {
-        t.start(sys, false);
-        t.write(sys, register);
-        t.start(sys, true);
-        (0..n).map(|_| t.read(sys)).collect()
+    fn read(t: &mut TouchKeys, ctx: &dyn Context, register: u8, n: usize) -> Vec<u8> {
+        t.start(ctx, false);
+        t.write(ctx, register);
+        t.start(ctx, true);
+        (0..n).map(|_| t.read(ctx)).collect()
     }
 
     #[test]

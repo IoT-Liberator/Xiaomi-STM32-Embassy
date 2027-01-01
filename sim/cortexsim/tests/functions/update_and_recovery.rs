@@ -50,14 +50,14 @@ pub fn free_a_blocked_sensor_bus() -> bool {
     for bus in u.buses() {
         for clocks in [1, 5, 9, 0] {
             if clocks == 0 {
-                u.board.b.mcu.sys.p.f4.i2c_stick(*bus)
+                u.board.b.mcu.sys.p.soc.i2c_stick(*bus)
             } else {
                 u.board
                     .b
                     .mcu
                     .sys
                     .p
-                    .f4
+                    .st
                     .i2c_hold(&u.board.b.mcu.sys, *bus, clocks)
             };
             u.use_buses();
@@ -81,7 +81,7 @@ pub fn free_a_blocked_sensor_bus() -> bool {
     {
         let b = &mut again.board.b;
         b.ee.borrow_mut().memory = stored;
-        b.mcu.sys.p.f4.i2c_hold(&b.mcu.sys, bus, 6);
+        b.mcu.sys.p.st.i2c_hold(&b.mcu.sys, bus, 6);
     };
     again.run(12_000);
     let power = again.ids().power;
@@ -97,6 +97,6 @@ pub fn start_again_after_a_hang() -> bool {
     u.run(7000);
     let at = u.endless_loop();
     u.board.b.mcu.cpu.regs.r[15] = at;
-    drop(u.board.b.run_ms(8000));
+    let _ = u.board.b.run_ms(8000);
     u.resets() > 0
 }

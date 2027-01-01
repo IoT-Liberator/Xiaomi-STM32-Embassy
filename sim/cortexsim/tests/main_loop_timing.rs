@@ -32,7 +32,7 @@ fn closing_a_contact_cannot_restart_a_hung_unit() {
         );
         for &(port, pin) in charge {
             assert!(
-                !u.board.b.mcu.sys.p.f4.level(port, pin),
+                !u.board.b.mcu.sys.p.st.level(port, pin),
                 "{id}: air treatment resumed"
             );
         }
@@ -116,7 +116,7 @@ fn masked_interrupts_leave_only_the_gate_to_stop_the_clock() {
         "software disabled the fan channel"
     );
     let last = sys.take_watched_writes().last().expect("motor feed").0;
-    let feed_us = sys.p.f4.clocks.borrow().ns(last) / 1000;
+    let feed_us = sys.p.soc.clocks.borrow().ns(last) / 1000;
     let stop_us = u.board.b.fan.borrow().last_stop_us;
     assert!(
         (19_900..=20_100).contains(&(stop_us - feed_us)),

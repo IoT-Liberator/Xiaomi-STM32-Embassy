@@ -71,36 +71,36 @@ fn application_selects_its_vectors_and_repeats_a_mismatched_read() {
 /// Address NACK until 50 ms after the first failed access, then a healthy EEPROM.
 #[test]
 fn restores_settings_after_the_eeprom_answers_late() {
-    use cortexsim_core::{f4::I2cDevice, system::System};
+    use cortexsim_core::soc::{Context, I2cDevice, I2cRef};
     use std::{
         cell::{Cell, RefCell},
         rc::Rc,
     };
 
     struct DelayedEeprom {
-        device: Rc<RefCell<dyn I2cDevice>>,
+        device: I2cRef,
         ready: Rc<Cell<bool>>,
         refused: Rc<Cell<u32>>,
     }
     impl I2cDevice for DelayedEeprom {
-        fn start(&mut self, system: &System, read: bool) -> bool {
+        fn start(&mut self, ctx: &dyn Context, read: bool) -> bool {
             if !self.ready.get() {
                 self.refused.set(self.refused.get() + 1);
                 return false;
             }
-            self.device.borrow_mut().start(system, read)
+            self.device.borrow_mut().start(ctx, read)
         }
 
-        fn write(&mut self, system: &System, byte: u8) -> bool {
-            self.device.borrow_mut().write(system, byte)
+        fn write(&mut self, ctx: &dyn Context, byte: u8) -> bool {
+            self.device.borrow_mut().write(ctx, byte)
         }
 
-        fn read(&mut self, system: &System) -> u8 {
-            self.device.borrow_mut().read(system)
+        fn read(&mut self, ctx: &dyn Context) -> u8 {
+            self.device.borrow_mut().read(ctx)
         }
 
-        fn stop(&mut self, system: &System) {
-            self.device.borrow_mut().stop(system);
+        fn stop(&mut self, ctx: &dyn Context) {
+            self.device.borrow_mut().stop(ctx);
         }
     }
 
@@ -109,7 +109,7 @@ fn restores_settings_after_the_eeprom_answers_late() {
     let ready = Rc::new(Cell::new(false));
     let refused = Rc::new(Cell::new(0));
     {
-        let mut buses = system.p.f4.i2c_devs.borrow_mut();
+        let mut buses = system.p.soc.i2c_devs.borrow_mut();
         let (_, eeprom) = buses
             .iter_mut()
             .flatten()

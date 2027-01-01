@@ -16,6 +16,7 @@ use crate::devices::{
 };
 use crate::elf::{Elf, Segment};
 use crate::miio::MiioHost;
+use cortexsim_core::board::Board;
 use cortexsim_core::f4::rcc::{CSR_IWDGRSTF, CSR_PINRSTF, CSR_SFTRSTF};
 use cortexsim_core::mcu::{Mcu, Stop};
 use cortexsim_core::system::System;
@@ -222,7 +223,6 @@ impl ProductBoard {
     ) -> Result<Self, String> {
         let mut mcu = image::load(p, &elf, &opts)?;
         let sys = mcu.sys.clone();
-        let hub = &sys.p.f4;
         let i2c::Peripherals {
             ee,
             rfid,
@@ -268,7 +268,7 @@ impl ProductBoard {
                 io.drive(pin.0, pin.1, Some(level));
             }
         }
-        hub.pin_events.borrow_mut().clear();
+        sys.p.soc.pin_events.borrow_mut().clear();
 
         let set = if opts.pms_control {
             p.particle_control
@@ -371,7 +371,7 @@ impl ProductBoard {
     }
     /// Virtual time now (ps).
     pub fn now_ps(&self) -> u64 {
-        self.mcu.sys.p.f4.ps(self.mcu.now())
+        self.mcu.sys.ps(self.mcu.now())
     }
 
     /// Open (true) or close the filter door.
@@ -452,23 +452,21 @@ impl ProductBoard {
                     &mut self.trace,
                     &mut self.host_rx,
                 );
-                let hub = &sys.p.f4;
-                let now_ps = hub.ps(now);
+                let now_ps = sys.ps(now);
                 let ms_now = now_ps / 1_000_000_000;
                 let mut wish = self.devices.act(sys, now_ps);
                 if step != 0 {
                     if ms_now >= self.next_pump_ms {
                         let reply = self.host.pump(ms_now, &std::mem::take(&mut self.host_rx));
                         if !reply.is_empty() {
-                            hub.uart_rx.borrow_mut()[link].extend(reply);
-                            sys.p.rx_byte(sys, link_base, 0);
+                            sys.uart_send(link, link_base, &reply).map_err(|_| ())?;
                         }
                         self.next_pump_ms = ms_now - ms_now % step + step;
                     }
                     let t = self.next_pump_ms * 1_000_000_000;
                     wish = Some(wish.map_or(t, |w| w.min(t)));
                 }
-                Ok(wish.map(|t| hub.clocks.borrow().cycle_at_ps(u128::from(t)).max(now + 1)))
+                Ok(wish.map(|t| sys.cycle_at_ps(u128::from(t)).max(now + 1)))
             };
             let st = self.mcu.run_until(until, &mut hook);
             if let Stop::ResetRequest(why) = st {

@@ -3,6 +3,7 @@ use crate::{
     assembly::{ProductBoard, ProductOptions},
     elf::{Elf, Segment},
 };
+use cortexsim_core::soc::Context;
 use purifier_profiles::Model;
 
 const SOURCE: &purifier_profiles::Product = Model::Mb3.product();
@@ -87,21 +88,15 @@ fn primary_key_polarity_follows_the_board_not_the_gesture_profile() {
     );
     let mut machine = running(&VIRTUAL);
     let sys = machine.mcu.sys.clone();
-    assert!(!sys.p.f4.level(1, 10), "high-active key starts released");
-    assert!(
-        sys.p.f4.level(1, 11),
-        "low-active neighbour starts released"
-    );
+    assert!(!sys.pin_level(1, 10), "high-active key starts released");
+    assert!(sys.pin_level(1, 11), "low-active neighbour starts released");
     machine.set_key(0, true);
     assert_eq!(machine.run_ms(2), cortexsim_core::mcu::Stop::Reached);
-    assert!(sys.p.f4.level(1, 10), "active key drives high");
-    assert!(sys.p.f4.level(1, 11), "neighbour stays released");
+    assert!(sys.pin_level(1, 10), "active key drives high");
+    assert!(sys.pin_level(1, 11), "neighbour stays released");
     machine.set_key(0, false);
     assert_eq!(machine.run_ms(2), cortexsim_core::mcu::Stop::Reached);
-    assert!(
-        !sys.p.f4.level(1, 10),
-        "release restores the inactive level"
-    );
+    assert!(!sys.pin_level(1, 10), "release restores the inactive level");
 }
 
 #[test]
@@ -174,9 +169,9 @@ fn door_polarity_changes_only_its_virtual_switch() {
 
     let mut machine = running(&VIRTUAL);
     let sys = machine.mcu.sys.clone();
-    let door = || sys.p.f4.level(VIRTUAL.guard.0, VIRTUAL.guard.1);
+    let door = || sys.pin_level(VIRTUAL.guard.0, VIRTUAL.guard.1);
     let (port, pad) = VIRTUAL.lid.unwrap();
-    let lid = || sys.p.f4.level(port, pad);
+    let lid = || sys.pin_level(port, pad);
     assert!(door(), "closed active-low door starts high");
     assert!(!lid(), "closed active-high lid starts low");
     machine.set_guard(true);

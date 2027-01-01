@@ -49,7 +49,7 @@ printf '%s\n' '{"op":"hello"}' '{"op":"quit"}' | ./ambassador-cosim
 ```
 
 [The server](../../sim/cortexsim/runner/server.rs) uses CortexSim's
-[protocol 1](https://github.com/IoT-Liberator/CortexSim/blob/a2e2691c578e735b02f9d3115fd5b36b555decda/docs/COSIM.md)
+[protocol 1](https://github.com/IoT-Liberator/CortexSim/blob/11008f588f8510d314236cdbaf5058822456ac5d/docs/COSIM.md)
 over standard input and output, one JSON request and reply per line.
 `hello` returns the board names and the address of each vector table. The
 [board list](../../sim/cortexsim/runner/mod.rs) in `boards.json`

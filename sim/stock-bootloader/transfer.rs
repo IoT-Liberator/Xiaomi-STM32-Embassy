@@ -6,7 +6,7 @@ use Fault::*;
 fn window(boot: &[u8], original: bool) {
     let mut m = Machine::new(boot, 1, &primary_slot(), &primary_slot(), Host::silent());
     if !original {
-        m.mcu.sys.p.f4.uart_instant_tx.set(1 << 1);
+        m.mcu.sys.p.st.uart_instant_tx.set(1 << 1);
     }
     assert_eq!(m.run(), Exit::Reset);
     assert_eq!(m.host.polls.len(), 100);

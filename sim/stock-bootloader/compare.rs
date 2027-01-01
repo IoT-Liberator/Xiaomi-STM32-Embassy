@@ -49,7 +49,7 @@ fn observe(boot: &[u8], case: &Scenario) -> Observed {
         case.host.clone(),
     );
     // Compare the senders at the register boundary, excluding serialization time.
-    m.mcu.sys.p.f4.uart_instant_tx.set(1 << 1);
+    m.mcu.sys.p.st.uart_instant_tx.set(1 << 1);
     let mut history = Vec::new();
     if let Some(n) = case.cut {
         m.cut = Some(n);

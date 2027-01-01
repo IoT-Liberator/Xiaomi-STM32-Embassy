@@ -1,7 +1,7 @@
 //! Measure timer waveforms and rotor feedback independently. A GET reports
 //! the last complete integration window, not the command at the time of GET.
 use super::{ask, boot, indexed, power_on, press, reply, run, sleep_hz, start, ProductBoard};
-use cortexsim_core::f4::{Wave, WaveEvent};
+use cortexsim_core::soc::{Wave, WaveEvent};
 use firmware_scenarios::devices::{Device, Io};
 use std::cell::RefCell;
 use std::rc::Rc;

@@ -3,7 +3,7 @@ mod motor;
 
 use super::harness::miio::{read_property, write_property};
 use super::{oracle::Observation, uart::Stimulus, ProductBoard, Profile};
-use cortexsim_core::mcu::Stop;
+use cortexsim_core::{board::Board, mcu::Stop};
 
 pub struct Experiment<'a> {
     pub profile: &'a Profile,
@@ -46,8 +46,8 @@ impl Experiment<'_> {
                     && self.board.host.sent.len() == sent
                 {
                     let sys = &self.board.mcu.sys;
-                    sys.p.f4.uart_rx.borrow_mut()[1].extend(b"ok\r");
-                    sys.p.rx_byte(sys, 0x4001_1000, 0);
+                    sys.uart_send(1, 0x4001_1000, b"ok\r")
+                        .map_err(|_| "door acknowledgement requires USART1")?;
                 }
             }
             let mut events = self.board.mcu.sys.strict.errors.borrow_mut();

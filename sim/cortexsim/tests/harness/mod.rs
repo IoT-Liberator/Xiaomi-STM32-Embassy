@@ -3,8 +3,9 @@
 //! hardware for cases shared by several targets. Expected wiring and values
 //! come from profile.rs, independent of the application.
 //!
-//! The pinned CortexSim exposes two board types. Hardware tests can use
-//! their concrete peripherals. Shared tests use Unit and the same MIIO peer.
+//! Shared tests use Unit and the same MIIO peer. Hardware probes can
+//! inspect the assembled peripherals directly. I²C devices receive only
+//! the cycle, time and signal operations exposed by CortexSim's Context.
 #![allow(dead_code, unused_imports)]
 
 pub mod deadline_timer;

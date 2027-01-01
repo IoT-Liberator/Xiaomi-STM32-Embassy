@@ -136,8 +136,8 @@ pub fn opening_arms_the_contact_edges() {
 
     let mut u = Unit::startup();
     let sys = u.transfer().mcu.sys.clone();
-    assert!(!sys.p.f4.level(1, 4), "closed door");
-    assert!(!sys.p.f4.level(3, 2), "closed lid");
+    assert!(!sys.p.st.level(1, 4), "closed door");
+    assert!(!sys.p.st.level(3, 2), "closed lid");
     u.establish();
     u.run(500);
     assert_eq!(sys.p.probe_read(&sys, RISING, 4) & LINE_MASK, DOOR | LID);

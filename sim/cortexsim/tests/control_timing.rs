@@ -48,7 +48,7 @@ fn gaps(what: &str, steps: bool) -> f64 {
     let sys = u.board.b.mcu.sys.clone();
     if what.starts_with("no storage") {
         sys.p
-            .f4
+            .soc
             .i2c_devs
             .borrow_mut()
             .iter_mut()
@@ -108,7 +108,7 @@ fn gaps(what: &str, steps: bool) -> f64 {
             harness::nothing_unmodelled(&sys);
         } else {
             u.run(100);
-            let clocks = sys.p.f4.clocks.borrow();
+            let clocks = sys.p.soc.clocks.borrow();
             times.extend(
                 sys.take_watched_writes()
                     .iter()

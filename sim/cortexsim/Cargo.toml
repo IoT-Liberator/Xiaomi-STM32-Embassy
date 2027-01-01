@@ -19,9 +19,9 @@ processors = { path = "../../mcu/processors" }
 bus-config = { path = "../../mcu/crates/bus-config" }
 slot-image = { path = "../../mcu/crates/slot-image" }
 # One pinned revision for the core, component models and host protocol.
-cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "a2e2691c578e735b02f9d3115fd5b36b555decda" }
-cortexsim-devices = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "a2e2691c578e735b02f9d3115fd5b36b555decda" }
-cortexsim-host = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "a2e2691c578e735b02f9d3115fd5b36b555decda" }
+cortexsim-core = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "11008f588f8510d314236cdbaf5058822456ac5d", default-features = false, features = ["stm32f0", "stm32f4", "gd32f30x"] }
+cortexsim-devices = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "11008f588f8510d314236cdbaf5058822456ac5d" }
+cortexsim-host = { git = "https://github.com/IoT-Liberator/CortexSim", rev = "11008f588f8510d314236cdbaf5058822456ac5d" }
 
 [[bin]]
 name = "ambassador-run"

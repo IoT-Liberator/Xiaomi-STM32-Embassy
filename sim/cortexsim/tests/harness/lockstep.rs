@@ -1,6 +1,6 @@
 //! Radio and MCU advance in 20 ms steps on both sides of a power cut.
 //! Adapted from CortexSim 72932f29, tests/products.rs. See CortexSim-LICENSE.
-use cortexsim_core::mcu::Stop;
+use cortexsim_core::{board::Board, mcu::Stop};
 use firmware_scenarios::{
     assembly::{reference_stimuli, AfterReset, Product},
     cosim::Setup,
@@ -53,9 +53,11 @@ pub fn exercise(
             let sent: Vec<_> = output[seen..].iter().map(|x| x.1).collect();
             seen = output.len();
             let reply = host.pump(now, &sent);
-            let sys = &board.mcu().sys;
-            sys.p.f4.uart_rx.borrow_mut()[link].extend(reply);
-            sys.p.rx_byte(sys, base, 0);
+            board
+                .mcu()
+                .sys
+                .uart_send(link, base, &reply)
+                .expect("radio UART");
             if step == 250 {
                 host.queue.push_back(format!(
                     "down get_properties {on_s} {on_p} {service} {property}"

@@ -5,6 +5,7 @@ use crate::harness::{
     run_ends::End,
     unit::{Contact, MiioLink, Unit},
 };
+use cortexsim_core::{board::Board, soc::I2cRef};
 
 // Read the actual EEPROM, independently of the application's layout decoder.
 fn saved_power(u: &mut Unit) -> u32 {
@@ -27,7 +28,7 @@ fn stays_off(u: &mut Unit, before: u64) {
     assert_eq!(u.get(s, p), "false", "{id}: stale power request");
     for &(port, pin) in u.expected().air_treatment_pins {
         assert!(
-            !u.transfer().mcu.sys.p.f4.level(port, pin),
+            !u.transfer().mcu.sys.p.st.level(port, pin),
             "{id}: air treatment resumed"
         );
     }
@@ -97,9 +98,9 @@ pub fn a_contact_edge_before_the_motor_tick_survives_reset() {
 pub fn an_unwritable_eeprom_cannot_revive_a_cancelled_request() {
     let mut u = Unit::running();
     let sys = u.transfer().mcu.sys.clone();
-    let peer: cortexsim_core::f4::I2cRef = u.transfer().ee.clone();
-    let (bus, eeprom) = {
-        let mut buses = sys.p.f4.i2c_devs.borrow_mut();
+    let peer: I2cRef = u.transfer().ee.clone();
+    let (bus, (address, eeprom)) = {
+        let mut buses = sys.p.soc.i2c_devs.borrow_mut();
         let (bus, index) = buses
             .iter()
             .enumerate()
@@ -125,7 +126,7 @@ pub fn an_unwritable_eeprom_cannot_revive_a_cancelled_request() {
     assert_eq!(u.resets(), 1);
     assert_eq!(u.transfer().reset_log[0].1, "SYSRESETREQ");
     stays_off(&mut u, before);
-    sys.p.f4.i2c_devs.borrow_mut()[bus].push(eeprom);
+    sys.attach_i2c(bus, address, eeprom);
     assert_eq!(saved_power(&mut u), 1);
     u.transfer().pin_reset();
     u.run(8_000);

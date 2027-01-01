@@ -478,7 +478,7 @@ pub fn full_registry_under_capture_and_contact_load() {
     feeds.extend(
         sys.take_watched_writes()
             .iter()
-            .map(|w| sys.p.f4.clocks.borrow().ns(w.0)),
+            .map(|w| sys.p.soc.clocks.borrow().ns(w.0)),
     );
     feeds.push(end);
     sys.watch_writes(None);

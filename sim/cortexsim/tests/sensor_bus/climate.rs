@@ -147,7 +147,7 @@ pub fn a_blocked_second_bus_leaves_storage_working_and_recovers() {
         .mcu
         .sys
         .p
-        .f4
+        .st
         .i2c_hold(&u.board.b.mcu.sys, bus, u32::MAX);
     u.run(8000);
     let sound = u.ids().sound;
@@ -165,7 +165,7 @@ pub fn a_blocked_second_bus_leaves_storage_working_and_recovers() {
         assert_eq!(faults(&mut u) & 8, 8);
         assert!(u.number(temperature).is_none());
     }
-    u.board.b.mcu.sys.p.f4.i2c_hold(&u.board.b.mcu.sys, bus, 0);
+    u.board.b.mcu.sys.p.st.i2c_hold(&u.board.b.mcu.sys, bus, 0);
     if u.board.b.dedicated_touch.is_some() {
         let s = &mut u.board;
         let before = s.b.dedicated_touch.as_ref().unwrap().borrow().status_reads;

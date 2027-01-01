@@ -215,7 +215,7 @@ mod health {
         s.b.mcu
             .sys
             .p
-            .f4
+            .soc
             .i2c_devs
             .borrow_mut()
             .iter_mut()
@@ -271,10 +271,10 @@ mod wifi_supply {
         w(0x4002_1018, 1 << 4);
         w(0x4001_1010, 1 << 8);
         w(0x4001_1004, 0x4444_4443);
-        assert!(sys.p.f4.level(2, 8));
+        assert!(sys.p.st.level(2, 8));
         for us in (0..300_000).step_by(20) {
             s.b.run_until_ns(us * 1000);
-            assert!(sys.p.f4.level(2, 8), "low at {us} us");
+            assert!(sys.p.st.level(2, 8), "low at {us} us");
         }
     }
 }

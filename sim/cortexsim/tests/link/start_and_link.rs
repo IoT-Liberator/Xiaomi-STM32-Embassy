@@ -60,7 +60,7 @@ fn check_startup_and_fan(mut s: Sim) {
     } else {
         // DMA1 channel 5 (GD32 DMA0 channel 4) carries the entire 128×96
         // four-bit frame in a single transfer.
-        let dma = &s.b.mcu.sys.p.f4.gd.dma_transfers;
+        let dma = &s.b.mcu.sys.p.gd.dma_transfers;
         assert!(
             dma.borrow().contains_key(&(0, 4, 6144)),
             "missing full frame: {:?}",

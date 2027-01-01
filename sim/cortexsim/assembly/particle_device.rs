@@ -1,7 +1,7 @@
 //! The particle connection can host a fitted sensor or a scenario's UART peer.
 //! Keep its place in the device event order across substitutions.
 use crate::devices::{Device, Io};
-use cortexsim_core::f4::{PinEvent, WaveEvent};
+use cortexsim_core::soc::{PinEvent, WaveEvent};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -46,7 +46,7 @@ impl Device for ParticleDevice {
 mod tests {
     use super::*;
     use crate::devices::UartPeer;
-    use cortexsim_core::{chip::STM32F412RE, f4::UartByte, mcu::Mcu};
+    use cortexsim_core::{chip::STM32F412RE, mcu::Mcu, soc::UartByte};
     use cortexsim_devices::Devices;
 
     #[test]
@@ -59,7 +59,7 @@ mod tests {
         devices.push(Rc::new(RefCell::new(slot.clone())));
 
         let transmit = |byte| {
-            mcu.sys.p.f4.uart_tx.borrow_mut()[6].push(UartByte { cycle: 0, byte });
+            mcu.sys.p.st.uart_tx.borrow_mut()[6].push(UartByte { cycle: 0, byte });
             devices.deliver(&mcu.sys, |_| {});
         };
         transmit(0x11);

@@ -7,7 +7,7 @@ mod attachments;
 use crate::devices::led_digits::Wires;
 pub(crate) use attachments::I2cDevices;
 use cortexsim_core::chip::{ChipDesc, Model, GD32F303RC, GD32F303RE, STM32F030C8, STM32F412RE};
-use cortexsim_core::f0;
+use cortexsim_core::{f0, st};
 use purifier_profiles::boards::segment_pins::{Pin as SegmentPin, SegmentPins};
 use purifier_profiles::boards::{Board as PhysicalBoard, Routing, Schematic};
 use purifier_profiles::boot::{Loader, Transfer as LoaderTransfer};
@@ -216,10 +216,24 @@ impl Product {
         program.ok_or_else(|| "program length or checksum".into())
     }
 
+    /// Controller number and register base in the chip's peripheral order.
+    pub(crate) fn uart_ports(&self) -> impl Iterator<Item = (usize, u32)> + '_ {
+        self.chip
+            .periphs
+            .iter()
+            .filter_map(|descriptor| match descriptor.model {
+                Model::St(st::Block::Usart { index }) | Model::F0(f0::Kind::Usart { index }) => {
+                    Some((usize::from(index), descriptor.base))
+                }
+                _ => None,
+            })
+    }
+
     /// Base address of a UART by its number.
     pub fn uart_base(&self, index: usize) -> u32 {
-        let found = self.chip.periphs.iter().find(|d| matches!(d.model, Model::UsartV1 { index: i } | Model::F0(f0::Kind::Usart { index: i }) if i as usize == index));
-        found.expect("a UART of the chip").base
+        self.uart_ports()
+            .find_map(|(port, base)| (port == index).then_some(base))
+            .expect("a UART of the chip")
     }
 }
 

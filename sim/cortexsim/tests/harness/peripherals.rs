@@ -4,6 +4,7 @@ use super::{
     endless_loop,
     sim::{MiioLink, Sim},
 };
+use cortexsim_core::board::Board;
 use cortexsim_core::cpu::Memory;
 use cortexsim_core::peripherals::nvic::irq::HARD_FAULT;
 
@@ -21,7 +22,7 @@ impl Sim {
     }
     /// The pin is high.
     pub fn level(&self, pin: (u8, u8)) -> bool {
-        self.b.mcu.sys.p.f4.level(pin.0, pin.1)
+        self.b.mcu.sys.p.st.level(pin.0, pin.1)
     }
     /// What each reset so far was asked by.
     pub fn resets(&self) -> Vec<&'static str> {
@@ -128,10 +129,12 @@ impl Sim {
     /// Send a line on the radio UART at the time chosen by the scenario.
     pub fn host_write_raw(&mut self, text: &str) {
         let link = self.b.product.miio;
-        let sys = &self.b.mcu.sys;
-        let line = text.bytes().chain(std::iter::once(b'\r'));
-        sys.p.f4.uart_rx.borrow_mut()[link].extend(line);
-        sys.p.rx_byte(sys, self.b.product.uart_base(link), 0);
+        let line = format!("{text}\r");
+        self.b
+            .mcu
+            .sys
+            .uart_send(link, self.b.product.uart_base(link), line.as_bytes())
+            .expect("radio UART");
     }
 
     // Keys -----------------------------------------------------------------
@@ -174,7 +177,7 @@ impl Sim {
     pub fn irq_line(&self, line: u16, level: bool) {
         let sys = &self.b.mcu.sys;
         sys.p
-            .f4
+            .soc
             .irq_level(sys, line, 0xF000_0000 | line as u32, level);
     }
 

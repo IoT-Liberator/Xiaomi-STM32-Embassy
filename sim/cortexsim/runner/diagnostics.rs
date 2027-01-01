@@ -1,5 +1,5 @@
 // Adapted from IoT-Liberator/CortexSim 72932f29. See CortexSim-LICENSE and CortexSim-NOTICE.
-use cortexsim_core::{cpu::Memory, mcu::Stop};
+use cortexsim_core::{cpu::Memory, mcu::Stop, st::Clocks};
 use cortexsim_host::png::png_gray8;
 use firmware_scenarios::{
     assembly::{Display, ProductBoard},
@@ -102,7 +102,10 @@ pub fn report(b: &mut ProductBoard, stop: &Stop, wall: std::time::Duration) {
         b.now_ms(),
         b.describe(b.mcu.cpu.regs.r[15] & !1)
     );
-    println!("clocks: {:?}", b.mcu.sys.p.f4.clocks.borrow().current());
+    println!(
+        "clocks: {:?}",
+        Clocks::from(b.mcu.sys.p.soc.clocks.borrow().current())
+    );
     let errors = b.mcu.sys.strict.errors.borrow();
     println!("strict errors: {}", errors.len());
     let mut seen = std::collections::BTreeMap::new();

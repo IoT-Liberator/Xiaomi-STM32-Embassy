@@ -94,7 +94,7 @@ impl Unit {
         self.sim.word(at)
     }
     fn send(&mut self, bytes: &[u8]) {
-        self.sim.b.mcu.sys.p.f4.uart_rx.borrow_mut()[1].extend(bytes);
+        self.sim.b.mcu.sys.p.st.uart_rx.borrow_mut()[1].extend(bytes);
     }
     /// What has come since the last call, waiting for the first byte.
     fn answer(&mut self, limit_ms: u64) -> Vec<u8> {

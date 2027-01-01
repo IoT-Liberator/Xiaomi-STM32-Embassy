@@ -21,7 +21,6 @@ pub(super) fn attach(
     use purifier_profiles::devices::{CKS05T, EEPROM, RFID, SGP30, SHT3X, SHT4X, TOUCH};
     p.parts.validate()?;
     let chip = p.chip;
-    let hub = &sys.p.f4;
     // The model defaults are hypotheses only where the fitted part is unknown.
     let mut memory = Ee24::new();
     if let Some(part) = p.parts.memory(EEPROM)? {
@@ -83,8 +82,7 @@ pub(super) fn attach(
         None => (None, None),
     };
     {
-        let mut buses = hub.i2c_devs.borrow_mut();
-        let mut attach = |kind, device| p.parts.attach(&mut buses[..], kind, device);
+        let attach = |kind, device| p.parts.attach(sys, kind, device);
         attach(EEPROM, ee.clone())?;
         if let Some(reader) = &rfid {
             attach(RFID, reader.clone())?;
@@ -114,7 +112,7 @@ pub(super) fn attach(
                     if usize::from(index) == bus)
         });
         if !direct {
-            hub.i2c_wire(sys, bus, scl, sda);
+            sys.p.st.i2c_wire(sys, bus, scl, sda);
         }
     }
 

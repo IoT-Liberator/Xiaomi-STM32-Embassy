@@ -97,13 +97,13 @@ pub fn a_long_bus_outage_cancels_the_press_and_allows_the_next_tap() {
     let sys = u.transfer().mcu.sys.clone();
     let bus = u.buses()[1];
     let held = reads(&mut u);
-    sys.p.f4.i2c_hold(&sys, bus, u32::MAX);
+    sys.p.st.i2c_hold(&sys, bus, u32::MAX);
     u.run(800);
     u.press_mask(0);
     u.run(500);
     assert_eq!(reads(&mut u), held);
     assert!(u.clock() > 0);
-    sys.p.f4.i2c_hold(&sys, bus, 0);
+    sys.p.st.i2c_hold(&sys, bus, 0);
     u.run(1500);
     assert!(reads(&mut u) > held);
     assert_eq!(u.get(s, p), "0", "phantom tap after a lost sample");

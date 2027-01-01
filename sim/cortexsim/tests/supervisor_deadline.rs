@@ -53,7 +53,7 @@ mod transfer {
             [(cycle, _, 0)] => *cycle,
             writes => panic!("unexpected supervisor feeds after tick loss: {writes:?}"),
         };
-        let feed_us = sys.p.f4.clocks.borrow().ns(last) / 1000;
+        let feed_us = sys.p.soc.clocks.borrow().ns(last) / 1000;
         u.run(29);
         assert_eq!(u.clock(), 0, "fan still running after tick loss");
         let stop_us = u.transfer().fan.borrow().last_stop_us;

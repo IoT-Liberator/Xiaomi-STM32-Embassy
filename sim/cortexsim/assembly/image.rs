@@ -33,10 +33,10 @@ pub(super) fn load(p: &Product, elf: &Elf, opts: &ProductOptions) -> Result<Mcu,
         mcu.load(&s.data, s.paddr);
     }
     let sys = mcu.sys.clone();
-    let hub = &sys.p.f4;
-    hub.hse_hz.set(p.hse_hz);
+    let st = &sys.p.st;
+    st.hse_hz.set(p.hse_hz);
     if opts.instant_log_uart {
-        hub.uart_instant_tx.set(1 << 2);
+        st.uart_instant_tx.set(1 << 2);
     }
 
     Ok(mcu)

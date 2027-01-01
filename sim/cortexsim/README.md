@@ -26,6 +26,22 @@ The [original firmware tests](../stock-bootloader/README.md) use the same
 manifest. They cover startup on each board and a separate 3H loader suite.
 `cargo xtask sim` selects only Rust application scenarios.
 
+## Where a simulated connection belongs
+
+The [manifest](Cargo.toml) pins the core, device models and host protocol to
+one CortexSim revision. The core enables the three families used by these
+assemblies, STM32F0, STM32F4 and GD32F30x.
+[Assembly](assembly/mod.rs) selects the chip and wiring. Use the simulator's `Board` interface to attach components and
+exchange UART bytes. A [touch controller](components/touch_keys.rs) receives
+a narrower `soc::Context` for operations such as driving its interrupt pin.
+
+Keep one reader per event queue. A board-wide drain consumes events on every
+port. A [reference observer](../comparison/smartmi/reference.rs) that needs
+one USART, its acceptance result or an undrained trace inspects that port
+directly. Shared peripheral state lives under `st`, virtual time and device
+queues under `soc`. Chip-specific observations such as F0 timer bus activity
+belong to the corresponding family.
+
 ## Run
 
 From `mcu/`, with the [firmware toolchain](../../docs/validation/README.md):

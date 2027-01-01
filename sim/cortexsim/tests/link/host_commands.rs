@@ -7,6 +7,7 @@ use crate::harness::{
     sim::{MiioLink, Sim},
 };
 use crate::harness::{is_version, unit::Unit};
+use cortexsim_core::board::Board;
 
 fn assert_clock_stays_zero(s: &mut Sim, ms: u64) {
     for _ in (0..ms).step_by(10) {
@@ -152,12 +153,12 @@ fn send(u: &mut Unit, bytes: &[u8]) {
         "za1" => (2, 0x4000_4400),
         _ => (1, 0x4001_1000),
     };
-    {
-        let b = &mut u.board.b;
-        let sys = &b.mcu.sys;
-        sys.p.f4.uart_rx.borrow_mut()[port].extend(bytes);
-        sys.p.rx_byte(sys, base, 0);
-    };
+    u.board
+        .b
+        .mcu
+        .sys
+        .uart_send(port, base, bytes)
+        .expect("radio UART");
 }
 
 /// Interrupt a running fan halfway through the same burst in both cases.

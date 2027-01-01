@@ -6,7 +6,7 @@ use crate::harness::unit::{MiioLink, Setup, Unit};
 impl Unit {
     /// The pin is high.
     fn level(&mut self, pin: (u8, u8)) -> bool {
-        self.board.b.mcu.sys.p.f4.level(pin.0, pin.1)
+        self.board.b.mcu.sys.p.st.level(pin.0, pin.1)
     }
     /// Full brightness and none, as this model counts.
     fn brightness(&self) -> [&'static str; 2] {

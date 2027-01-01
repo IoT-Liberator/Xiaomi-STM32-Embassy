@@ -2,7 +2,7 @@
 //! so every issued byte has one author and a 9600 8N1 character time.
 //! Scripts decide separately whether the module hears TX, answers, and
 //! resumes measurements after Wake or a qualified pin pulse.
-use cortexsim_core::f4::PinEvent;
+use cortexsim_core::soc::PinEvent;
 use cortexsim_devices::{Device, Io, UartPeer};
 use firmware_scenarios::assembly::ProductBoard;
 use std::{cell::RefCell, rc::Rc};

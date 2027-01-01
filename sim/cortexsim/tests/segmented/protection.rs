@@ -24,7 +24,7 @@ fn exercise(id: &str) {
                 "vector {i} overwritten"
             );
         }
-        assert_eq!(mcu.sys.p.f4.f0.mem_mode.get(), 3);
+        assert_eq!(mcu.sys.p.soc.core.mem_mode.get(), 3);
         assert!(mcu.cpu.v6m);
         assert_eq!(mcu.cpu.ipsr, 0);
         let began = mcu.ns();
@@ -122,7 +122,7 @@ fn unexpected_external_irq(id: &str) {
     power_on(&mut b);
     assert_eq!(b.mcu.cpu.regs.primask, 0);
     assert_eq!(b.mcu.cpu.ipsr, 0);
-    assert_eq!(b.mcu.sys.p.f4.f0.mem_mode.get(), 3);
+    assert_eq!(b.mcu.sys.p.soc.core.mem_mode.get(), 3);
 
     // Leave the foreground PC and masks alone. Observe the actual exception
     // before the shared stop handler can cut drive or the watchdog can reset.
