@@ -4,8 +4,7 @@ Fails: storage::lock_storage::{board}: incorrect lock restoration
 
 --- a/mcu/apps/purifier/src/runtime/segments/settings.rs
 +++ b/mcu/apps/purifier/src/runtime/segments/settings.rs
-@@ -88,3 +88,4 @@
+@@ -88,2 +88,3 @@
      fn restore(&mut self, preference: Preference, value: u16) -> bool {
 +        let value = if preference == Preference::ChildLock { 0 } else { value };
          if !self.unit.apply_preference(preference, value) {
-             return false;

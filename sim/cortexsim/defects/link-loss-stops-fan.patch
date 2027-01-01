@@ -4,9 +4,8 @@ Fails: {board}::host_loss_keeps_the_fan_running_and_the_interlock_alive: the clo
 
 --- a/mcu/crates/link-service/src/host_link/external_air_session.rs
 +++ b/mcu/crates/link-service/src/host_link/external_air_session.rs
-@@ -26,4 +26,4 @@
+@@ -26,3 +26,3 @@
          let armed = self.extended();
 -        let update_hold = self.update_hold();
 +        let update_hold = self.update_hold() || !armed;
          self.air_session
-             .control_sources(armed, update_hold, self.air.as_mut())

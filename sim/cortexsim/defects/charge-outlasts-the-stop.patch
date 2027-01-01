@@ -4,8 +4,7 @@ Fails: {board}::stops_charging_at_an_open_door: outputs behind an open door
 
 --- a/mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs
 +++ b/mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs
-@@ -87,4 +87,4 @@
-         feature = "wiring-ac-m15-sc-b01"
+@@ -88,3 +88,3 @@
      ))]
 -    crate::drivers::air_treatment::off();
 +    let _ = crate::drivers::air_treatment::off;

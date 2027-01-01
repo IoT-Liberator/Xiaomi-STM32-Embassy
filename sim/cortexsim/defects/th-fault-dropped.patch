@@ -9,11 +9,10 @@ Fails: {board}::a_silent_climate_sensor_raises_and_clears_the_fault: climate fau
 
 --- a/mcu/crates/link-service/src/host_link/property_state.rs
 +++ b/mcu/crates/link-service/src/host_link/property_state.rs
-@@ -36,6 +36,6 @@
+@@ -36,5 +36,5 @@
          }
          ext_caps |= particles.capabilities();
 -        let faults = fault_mask(&snap);
 +        let faults = fault_mask(&snap) & !crate::fault::TH_SENSOR;
          let service91 = Service91 {
              capabilities: ext_caps,
-             faults,

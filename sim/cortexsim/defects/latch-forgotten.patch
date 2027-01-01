@@ -4,11 +4,10 @@ Fails: keeps_its_latched_motor_over_a_restart: the restart cleared the latch
 
 --- a/mcu/apps/purifier/src/motor/interrupt.rs
 +++ b/mcu/apps/purifier/src/motor/interrupt.rs
-@@ -200,6 +200,6 @@
+@@ -200,5 +200,5 @@
  async fn supervisor_task(hardware: Motor) {
      // Cold-start policy is owned by the retained-state adapter.
 -    let latched = retained_state::was_latched();
 +    let latched = false;
      REQUESTS.latch(latched);
      let supervisor = purifier::supervisor(crate::MODEL);
-     let port = MotorPort {

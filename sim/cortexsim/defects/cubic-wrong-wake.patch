@@ -8,7 +8,8 @@ Fails: particles::cubic_calibration::{board}: command order or checksum
 
 --- a/mcu/crates/drivers/pms/src/cubic.rs
 +++ b/mcu/crates/drivers/pms/src/cubic.rs
-@@ -9,4 +9,4 @@
+@@ -8,5 +8,5 @@
+ pub const SLEEP: [u8; 7] = [0x43, 0x4d, 0xe4, 0, 0, 1, 0x74];
  /// Assumed H43 wake command. Only subsequent measurements confirm recovery.
 -pub const WAKE: [u8; 7] = [0x43, 0x4d, 0xe4, 0, 1, 1, 0x75];
 +pub const WAKE: [u8; 7] = [0x42, 0x4d, 0xe4, 0, 1, 1, 0x74];
