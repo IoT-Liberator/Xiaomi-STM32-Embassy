@@ -8,17 +8,7 @@ use crate::{Board, boot::Loader};
 use appliance::{Evidence, Execution, Identity};
 use purifier_core::profile::SpeedProfile;
 
-/// Local controls, in the order of the two active-low inputs.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum KeyLayout {
-    /// A combined power and mode key, then a brightness key.
-    Combined,
-    /// Separate power and mode keys with a long press to toggle lock.
-    ModeWithLock,
-    /// Separate power and mode keys. Mode wakes a dark display on tap
-    /// and clears the child lock during a seven-second hold.
-    ModeWithWake,
-}
+pub use crate::segment_keys::KeyLayout;
 
 /// Settings codecs for byte-addressed images. The same codec may serve
 /// different boards or products. Sparse records have their own schema.
@@ -87,8 +77,8 @@ pub enum Ui {
     Oled(Artwork),
     /// Numeric panel with a fixed set of symbols.
     Segmented {
-        /// Highest supported panel-brightness level.
-        brightness_max: u8,
+        /// Digit and symbol positions, intensity and blanking behavior.
+        layout: crate::segments::SegmentPanel,
     },
     /// No display or frame transport.
     None,
@@ -140,6 +130,8 @@ pub struct Product {
     pub motor: &'static SpeedProfile,
     /// External property contract.
     pub protocol: Protocol,
+    /// OEM precision for a validated single-shot sample, independent of the bus.
+    pub sht4x_publication: Option<crate::sensors::Sht4xPublication>,
     /// Drive waveform, tachometer and safety envelope.
     pub drive: crate::motor::Drive,
     /// Fitted treatment stages.
@@ -192,6 +184,12 @@ impl Product {
                 return Err(reason);
             }
         }
+        if self.board.i2c_route(crate::devices::SHT4X).is_some() != self.sht4x_publication.is_some()
+        {
+            return Err(
+                "select SHT4x publication precision exactly when a single-shot sensor is fitted",
+            );
+        }
         let buffered = matches!(self.board.routing, Routing::Hal(..));
         if self.drive.pulses_per_rev() == 0 {
             return Err("tachometer requires at least one edge per revolution");
@@ -239,7 +237,7 @@ impl Product {
                 return Err("OLED requires a routed SPI bus and display control pins");
             }
             Ui::Segmented { .. } if buffered => {
-                return Err("segment display requires a panel bus and strobe pins");
+                return Err("buffered adapter has no GPIO segment transport");
             }
             _ => {}
         }
@@ -405,7 +403,7 @@ impl Product {
         crate::wire::Product {
             model,
             panel,
-            motor: self.drive.buffered(self.board),
+            motor: self.resolved_drive(),
             supply: self.board.motor_supply(),
             outputs: self.outputs,
             treatment: self.treatment,

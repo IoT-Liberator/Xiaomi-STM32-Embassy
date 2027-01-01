@@ -6,21 +6,29 @@ const MINUTES_OFFSET: u16 = 0xe0;
 const SECONDS_OFFSET: u16 = 0x0d;
 const SECONDS_BYTES: usize = size_of::<u32>();
 
-pub(super) const fn addressed_end(format: FilterRecord) -> usize {
+pub(super) const fn offset(format: FilterRecord) -> u16 {
     match format {
-        FilterRecord::MinutesWithCrc => MINUTES_OFFSET as usize + MAX_RECORD_BYTES,
-        FilterRecord::Seconds => SECONDS_OFFSET as usize + SECONDS_BYTES,
+        FilterRecord::MinutesWithCrc => MINUTES_OFFSET,
+        FilterRecord::Seconds => SECONDS_OFFSET,
     }
+}
+
+const fn width(format: FilterRecord) -> usize {
+    match format {
+        FilterRecord::MinutesWithCrc => MAX_RECORD_BYTES,
+        FilterRecord::Seconds => SECONDS_BYTES,
+    }
+}
+
+pub(super) const fn addressed_end(format: FilterRecord) -> usize {
+    offset(format) as usize + width(format)
 }
 
 pub(super) fn record(
     format: FilterRecord,
     buffer: &mut [u8; MAX_RECORD_BYTES],
 ) -> (u16, &mut [u8]) {
-    match format {
-        FilterRecord::MinutesWithCrc => (MINUTES_OFFSET, buffer),
-        FilterRecord::Seconds => (SECONDS_OFFSET, &mut buffer[..SECONDS_BYTES]),
-    }
+    (offset(format), &mut buffer[..width(format)])
 }
 
 pub(super) fn decode(format: FilterRecord, bytes: &[u8]) -> Option<u32> {

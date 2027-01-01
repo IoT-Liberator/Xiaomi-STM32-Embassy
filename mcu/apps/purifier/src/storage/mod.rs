@@ -29,6 +29,35 @@ use crate::runtime::shared_bus::SharedBus;
 use embassy_executor::Spawner;
 use purifier::Appliance;
 
+/// Use the actual memory at the routed address even on a shared bus.
+#[cfg(sparse_storage)]
+const fn eeprom_geometry() -> drv_ee24::SerialMemory {
+    let board = crate::MODEL.product().board;
+    let route = board
+        .i2c_route(purifier_profiles::devices::EEPROM)
+        .expect("EEPROM bus");
+    board
+        .buses
+        .i2c_port(route.instance)
+        .memory_at(route.address)
+        .expect("EEPROM addressing")
+}
+
+/// Bind the logical read window to the identified device and its actual bus.
+const fn eeprom(window: usize) -> drv_ee24::Ee24 {
+    let board = crate::MODEL.product().board;
+    let route = board
+        .i2c_route(purifier_profiles::devices::EEPROM)
+        .expect("one EEPROM must be declared on the board");
+    drv_ee24::Ee24::on_bus(
+        board.buses.i2c_port(route.instance),
+        route.address,
+        window,
+        purifier_boards::BUS_TIMEOUT_MS * 1000,
+    )
+    .expect("EEPROM address, window or read time incompatible with this installation")
+}
+
 /// Release the tag reader after settings have finished their startup reads.
 static BUS_READY: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 

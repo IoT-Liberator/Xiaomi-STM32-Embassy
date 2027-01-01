@@ -8,6 +8,7 @@ use purifier::Appliance;
 use purifier::{FactoryHal, FactoryHalInputs};
 use purifier_boards::retained_state::note_step;
 use purifier_core::boot::step;
+use purifier_profiles::transport;
 
 pub(super) struct Radio {
     session: FactoryHal,
@@ -79,7 +80,11 @@ impl Radio {
                 uart.write_all(frame.as_bytes()).await
             };
             self.lost_boundary = !matches!(
-                embassy_time::with_timeout(Duration::from_millis(60), transmit).await,
+                embassy_time::with_timeout(
+                    Duration::from_millis(transport::HOST_WRITE_MS),
+                    transmit
+                )
+                .await,
                 Ok(Ok(())),
             );
             if self.lost_boundary {

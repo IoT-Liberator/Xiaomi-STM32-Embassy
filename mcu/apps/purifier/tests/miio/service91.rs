@@ -430,3 +430,42 @@ fn activated_carbon_readback_is_independent_of_binding_and_participation() {
         verify(&mut |command| host.request(command));
     }
 }
+
+#[test]
+fn replacing_a_sensor_updates_the_mask_values_and_domains_on_the_same_peer() {
+    const FAN_DOMAIN: &str = "range_get 91 62 91 12 0";
+    const SEQUENCE: [(Kind, u16, &str, &str); 4] = [
+        (Kind::H42, 12, "0 0", "0 \"1,91,12,0,0,65535,1,0\""),
+        (Kind::H44, 4, "-4004", "-4004"),
+        (Kind::H43, 0, "-4004", "-4004"),
+        (Kind::H42, 12, "0 0", "0 \"1,91,12,0,0,65535,1,0\""),
+    ];
+    for model in OLED {
+        let mut host = Radio::new(model);
+        assert_eq!(host.get(1), "0 1");
+        for (kind, flags, fan, domain) in SEQUENCE {
+            host.app
+                .particle_batch(host.now, &encode(Reading::new(kind, 0)));
+            host.snap = host.app.control(host.now, 0, Default::default()).snapshot;
+            assert_eq!(
+                host.get(2),
+                format!("0 {}", 4067 + flags),
+                "{model:?} {kind:?}"
+            );
+            assert_eq!(host.get(12), fan);
+            assert_eq!(host.request(FAN_DOMAIN), format!("result 91 62 {domain}\r"));
+        }
+    }
+    for board in [&MB4, &MB4A, &RMB1] {
+        let mut host = Peer::new(board);
+        host.ask("get_properties 91 1", "91 1 0 1");
+        for (kind, flags, fan, domain) in SEQUENCE {
+            host.particle = Some(Reading::new(kind, 0));
+            host.ask(
+                "get_properties 91 2 91 12",
+                &format!("91 2 0 {} 91 12 {fan}", 3906 + flags),
+            );
+            host.ask(FAN_DOMAIN, &format!("91 62 {domain}"));
+        }
+    }
+}

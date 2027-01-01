@@ -13,7 +13,7 @@ use crate::{
     ui::{keys, panel::Panel},
 };
 use embassy_futures::select::{Either3, Either4};
-use embassy_time::{Duration, Timer};
+use embassy_time::Timer;
 use embedded_io_async::Read;
 use purifier_boards::retained_state::note_step;
 use purifier_core::boot::step;
@@ -30,23 +30,22 @@ pub(super) async fn run(
     panel: &mut Panel,
 ) {
     let mut radio = Radio::new(app);
-    let mut input = [0u8; 128];
+    let mut input = [0u8; super::PORTS.radio.read_chunk];
     let mut read_errors = 0u32;
     let mut previous_contacts = 0;
 
     loop {
         let now = purifier_core::Instant::from_millis(ms());
-        // Bound time between visits even with a silent radio. Cooperative
+        // Request a wake even with a silent radio. Cooperative
         // delivery samples the next ready input at each tick. The motor and
         // its hardware deadline remain independent in either schedule.
+        let deadline = app
+            .deadline(now)
+            .min(now.as_millis().saturating_add(super::PORTS.control_wake_ms));
         #[cfg(execution = "async_tasks")]
-        let wake = {
-            let deadline = app.deadline(now).min(now.as_millis().saturating_add(5));
-            Timer::at(embassy_time::Instant::from_millis(deadline))
-        };
+        let wake = Timer::at(embassy_time::Instant::from_millis(deadline));
         #[cfg(execution = "cooperative")]
         let wake = {
-            let deadline = app.deadline(now).min(now.as_millis().saturating_add(1));
             Timer::at(embassy_time::Instant::from_millis(deadline)).await;
             core::future::ready(())
         };
@@ -74,7 +73,7 @@ pub(super) async fn run(
                 if read_errors.is_power_of_two() {
                     defmt::warn!("host UART read errors: {}", read_errors);
                 }
-                Timer::after(Duration::from_millis(10)).await;
+                Timer::after_millis(purifier_profiles::transport::HOST_ERROR_MS).await;
                 None
             }
             Either4::Second(Either3::Second(reading)) => {

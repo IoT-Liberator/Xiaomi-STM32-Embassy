@@ -16,6 +16,9 @@ pub(crate) mod update;
 #[cfg_attr(not(factory_hal), path = "radio/queued.rs")]
 mod radio;
 
+/// Compile-time transport selection, shared by the radio and sensor workers.
+pub(crate) const PORTS: purifier_profiles::transport::Ports = crate::MODEL.product().transport();
+
 mod control;
 pub(crate) mod ports;
 pub(crate) mod shared_bus;

@@ -29,7 +29,10 @@ impl Polling {
         let piid = 50 + u16::from(digit - b'0');
         out.write_str("result 91").ok()?;
         out.field(piid.into()).ok()?;
-        let status = if !unit.extension_active() {
+        let status = if !unit
+            .facilities()
+            .air_allowed(unit.extension_active(), false)
+        {
             code::FAILED
         } else if set {
             let mut packet = [0; 48];

@@ -33,6 +33,8 @@ pub use board::{
 };
 pub use boot::*;
 pub use clocks::timing;
+#[cfg(feature = "hal")]
+pub use drivers::BUS_TIMEOUT_MS;
 #[cfg(feature = "oled")]
 pub use drivers::display::{DisplayWiring, OledPanel};
 #[cfg(feature = "hal")]

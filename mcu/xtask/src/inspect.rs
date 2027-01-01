@@ -14,6 +14,7 @@ use purifier_profiles::{
 use std::{fs, path::Path};
 
 mod resources;
+mod transport;
 
 fn identity(i: Identity, family: &str, execution: Execution) {
     println!("{} ({})", i.name, i.id);
@@ -325,6 +326,17 @@ fn describe_i2c(board: &Board, explain: bool) {
             println!("                0x{:02x} {}", d.address, d.name);
             if explain {
                 println!("                  driver limit {} Hz", d.max_hz);
+                if let Some(memory) = d.memory {
+                    let bytes = |size: Option<usize>| {
+                        size.map_or_else(|| "unknown".to_owned(), |n| format!("{n} B"))
+                    };
+                    println!(
+                        "                  address {} B, capacity {}, write page {}",
+                        memory.address_bytes,
+                        bytes(memory.capacity),
+                        bytes(memory.page_bytes)
+                    );
+                }
             }
             if let Some(pins) = hal {
                 for control in pins.controls.iter().filter(|pin| pin.address == d.address) {

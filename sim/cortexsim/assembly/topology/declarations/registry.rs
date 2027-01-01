@@ -1,4 +1,6 @@
 //! Resolve assemblies from the firmware catalogue and the separate observed fixture.
+//! Adding a product registers its virtual wiring automatically. Supply the
+//! independent expected pinout in sim/cortexsim/wiring_reference.rs.
 use super::{fixture::MB5A, resolve, Outputs, Product};
 use purifier_profiles::Model;
 

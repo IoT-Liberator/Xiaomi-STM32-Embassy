@@ -35,7 +35,7 @@ board! {
     i2c {
         I2C1 (scl: PB6, sda: PB7) standard slew Low internal_pullups false [
             EEPROM at 0x50,
-            SHT4X at 0x44 { conversion: WholePercent },
+            SHT4X at 0x44 { wait: Ms10, all_ones: Reject },
             RFID at 0x28 { reset: PB8 initial Low probe Clrc663ResetHigh AfterDisplayPins },
         ],
     }
@@ -48,7 +48,7 @@ board! {
         secondary: PB11 ActiveLow pull Up,
         tertiary: PC12 ActiveLow pull Up,
     }
-    indicators initial Off {
+    indicators ActiveHigh idle Low initial Off {
         (carrier_hz: 1000, resolution: Exact(1000), duty: Period) {
             TIM3 {
                 air_primary: PA6 channel 1,
@@ -58,7 +58,7 @@ board! {
         }
     }
     buzzer {
-        output: PC8 on TIM8 channel 3 Sequenced initial Silent,
+        output: PC8 on TIM8 channel 3 Sequenced ActiveHigh idle Low initial Silent,
     }
     treatment {
         ionizer: PC13 active_high initial Low,

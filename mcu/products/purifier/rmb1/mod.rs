@@ -16,12 +16,13 @@ pub const PRODUCT: Product = Product {
     board: &crate::boards::RMB1_BOARD,
     loader: &crate::boot::OBSERVED_APPLICATION_ONLY,
     execution: Execution::Cooperative,
-    inputs: Inputs::Pair(KeyLayout::ModeWithWake),
+    inputs: Inputs::Pair(KeyLayout::MODE_WITH_WAKE),
     ui: Ui::Segmented {
-        brightness_max: purifier_core::BRIGHTNESS_MAX,
+        layout: crate::segments::PARTICLES_AND_CLIMATE,
     },
     motor: &motor::SPEEDS,
     protocol: Protocol::Numeric(numeric::Session::Factory(&protocol::PROFILE)),
+    sht4x_publication: Some(crate::sensors::Sht4xPublication::WholePercent),
     drive: crate::motor::Drive::Pulse(crate::motor::PulseDrive {
         limits: &motor::LIMITS,
         pulses_per_rev: 15,

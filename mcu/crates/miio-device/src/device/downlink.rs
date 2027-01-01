@@ -15,7 +15,7 @@ use crate::text::Writer;
 use crate::wire_value::{WireValue, write_value};
 use crate::{
     BATCH_MAX, DeviceState, EXTENSION_SERVICE, NetState, PropertyWrite, TEXT_MAX, code,
-    service91_listed,
+    service91_access,
 };
 
 impl Device {
@@ -89,13 +89,9 @@ impl Device {
         self.write_owed(
             now_ms,
             out,
+            view.service91.capabilities,
             |siid, piid| lookup(siid, piid, view, profile),
-            |query| {
-                if view.service91.capabilities & range::CAPABILITY == 0 {
-                    return Err(code::UNKNOWN);
-                }
-                profile.range(query, view)
-            },
+            |query| profile.range(query, view),
         )
     }
 
@@ -103,6 +99,7 @@ impl Device {
         &mut self,
         now_ms: u64,
         out: &mut [u8],
+        mask: u16,
         mut lookup: impl FnMut(u16, u16) -> Result<WireValue, i32>,
         domain: impl FnOnce(range::Query) -> Result<range::Domain, i32>,
     ) -> Option<usize> {
@@ -126,9 +123,7 @@ impl Device {
                 }
             }
             DueReply::Range(query) => range::write(&mut writer, query, |query| {
-                if !self.extended {
-                    return Err(code::FAILED);
-                }
+                service91_access::range_access(self.extended, mask)?;
                 domain(query)
             })
             .ok()?,
@@ -171,8 +166,8 @@ pub(super) fn lookup(
     view: &DeviceState,
     profile: &Profile,
 ) -> Result<WireValue, i32> {
-    if siid == EXTENSION_SERVICE && service91_listed(piid) {
-        return service91_value(siid, piid, &view.service91).ok_or(code::FAILED);
+    if siid == EXTENSION_SERVICE {
+        return service91_value(piid, &view.service91);
     }
     profile.read((siid, piid), view)
 }

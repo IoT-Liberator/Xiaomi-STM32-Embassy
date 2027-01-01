@@ -22,7 +22,7 @@ pub(crate) async fn sample(mut ports: Scanned, bus: Option<&'static SharedBus>) 
         INPUTS
             .send((Instant::now().as_millis(), Sample::Key(Input::Mask(mask))))
             .await;
-        Timer::after_millis(5).await;
+        Timer::after_millis(purifier_profiles::transport::SCAN_MS).await;
     }
 }
 /// The touch controller of the Elite, on the bus of its climate sensor. The keys of the other

@@ -47,7 +47,7 @@ board! {
         primary: PC7 ActiveHigh pull None,
         secondary: PC15 ActiveLow pull None,
     }
-    indicators initial Off {
+    indicators ActiveHigh idle Low initial Off {
         (carrier_hz: 1000, resolution: Exact(1000), duty: Period) {
             TIM3 {
                 air_primary: PA6 channel 1,
@@ -58,7 +58,7 @@ board! {
         }
     }
     buzzer {
-        output: PC8 on TIM8 channel 3 Sequenced initial Silent,
+        output: PC8 on TIM8 channel 3 Sequenced ActiveHigh idle Low initial Silent,
     }
     reserved {
         debug: { swdio: PA13, swclk: PA14 },

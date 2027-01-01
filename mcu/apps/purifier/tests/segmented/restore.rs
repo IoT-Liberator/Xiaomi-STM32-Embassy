@@ -21,6 +21,7 @@ fn numeric(property: (u16, u16), raw: u16) -> Value {
 }
 
 impl Port for Boot {
+    const FILTER_SPLIT: Option<usize> = None;
     fn read(&mut self, address: u16, bytes: &mut [u8]) -> Poll<bool> {
         bytes.copy_from_slice(&self.image[usize::from(address)..][..bytes.len()]);
         Poll::Ready(true)

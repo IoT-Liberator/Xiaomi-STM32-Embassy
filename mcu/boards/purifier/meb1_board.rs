@@ -40,7 +40,7 @@ board! {
         ],
         // The gas address is probed. A fitted sensor is optional.
         I2C3 (scl: PA8, sda: PC9) standard slew Low internal_pullups true [
-            SHT4X at 0x44 { conversion: MilliUnits },
+            SHT4X at 0x44 { wait: Ms20, all_ones: Accept },
             CKS05T at 0x15 { interrupt: PA10 falling no_pull },
             GAS_PROBE at 0x58,
         ],
@@ -49,7 +49,7 @@ board! {
         door: PA5 open High pull Up,
     }
     buttons {}
-    indicators initial Off {
+    indicators ActiveHigh idle Low initial Off {
         (carrier_hz: 100, resolution: Exact(1000), duty: Period) {
             TIM1 { air_primary: PA9 channel 2, }
             TIM8 {
@@ -65,7 +65,7 @@ board! {
         }
     }
     buzzer {
-        output: PA7 on TIM14 channel 1 Chime initial Silent,
+        output: PA7 on TIM14 channel 1 Chime ActiveHigh idle Low initial Silent,
         strike: PA1 active_high initial Low,
     }
     treatment {

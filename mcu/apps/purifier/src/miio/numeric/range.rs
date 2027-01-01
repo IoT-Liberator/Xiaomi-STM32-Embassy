@@ -16,9 +16,7 @@ impl<B: Projection> Appliance<Numeric<B>> {
     }
 
     fn domain(&self, query: Query) -> Result<Domain, i32> {
-        if !self.extension_active() {
-            return Err(code::FAILED);
-        }
+        super::access::range_access(self.extension_active(), self.facilities().base_mask())?;
         self.factory_oem_domain(query)
     }
 
@@ -39,12 +37,13 @@ impl<B: Projection> Appliance<Numeric<B>> {
                 };
                 (0, ceiling)
             }
-            (address::HUMIDITY | address::TEMPERATURE, 0) if indexed && self.io.has_climate() => {
+            (address::HUMIDITY | address::TEMPERATURE, 0) if indexed => {
+                let temperature_c = self.io.temperature_c().ok_or(code::UNKNOWN)?;
                 self.io.sensors.climate.ok_or(code::FAILED)?;
                 if (query.siid, query.piid) == address::HUMIDITY {
                     drv_sht4x::HUMIDITY_PERCENT
                 } else {
-                    drv_sht4x::TEMPERATURE_C
+                    temperature_c
                 }
             }
             ((miio_device::EXTENSION_SERVICE, _), _) => {

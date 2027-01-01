@@ -87,8 +87,8 @@ pub struct SegmentResources {
     pub radio_dma_channel: u8,
     /// Exclusive EEPROM controller and target.
     pub eeprom: I2cClient,
-    /// Exclusive single-shot climate client and its conversion, when fitted.
-    pub climate: Option<(I2cClient, crate::sensors::Sht4xConversion)>,
+    /// Exclusive single-shot climate client and its acquisition constraints, when fitted.
+    pub climate: Option<(I2cClient, crate::sensors::Sht4xAcquisition)>,
     /// Cooperative timebase, cutoff and watchdog setup.
     pub safety: Safety,
 }
@@ -256,14 +256,17 @@ mod tests {
     };
 
     #[test]
-    fn single_shot_conversion_changes_only_the_measurement() {
-        use crate::{boards::RMB1_BOARD, sensors::Sht4xConversion};
+    fn wait_changes_only_the_acquisition_time() {
+        use crate::boards::RMB1_BOARD;
         const BASE: SegmentPins = match RMB1_BOARD.routing {
             Routing::Segment(pins) => *pins,
             Routing::Hal(..) => panic!("test requires the cooperative adapter"),
         };
         const CLIENT: StandardI2c = StandardI2c {
-            measurement: Some(Sht4xConversion::MilliUnits),
+            measurement: Some(drv_sht4x::Acquisition {
+                wait: drv_sht4x::Wait::Ms20,
+                ..BASE.climate().unwrap().measurement.unwrap()
+            }),
             ..BASE.climate().unwrap()
         };
         const REPLACEMENT: SegmentPins = SegmentPins {
@@ -275,16 +278,20 @@ mod tests {
             resolve(pins, RMB1_BOARD.clocks, &mut resolver).unwrap()
         };
         let mut expected = plan(&BASE);
-        let (bus, conversion) = expected.climate.unwrap();
-        assert_eq!(conversion, Sht4xConversion::WholePercent);
-        expected.climate = Some((bus, Sht4xConversion::MilliUnits));
+        let (_, acquisition) = expected.climate.as_mut().unwrap();
+        assert_eq!(acquisition.delay_ms(), 10);
+        assert_eq!(acquisition.all_ones, drv_sht4x::AllOnes::Reject);
+        acquisition.wait = drv_sht4x::Wait::Ms20;
         assert_eq!(plan(&REPLACEMENT), expected);
     }
 
     #[test]
     fn a_single_shot_policy_only_belongs_to_a_climate_client() {
         let mut eeprom = PINS.eeprom();
-        eeprom.measurement = Some(crate::sensors::Sht4xConversion::WholePercent);
+        eeprom.measurement = Some(drv_sht4x::Acquisition {
+            wait: drv_sht4x::Wait::Ms10,
+            all_ones: drv_sht4x::AllOnes::Reject,
+        });
         assert_eq!(
             eeprom.client(),
             Err("only an SHT4x attachment selects a single-shot conversion"),

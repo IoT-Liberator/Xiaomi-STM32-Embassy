@@ -8,9 +8,6 @@ use bus_config::Oscillator;
 pub use bus_config::{Clocks, Uart as UartTiming, Watchdog};
 pub use processors::resources::{i2c_instance, timer_instance, uart_instance};
 
-/// Bytes owned by the circular DMA receiver on the radio UART.
-pub const RADIO_DMA_BYTES: u32 = 32;
-
 /// Vector base in the observed stock images. The loader region is absent.
 pub const STOCK_APPLICATION_BASE: u32 = 0x0800_2000;
 

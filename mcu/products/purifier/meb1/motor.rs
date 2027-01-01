@@ -12,19 +12,13 @@ pub static SPEEDS: SpeedProfile = SpeedProfile {
     per_unit_calibration: false,
 };
 
-use crate::motor::{COUNTER_HZ, MotorProfile, OpeningPolicy, RestartPolicy};
-use purifier_core::fan::RpmTimer;
-/// Preserve half-Hz setpoints with an active-low pulse train.
-pub const fn drive(board: &crate::Board) -> MotorProfile {
-    MotorProfile {
-        limits: None,
-        minimum_start_ms: 0,
-        open: OpeningPolicy::StopOnEdge,
-        restart: RestartPolicy::ConfirmationOrPower,
-        codec: RpmTimer::Direct16 {
-            psc: board.clocks.prescaler(COUNTER_HZ),
-            counter_hz: COUNTER_HZ,
-        },
-        pulses_per_rev: 15,
-    }
-}
+use crate::motor::{Drive, OpeningPolicy, Period, RestartPolicy, TimedDrive};
+
+/// Command waveform, feedback and interlock contract.
+pub const DRIVE: Drive = Drive::Timer(TimedDrive {
+    period: Period::Direct { counter_hz: 1_000_000 },
+    minimum_start_ms: 0,
+    pulses_per_rev: 15,
+    open: OpeningPolicy::StopOnEdge,
+    restart: RestartPolicy::ConfirmationOrPower,
+});

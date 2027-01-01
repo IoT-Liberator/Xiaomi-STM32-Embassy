@@ -69,6 +69,8 @@ const REFERENCE: &[Reference] = &[
             dc: (B, 14),
             reset: (C, 6),
         },
+        // PC2 is a fixture-only brake hypothesis. The physical board leaves
+        // it unconfigured. Its electrical role and polarity remain unknown.
         motor: ((A, 1), (A, 0), (C, 2)),
         contacts: ((B, 4), None),
         keys: &[((C, 12), false)],

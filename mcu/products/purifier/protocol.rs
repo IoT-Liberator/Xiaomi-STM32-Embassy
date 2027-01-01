@@ -8,13 +8,6 @@ pub use miio_device::profile::{
 };
 use purifier_core::profile::SpeedProfile;
 
-/// A buffered receiver can hold one complete MIIO request, including CR,
-/// while the control task services other inputs.
-pub const BUFFERED_RADIO_RX_BYTES: usize = miio_device::LINE_MAX + 1;
-/// The buffered UART requires the entire write to fit. The longest reply
-/// includes the terminating CR.
-pub const BUFFERED_RADIO_TX_BYTES: usize = miio_device::LINE_MAX + 1;
-
 /// Property group shared by radios with particles at 3:4.
 const PM25_AT_3_4: Bindings = &[
     ((2, 1), Power),

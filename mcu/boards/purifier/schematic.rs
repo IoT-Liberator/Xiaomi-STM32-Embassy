@@ -30,9 +30,9 @@ macro_rules! connect {
               $(tertiary: $third:ident ActiveLow pull $thirdpull:ident,)?)?
             $(rear: $rear:ident ActiveLow pull None,)?
         }
-        indicators initial Off $leds:tt
+        indicators ActiveHigh idle Low initial Off $leds:tt
         buzzer {
-            output: $tone:ident on $tone_timer:ident channel $tone_channel:literal $circuit:ident initial Silent,
+            output: $tone:ident on $tone_timer:ident channel $tone_channel:literal $circuit:ident ActiveHigh idle Low initial Silent,
             $(enable: $enable:ident initial Low,)?
             $(strike: $strike:ident active_high initial Low,)?
         }

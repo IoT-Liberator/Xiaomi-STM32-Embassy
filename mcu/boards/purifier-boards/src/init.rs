@@ -100,13 +100,17 @@ pub fn init() -> Ports {
     let rfid_rst = reader();
     let oled = wiring::enable_display(prepared_display);
 
-    use purifier_profiles::protocol::{
-        BUFFERED_RADIO_RX_BYTES as RX, BUFFERED_RADIO_TX_BYTES as TX,
-    };
-    const PM_TX: usize = 64;
-    let (mi_tx, mi_rx) = cortex_m::singleton!(: ([u8;TX],[u8;RX]) = ([0;TX],[0;RX])).unwrap();
-    let (pm_tx, pm_rx) =
-        cortex_m::singleton!(: ([u8;PM_TX],[u8;128]) = ([0;PM_TX],[0;128])).unwrap();
+    use crate::board::RESOURCES;
+    // Each expansion owns one static pair. The HAL takes TX first.
+    macro_rules! rings {
+        ($port:expr) => {{
+            const TX: usize = $port.tx;
+            const RX: usize = $port.rx;
+            cortex_m::singleton!(: ([u8; TX], [u8; RX]) = ([0; TX], [0; RX])).unwrap()
+        }};
+    }
+    let (mi_tx, mi_rx) = rings!(RESOURCES.transport.radio);
+    let (pm_tx, pm_rx) = rings!(RESOURCES.transport.particles);
     let host_config = serial_config(&p.miio);
     let pm_config = serial_config(&p.pm);
     let miio = Serial::new(
@@ -122,7 +126,7 @@ pub fn init() -> Ports {
     let pm = Serial::new(p.pm, p.pm_rx, p.pm_tx, pm_tx, pm_rx, UartIrqs, pm_config).unwrap();
     #[cfg(wired = "gestures_tx")]
     let gestures = {
-        let (gtx, grx) = cortex_m::singleton!(: ([u8;8],[u8;64]) = ([0;8],[0;64])).unwrap();
+        let (gtx, grx) = rings!(RESOURCES.transport.gestures.expect("gesture UART binding"));
         let gestures_config = serial_config(&p.gestures);
         Serial::new(
             p.gestures,

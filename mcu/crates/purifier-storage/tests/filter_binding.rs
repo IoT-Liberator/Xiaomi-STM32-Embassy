@@ -89,7 +89,7 @@ impl DelayNs for Delay {
 
 fn storage() -> Storage<Layout, { Cell::COUNT }> {
     Storage::new(
-        Ee24::new(0x50, 8192).unwrap(),
+        Ee24::new(0x50, GEOMETRY, 8192).unwrap(),
         Layout::for_model(purifier_profiles::Model::Mb3).unwrap(),
     )
 }
@@ -239,7 +239,7 @@ fn only_the_layout_selects_the_ordered_filter_record() {
         let mut bus = Eeprom::new();
         // An extra unused slot must not disable the ordered transaction.
         let padded: Storage<Layout, 35> = Storage::new(
-            Ee24::new(0x50, 8192).unwrap(),
+            Ee24::new(0x50, GEOMETRY, 8192).unwrap(),
             Layout::for_model(MB3.model()).unwrap(),
         );
         assert_eq!(padded.load(&mut bus, &mut [0; 8192]).await, Ok(true));
@@ -257,7 +257,7 @@ fn only_the_layout_selects_the_ordered_filter_record() {
         bus.writes.clear();
         bus.bytes.fill(0xff);
         let elite: Storage<Layout, 34> = Storage::new(
-            Ee24::new(0x50, 368).unwrap(),
+            Ee24::new(0x50, GEOMETRY, 368).unwrap(),
             Layout::for_model(MEB1.model()).unwrap(),
         );
         assert_eq!(elite.load(&mut bus, &mut [0; 368]).await, Ok(true));
@@ -273,3 +273,9 @@ fn only_the_layout_selects_the_ordered_filter_record() {
         assert_eq!(bus.bytes[0], 1);
     });
 }
+
+const GEOMETRY: drv_ee24::SerialMemory = drv_ee24::SerialMemory {
+    address_bytes: 2,
+    capacity: None,
+    page_bytes: Some(32),
+};

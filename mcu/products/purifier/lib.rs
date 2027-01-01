@@ -15,7 +15,9 @@ pub mod boot;
 pub mod devices;
 pub mod memory;
 pub mod resources;
+pub mod segment_keys;
 pub mod segment_resources;
+pub mod segments;
 pub mod sensors;
 pub use boards::Board;
 #[path = "catalogue.rs"]
@@ -28,6 +30,7 @@ pub mod outputs;
 pub mod protocol;
 pub mod storage;
 pub mod tone;
+pub mod transport;
 pub mod wire;
 use boot::Transfer;
 

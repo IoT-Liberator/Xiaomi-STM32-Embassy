@@ -16,6 +16,8 @@ use purifier_profiles::storage::{FilterRecord, PreferenceMap, SparseLayout};
 /// EEPROM and controller operations performed by the same polled owner.
 /// A pending transfer resumes on the next pass, without waiting on the bus.
 pub trait Port {
+    /// Offset of the second page within the filter record, if needed.
+    const FILTER_SPLIT: Option<usize>;
     /// Random read with a two-byte word address, high byte first.
     fn read(&mut self, address: u16, bytes: &mut [u8]) -> Poll<bool>;
     /// One page write. Completion only indicates transfer to the EEPROM.
@@ -140,11 +142,51 @@ pub const fn addressed_end(layout: SparseLayout) -> usize {
     end
 }
 
+/// Check sparse accesses at build time. For an unidentified part divide
+/// writes on 8-byte boundaries to cover the 8/16/32-byte page hypotheses.
+pub const fn filter_split(layout: SparseLayout, memory: drv_ee24::SerialMemory) -> Option<usize> {
+    assert!(
+        memory.address_bytes == 2,
+        "sparse EEPROM requires two address bytes"
+    );
+    if let Some(size) = memory.capacity {
+        assert!(
+            addressed_end(layout) <= size,
+            "sparse records exceed EEPROM capacity"
+        );
+    }
+    let page = match memory.page_bytes {
+        Some(n) => n,
+        None => 8,
+    };
+    assert!(
+        page.is_power_of_two() && page >= MAX_RECORD_BYTES,
+        "unsupported sparse EEPROM page"
+    );
+    let fields = Records::new(layout).fields;
+    let mut i = 0;
+    while i < fields.len() {
+        let field = fields[i];
+        assert!(
+            (field.address as usize % page) + field.width as usize <= page,
+            "preference must be programmable in one page"
+        );
+        i += 1;
+    }
+    let start = filter::offset(layout.filter) as usize;
+    let room = page - start % page;
+    if start + room < filter::addressed_end(layout.filter) {
+        Some(room)
+    } else {
+        None
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Phase {
     ReadFilter,
     VerifyFilter,
-    WriteFilter,
+    WriteFilter { tail: bool },
     ConfirmFilter,
     Load,
     Verify,
@@ -215,7 +257,7 @@ impl Records {
             Phase::Track
             | Phase::Program(_)
             | Phase::Confirm(_)
-            | Phase::WriteFilter
+            | Phase::WriteFilter { .. }
             | Phase::ConfirmFilter
             | Phase::Held => true,
         }
@@ -235,12 +277,19 @@ impl Records {
         self.phase = Phase::Track;
     }
 
-    fn filter_step(&mut self, port: &mut impl Port) {
+    fn filter_step<P: Port>(&mut self, port: &mut P) {
         let (address, bytes) = filter::record(self.filter, &mut self.bytes);
-        if matches!(self.phase, Phase::WriteFilter) {
-            self.phase = match port.program(address, bytes) {
+        if let Phase::WriteFilter { tail } = self.phase {
+            // Keep the encoded record immutable across both programming
+            // intervals. Confirm the whole record in one random read.
+            let (start, data, next) = match P::FILTER_SPLIT {
+                Some(at) if !tail => (address, &bytes[..at], Phase::WriteFilter { tail: true }),
+                Some(at) => (address + at as u16, &bytes[at..], Phase::ConfirmFilter),
+                None => (address, &bytes[..], Phase::ConfirmFilter),
+            };
+            self.phase = match port.program(start, data) {
                 Poll::Pending => return,
-                Poll::Ready(true) => Phase::ConfirmFilter,
+                Poll::Ready(true) => next,
                 Poll::Ready(false) => Phase::Held,
             };
             return;
@@ -284,7 +333,7 @@ impl Records {
                 let (_, bytes) = filter::record(self.filter, &mut self.bytes);
                 filter::encode(self.filter, next, bytes);
                 self.filter_seconds = filter::decode(self.filter, bytes);
-                self.phase = Phase::WriteFilter;
+                self.phase = Phase::WriteFilter { tail: false };
                 return false;
             }
             if !self.preferences {
@@ -295,9 +344,10 @@ impl Records {
         let saved = &mut self.confirmed[self.cursor];
         let bytes = &mut self.bytes[..usize::from(field.width)];
         match self.phase {
-            Phase::ReadFilter | Phase::VerifyFilter | Phase::WriteFilter | Phase::ConfirmFilter => {
-                self.filter_step(port)
-            }
+            Phase::ReadFilter
+            | Phase::VerifyFilter
+            | Phase::WriteFilter { .. }
+            | Phase::ConfirmFilter => self.filter_step(port),
             Phase::Load | Phase::Verify | Phase::Confirm(_) => {
                 let Poll::Ready(ok) = port.read(field.address, bytes) else {
                     return false;

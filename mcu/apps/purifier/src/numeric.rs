@@ -43,6 +43,7 @@ pub struct Configuration {
     pub(crate) speeds: &'static purifier_core::profile::SpeedProfile,
     pub(crate) filter_lifetime: purifier_core::filter::Lifetime,
     pub(crate) has_climate: bool,
+    pub(crate) temperature_c: Option<(i32, i32)>,
 }
 
 pub trait Projection: Clone {
@@ -81,19 +82,31 @@ impl Segments {
     }
 }
 
-impl Projection for Segments {
-    fn configuration(&self) -> Configuration {
-        let board = self.board();
-        #[cfg(all(feature = "segments", target_os = "none"))]
-        let has_climate = const { Numeric::SELECTED_BOARD.pins.climate().is_some() };
-        #[cfg(not(all(feature = "segments", target_os = "none")))]
-        let has_climate = board.pins.climate().is_some();
-        Configuration {
+impl Configuration {
+    const fn from_board(board: &'static BoardProfile) -> Self {
+        Self {
             protocol: board.protocol,
-            brightness_limit: board.brightness_max,
+            brightness_limit: board.brightness_max(),
             speeds: board.speeds,
             filter_lifetime: board.filter_lifetime,
-            has_climate,
+            has_climate: board.resources.climate.is_some(),
+            temperature_c: board.temperature_c(),
+        }
+    }
+}
+
+impl Projection for Segments {
+    #[inline]
+    fn configuration(&self) -> Configuration {
+        // Resolve the complete projection once, including the display map.
+        // Each numeric property can then read just its selected constant.
+        #[cfg(all(feature = "segments", target_os = "none"))]
+        {
+            const { Configuration::from_board(Numeric::SELECTED_BOARD) }
+        }
+        #[cfg(not(all(feature = "segments", target_os = "none")))]
+        {
+            Configuration::from_board(self.board())
         }
     }
 
@@ -161,6 +174,10 @@ impl<B: Projection> Numeric<B> {
     pub(crate) fn has_climate(&self) -> bool {
         self.binding.configuration().has_climate
     }
+
+    pub(crate) fn temperature_c(&self) -> Option<(i32, i32)> {
+        self.binding.configuration().temperature_c
+    }
 }
 
 impl Appliance<Numeric> {
@@ -178,7 +195,7 @@ impl Appliance<Numeric> {
 
     fn from_board(board: &'static BoardProfile) -> Self {
         let speeds = board.speeds;
-        let brightness_max = board.brightness_max.unwrap_or(0);
+        let brightness_max = board.brightness_max().unwrap_or(0);
         let settings = Settings {
             brightness: brightness_max,
             favorite_level: (speeds.favorite_rpm.len() - 1) as u8,

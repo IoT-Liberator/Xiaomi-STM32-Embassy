@@ -55,7 +55,7 @@ impl Polling {
         let Some(bytes) = self.tx else {
             return;
         };
-        if now.saturating_sub(self.tx_since) >= 60 {
+        if now.saturating_sub(self.tx_since) >= drv_pms::WRITE_MS {
             self.tx = None;
             self.driver.transmitted(now, false);
         } else if let Some((&byte, remaining)) = bytes.split_first() {

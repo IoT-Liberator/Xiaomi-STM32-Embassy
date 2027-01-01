@@ -5,7 +5,7 @@
 //! in `particle-diagnostics/src/wire.rs` uses that origin for passive capture
 //! and requires a separate local grant for active operations.
 
-use miio_device::{PropertyWrite, WrittenValue, code};
+use miio_device::{PropertyWrite, WrittenValue, code, service91_access::Property};
 use purifier_core::Controller;
 
 use super::HostLink;
@@ -28,16 +28,14 @@ impl HostLink {
         prop: PropertyWrite,
     ) -> i32 {
         let piid = prop.piid;
-        if !miio_device::service91_listed(piid) {
-            return code::UNKNOWN;
-        }
-        if (50..=59).contains(&piid) {
+        if self.miio.air_request() {
             return self.write_air(piid);
         }
-        if !miio_device::service91_writable(piid) {
-            return code::NOT_WRITABLE;
-        }
-        if matches!(piid, 43 | 45) {
+        let field = match self.facilities().write(piid) {
+            Ok(field) => field,
+            Err(status) => return status,
+        };
+        if field == Property::DiagnosticSet {
             if self.update_hold() {
                 return code::BAD_VALUE;
             }
@@ -62,7 +60,7 @@ impl HostLink {
                 code::BAD_VALUE
             };
         }
-        if piid == 21 {
+        if field == Property::Identify {
             return match prop.value {
                 WrittenValue::Int(n) if (0..=i32::from(IDENTIFY_MAX_S)).contains(&n) => {
                     self.identify = u16::try_from(n).ok();
@@ -77,10 +75,7 @@ impl HostLink {
         else {
             return code::BAD_VALUE;
         };
-        if piid == 20 {
-            if !self.miio.profile().display {
-                return code::UNKNOWN;
-            }
+        if field == Property::Pairing {
             return match crate::qr::parse(text) {
                 Ok(request) => {
                     self.qr = Some(request);

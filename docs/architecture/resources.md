@@ -81,6 +81,22 @@ it independently with the permanent claims. Version 0.9.5 has a single active
 plan and exclusive handles throughout execution. Driving PA15 low during
 particle recovery changes the level of an already owned GPIO.
 
+## Motor command timing
+
+A product declares the drive period, feedback rate and minimum start
+interval in its [motor profile](../../mcu/products/purifier/motor.rs).
+The [resource plan](../../mcu/products/purifier/resources/motor.rs) binds
+that request to the clock of the installed timer. The [runtime converter](../../mcu/crates/purifier-core/src/fan.rs)
+calculates reload and compare values for each RPM request.
+
+The Elite divides directly in RPM. The 4 truncates to whole hertz before
+division. Both use a 1 MHz counter. The 4 Pro and Smartmi also truncate
+but use a nominal 125 kHz and one extra timer input clock per count.
+With 72 and 120 MHz inputs this gives PSC 576 and 960 respectively.
+[Swapping only the drive](../../mcu/products/purifier/tests/motor_supply.rs)
+keeps the installed clock and supply. The unprescaled and cooperative
+pulse outputs keep their own timer widths and safety routes.
+
 ## Inspect the plan
 
 From `mcu/`, run either example.

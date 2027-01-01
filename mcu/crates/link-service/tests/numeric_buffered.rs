@@ -192,6 +192,10 @@ fn headless_numeric_appliance_does_not_confirm_display_commands() {
         .parse()
         .unwrap();
     assert_eq!(capabilities & miio_device::capabilities::PAIRING_CODE, 0);
+    assert!(
+        !link.request_commissioning(),
+        "no pairing panel on this binding"
+    );
     assert_eq!(
         capabilities & miio_device::capabilities::WINDOW_INDICATOR,
         0

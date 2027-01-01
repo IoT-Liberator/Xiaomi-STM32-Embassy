@@ -315,3 +315,28 @@ proptest! {
         prop_assert_eq!(raw, spec);
     }
 }
+
+#[test]
+fn the_command_is_invisible_before_cr_and_a_bad_suffix_discards_the_whole_batch() {
+    let mut full = b"down set_properties 2 2 true 2 3 false".to_vec();
+    full.resize(511, b' ');
+    for chunk in [1, 16, 32, 127, 128, 511] {
+        for suffix in [b"\r".as_slice(), b"X\r", b"\0\r"] {
+            let mut session = Session::open();
+            let d = &mut session.dev;
+            for batch in full.chunks(chunk) {
+                d.push(4, batch);
+                assert_ne!(d.pending(), PendingRequest::Set);
+            }
+            d.push(50, suffix);
+            if suffix == b"\r" {
+                assert_eq!(d.pending_set_len(), 2);
+            } else {
+                assert_ne!(d.pending(), PendingRequest::Set);
+                d.push(52, b"down set_properties 2 2 false\r");
+                assert_eq!(d.pending_set_len(), 1);
+                assert_eq!(d.pending_write(0).unwrap().value, WrittenValue::Bool(false));
+            }
+        }
+    }
+}

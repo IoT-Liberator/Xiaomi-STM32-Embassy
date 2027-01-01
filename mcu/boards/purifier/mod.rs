@@ -63,7 +63,7 @@ macro_rules! segment_buses {
 pub struct HalRoutes {
     motor_supply: MotorSupply,
     reader_probe: Option<crate::sensors::RfidProbe>,
-    measurement: Option<crate::sensors::Sht4xConversion>,
+    measurement: Option<crate::sensors::Sht4xAcquisition>,
     pub(crate) display: Option<u8>,
     pub(crate) lid: bool,
     pub(crate) gpio: u8,
@@ -546,7 +546,7 @@ impl Board {
             };
             Some(ClimateSensor::Sht4x {
                 route,
-                conversion: measurement.expect("SHT4x attachment requires a measurement policy"),
+                acquisition: measurement.expect("SHT4x attachment requires a measurement policy"),
             })
         } else {
             None

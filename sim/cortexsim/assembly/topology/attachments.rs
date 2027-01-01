@@ -26,6 +26,21 @@ impl I2cDevices {
             .map_err(ambiguous)
     }
 
+    pub(crate) fn memory(
+        self,
+        kind: I2cDevice,
+    ) -> Result<Option<bus_config::SerialMemory>, String> {
+        let Some((port, address)) = self.route(kind)? else {
+            return Ok(None);
+        };
+        self.0
+            .iter()
+            .find(|bus| usize::from(bus.instance) == port)
+            .and_then(|bus| bus.memory_at(address))
+            .map(Some)
+            .ok_or_else(|| format!("{} requires serial memory geometry", kind.name))
+    }
+
     pub(crate) fn attach(
         self,
         controllers: &mut [Vec<(u8, I2cRef)>],

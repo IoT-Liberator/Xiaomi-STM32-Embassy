@@ -378,3 +378,19 @@ fn failed_uart_write_survives_silent_recovery() {
     m.poll(5008, true, false);
     assert_eq!(get(&m, 5008, 41)[4..7], [6, 1, 0]);
 }
+
+#[test]
+fn largest_diagnostic_write_is_bounded_and_only_the_authorized_owner_can_start_it() {
+    let mut m = sensor();
+    let mut command = QUERY[..7].to_vec();
+    command.extend(0u8..42);
+    assert!(!m.write(0, LOCAL, 43, &command));
+    command.pop();
+    assert!(!m.write(0, Radio, 43, &command));
+    assert!(m.poll(1, true, false).write.is_none());
+    assert!(m.write(2, LOCAL, 43, &command));
+    let granted = m.poll(2, true, false).write.unwrap();
+    assert_eq!(granted.bytes(), &command[7..]);
+    assert_eq!(granted.bytes().len(), 41);
+    assert!(m.poll(40, true, false).write.is_none());
+}

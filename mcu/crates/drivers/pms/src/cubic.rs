@@ -36,7 +36,8 @@ fn identity_bytes(cmd: u8) -> Option<usize> {
 
 /// Longest answer data (the 52-byte measurement); longer frames are rejected.
 pub const MAX_DATA: usize = 52;
-const MAX_FRAME: usize = MAX_DATA + 4;
+/// Complete answer including header, length, command and checksum.
+pub const MAX_FRAME: usize = MAX_DATA + 4;
 
 /// One validated answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

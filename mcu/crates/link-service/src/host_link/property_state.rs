@@ -7,13 +7,21 @@
 //! link-service for selection and `wire_value.rs` in miio-device for encoding.
 
 use miio_device::profile::{Dialect, FaultEncoding};
-use miio_device::{DeviceState, LastStop, Service91, V17Values, capabilities};
+use miio_device::{DeviceState, LastStop, Service91, V17Values, service91_access::Facilities};
 use purifier_core::Settings;
 
 use super::HostLink;
 use crate::{Snapshot, fault_mask, mode_code};
 
 impl HostLink {
+    pub(super) fn facilities(&self) -> Facilities {
+        Facilities {
+            pairing_display: self.miio.profile().display,
+            diagnostic_monitor: self.particles.is_some(),
+            external_air: self.air.is_some(),
+        }
+    }
+
     pub(super) fn build_property_state(
         &self,
         settings: Settings,
@@ -21,20 +29,10 @@ impl HostLink {
         now_ms: u64,
     ) -> DeviceState {
         let particles = snap.particles;
-        let mut ext_caps = capabilities::IDENTIFY | capabilities::PROPERTY_RANGES;
-        if self.miio.profile().display {
-            ext_caps |= capabilities::PAIRING_CODE | capabilities::WINDOW_INDICATOR;
-        }
-        if self.air.is_some() {
-            ext_caps |= capabilities::EXTERNAL_AIR | capabilities::FILTER_CARBON;
-        }
-        if self.particles.is_some() {
-            ext_caps |= capabilities::PARTICLE_DIAGNOSTICS;
-        }
-        if self.curve_ready {
-            ext_caps |= capabilities::CURVES | capabilities::CUSTOM_BEZIER;
-        }
-        ext_caps |= particles.capabilities();
+        let words = particles.words(self.model_state.coarse);
+        let ext_caps = self
+            .facilities()
+            .mask(self.curve_ready, words, particles.serial.is_some());
         let faults = fault_mask(&snap);
         let service91 = Service91 {
             capabilities: ext_caps,
@@ -46,7 +44,7 @@ impl HostLink {
                 cause: self.reboot_cause,
                 note: None,
             }),
-            particles: particles.words(self.model_state.coarse),
+            particles: words,
             sensor_serial: particles.serial,
             sensor_kind: particles.kind,
             filter_has_carbon: self.air.as_ref().map(|air| air.has_activated_carbon()),

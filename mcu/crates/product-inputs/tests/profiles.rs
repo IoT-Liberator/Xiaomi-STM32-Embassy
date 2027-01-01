@@ -167,14 +167,16 @@ fn each_model_has_its_climate_sensor_delay_and_rounding() {
     ] {
         let product = model.product();
         let Some(ClimateSensor::Sht4x {
-            conversion: sensor, ..
+            acquisition: sensor,
+            ..
         }) = product.board.climate_sensor()
         else {
             panic!("expected an SHT4x on {model:?}");
         };
         assert_eq!(sensor.delay_ms(), delay);
         let mut f = drv_sensirion::encode(32768, 32768);
-        let sample = sensor.decode(&f).unwrap();
+        let publication = product.sht4x_publication.unwrap();
+        let sample = publication.project(sensor.decode(&f).unwrap());
         assert_eq!((sample.temp_decic, sample.rh_permille), (425, rh));
         for idx in [2, 5] {
             f[idx] ^= 1;
@@ -393,5 +395,53 @@ fn a_status_fault_cannot_replace_the_latest_sensor_or_start_identification() {
         }
         assert_eq!(rx.driver.kind(), Some(Kind::H44));
         assert_eq!(rx.line(100).send, None);
+    }
+}
+
+#[test]
+fn changing_publication_keeps_the_acquisition_and_crc_policy() {
+    use purifier_profiles::sensors::{ClimateSensor, Sht4xPublication};
+    let frame = drv_sensirion::encode(32768, 32768);
+    for model in [Model::Meb1, Model::Mb5, Model::Vb4, Model::Rmb1] {
+        let product = model.product();
+        let Some(ClimateSensor::Sht4x { acquisition, .. }) = product.board.climate_sensor() else {
+            panic!("missing single-shot client")
+        };
+        let pair = acquisition.decode(&frame).unwrap();
+        for (precision, expected) in [
+            (Sht4xPublication::WholePercent, 560),
+            (Sht4xPublication::MilliUnits, 565),
+        ] {
+            let candidate = purifier_profiles::Product {
+                sht4x_publication: Some(precision),
+                ..*product
+            };
+            assert_eq!(candidate.check_bindings(), Ok(()));
+            assert_eq!(
+                candidate.board.climate_sensor(),
+                product.board.climate_sensor()
+            );
+            assert_eq!(
+                candidate
+                    .sht4x_publication
+                    .unwrap()
+                    .project(pair)
+                    .rh_permille,
+                expected
+            );
+            for (t, h) in [(65535, 0), (0, 65535)] {
+                let full_scale = acquisition.decode(&drv_sensirion::encode(t, h));
+                if model == Model::Meb1 {
+                    assert!(full_scale.is_ok());
+                } else {
+                    assert_eq!(full_scale, Err(FrameError::Invalid));
+                }
+            }
+        }
+        let missing = purifier_profiles::Product {
+            sht4x_publication: None,
+            ..*product
+        };
+        assert!(missing.check_bindings().unwrap_err().contains("SHT4x"));
     }
 }

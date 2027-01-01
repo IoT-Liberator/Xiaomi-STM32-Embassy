@@ -26,13 +26,18 @@ use embedded_io_async::{Read, Write};
 use particle_diagnostics::Packet;
 use purifier::Appliance;
 
+const PORT: purifier_profiles::transport::Transport = crate::runtime::PORTS.particles;
+// Give other tasks time to progress after empty and failed reads.
+const READ_BACKOFF_MS: u64 = 5;
+
 enum Event {
-    Data([u8; 32], usize),
+    Data([u8; PORT.read_chunk], usize),
     Error,
     Completed(bool),
 }
-static EVENTS: Channel<CriticalSectionRawMutex, (u64, Event), 16> = Channel::new();
-static TX: Channel<CriticalSectionRawMutex, Packet, 1> = Channel::new();
+static EVENTS: Channel<CriticalSectionRawMutex, (u64, Event), { PORT.receive_slots }> =
+    Channel::new();
+static TX: Channel<CriticalSectionRawMutex, Packet, { PORT.send_slots }> = Channel::new();
 
 pub async fn ready() {
     EVENTS.ready_to_receive().await
@@ -58,13 +63,13 @@ pub fn send(app: &mut Appliance, now: u64, packet: Option<Packet>) {
 
 #[embassy_executor::task]
 pub async fn uart(mut rx: BufferedUartRx<'static>, mut tx: BufferedUartTx<'static>) {
-    let mut buffer = [0; 32];
+    let mut buffer = [0; PORT.read_chunk];
     loop {
         let event = match select(TX.receive(), rx.read(&mut buffer)).await {
             Either::First(packet) => {
                 // 41 bytes at 9600 8N1 take at most 43 ms. During this
                 // write the peripheral continues receiving into its 128-byte ring.
-                let sent = with_timeout(Duration::from_millis(60), async {
+                let sent = with_timeout(Duration::from_millis(drv_pms::WRITE_MS), async {
                     tx.write_all(packet.bytes()).await?;
                     tx.flush().await
                 })
@@ -72,7 +77,7 @@ pub async fn uart(mut rx: BufferedUartRx<'static>, mut tx: BufferedUartTx<'stati
                 Event::Completed(matches!(sent, Ok(Ok(()))))
             }
             Either::Second(Ok(0)) => {
-                Timer::after_millis(5).await;
+                Timer::after_millis(READ_BACKOFF_MS).await;
                 continue;
             }
             Either::Second(Ok(n)) => Event::Data(buffer, n),
@@ -81,7 +86,7 @@ pub async fn uart(mut rx: BufferedUartRx<'static>, mut tx: BufferedUartTx<'stati
         let retry = matches!(event, Event::Error);
         EVENTS.send((Instant::now().as_millis(), event)).await;
         if retry {
-            Timer::after_millis(5).await;
+            Timer::after_millis(READ_BACKOFF_MS).await;
         }
     }
 }

@@ -13,8 +13,13 @@ pub static SPEEDS: SpeedProfile = SpeedProfile {
     per_unit_calibration: false,
 };
 
-use crate::motor::{MotorProfile, slow_counter, truncated_drive};
-/// Smartmi fan timer, with the extra clock per counter tick.
-pub const fn drive(board: &crate::Board) -> MotorProfile {
-    truncated_drive(slow_counter(board))
-}
+use crate::motor::{Drive, OpeningPolicy, Period, RestartPolicy, Tick, TimedDrive};
+
+/// Command waveform, feedback and interlock contract.
+pub const DRIVE: Drive = Drive::Timer(TimedDrive {
+    period: Period::WholeHz { nominal_hz: 125_000, tick: Tick::ExtraClock },
+    minimum_start_ms: 0,
+    pulses_per_rev: 15,
+    open: OpeningPolicy::StopOnEdge,
+    restart: RestartPolicy::ConfirmationOrPower,
+});

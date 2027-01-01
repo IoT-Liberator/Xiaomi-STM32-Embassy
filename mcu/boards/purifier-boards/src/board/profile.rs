@@ -9,8 +9,8 @@ pub use purifier_profiles::{boards::segment_pins::*, catalogue::KeyLayout};
 pub struct BoardProfile {
     /// Behaviour of short and long presses.
     pub key_layout: KeyLayout,
-    /// Highest accepted level of the fitted display.
-    pub brightness_max: Option<u8>,
+    /// Product display capabilities, independent of the GPIO connection.
+    pub panel: Option<purifier_profiles::segments::SegmentPanel>,
     /// Motor calibration, independent of the radio schedule and display wiring.
     pub speeds: &'static purifier_core::profile::SpeedProfile,
     /// The drive envelope can extend beyond the highest Auto speed.
@@ -19,6 +19,8 @@ pub struct BoardProfile {
     pub pulses_per_rev: u32,
     /// Identity exchange and radio report schedule.
     pub protocol: &'static ProtocolProfile,
+    /// Product precision for validated single-shot samples.
+    pub sht4x_publication: Option<purifier_profiles::sensors::Sht4xPublication>,
     /// Rating and reporting precision of the installed filter.
     pub filter_lifetime: purifier_core::filter::Lifetime,
     /// Sparse records stored on this bus, independent of the radio map.
@@ -34,10 +36,29 @@ pub struct BoardProfile {
 }
 
 impl BoardProfile {
+    /// Whole-degree domain after the fitted client's input checks and the
+    /// product's publication rounding. A board without a client has no domain.
+    pub const fn temperature_c(&self) -> Option<(i32, i32)> {
+        match (self.resources.climate, self.sht4x_publication) {
+            (Some((_, acquisition)), Some(output)) => {
+                Some(output.temperature_c(acquisition.all_ones))
+            }
+            _ => None,
+        }
+    }
+
+    /// The display policy owns the brightness domain, including absence.
+    pub const fn brightness_max(&self) -> Option<u8> {
+        match self.panel {
+            Some(panel) => Some(panel.intensity.maximum()),
+            None => None,
+        }
+    }
+
     /// Panel transport exists only when the application declares a display.
     #[must_use]
     pub const fn display_bus(&self) -> Option<PanelBus> {
-        if self.brightness_max.is_some() {
+        if self.panel.is_some() {
             self.pins.panel
         } else {
             None
@@ -57,13 +78,13 @@ impl BoardProfile {
         let Inputs::Pair(key_layout) = product.inputs else {
             panic!("scanner requires GPIO key roles")
         };
-        let brightness_max = match product.ui {
-            Ui::Segmented { brightness_max } => {
+        let panel = match product.ui {
+            Ui::Segmented { layout } => {
                 assert!(
                     pins.panel.is_some(),
                     "segment display requires a routed panel bus"
                 );
-                Some(brightness_max)
+                Some(layout)
             }
             Ui::None => None,
             Ui::Oled(_) => panic!("register adapter has no OLED frame transport"),
@@ -95,11 +116,12 @@ impl BoardProfile {
         Self {
             resources,
             key_layout,
-            brightness_max,
+            panel,
             speeds: product.motor,
             motor_limits: pulse.limits,
             pulses_per_rev: pulse.pulses_per_rev,
             protocol,
+            sht4x_publication: product.sht4x_publication,
             filter_lifetime: product.filter_lifetime,
             storage,
             pins: *pins,

@@ -71,7 +71,7 @@ macro_rules! bind_schematic {
                 $($device:ident at $address:literal $({
                     $(reset: $rfid_reset:ident initial $rfid_start:ident probe $rfid_probe:ident $reset_order:ident)?
                     $(interrupt: $touch_key:ident $sense:ident no_pull)?
-                    $(conversion: $conversion:ident)?
+                    $(wait: $wait:ident, all_ones: $all_ones:ident)?
                 })?),+ $(,)?
             ]),+ $(,)?
         }
@@ -358,11 +358,14 @@ macro_rules! bind_schematic {
             };
 
             pub const HAL: super::super::HalRoutes = super::super::HalRoutes {
-                measurement: <[crate::sensors::Sht4xConversion]>::first(&[
+                measurement: <[crate::sensors::Sht4xAcquisition]>::first(&[
                     $($($($({
                         assert!(crate::devices::$device.role.matches(crate::devices::SHT4X.role),
                             "only an SHT4x attachment selects a single-shot conversion");
-                        crate::sensors::Sht4xConversion::$conversion
+                        crate::sensors::Sht4xAcquisition {
+                            wait: drv_sht4x::Wait::$wait,
+                            all_ones: drv_sht4x::AllOnes::$all_ones,
+                        }
                     },)?)?)+)+
                 ]).copied(),
                 motor_supply: MOTOR_SUPPLY,

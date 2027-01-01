@@ -5,7 +5,10 @@
 //! The wire contract and shared vectors live in docs/protocols/service-91/external-air.md.
 use super::HostLink;
 use external_air::{AirControl, Channel, Error, Observation, Show, SourceSet, Value};
-use miio_device::code;
+use miio_device::{
+    code,
+    service91_access::{Property, property},
+};
 
 /// Per-radio ordering shared by the polled and buffered UART adapters.
 #[derive(Default)]
@@ -37,7 +40,10 @@ impl HostLink {
     }
 
     pub(super) fn write_air(&mut self, piid: u16) -> i32 {
-        if !self.miio.air_request() || !self.extended() || self.update_hold() {
+        if !self
+            .facilities()
+            .air_allowed(self.extended(), self.update_hold())
+        {
             return code::FAILED;
         }
         let Some(air) = self.air.as_mut() else {
@@ -56,7 +62,10 @@ impl HostLink {
     }
 
     pub(super) fn reply_air(&mut self, now: u64, piid: u16) {
-        if !self.extended() || self.update_hold() {
+        if !self
+            .facilities()
+            .air_allowed(self.extended(), self.update_hold())
+        {
             return;
         }
         let Some(air) = &self.air else { return };
@@ -172,7 +181,7 @@ impl Session {
         len: Option<usize>,
         pages: bool,
     ) -> i32 {
-        let result = if !miio_device::service91_writable(piid) {
+        let result = if property(piid) != Property::AirSet {
             Err(code::NOT_WRITABLE)
         } else if piid == 59 && !pages {
             Err(code::FAILED)

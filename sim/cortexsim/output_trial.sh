@@ -47,10 +47,10 @@ cp "$trial/original/meb1_board.rs" "$boards/"
 for pairing in 'meb1 meb1_board' 'mb5 mb5_board'; do
     id=${pairing% *}
     board=$boards/${pairing#* }.rs
-    sed -E -e 's/(Chime|Sequenced) initial Silent/Gate initial Silent/' \
+    sed -E -e 's/(Chime|Sequenced) ActiveHigh idle Low initial Silent/Gate ActiveHigh idle Low initial Silent/' \
         -e '/strike: PA1 active_high/d' "$board" > "$trial/gate.rs"
     cp "$trial/gate.rs" "$board"
-    grep -Fq 'Gate initial Silent' "$board"
+    grep -Fq 'Gate ActiveHigh idle Low initial Silent' "$board"
     outputs=products/purifier/$id/outputs.rs
     sed -E 's/sounds: SoundSet::[A-Za-z]+/sounds: SoundSet::Chirp/' \
         "$outputs" > "$trial/chirp.rs"

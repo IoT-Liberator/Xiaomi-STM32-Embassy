@@ -129,6 +129,16 @@ checks the bindings before linking. Existing components need no Cargo
 manifest edits. From `mcu/` run `cargo xtask inspect --product <id> --explain`
 to see the [resolved resource plan](../architecture/resources.md).
 
+### New wiring from supported parts
+
+Declare the PCB once in [boards/purifier](../../mcu/boards/purifier/mod.rs).
+Register its wiring feature in [purifier-profiles](../../mcu/products/purifier/Cargo.toml)
+and expose the schematic in the board module. For a typed HAL attachment,
+include the assembly in [selectors](../../mcu/products/purifier/selectors.rs).
+[xtask](../../mcu/xtask/src/board.rs) selects that feature directly and
+derives the adapter, processor map and clock source from the board.
+A second product on the same board shares these declarations.
+
 ### Build and simulate every registered purifier
 
 Run `cargo xtask catalogue` from `mcu/` to see each selector, I/O adapter,

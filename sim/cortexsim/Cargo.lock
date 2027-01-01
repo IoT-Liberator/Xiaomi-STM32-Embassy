@@ -51,6 +51,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "drv-pms"
+version = "0.9.5"
+
+[[package]]
 name = "drv-sensirion"
 version = "0.9.5"
 
@@ -121,6 +125,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "particle-diagnostics"
+version = "0.9.5"
+dependencies = [
+ "drv-pms",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -146,8 +157,10 @@ version = "0.9.5"
 dependencies = [
  "appliance",
  "bus-config",
+ "drv-pms",
  "drv-sht4x",
  "miio-device",
+ "particle-diagnostics",
  "processors",
  "purifier-core",
  "slot-image",

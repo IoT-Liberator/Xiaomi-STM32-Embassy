@@ -77,10 +77,10 @@ The [filter record](../../../mcu/crates/purifier-storage/src/sparse/filter.rs)
 holds little-endian seconds at `0x0d–0x10`. With synthetic counters the
 reference computes the remaining percentage from whole hours over
 291 × 24 hours. `4:3` and `4:4` report whole days used and remaining.
-The filter reset action `4:1` produced one contiguous four-byte write in
+The factory filter reset action `4:1` produced one contiguous four-byte write in
 simulation. The physical EEPROM page size and behavior across `0x10`
 still require qualification. The [candidate](../../../sim/cortexsim/tests/segmented/storage.rs)
-reads the record back after writing.
+writes three bytes and then one byte before reading the whole record back.
 
 ## Particle UART evidence
 

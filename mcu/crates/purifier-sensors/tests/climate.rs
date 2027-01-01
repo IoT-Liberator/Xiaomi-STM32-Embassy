@@ -61,7 +61,7 @@ fn bus() -> Bus {
 fn fetch_and_read_stay_together_while_the_eeprom_is_read() {
     let bus = bus();
     let mut sensor = Climate::new(drv_sht3x::Sht3x::new());
-    let eeprom = drv_ee24::Ee24::new(0x50, 32).unwrap();
+    let eeprom = drv_ee24::Ee24::new(0x50, GEOMETRY, 32).unwrap();
     let mut buf = [0; 32];
     let mut client = Shared(&bus);
     block_on(async {
@@ -123,7 +123,7 @@ fn an_outage_is_counted_once_and_a_bad_frame_gives_no_reading() {
 fn the_sensor_gets_the_bus_between_two_eeprom_chunks() {
     let bus = bus();
     let mut sensor = Climate::new(drv_sht3x::Sht3x::new());
-    let eeprom = drv_ee24::Ee24::new(0x50, 64).unwrap();
+    let eeprom = drv_ee24::Ee24::new(0x50, GEOMETRY, 64).unwrap();
     let mut buf = [0; 64];
     let mut client = Shared(&bus);
     block_on(async {
@@ -186,14 +186,19 @@ fn a_sensor_that_measures_on_request_leaves_the_bus_to_others_meanwhile() {
     let bus = bus();
     let mut sensor = Climate::new(purifier_sensors::climate::Sht4x::new(
         0x44,
-        drv_sht4x::Conversion::WholePercent,
+        drv_sht4x::Acquisition {
+            wait: drv_sht4x::Wait::Ms10,
+            all_ones: drv_sht4x::AllOnes::Reject,
+        },
     ));
     block_on(async {
         let step = sensor.step(&bus, &mut UseBus(&bus), || 25).await;
-        let Step::Sample((25, reading)) = step else {
+        let Step::Sample((25, sample)) = step else {
             panic!("no sample: {step:?}");
         };
+        let reading = drv_sht4x::Publication::WholePercent.project(sample);
         assert_eq!((reading.temp_decic, reading.rh_permille), (425, 560));
+        assert_eq!(sample.tenths().rh_permille, 565);
         let transfers = &bus.lock().await.0.transfers;
         assert_eq!(
             *transfers,
@@ -207,7 +212,10 @@ fn a_sensor_that_measures_on_request_reports_outages_and_bad_frames() {
     let bus = bus();
     let mut sensor = Climate::new(purifier_sensors::climate::Sht4x::new(
         0x44,
-        drv_sht4x::Conversion::MilliUnits,
+        drv_sht4x::Acquisition {
+            wait: drv_sht4x::Wait::Ms20,
+            all_ones: drv_sht4x::AllOnes::Accept,
+        },
     ));
     block_on(async {
         bus.lock().await.0.absent = true;
@@ -239,7 +247,10 @@ fn climate_transactions_use_the_selected_address() {
         ));
         let mut on_request = Climate::new(purifier_sensors::climate::Sht4x::new(
             0x45,
-            drv_sht4x::Conversion::WholePercent,
+            drv_sht4x::Acquisition {
+                wait: drv_sht4x::Wait::Ms10,
+                all_ones: drv_sht4x::AllOnes::Reject,
+            },
         ));
         assert!(matches!(
             on_request.step(&bus, &mut NoDelay, || 2).await,
@@ -250,3 +261,9 @@ fn climate_transactions_use_the_selected_address() {
         assert!(bus.0.transfers.iter().all(|(address, _)| *address == 0x45));
     });
 }
+
+const GEOMETRY: drv_ee24::SerialMemory = drv_ee24::SerialMemory {
+    address_bytes: 2,
+    capacity: None,
+    page_bytes: Some(32),
+};

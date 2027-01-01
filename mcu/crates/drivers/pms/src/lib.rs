@@ -23,7 +23,7 @@ mod driver;
 mod parser;
 
 pub use channels::{Capabilities, CoarseIndex};
-pub use control::{Line, State};
+pub use control::{Line, State, WRITE_MS};
 pub use driver::{Driver, Sample};
 pub use parser::{Parser, Stats, decode, encode};
 

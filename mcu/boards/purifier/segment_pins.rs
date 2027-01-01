@@ -136,7 +136,7 @@ pub struct StandardI2c {
     /// Attached targets with their selected seven-bit addresses.
     pub devices: &'static [bus_config::I2cDevice],
     /// Timing and rounding required by the single-shot climate client.
-    pub measurement: Option<crate::sensors::Sht4xConversion>,
+    pub measurement: Option<crate::sensors::Sht4xAcquisition>,
 }
 
 impl StandardI2c {
@@ -146,7 +146,7 @@ impl StandardI2c {
         scl: Pin,
         sda: Pin,
         devices: &'static [bus_config::I2cDevice],
-        measurement: Option<crate::sensors::Sht4xConversion>,
+        measurement: Option<crate::sensors::Sht4xAcquisition>,
     ) -> Self {
         Self {
             instance,

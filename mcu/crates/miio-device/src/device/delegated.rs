@@ -68,6 +68,7 @@ impl Device {
         let result = self.write_owed(
             now_ms,
             out,
+            view.service91.capabilities,
             |siid, piid| {
                 if siid == EXTENSION_SERVICE {
                     downlink::lookup(siid, piid, view, profile)

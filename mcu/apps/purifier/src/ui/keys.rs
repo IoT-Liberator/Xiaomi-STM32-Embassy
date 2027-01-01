@@ -32,7 +32,11 @@ impl Sample {
     }
 }
 
-static INPUTS: Channel<CriticalSectionRawMutex, (u64, Sample), 32> = Channel::new();
+static INPUTS: Channel<
+    CriticalSectionRawMutex,
+    (u64, Sample),
+    { purifier_profiles::transport::INPUT_SLOTS },
+> = Channel::new();
 
 pub(super) fn start(spawner: Spawner, keys: KeyInputs, touch_bus: Option<&'static SharedBus>) {
     keys.start(Readers { spawner, touch_bus });

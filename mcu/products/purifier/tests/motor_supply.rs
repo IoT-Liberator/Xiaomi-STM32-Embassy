@@ -9,7 +9,7 @@ use purifier_profiles::{
 #[test]
 fn replacing_a_compatible_timer_profile_preserves_the_supply_contract() {
     let replacement = Product {
-        drive: Drive::Timer(za1::motor::drive(vb4::PRODUCT.board)),
+        drive: za1::PRODUCT.drive,
         ..vb4::PRODUCT
     };
     assert_eq!(replacement.check_bindings(), Ok(()));
@@ -42,5 +42,25 @@ fn swapping_the_radio_dialect_does_not_change_the_3c_drive_envelope() {
         assert!(alternative.check_bindings().unwrap_err().contains("radio"));
         assert_eq!(pulse.limits.minimum.get(), 300);
         assert_eq!(pulse.limits.maximum.get(), 2200);
+    }
+}
+
+#[test]
+fn replacement_drive_uses_the_installed_timer_clock() {
+    // Use the calibrated drive as declared, without rebuilding it by hand
+    // for the new board. Both waveforms use one additional input clock.
+    use purifier_core::profile::Rpm;
+    for (product, model, drive, expected_psc) in [
+        (vb4::PRODUCT, Model::Vb4, za1::PRODUCT.drive, 576),
+        (za1::PRODUCT, Model::Za1, vb4::PRODUCT.drive, 960),
+    ] {
+        let swapped = Product { drive, ..product };
+        assert_eq!(swapped.check_bindings(), Ok(()));
+        let codec = swapped.control(model.expect_buffered()).motor.codec;
+        let divider = codec.divider(Rpm::new(851).unwrap()).unwrap();
+        assert_eq!(
+            (divider.psc, divider.arr, divider.ccr),
+            (expected_psc, 588, 293)
+        );
     }
 }

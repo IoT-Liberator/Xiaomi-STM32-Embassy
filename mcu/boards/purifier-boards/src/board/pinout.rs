@@ -216,7 +216,7 @@ macro_rules! bind_board {
              $($device:ident at $address:literal $({
                  $(reset: $rfid_reset:ident initial $rfid_start:ident probe $rfid_probe:ident $reset_order:ident)?
                  $(interrupt: $touch_key:ident $sense:ident no_pull)?
-                 $(conversion: $conversion:ident)?
+                 $(wait: $wait:ident, all_ones: $all_ones:ident)?
              })?),+ $(,)?
          ]),+ $(,)?
      }

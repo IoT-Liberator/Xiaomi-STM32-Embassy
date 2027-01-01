@@ -130,6 +130,7 @@ impl FactoryHal {
             speeds: product.motor,
             filter_lifetime: product.filter_lifetime,
             has_climate: product.board.climate_sensor().is_some(),
+            temperature_c: product.factory_temperature_c(),
         }
     }
 
@@ -332,6 +333,7 @@ mod tests {
             speeds: product.motor,
             filter_lifetime: product.filter_lifetime,
             has_climate: product.board.climate_sensor().is_some(),
+            temperature_c: product.factory_temperature_c(),
         }
     }
 

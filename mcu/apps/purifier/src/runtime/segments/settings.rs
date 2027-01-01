@@ -69,6 +69,13 @@ struct Owner<'a> {
 }
 
 impl Port for Owner<'_> {
+    const FILTER_SPLIT: Option<usize> = purifier_storage::sparse::filter_split(
+        BOARD.storage,
+        BOARD.pins.eeprom().devices[0]
+            .memory
+            .expect("EEPROM addressing"),
+    );
+
     fn read(&mut self, address: u16, bytes: &mut [u8]) -> Poll<bool> {
         self.bus.transfer(self.now, address, &[], bytes)
     }

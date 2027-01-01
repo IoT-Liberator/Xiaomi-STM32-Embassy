@@ -4,7 +4,10 @@
 use super::{Device, IdentityLine, Phase, Query, SentLine, Wait};
 use crate::profile::Startup;
 use crate::profile::{Profile, RadioInfo};
-use crate::service91::Service91Report;
+use crate::service91::{
+    Service91Report,
+    access::{CURVE_REPORT, FAULT_REPORT},
+};
 use crate::text::{Writer, write_line};
 use crate::wire_value::{WireValue, write_csv, write_value};
 use crate::{
@@ -229,7 +232,11 @@ impl Device {
         let n = write_line(out, |w| {
             w.str("properties_changed")?;
             let [(_, pm1), (_, pm10)] = crate::PARTICLE_REPORT_IDS;
-            for (piid, value) in [(3, due.faults), (pm1, due.pm1), (pm10, due.pm10)] {
+            for (piid, value) in [
+                (FAULT_REPORT.1, due.faults),
+                (pm1, due.pm1),
+                (pm10, due.pm10),
+            ] {
                 if let Some(value) = value {
                     w.sp()?;
                     w.u16(EXTENSION_SERVICE)?;
@@ -242,7 +249,9 @@ impl Device {
             if let Some(fields) = curve {
                 w.sp()?;
                 w.u16(EXTENSION_SERVICE)?;
-                w.str(" 30 ")?;
+                w.sp()?;
+                w.u16(CURVE_REPORT.1)?;
+                w.sp()?;
                 write_csv(w, &fields)?;
             }
             Ok(())

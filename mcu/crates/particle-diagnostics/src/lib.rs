@@ -10,8 +10,10 @@ use capture::Capture;
 use drv_pms::{Driver, Sample, State};
 pub use wire::Origin;
 
-/// Largest UART command after the seven-byte request envelope.
-pub const MAX_TX: usize = 41;
+/// Maximum decoded 91:43 request. Encoding as hex takes two characters per byte.
+pub const REQUEST_BYTES: usize = 48;
+/// Largest UART command after the ID, operation and window.
+pub const MAX_TX: usize = REQUEST_BYTES - (4 + 1 + 2);
 
 /// One write on the particle port.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

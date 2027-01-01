@@ -75,8 +75,10 @@ version = "0.9.5"
 dependencies = [
  "appliance",
  "bus-config",
+ "drv-pms",
  "drv-sht4x",
  "miio-device",
+ "particle-diagnostics",
  "processors",
  "purifier-core",
  "slot-image",

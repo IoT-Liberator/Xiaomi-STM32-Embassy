@@ -181,12 +181,9 @@ fn headless_numeric_appliances_keep_control_without_display_properties() {
     use purifier_boards::BoardProfile;
     use purifier_profiles::storage::Preference;
 
-    static DIRECT: BoardProfile = BoardProfile {
-        brightness_max: None,
-        ..MB4
-    };
+    static DIRECT: BoardProfile = BoardProfile { panel: None, ..MB4 };
     static INDEXED: BoardProfile = BoardProfile {
-        brightness_max: None,
+        panel: None,
         ..RMB1
     };
 

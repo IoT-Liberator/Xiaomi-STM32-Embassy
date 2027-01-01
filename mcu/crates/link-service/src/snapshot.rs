@@ -50,23 +50,6 @@ impl Particles {
         }
     }
 
-    /// Advertise only the service 91 fields available from the current sensor.
-    #[must_use]
-    pub fn capabilities(self) -> u16 {
-        use miio_device::capabilities;
-        let mut bits = 0;
-        if self.pm1.is_some() || self.pm10.is_some() {
-            bits |= capabilities::PM1_PM10;
-        }
-        if self.fan.is_some() {
-            bits |= capabilities::SENSOR_FAN;
-        }
-        if self.serial.is_some() {
-            bits |= capabilities::SENSOR_SERIAL;
-        }
-        bits
-    }
-
     /// What stays known of the sensor without a fresh reading.
     #[must_use]
     pub const fn stale(self) -> Self {

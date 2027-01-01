@@ -8,6 +8,8 @@
 //! Both use `Service91Identity::write` below for the quoted version and
 //! eight lowercase hexadecimal digits of the build identifier.
 
+pub mod access;
+
 use crate::text::Writer;
 use crate::wire_value::{WireValue, hex_fixed};
 
@@ -20,45 +22,41 @@ pub const EXTENSION_SERVICE: u16 = 91;
 pub const FIRMWARE_VERSION_PIID: u16 = 5;
 
 /// Service 91 values (`docs/protocols/service-91/README.md` §3). The write-only ids have none.
-pub(crate) fn service91_value(siid: u16, piid: u16, ext: &Service91) -> Option<WireValue> {
-    if siid != EXTENSION_SERVICE {
-        return None;
-    }
-    match piid {
-        1 => Some(WireValue::Num(EXTENSION_VERSION)),
-        2 => Some(WireValue::Num(ext.capabilities)),
-        3 => Some(WireValue::Num(ext.faults)),
-        4 => ext
+pub(crate) fn service91_value(piid: u16, ext: &Service91) -> Result<WireValue, i32> {
+    use access::Property;
+    match access::read(piid, ext.capabilities)? {
+        Property::Version => Some(WireValue::Num(EXTENSION_VERSION)),
+        Property::Capabilities => Some(WireValue::Num(ext.capabilities)),
+        Property::Faults => Some(WireValue::Num(ext.faults)),
+        Property::Image => ext
             .image
             .map(|(len, crc)| WireValue::Identity(Service91Identity::Image(len, crc))),
-        FIRMWARE_VERSION_PIID => Some(WireValue::Identity(Service91Identity::firmware_version(
+        Property::Firmware => Some(WireValue::Identity(Service91Identity::firmware_version(
             ext.version,
         ))),
-        6 => ext
+        Property::Uid => ext
             .uid
             .map(|uid| WireValue::Identity(Service91Identity::Uid(uid))),
-        7 => Some(WireValue::Identity(Service91Identity::LastStop(
+        Property::LastStop => Some(WireValue::Identity(Service91Identity::LastStop(
             ext.last_stop,
         ))),
-        10..=12 | 15 => ext.particles.get(piid).map(WireValue::Num),
-        13 => ext
+        Property::Serial => ext
             .sensor_serial
             .map(|words| WireValue::Identity(Service91Identity::SensorSerial(words))),
-        14 => ext
+        Property::Kind => ext
             .sensor_kind
             .map(|header| WireValue::Identity(Service91Identity::SensorKind(header))),
-        16 => ext.tvoc_ppb.map(WireValue::Num),
-        17 => ext.estimated_tvoc_ppb.map(WireValue::Num),
+        Property::Tvoc => ext.tvoc_ppb.map(WireValue::Num),
+        Property::EstimatedTvoc => ext.estimated_tvoc_ppb.map(WireValue::Num),
         // The v1 air transport is independent of the Auto response policy.
-        60 if ext.capabilities & capabilities::EXTERNAL_AIR != 0 => {
-            Some(WireValue::Num(AIR_POLICY))
-        }
-        63 if ext.capabilities & capabilities::FILTER_CARBON != 0 => ext
+        Property::AirPolicy => Some(WireValue::Num(AIR_POLICY)),
+        Property::Carbon => ext
             .filter_has_carbon
             .map(|value| WireValue::Num(value.into())),
-        30 => ext.curve.map(WireValue::Csv),
-        _ => None,
+        Property::CurveState => ext.curve.map(WireValue::Csv),
+        field => ext.particles.get(field).map(WireValue::Num),
     }
+    .ok_or(crate::code::FAILED)
 }
 
 /// Read-only, quoted identities shared by both MIIO encoders. Keeping the
@@ -137,9 +135,7 @@ impl Service91Identity {
     }
 }
 
-/// PM1 and PM10 are the two particle changes sent after negotiation.
-/// Identity, capabilities, fan speed and the unitless index are polled.
-pub const PARTICLE_REPORT_IDS: [(u16, u16); 2] = [(EXTENSION_SERVICE, 10), (EXTENSION_SERVICE, 11)];
+pub use access::PARTICLE_REPORT_IDS;
 /// Fields of 91:30 that change on their own and are read by GET, not reported.
 const CURVE_RUNNING: usize = 3;
 /// Extension version answered at 91:1.
@@ -166,12 +162,13 @@ pub struct ParticleWords {
 impl ParticleWords {
     /// Resolve a numeric channel. A measured zero is distinct from an absent field.
     #[must_use]
-    pub const fn get(&self, piid: u16) -> Option<u16> {
-        match piid {
-            10 => self.pm1,
-            11 => self.pm10,
-            12 => self.sensor_fan,
-            15 => self.coarse,
+    pub const fn get(&self, field: access::Property) -> Option<u16> {
+        use access::Property;
+        match field {
+            Property::Pm1 => self.pm1,
+            Property::Pm10 => self.pm10,
+            Property::SensorFan => self.sensor_fan,
+            Property::Coarse => self.coarse,
             _ => None,
         }
     }
@@ -288,16 +285,4 @@ pub(crate) fn service91_merge(into: &mut Service91Report, sent: Service91Report)
     if sent.curve.is_some() {
         into.curve = sent.curve;
     }
-}
-
-/// Whether a service 91 id is in `docs/protocols/service-91/README.md` §3.
-#[must_use]
-pub const fn service91_listed(piid: u16) -> bool {
-    matches!(piid, 1..=7 | 10..=17 | 20 | 21 | 30..=33 | 40..=46 | 50..=60 | 63)
-}
-
-/// Whether a service 91 id is writable.
-#[must_use]
-pub const fn service91_writable(piid: u16) -> bool {
-    matches!(piid, 20 | 21 | 31..=33 | 43 | 45 | 51..=53 | 57 | 59)
 }

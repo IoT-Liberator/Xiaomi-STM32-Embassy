@@ -169,3 +169,30 @@ fn range_query_uses_the_negotiated_poll_and_reserves_no_generic_property() {
     );
     assert!(!device.extended());
 }
+
+#[test]
+fn the_outer_factory_scheduler_cannot_grant_a_missing_range_capability() {
+    let mut device = common::device();
+    let mut view = common::view();
+    let mut request = |command: &[u8], mask| {
+        let mut out = [0; 512];
+        view.service91.capabilities = mask;
+        device.delegated_peer(0, true);
+        assert_eq!(device.delegated_command(command, &mut out), Some(Ok(())));
+        let n = device
+            .delegated_result(0, &view, &mut out, |_, _| Err(-1), |_| Err(-1))
+            .unwrap_or_default();
+        out[..n].to_vec()
+    };
+    let domain = b"down range_get 91 62 91 21 1";
+    assert_eq!(request(domain, 512), b"result 91 62 -4004\r");
+    assert_eq!(
+        request(b"down get_properties 91 1", 0),
+        b"result 91 1 0 1\r"
+    );
+    assert_eq!(request(domain, 0), b"result 91 62 -4003\r");
+    assert_eq!(
+        request(domain, 512),
+        b"result 91 62 0 \"1,91,21,1,0,600,1,0\"\r"
+    );
+}

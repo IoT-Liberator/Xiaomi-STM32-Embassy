@@ -20,7 +20,7 @@ impl Device {
     /// Ask the ESP32 to open a commissioning window (`event_occured 91 1`). `false` when the
     /// host is not extended or a request is already pending.
     pub fn request_commissioning(&mut self) -> bool {
-        if !self.extended || self.commission.is_some() {
+        if !self.extended || !self.profile().display || self.commission.is_some() {
             return false;
         }
         self.commission = Some(0);

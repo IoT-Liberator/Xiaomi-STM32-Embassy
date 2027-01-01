@@ -64,13 +64,57 @@ pub struct PulseDrive {
     pub restart: RestartPolicy,
 }
 
+/// How the drive interprets an RPM request. The input clock comes from the
+/// board the drive is installed on, even for a replacement motor.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Period {
+    /// Divide in RPM, retaining fractional hertz.
+    Direct {
+        /// Required counter rate in hertz.
+        counter_hz: u32,
+    },
+    /// Discard fractional hertz before division. The observed half period
+    /// ends one count early.
+    WholeHz {
+        /// Nominal counter rate used to calculate the period.
+        nominal_hz: u32,
+        /// Physical tick length relative to that nominal rate.
+        tick: Tick,
+    },
+}
+
+/// Some drives require one extra input clock per count without changing
+/// the numerator used for the requested period.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tick {
+    /// Exact nominal period.
+    Nominal,
+    /// Nominal period plus one timer input clock.
+    ExtraClock,
+}
+
+/// Requirements of a prescaled drive, independent of the installed timer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct TimedDrive {
+    /// Command resolution and electrical timing.
+    pub period: Period,
+    /// Time to stay at minimum speed on startup.
+    pub minimum_start_ms: u16,
+    /// Feedback edges per shaft revolution.
+    pub pulses_per_rev: u32,
+    /// When to withdraw demand after an interlock opens.
+    pub open: OpeningPolicy,
+    /// Gestures accepted after a fault.
+    pub restart: RestartPolicy,
+}
+
 /// A waveform contract has no storage, radio, or presentation settings.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Drive {
     /// Integer-Hz waveform with rising-edge feedback.
     Pulse(PulseDrive),
     /// Prescaled waveform with a calibrated period and duty convention.
-    Timer(MotorProfile),
+    Timer(TimedDrive),
 }
 
 impl Drive {
@@ -79,23 +123,6 @@ impl Drive {
         match self {
             Self::Pulse(pulse) => pulse.pulses_per_rev,
             Self::Timer(timer) => timer.pulses_per_rev,
-        }
-    }
-
-    /// Bind an unscaled whole-Hz command to the board's motor clock.
-    pub const fn buffered(self, board: &crate::Board) -> MotorProfile {
-        match self {
-            Self::Timer(profile) => profile,
-            Self::Pulse(pulse) => MotorProfile {
-                limits: Some(*pulse.limits),
-                minimum_start_ms: 0,
-                open: pulse.open,
-                restart: pulse.restart,
-                codec: RpmTimer::WholeHz32 {
-                    timer_hz: board.clocks.timer,
-                },
-                pulses_per_rev: pulse.pulses_per_rev,
-            },
         }
     }
 }
@@ -155,54 +182,24 @@ pub(crate) const fn segment_limits(minimum: u16, maximum: u16) -> RpmLimits {
 pub const MB4_LIMITS: RpmLimits = segment_limits(300, 2200);
 
 #[cfg(mb3)]
-/// Electrical drive resolved by the selected product.
-pub const MB3: MotorProfile = crate::catalogue::mb3::PRODUCT
-    .drive
-    .buffered(crate::catalogue::mb3::PRODUCT.board);
-#[cfg(mb3)]
 pub use crate::catalogue::mb3::motor::LIMITS as MB3_LIMITS;
-/// PWM counter rate for timers with microsecond periods.
-pub const COUNTER_HZ: u32 = 1_000_000;
+
+#[cfg(mb3)]
+/// Electrical drive resolved by the selected product.
+pub const MB3: MotorProfile = crate::catalogue::mb3::PRODUCT.resolved_drive();
 
 #[cfg(meb1)]
 /// Electrical drive resolved by the selected product.
-pub const MEB1: MotorProfile = crate::catalogue::meb1::PRODUCT
-    .drive
-    .buffered(crate::catalogue::meb1::PRODUCT.board);
-/// Drive with a truncating timer and no start compensation.
-pub const fn truncated_drive(codec: RpmTimer) -> MotorProfile {
-    MotorProfile {
-        limits: None,
-        minimum_start_ms: 0,
-        open: OpeningPolicy::StopOnEdge,
-        restart: RestartPolicy::ConfirmationOrPower,
-        codec,
-        pulses_per_rev: 15,
-    }
-}
+pub const MEB1: MotorProfile = crate::catalogue::meb1::PRODUCT.resolved_drive();
 
 #[cfg(mb5)]
 /// Electrical drive resolved by the selected product.
-pub const MB5: MotorProfile = crate::catalogue::mb5::PRODUCT
-    .drive
-    .buffered(crate::catalogue::mb5::PRODUCT.board);
-/// These drives write the divisor itself to PSC, leaving one extra clock
-/// per counter tick. Preserve the observed waveform and numerator.
-pub const fn slow_counter(board: &crate::Board) -> RpmTimer {
-    let numerator = 125_000;
-    RpmTimer::Truncated16 {
-        psc: board.clocks.prescaler(numerator) + 1,
-        numerator,
-    }
-}
+pub const MB5: MotorProfile = crate::catalogue::mb5::PRODUCT.resolved_drive();
 
 #[cfg(vb4)]
 /// Electrical drive resolved by the selected product.
-pub const VB4: MotorProfile = crate::catalogue::vb4::PRODUCT
-    .drive
-    .buffered(crate::catalogue::vb4::PRODUCT.board);
+pub const VB4: MotorProfile = crate::catalogue::vb4::PRODUCT.resolved_drive();
+
 #[cfg(za1)]
 /// Electrical drive resolved by the selected product.
-pub const ZA1: MotorProfile = crate::catalogue::za1::PRODUCT
-    .drive
-    .buffered(crate::catalogue::za1::PRODUCT.board);
+pub const ZA1: MotorProfile = crate::catalogue::za1::PRODUCT.resolved_drive();

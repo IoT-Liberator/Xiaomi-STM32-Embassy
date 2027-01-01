@@ -35,7 +35,7 @@ use crate::{EepromValues, FwVersion, QrRequest, Snapshot};
 pub const MIIO_UPDATE_STOP_MAX_MS: u64 = 1000;
 
 /// Largest line the link writes, CR included.
-pub const LINE_OUT: usize = miio_device::LINE_MAX + 1;
+pub const LINE_OUT: usize = miio_device::LINE_BYTES;
 
 /// What service 91 says about this MCU and does not change while it runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

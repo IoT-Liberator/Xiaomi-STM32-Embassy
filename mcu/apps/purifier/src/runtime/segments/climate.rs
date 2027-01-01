@@ -34,7 +34,7 @@ impl Sensor {
     }
 
     pub fn step(&mut self, now: u64, controller: &mut Appliance<Numeric>) {
-        let Some((route, conversion)) = BOARD.resources.climate else {
+        let Some((route, acquisition)) = BOARD.resources.climate else {
             return;
         };
         let base = route.setup.base;
@@ -63,7 +63,7 @@ impl Sensor {
             }
             Phase::Stop if flags & STOP != 0 => {
                 write(base + 0x1c, STOP);
-                self.next = now + u64::from(conversion.delay_ms());
+                self.next = now + u64::from(acquisition.delay_ms());
                 self.phase = Phase::Wait;
             }
             Phase::Wait if now >= self.next => {
@@ -76,7 +76,11 @@ impl Sensor {
             }
             Phase::Receive(FRAME_LEN) if flags & STOP != 0 => {
                 write(base + 0x1c, STOP);
-                controller.environment(conversion.decode(&self.frame).ok().map(|r| {
+                controller.environment(acquisition.decode(&self.frame).ok().map(|pair| {
+                    let r = BOARD
+                        .sht4x_publication
+                        .expect("SHT4x output precision")
+                        .project(pair);
                     purifier_profiles::numeric::factory_climate(r.temp_decic, r.rh_permille)
                 }));
                 self.phase = Phase::Start;

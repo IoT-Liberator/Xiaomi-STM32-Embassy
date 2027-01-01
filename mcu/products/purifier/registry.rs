@@ -24,7 +24,7 @@
 //! - The CI workflows use cargo xtask catalogue for ordinary builds, ELF
 //!   collection and simulation membership. Development images are collected
 //!   by mcu/xtask/src/artifacts.rs. A new PCB has separate physical routes
-//!   and wiring features. See boards/purifier/mod.rs and selectors.rs.
+//!   and a single wiring feature in this crate. See boards/purifier/mod.rs and selectors.rs.
 //! - Add OEM comparison inputs to sim/comparison/purifiers.txt only with
 //!   an authorized, pinned reference and independent expectations.
 //! - The separate distribution allowlist and signed kinds live in

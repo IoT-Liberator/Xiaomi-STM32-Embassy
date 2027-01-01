@@ -1,22 +1,16 @@
-//! Debounced releases on the two-key segment panels, including the combined
-//! 3C power/mode key. The mode sequence itself belongs to purifier_core::panel.
-//! In numeric.rs, `Appliance<Numeric>::power` checks the contact and stall latch
-//! before submitting SetPower. polling/mod.rs supplies the shared RPM demand.
+//! Two independent press clocks use the same Press tracker as the OLED
+//! controls. Products map taps and holds in products/purifier/segment_keys.rs.
+//! An accepted action can request a tone. The output owner applies mute.
 use super::{Appliance, Numeric, Request};
-use purifier_boards::KeyLayout;
 use purifier_core::panel::{Effect, Event, Press};
+use purifier_profiles::segment_keys::{Hold, Tap};
 
 impl Appliance<Numeric> {
-    /// Sample after checking the contact and the retained stall latch. A press spanning
-    /// a stop cannot count as a fresh acknowledgement, even after closure.
-    /// Returns whether a gesture was accepted, independently of mute.
+    /// Sample after checking the contact and the retained stall latch. A press
+    /// spanning a stop cannot count as a fresh acknowledgement after closure.
     pub fn sample_keys(&mut self, now_ms: u64, down: [bool; 2]) -> bool {
-        // A two-key gesture must not become an unlock when Power is
-        // released first. Require a new Mode edge after any such overlap.
-        if down == [true, true]
-            && self.io.board().key_layout == KeyLayout::ModeWithWake
-            && self.settings().child_lock
-        {
+        let layout = self.io.board().key_layout;
+        if down == [true, true] && layout.cancel_locked_overlap() && self.settings().child_lock {
             self.io.panel.keys = [Press::Cancelled; 2];
             return false;
         }
@@ -25,76 +19,76 @@ impl Appliance<Numeric> {
             if pressed && self.io.motor.open {
                 self.io.panel.keys[index] = Press::Cancelled;
             }
-            // These key lines have independent clocks. Unlike an OLED
-            // chord, a second press does not replace the first.
             match self.io.panel.keys[index].sample(None, u8::from(pressed), now_ms) {
                 Some(Event::Held(elapsed))
-                    if index == 1
-                        && !down[0]
-                        && self.io.board().key_layout == KeyLayout::ModeWithWake
-                        && self.settings().child_lock
-                        && elapsed >= 7000 =>
+                    if self.settings().child_lock
+                        && let Some(key) = layout.key(index)
+                        && let Hold::UnlockWhileHeldAlone(ms) = key.hold
+                        && elapsed >= u64::from(ms) =>
                 {
                     self.io.panel.keys[index] = Press::Cancelled;
                     let _ = Effect::ChildLock(false).apply(&mut self.ctl);
                     accepted = true;
                 }
-                Some(Event::Released { elapsed, .. }) if elapsed >= 30 => {
-                    accepted |= self.release(index, elapsed);
-                }
+                Some(Event::Released { elapsed, .. }) => accepted |= self.release(index, elapsed),
                 _ => {}
             }
         }
         accepted
     }
 
-    /// Combined uses the same key for power and mode. ModeWithLock
-    /// assigns the five-second lock toggle to the separate mode key.
-    pub fn release(&mut self, key: usize, held_ms: u64) -> bool {
-        if self.io.board().key_layout == KeyLayout::ModeWithLock && key == 1 && held_ms >= 5000 {
+    /// Resolve one release, including a lock toggle that may be used when
+    /// locked. The independent held-only unlock cannot fire here.
+    pub fn release(&mut self, index: usize, held_ms: u64) -> bool {
+        let layout = self.io.board().key_layout;
+        let Some(key) = layout.key(index) else {
+            return false;
+        };
+        if held_ms < u64::from(layout.min_tap_ms) || self.io.motor.open {
+            return false;
+        }
+        if let Hold::ToggleLockOnRelease(ms) = key.hold
+            && held_ms >= u64::from(ms)
+        {
             let _ = Effect::ChildLock(!self.settings().child_lock).apply(&mut self.ctl);
             return true;
         }
-        if self.settings().child_lock || key > 1 || self.io.motor.open {
+        if self.settings().child_lock {
             return false;
         }
-        if self.io.board().key_layout == KeyLayout::Combined && key == 0 && held_ms >= 2000 {
+        if held_ms >= u64::from(layout.tap_end_ms) {
+            if key.hold != Hold::PowerOff {
+                return false;
+            }
             self.power(false);
             return true;
         }
-        if held_ms >= 2000 {
-            return false;
-        }
-        if key == 0 && !self.settings().power {
-            self.io.motor.stalled = false;
-            self.power(true);
-        } else if self.io.board().key_layout == KeyLayout::Combined {
-            if key == 0 {
-                self.cycle_mode()
-            } else if self.has_display() {
-                let brightness = match self.settings().brightness {
-                    8 => 3,
-                    3 => 0,
-                    _ => 8,
-                };
-                let _ = self.ctl.apply(Request::SetBrightness(brightness));
-            } else {
-                return false;
+        let settings = self.settings();
+        match key.tap {
+            Tap::Power | Tap::StartOrAdvance if !settings.power => {
+                self.io.motor.stalled = false;
+                self.power(true);
             }
-        } else if key == 0 {
-            self.power(false);
-        } else if self.settings().power {
-            if self.io.board().key_layout == KeyLayout::ModeWithWake
-                && self.has_display()
-                && self.settings().brightness == 0
-                && !self.io.panel.wake_display
+            Tap::Power => self.power(false),
+            Tap::Brightness => {
+                let Some(panel) = self.io.board().panel else {
+                    return false;
+                };
+                let brightness = panel.intensity.next(settings.brightness);
+                let _ = self.ctl.apply(Request::SetBrightness(brightness));
+            }
+            Tap::WakeOrAdvance
+                if settings.power
+                    && self.has_display()
+                    && settings.brightness == 0
+                    && !self.io.panel.wake_display =>
             {
                 self.io.panel.wake_display = true;
-            } else {
-                self.cycle_mode();
             }
-        } else {
-            return false;
+            Tap::StartOrAdvance | Tap::Advance | Tap::WakeOrAdvance if settings.power => {
+                self.cycle_mode()
+            }
+            _ => return false,
         }
         true
     }

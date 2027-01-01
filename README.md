@@ -56,7 +56,7 @@ The [4 Lite](mcu/products/purifier/rmb1/mod.rs) drives a [three-wire panel](mcu/
 | What to trace | Where to start |
 | --- | --- |
 | Peripheral allocation | [Resource resolver](mcu/products/purifier/resources.rs) → [board adapter](mcu/boards/purifier-boards/src/lib.rs) |
-| OLED transfer rate | [Bus clocks](mcu/crates/bus-config/src/clock.rs) and [device timing](mcu/crates/drivers/timing.rs) → [divider](mcu/crates/bus-config/src/spi.rs) → [SPI setup](mcu/boards/purifier-boards/src/board/pinout.rs) |
+| OLED transfer rate | [Bus clocks](mcu/crates/bus-config/src/clock.rs), [pad limits](mcu/processors/stm32f412/mod.rs) and [device timing](mcu/crates/drivers/timing.rs) → [divider](mcu/crates/bus-config/src/spi.rs) → [SPI setup](mcu/boards/purifier-boards/src/board/pinout.rs) |
 | A key press | [Panel](mcu/apps/purifier/src/ui/panel.rs) → [gesture](mcu/crates/ui/src/keys/panel.rs) → [settings change](mcu/crates/purifier-core/src/panel/effect.rs) → [display](mcu/apps/purifier/src/ui/display.rs) |
 | Motor control | [Factory speeds and airflow](mcu/products/purifier/mb3/motor.rs) → [unit calibration](mcu/products/purifier/calibration.rs) → [motor loop](mcu/crates/purifier-core/src/motor.rs) and [independent protection](mcu/apps/purifier/src/motor/) |
 | EEPROM and RFID | [Restore settings](mcu/apps/purifier/src/storage/settings.rs) · [filter accounting](mcu/apps/purifier/src/filter/mod.rs) · [verified checkpoint](mcu/apps/purifier/src/storage/filter_mirror.rs) |
@@ -64,8 +64,9 @@ The [4 Lite](mcu/products/purifier/rmb1/mod.rs) drives a [three-wire panel](mcu/
 | Update | [Signed package](mcu/xtask/src/package.rs) → [native image](mcu/xtask/src/purifier.rs) → [loader contract](mcu/loaders/purifier.rs) |
 | Simulation | [Virtual boards](sim/cortexsim/assembly/) · [ESP32 co-simulation](sim/cortexsim/run-paired.sh) · [defects](sim/cortexsim/defects/) · [injection runner](mcu/xtask/src/defects.rs) |
 
-To build a purifier from supported parts, add a product declaration and a
-[registry row](mcu/products/purifier/registry.rs). CI reads the [catalogue](mcu/xtask/src/catalogue.rs).
+To reuse a board, add a product declaration and a [registry row](mcu/products/purifier/registry.rs).
+For new wiring, also [declare the board and select it for compilation](docs/development/source-map.md#adding-a-purifier).
+CI reads the [catalogue](mcu/xtask/src/catalogue.rs).
 [Independent wiring checks](sim/cortexsim/wiring_reference.rs) and [distribution eligibility](mcu/xtask/src/release.rs)
 have [separate requirements](docs/development/source-map.md#adding-a-purifier).
 

@@ -1,7 +1,6 @@
-//! Settings EEPROM of the 24C64 class: two address bytes, high first, and 32-byte write pages.
-//! The caller names the address of the device and how many bytes of it are used.
-//! The only write is one page write ([`Ee24::write_page`]); when a write is allowed is the
-//! caller's decision.
+//! Serial EEPROM with a two-byte, high-first internal address.
+//! The caller supplies the physical attachment and the logical read window.
+//! Only the storage owner decides when to program a record.
 #![no_std]
 #![forbid(unsafe_code)]
 #![deny(
@@ -11,18 +10,29 @@
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects
 )]
-/// Bytes per transfer: 16 data bytes plus three address bytes take about 1.7 ms at 100 kHz,
-/// within the 5 ms that the boards allow a transfer.
+pub use bus_config::SerialMemory;
+
+/// Verification granularity. A random read needs two slave addresses,
+/// two offset bytes and nine clocks per byte including ACK.
 pub const CHUNK: usize = 16;
-/// Write-page size: one write never crosses a boundary of this many bytes.
+/// Maximum data bytes buffered for one write, independent of the fitted page.
 pub const PAGE: usize = 32;
+
+/// Nominal bus occupancy, excluding start/stop, stretching and write-cycle time.
+pub const fn read_time_us(hz: u32) -> u32 {
+    const CLOCKS_PER_READ: u32 = (CHUNK as u32 + 4) * 9;
+    const MICROS: u32 = CLOCKS_PER_READ * 1_000_000;
+    MICROS.div_ceil(hz)
+}
+
 /// Tries per chunk before giving up.
 pub const ATTEMPTS_PER_CHUNK: u8 = 3;
 /// EEPROM configuration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ee24 {
     address: u8,
-    capacity: usize,
+    window: usize,
+    page_mask: usize,
 }
 /// Random read error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,7 +45,7 @@ pub enum Error<E> {
 /// Verified load error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LoadError<E> {
-    /// Image length differs from capacity.
+    /// Image length differs from the declared read window.
     Length,
     /// Transfer failed after retries.
     Bus {
@@ -51,13 +61,56 @@ pub enum LoadError<E> {
     },
 }
 impl Ee24 {
-    /// Returns none unless capacity is nonzero, at most 65536 and a multiple of CHUNK.
+    /// Bind one logical image to a physical device. A known page is a hard
+    /// boundary. For uncharacterised parts retain the existing 32-byte
+    /// transaction boundary without treating it as measured geometry.
     #[must_use]
-    pub const fn new(address: u8, capacity: usize) -> Option<Self> {
-        if capacity == 0 || capacity > 65536 || !capacity.is_multiple_of(CHUNK) {
-            None
-        } else {
-            Some(Self { address, capacity })
+    pub const fn new(address: u8, physical: SerialMemory, window: usize) -> Option<Self> {
+        if address >= 128
+            || physical.address_bytes != 2
+            || window == 0
+            || window > 65536
+            || !window.is_multiple_of(CHUNK)
+        {
+            return None;
+        }
+        if let Some(capacity) = physical.capacity
+            && (window > capacity || capacity > 65536)
+        {
+            return None;
+        }
+        let page = match physical.page_bytes {
+            Some(bytes) if !bytes.is_power_of_two() => return None,
+            Some(bytes) => bytes,
+            None => PAGE,
+        };
+        if let Some(size) = physical.capacity
+            && page > size
+        {
+            return None;
+        }
+        Some(Self {
+            address,
+            window,
+            // The page is a power of two. Mask off its column bits.
+            page_mask: page.wrapping_neg(),
+        })
+    }
+
+    /// Check the nominal random-read time against the caller's bus budget.
+    #[must_use]
+    pub const fn on_bus(
+        bus: bus_config::I2cBus,
+        address: u8,
+        window: usize,
+        timeout_us: u32,
+    ) -> Option<Self> {
+        if read_time_us(bus.hz()) >= timeout_us {
+            return None;
+        }
+        match bus.memory_at(address) {
+            Some(geometry) => Self::new(address, geometry, window),
+            None => None,
         }
     }
     /// Read with one random-read transaction; empty buffers require no traffic.
@@ -69,7 +122,7 @@ impl Ee24 {
     ) -> Result<(), Error<B::Error>> {
         if start
             .checked_add(buf.len())
-            .is_none_or(|end| end > self.capacity)
+            .is_none_or(|end| end > self.window)
         {
             return Err(Error::Range);
         }
@@ -99,7 +152,7 @@ impl Ee24 {
         let Some(last) = start.checked_add(data.len()).and_then(|e| e.checked_sub(1)) else {
             return Err(Error::Range);
         };
-        if last >= self.capacity || start / PAGE != last / PAGE {
+        if last >= self.window || (start & self.page_mask) != (last & self.page_mask) {
             return Err(Error::Range);
         }
         let mut frame = [0u8; PAGE + 2];
@@ -133,13 +186,13 @@ impl Ee24 {
             }
         }
     }
-    /// Read the entire device twice, retrying failed chunks and checking every byte.
+    /// Read the declared window twice, retrying failed chunks and checking every byte.
     pub async fn load_verified<B: embedded_hal_async::i2c::I2c>(
         &self,
         bus: &mut B,
         image: &mut [u8],
     ) -> Result<(), LoadError<B::Error>> {
-        if image.len() != self.capacity {
+        if image.len() != self.window {
             return Err(LoadError::Length);
         }
         for (i, chunk) in image.chunks_mut(CHUNK).enumerate() {

@@ -22,9 +22,28 @@ pub(super) fn attach(
     p.parts.validate()?;
     let chip = p.chip;
     let hub = &sys.p.f4;
+    // The model defaults are hypotheses only where the fitted part is unknown.
     let mut memory = Ee24::new();
+    if let Some(part) = p.parts.memory(EEPROM)? {
+        let capacity = part.capacity.unwrap_or(memory.memory.len());
+        let page = part.page_bytes.unwrap_or(memory.page);
+        if part.address_bytes != 2
+            || !capacity.is_power_of_two()
+            || capacity > 65536
+            || !page.is_power_of_two()
+            || page > capacity
+        {
+            return Err("unsupported serial EEPROM geometry".into());
+        }
+        memory.memory.resize(capacity, 0xff);
+        memory.page = page;
+    }
     if let Some(m) = p.eeprom_marker {
-        memory.memory[0x20..0x20 + m.len()].copy_from_slice(m);
+        memory
+            .memory
+            .get_mut(0x20..0x20 + m.len())
+            .ok_or("EEPROM marker exceeds physical capacity")?
+            .copy_from_slice(m);
     }
     if let Some(img) = &opts.eeprom {
         memory.load(img);

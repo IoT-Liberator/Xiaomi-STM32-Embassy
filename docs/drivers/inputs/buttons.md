@@ -27,7 +27,11 @@ the FIFO.
 ## 3C and 4 Lite
 
 The [key scanner](../../../mcu/apps/purifier/src/segment_keys.rs) checks the two
-inputs each pass after contact and motor supervision. It ignores releases
+inputs each pass after contact and motor supervision. Each has an independent
+[press clock](../../../mcu/crates/purifier-core/src/panel/tracker.rs). The
+[product key layout](../../../mcu/products/purifier/segment_keys.rs) sets
+the tap window and distinguishes a hold that fires while pressed from one
+that fires on release. The scanner ignores releases
 under 30 ms. Opening the contact cancels held keys. A press interrupted
 by a motor stop cannot serve as a new restart request. On 4 Lite a
 seven-second Mode hold can unlock while still pressed. See the

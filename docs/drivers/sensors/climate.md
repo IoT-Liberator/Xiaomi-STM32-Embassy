@@ -24,16 +24,37 @@ These buses run at 100 kHz. The protocols identify compatible command sets.
 The 4 Pro has given readings on a unit. Exact component markings outside
 the 3H remain unverified.
 
+## Acquisition and publication
+
+The board selects the command, address and input contract. For example,
+the [Elite attachment](../../../mcu/boards/purifier/meb1_board.rs) waits
+20 ms and accepts CRC-valid full-scale words. The [4 Lite attachment](../../../mcu/boards/purifier/rmb1_board.rs)
+waits 10 ms and rejects those words. These are retained transaction policies.
+The exact parts and their minimum conversion times are unconfirmed.
+
+The [build script](../../../mcu/apps/purifier/build.rs) selects the buffered
+reader from `Board::climate_sensor()`. The [buffered reader](../../../mcu/apps/purifier/src/sensors/climate.rs)
+and [polling reader](../../../mcu/apps/purifier/src/runtime/segments/climate.rs)
+both use [Acquisition::decode](../../../mcu/crates/drivers/sht4x/src/lib.rs)
+for SHT4x. It validates both CRCs and the full-scale rule, then returns
+the same lossless pair of 16-bit words for every attachment that accepts
+the frame. The [product](../../../mcu/products/purifier/meb1/mod.rs)
+selects `sht4x_publication` separately. The [projection](../../../mcu/crates/drivers/sht4x/src/publication.rs)
+works directly from those words. Changing precision leaves bus timing and
+frame validity unchanged. The gas worker receives the validated sample in
+tenths before product rounding, so changing the published humidity precision
+leaves compensation unchanged.
+
 ## Conversion rules
 
 Let `t` and `h` be the two unsigned raw words. Division below truncates toward
 zero. SHT4x humidity is clamped to 0…1000 after conversion.
 
-| Decoder | Temperature, 0.1 °C | Humidity, 0.1 %RH |
+| Projection | Temperature, 0.1 °C | Humidity, 0.1 %RH |
 | --- | --- | --- |
 | [SHT3x](../../../mcu/crates/drivers/sht3x/src/lib.rs) | `t * 1750 / 65535 - 450` | `h * 1000 / 65535` |
-| [SHT4x](../../../mcu/crates/drivers/sht4x/src/lib.rs) Elite | `(((t * 21875) >> 13) - 45000) / 100` | `(((h * 15625) >> 13) - 6000) / 100` |
-| SHT4x 4, 4 Pro and 4 Lite | `(t * 1750 - 450 * 65535) / 65535` | `(h * 125 / 65535 - 6) * 10` |
+| SHT4x `MilliUnits` on Elite | `(((t * 21875) >> 13) - 45000) / 100` | `(((h * 15625) >> 13) - 6000) / 100` |
+| SHT4x `WholePercent` on 4, 4 Pro and 4 Lite | `(t * 1750 - 450 * 65535) / 65535` | `(h * 125 / 65535 - 6) * 10` |
 
 The SHT3x and the 4 family SHT4x decoders reject either raw word equal to
 `0xFFFF`. Elite keeps CRC-valid full-scale readings. The [MIIO adapter](../../../mcu/crates/link-service/src/host_link/property_state.rs)
@@ -138,7 +159,10 @@ and reports this index as `3:1`. On Elite, 4 and 4 Pro, `3:1` remains humidity.
 
 - [SHT3x tests](../../../mcu/crates/drivers/sht3x/tests/sensor.rs) and
   [SHT4x tests](../../../mcu/crates/drivers/sht4x/tests/frames.rs) cover conversions,
-  CRC validation and transfer sequencing.
+  CRC validation and transfer sequencing. [Attachment tests](../../../mcu/crates/product-inputs/tests/profiles.rs)
+  substitute both output policies on each SHT4x board. For two raw words
+  of 32768 both paths return 42.5 °C. Humidity is 56.5 or 56.0 %RH
+  respectively before the final MIIO conversion.
 - [3H climate scenarios](../../../sim/cortexsim/tests/climate.rs) exercise signed
   temperatures, CRC rejection, expiry and restart. A silent sensor does not
   acknowledge, so they also exercise bus errors.

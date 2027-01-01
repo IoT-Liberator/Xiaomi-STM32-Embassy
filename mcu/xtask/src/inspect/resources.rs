@@ -4,7 +4,6 @@ use anyhow::{Context, Result};
 use purifier_profiles::{
     Product,
     boards::{Routing, Schematic, segment_pins::SegmentPins},
-    protocol::{BUFFERED_RADIO_RX_BYTES, BUFFERED_RADIO_TX_BYTES},
     resources::{Buffered, DEFAULT, DISPATCH, EXECUTOR, INPUT, Resources},
     segment_resources::{SegmentResources, WATCHDOG_MS},
 };
@@ -70,6 +69,7 @@ pub(super) fn describe(product: &Product, plan: &Resources, explain: bool) -> Re
             );
         }
     }
+    super::transport::describe(plan.transport, explain);
     Ok(())
 }
 
@@ -99,6 +99,7 @@ fn describe_buffered(
         },
         wiring.slew,
     );
+    println!("  RPM waveform  {:?}", r.drive.codec);
     println!(
         "  Cutoff        TIM{}.TRGO -> TIM{}.ITR{}, IRQ {} P0",
         wiring.deadline, r.motor.timer.timer, r.cutoff.trigger, r.cutoff.deadline_irq.0
@@ -132,12 +133,6 @@ fn describe_buffered(
         "  Dispatch      {dispatch}, IRQ {} P{DISPATCH}; executor {executor}, IRQ {} P{EXECUTOR}",
         r.dispatch.0, r.executor.0,
     );
-    println!("  Radio buffers RX {BUFFERED_RADIO_RX_BYTES} B, TX {BUFFERED_RADIO_TX_BYTES} B");
-    if explain {
-        println!(
-            "                Each ring holds a full MIIO line including CR. TX accepts whole writes."
-        );
-    }
     for (index, uart) in wiring.serial.iter().enumerate() {
         let irq = r.serial_irqs[index].context("missing buffered UART interrupt binding")?;
         println!("  Serial IRQ    {} IRQ {} P{INPUT}", uart.controller, irq.0);

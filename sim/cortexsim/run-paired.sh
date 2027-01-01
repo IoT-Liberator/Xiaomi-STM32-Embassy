@@ -7,6 +7,8 @@ set -euo pipefail
 
 if [[ $# -lt 3 ]]; then
     echo "Usage: $0 ESP32_ROOT CORTEXSIM_ROOT FIXTURE_ROOT [test options]" >&2
+    echo "  ESP32_ROOT supplies the radio host and CORTEXSIM_ROOT the component simulator." >&2
+    echo "  FIXTURE_ROOT supplies the pinned stock image packer. This checkout supplies the MCU and loader substitute." >&2
     exit 2
 fi
 radio=$(cd "$1" && pwd -P)

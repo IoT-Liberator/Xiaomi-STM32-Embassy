@@ -1,6 +1,27 @@
-# Buffered MIIO UART
+# UART transport budgets
 
-The [transport budget](../../mcu/products/purifier/protocol.rs) reserves
+[Product::transport](../../mcu/products/purifier/transport.rs) combines the
+wire limits, traffic and reader strategy at compile time. The
+[transport resolver](../../mcu/crates/bus-config/src/transport.rs) sizes
+each direction independently. Inspect the result with
+`cargo xtask inspect --product za1 --explain` in `mcu/`.
+
+The unit of a ring is a wire byte. Decoder storage counts arrays for assembling
+a message. Queue capacity counts events, including short reads. These figures
+exclude metadata, padding, task state and stack. Use the linked ELF for total
+static memory and a load test for observed stack use.
+
+| Link and strategy | Inbound data and framing | Decoder arrays | RX / TX rings | Largest write |
+| --- | --- | ---: | ---: | ---: |
+| Buffered radio | 511 printable bytes + CR | 511 B or 512 B by session | 512 / 512 B | 512 B |
+| Polled radio | Same line | 512 B shared with TX | 32 / 0 B | 512 B streamed |
+| Buffered particles | 32 B measurement or up to 52 + 4 B Cubic answer | 32 + 56 B | 128 / 41 B | 41 B |
+| Polled particles | Same parsers | 32 + 56 B | 0 / 0 B | 7 B streamed |
+| Serial gestures | ID in a five-byte frame | No array | 64 / 1 B | Silent |
+
+## Radio exchanges
+
+The [transport budget](../../mcu/products/purifier/transport.rs) reserves
 **512 bytes for RX and 512 bytes for TX** on every buffered purifier.
 The [HAL adapter](../../mcu/boards/purifier-boards/src/init.rs) gives each
 ring its own static array. The processor and board select the UART and pins.
@@ -22,7 +43,77 @@ does not pipeline a second command behind the first. These rings cover that
 exchange. An interrupt blackout can still lose bytes in the UART itself.
 The [polled DMA transport](../../mcu/apps/purifier/src/runtime/segments/radio.rs)
 uses a separate 32-byte RX reservation and streams reply bytes on 3C and
-4 Lite.
+4 Lite. Its [DMA adapter](../../mcu/boards/stm32f0-wiring/peripherals/uart/dma.rs)
+tracks two 16-byte halves. Both flags set indicate a possible overwrite,
+even when the counter looks empty. Discard through the next CR on a reported
+error. The [8 KiB measurements](execution.md#what-fits-in-8-kib) include
+the cost of this ring and the effect of delaying consumption.
+
+The [poll/ACK decoder](../../mcu/crates/miio-device/src/device/receive.rs)
+stores only printable bytes. It accepts one optional LF immediately after
+CR. The [timed decoder](../../mcu/crates/miot-session/src/session.rs)
+ignores LF while its line is empty and reserves one extra byte so the
+polled writer can reuse the line through its final CR. Both reject an
+embedded LF. A corrupt or overlong command never exposes a SET prefix.
+The [numeric encoder](../../mcu/crates/miot-session/src/numeric.rs) stages
+writes until the complete reply fits. A syntactically valid batch still
+returns independent property statuses.
+
+The 60 ms buffered write deadline covers submission. A reported read
+error or failed queued write adds a 10 ms backoff. A failed timed write
+discards the pending tail and closes the lost boundary before another
+reply. The 1 s reply deadline, identity retries, poll cadence and report groups belong to
+[the protocol](../protocols/miio/README.md). Async control requests a
+wake within 5 ms on a quiet link. Cooperative control with buffered
+handles requests 1 ms. Neither interval bounds time without consumption.
+The [fan and humidifier probes](../../sim/cortexsim/firmware/fan_humidifier/src/radio.rs)
+also use the timed line codec. Their direct TXE loop is simulator-only.
+
+## Particle and gesture streams
+
+The [particle worker](../../mcu/apps/purifier/src/sensors/particles.rs)
+owns one pending write. It waits for the last stop bit within 60 ms.
+The [diagnostic envelope](../../mcu/crates/particle-diagnostics/src/lib.rs)
+allows 48 decoded bytes in 96 hex characters. Subtract four ID bytes,
+one operation and two window bytes. The largest authorized write is
+**41 bytes**, about 42.71 ms at 9600 baud. A 64-byte TX reservation has
+23 unused bytes. The [radio origin](../../mcu/crates/particle-diagnostics/src/wire.rs)
+permits passive capture only. The 4096-byte capture history is separate
+from the UART queues. The [polled sensor](../../mcu/apps/purifier/src/polling/particles.rs)
+only transmits identification and power commands, one byte at a time.
+The 60 ms deadline includes hardware completion.
+
+Continuous RX uses a provisioning interval. Count arrivals as
+`ceil(baud × interval_ms / 10000)` for 8N1, then round the ring up to a
+power of two. This preserves capacity across two distinct stalls.
+
+- For particles, budget a host write and a particle write in sequence.
+  In 120 ms up to 116 characters arrive, so reserve **128 B**. A 512-byte
+  payload budget admits 16 timestamped batches of up to 32 bytes. Errors
+  and TX completions share those slots. Sixteen one-byte reads also fill
+  the queue, at which point the worker waits for the consumer.
+- For [gestures](../../mcu/apps/purifier/src/ui/keys/scan.rs), budget the
+  60 ms host write and 5 ms scan delay. In 65 ms up to 63 characters
+  arrive, so reserve **64 B**. The scanner shares 32 timestamped events
+  with the keys. The [decoder](../../mcu/crates/product-inputs/src/lib.rs)
+  retains a position and ID, then checks the fifth byte before publishing.
+  The wired duplex HAL requires a nonempty TX array even though the
+  application sends nothing. One byte suffices.
+
+These are calculated service targets from initially empty rings with
+interrupts enabled. They exclude extra scheduler delay, error backoff
+and prolonged queue saturation. They establish no worst-case latency.
+
+The [synthetic fixtures](../../mcu/crates/bus-config/tests/transport.rs)
+exercise fixed and delimited traffic, escaping, a length field, CRC and
+continuous arrivals. [Product tests](../../mcu/products/purifier/tests/transport.rs)
+exercise real decoders under both read strategies and vary scheduling
+and dialect separately. From `mcu/` run
+
+```sh
+cargo test --locked -p bus-config -p purifier-profiles --test transport
+cargo test --locked -p miio-device -p miot-session -p drv-pms -p particle-diagnostics -p product-inputs -p smartmi-link
+```
 
 ## Reproduce the boundary
 
@@ -44,7 +135,7 @@ compares every reply, checks the next independent read and verifies that
 the fan is running without a reset. The host timestamps include the delay
 until its next poll.
 
-## Sizing experiment
+## Radio sizing experiment
 
 These are CortexSim observations on release-mode builds of the
 `d7842e10` source archive with the buffer sizes selected independently,

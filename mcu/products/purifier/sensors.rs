@@ -1,6 +1,6 @@
 //! Physical sensors wired to the climate and reader buses. Display art,
 //! EEPROM history, radio properties and motor speeds do not select a driver.
-pub use drv_sht4x::Conversion as Sht4xConversion;
+pub use drv_sht4x::{Acquisition as Sht4xAcquisition, Publication as Sht4xPublication};
 
 /// Installed temperature and humidity sensor and its I²C route.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -11,8 +11,8 @@ pub enum ClimateSensor {
     Sht4x {
         /// Physical controller and seven-bit I²C address.
         route: bus_config::I2cRoute,
-        /// Driver timing and rounding for this attachment.
-        conversion: Sht4xConversion,
+        /// Transaction timing and interpretation of full-scale words.
+        acquisition: Sht4xAcquisition,
     },
 }
 
@@ -21,6 +21,22 @@ impl ClimateSensor {
     pub const fn route(self) -> bus_config::I2cRoute {
         match self {
             Self::Sht3x(route) | Self::Sht4x { route, .. } => route,
+        }
+    }
+}
+
+impl crate::Product {
+    /// Temperature bounds for the numeric factory protocol, in whole degrees.
+    pub const fn factory_temperature_c(&self) -> Option<(i32, i32)> {
+        match self.board.climate_sensor() {
+            // Periodic acquisition rejects the full-scale word before conversion.
+            Some(ClimateSensor::Sht3x(_)) => Some((-45, 129)),
+            Some(ClimateSensor::Sht4x { acquisition, .. }) => Some(
+                self.sht4x_publication
+                    .expect("SHT4x output precision")
+                    .temperature_c(acquisition.all_ones),
+            ),
+            None => None,
         }
     }
 }

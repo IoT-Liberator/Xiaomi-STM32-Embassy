@@ -25,6 +25,8 @@ fn receive(
 
 #[path = "segmented/controls.rs"]
 mod controls;
+#[path = "segmented/panel.rs"]
+mod panel;
 #[path = "segmented/properties.rs"]
 mod properties;
 #[path = "segmented/reports.rs"]

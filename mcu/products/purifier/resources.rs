@@ -15,6 +15,8 @@ use processors::{
 
 pub use priorities::*;
 
+mod motor;
+
 /// Interrupt classes used by the independent supervisor and the HAL.
 mod priorities {
     /// Default on a line without a priority override.
@@ -32,6 +34,8 @@ mod priorities {
 pub struct Buffered {
     /// Compare output, channel and AF.
     pub motor: TimerOutput,
+    /// Speed conversion bound to this board's timer input.
+    pub drive: crate::motor::MotorProfile,
     /// TRGO gate and deadline interrupt.
     pub cutoff: GateRoute,
     /// Dedicated tone timer.
@@ -65,6 +69,8 @@ pub struct Buffered {
 pub struct Resources {
     /// Native program, vector and SRAM boundaries.
     pub memory: crate::memory::MemoryLayout,
+    /// UART storage and servicing requirements for the active protocol and executor.
+    pub transport: crate::transport::Ports,
     /// PWM periods, AF and duty conversion.
     pub indicators: indicators::Resolved,
     adapter: Adapter,
@@ -104,6 +110,19 @@ macro_rules! claim {
 }
 
 impl Product {
+    /// Use the same timer configuration in the supervisor, driver and inspection.
+    pub const fn resolved_drive(&self) -> crate::motor::MotorProfile {
+        match self.resolve_resources() {
+            Ok(resources) => {
+                resources
+                    .buffered()
+                    .expect("motor requires a buffered timer")
+                    .drive
+            }
+            Err(_) => panic!("cannot bind motor to conflicting hardware resources"),
+        }
+    }
+
     /// Solve the complete active set before taking any peripheral handles.
     pub const fn resolve_resources(&self) -> Result<Resources, ResourceError> {
         let board = self.board;
@@ -119,12 +138,13 @@ impl Product {
                 let wiring = board
                     .schematic()
                     .expect("interrupt adapter needs a schematic");
-                Adapter::Buffered(claim!(buffered(board, wiring, &mut resolver)))
+                Adapter::Buffered(claim!(buffered(self, wiring, &mut resolver)))
             }
         };
         let indicators = claim!(indicators::resolve(board.indicators, &mut resolver));
         Ok(Resources {
             memory,
+            transport: self.transport(),
             indicators,
             adapter,
         })
@@ -167,10 +187,11 @@ const fn timer_vector(
 }
 
 const fn buffered(
-    board: &crate::Board,
+    product: &Product,
     wiring: Schematic,
     r: &mut ResourceResolver,
 ) -> Result<Buffered, ResourceError> {
+    let board = product.board;
     let hal = board.processor.hal;
     let (port, pin) = gpio(wiring.fan);
     let motor = claim!(r.timer_output("motor", port, pin, Selection::On(wiring.motor_output)));
@@ -317,6 +338,7 @@ const fn buffered(
     Ok(Buffered {
         serial_irqs,
         motor,
+        drive: motor::resolve(product.drive, board.clocks),
         cutoff,
         timebase_irq,
         dispatch,

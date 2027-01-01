@@ -36,7 +36,7 @@ board! {
         // FT24C64A, an SHT3x-compatible sensor and a reader whose
         // version response matches the CLRC663 family.
         I2C1 (scl: PB6, sda: PB7) standard slew Medium internal_pullups true [
-            EEPROM at 0x50,
+            FT24C64A at 0x50,
             SHT3X at 0x44,
             RFID at 0x28 { reset: PB8 initial High probe Clrc663ResetHigh BeforeDisplay },
         ],
@@ -50,7 +50,7 @@ board! {
     buttons {
         rear: PC12 ActiveLow pull None,
     }
-    indicators initial Off {
+    indicators ActiveHigh idle Low initial Off {
         (carrier_hz: 10_000, resolution: Prefer(700), duty: Reload) {
             TIM13 { green: PA6 channel 1, }
             TIM14 { orange: PA7 channel 1, }
@@ -58,7 +58,7 @@ board! {
         }
     }
     buzzer {
-        output: PC8 on TIM8 channel 3 Gate initial Silent,
+        output: PC8 on TIM8 channel 3 Gate ActiveHigh idle Low initial Silent,
     }
     reserved {
         debug: { swdio: PA13, swclk: PA14, swo: PB3 },

@@ -28,7 +28,7 @@ board! {
         ],
         I2C2 (scl: PF6, sda: PF7) standard slew Unchanged internal_pullups true [
             // SHT4x-compatible exchange in simulation. Fitted part unconfirmed.
-            SHT4X at 0x44 { conversion: WholePercent },
+            SHT4X at 0x44 { wait: Ms10, all_ones: Reject },
         ],
     }
     panel {

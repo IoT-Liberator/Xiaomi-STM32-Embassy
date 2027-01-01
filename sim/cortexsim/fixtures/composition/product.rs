@@ -27,6 +27,7 @@ pub const PRODUCT: Product = Product {
     ui: Ui::Oled(Artwork::ThreeH),
     motor: &motor::SPEEDS,
     protocol: radio::PROTOCOL,
+    sht4x_publication: None,
     drive: motor::DRIVE,
     treatment: crate::wire::Treatment::NONE,
     filter_lifetime: purifier_core::filter::Lifetime::floor_remaining(3500),

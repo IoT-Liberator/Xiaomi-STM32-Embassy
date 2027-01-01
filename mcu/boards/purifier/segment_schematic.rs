@@ -57,7 +57,7 @@ macro_rules! segment_assembly {
         }
         i2c {
             $($bus:ident (scl: $scl:ident, sda: $sda:ident) standard slew Unchanged internal_pullups true [
-                $($device:ident at $address:literal $({ conversion: $conversion:ident })?),+ $(,)?
+                $($device:ident at $address:literal $({ wait: $wait:ident, all_ones: $all_ones:ident })?),+ $(,)?
             ]),+ $(,)?
         }
         $(panel $panel:tt)?
@@ -107,7 +107,7 @@ macro_rules! segment_assembly {
                     i2c_instance(stringify!($bus)),
                     Pin::named(stringify!($scl)), Pin::named(stringify!($sda)),
                     &[$(crate::devices::bind_i2c(crate::devices::$device, $address)),+],
-                    segment_assembly!(@measurement $($($conversion)?)+),
+                    segment_assembly!(@measurement $($($wait $all_ones)?)+),
                 )),+],
                 panel: segment_assembly!(@panel $($panel)?),
                 door: DoorContact::pulled_up(Pin::named(stringify!($door)), OpenLevel::$level),
@@ -142,7 +142,12 @@ macro_rules! segment_assembly {
     (@pad) => { None };
     (@pad $pin:ident) => { Some(Pin::named(stringify!($pin))) };
     (@measurement) => { None };
-    (@measurement $mode:ident) => { Some(crate::sensors::Sht4xConversion::$mode) };
+    (@measurement $wait:ident $all_ones:ident) => {
+        Some(crate::sensors::Sht4xAcquisition {
+            wait: drv_sht4x::Wait::$wait,
+            all_ones: drv_sht4x::AllOnes::$all_ones,
+        })
+    };
     (@panel) => { None };
     // The shift driver supports exactly these two electrical sequences.
     // Both prepare data with the clock low and never release the data pad.

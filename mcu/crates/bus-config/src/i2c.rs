@@ -55,6 +55,18 @@ pub struct AmbiguousI2cRole {
     pub second: I2cRoute,
 }
 
+/// Physical limits of a serial memory. An observed address range cannot
+/// establish the capacity or the write-page boundary.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SerialMemory {
+    /// Internal address bytes, excluding the slave address.
+    pub address_bytes: u8,
+    /// Fitted capacity in bytes, if identified.
+    pub capacity: Option<usize>,
+    /// Bytes per write page, if established for the fitted part.
+    pub page_bytes: Option<usize>,
+}
+
 /// One target including any device probed during discovery.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct I2cDevice {
@@ -64,6 +76,8 @@ pub struct I2cDevice {
     pub name: &'static str,
     /// Seven-bit address.
     pub address: u8,
+    /// Address space, for devices with a memory interface.
+    pub memory: Option<SerialMemory>,
     /// Fastest supported mode of the driver, in Hz.
     pub max_hz: u32,
 }
@@ -87,6 +101,18 @@ pub struct I2cBus {
 }
 
 impl I2cBus {
+    /// Retrieve the memory at a routed slave address, regardless of bus order.
+    pub const fn memory_at(self, address: u8) -> Option<SerialMemory> {
+        let mut i = 0;
+        while i < self.devices.len() {
+            if self.devices[i].address == address {
+                return self.devices[i].memory;
+            }
+            i += 1;
+        }
+        None
+    }
+
     /// Standard-mode wiring.
     pub const fn standard(instance: u8, devices: &'static [I2cDevice]) -> Self {
         Self {

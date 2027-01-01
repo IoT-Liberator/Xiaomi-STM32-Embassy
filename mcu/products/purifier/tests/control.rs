@@ -64,7 +64,7 @@ fn every_favorite_level_has_its_speed_and_air_volume_and_none_exists_beyond() {
 fn brightness_limits_are_preserved_on_restore_and_command() {
     use purifier_profiles::catalogue::{self, Ui};
     let brightness = |ui| match ui {
-        Ui::Segmented { brightness_max, .. } => brightness_max,
+        Ui::Segmented { layout } => layout.intensity.maximum(),
         _ => panic!("expected segment display"),
     };
     for (profile, maximum, limit) in [

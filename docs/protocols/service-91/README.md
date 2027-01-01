@@ -174,9 +174,23 @@ Check `91:3` and refresh `91:2` if a sensor becomes stale.
 
 ### Capability bits
 
-The [OLED link](../../../mcu/crates/link-service/src/host_link/property_state.rs)
-and [segment link](../../../mcu/apps/purifier/src/miio/numeric/mod.rs) build the mask from
-the current snapshot. With a ready curve and no sensor fields the OLED
+The [shared access rules](../../../mcu/crates/miio-device/src/service91/access.rs)
+classify each PIID for both the [buffered link](../../../mcu/crates/link-service/src/host_link/property_state.rs)
+and the [numeric link](../../../mcu/apps/purifier/src/miio/numeric/mod.rs).
+Each adapter supplies the handlers it runs. The mask adds curve readiness,
+current particle words and identified serial. The same catalogue selects
+the [numeric domains](../../../mcu/crates/miio-device/src/profile/ranges.rs)
+and the four report addresses. The numeric adapter encodes these directly
+to avoid constructing the buffered property snapshot on an 8 KiB MCU.
+
+A direct GET can reveal a capability before probing. The probe opens
+notifications, range queries and private air verbs. It does not enable
+missing handlers. A controller without a pairing page can still identify
+itself audibly. It cannot request a commissioning window. See the
+[handler substitutions](../../../mcu/crates/miio-device/tests/service91_access.rs)
+and [radio exchanges](../../../mcu/apps/purifier/tests/miio/service91.rs).
+
+With a ready curve and no sensor fields the OLED
 value is **4067** (1 + 2 + 32 + 64 + 128 + 256 + 512 + 1024 + 2048) and the segment value is **3906**.
 
 | Mask value | Meaning | Availability |

@@ -33,12 +33,30 @@ can skip a picture during a slow transfer or recovery. It never consumes keys.
 
 ## 3C and 4 Lite
 
+The product chooses a [key layout](../../../mcu/products/purifier/segment_keys.rs)
+and a [display map](../../../mcu/products/purifier/segments.rs) independently.
+The [3C](../../../mcu/boards/purifier/three_c.rs) and
+[4 Lite](../../../mcu/boards/purifier/rmb1_board.rs) schematics identify the
+physical buttons. The scanner times each input separately. An accepted
+action goes to the [sound policy](../../../mcu/apps/purifier/src/power_and_tone.rs)
+even when the user has muted the buzzer.
+
 The [segment key scanner](../../../mcu/apps/purifier/src/segment_keys.rs) accepts
 taps on release at 30–1,999 ms. A contact opening cancels a
 held key. A latched motor fault requires a new local Power tap with the
 contact closed and the keys unlocked. The modes cycle Auto → Sleep →
 Favorite → Auto. The [digits](../../../mcu/apps/purifier/src/segment_display.rs)
 show local PM2.5 and, on 4 Lite, local temperature and humidity.
+
+The renderer produces 14 bytes of RAM, an enable bit and an intensity code.
+On 3C the three PM digits occupy columns of the seven even bytes and the
+cloud indicator has its own bit. On 4 Lite the digits occupy whole bytes
+in descending address order. Blanking disables the 3C controller and leaves
+the 4 Lite controller enabled with cleared RAM. The
+[GPIO serializer](../../../mcu/apps/purifier/src/runtime/segments/display.rs)
+only handles framing and bit order. The
+[substitution tests](../../../mcu/apps/purifier/tests/segmented/panel.rs)
+exercise both maps over either link.
 
 | Board | Power | Second key | Lock |
 | --- | --- | --- | --- |

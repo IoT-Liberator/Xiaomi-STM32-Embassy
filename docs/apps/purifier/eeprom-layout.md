@@ -1,6 +1,6 @@
 # EEPROM layouts by purifier
 
-The [EEPROM driver](../../drivers/storage/eeprom.md) uses 32-byte pages on OLED boards.
+The [EEPROM driver](../../drivers/storage/eeprom.md) distinguishes the physical page from the logical record. Only the 3H has a confirmed 32-byte page.
 The [3C and 4 Lite layouts](#3c-and-4-lite) use sparse records. A byte offset can mean very different things on different
 boards. For example, `0x0020` holds a marker on 3H, 4 and 4 Pro but the
 buzzer setting on Elite. At `0x02E0` the 3H stores a temperature display
@@ -287,7 +287,8 @@ The candidate leaves the factory initialization pattern untouched.
 4 Lite has no trailing checksum on these records. In simulation the
 original firmware reset its counter with one four-byte write from
 `0x0D` through `0x10`. The [candidate](../../../mcu/crates/purifier-storage/src/sparse/filter.rs)
-uses the same range. The physical page boundary still needs confirmation.
+uses the same range in two [page-safe transfers](../../drivers/storage/eeprom.md#3c-and-4-lite).
+The physical page boundary still needs confirmation.
 
 In simulation the original 4 Lite wrote the lock byte but restarted
 unlocked. This agrees with the power-cycle behavior in [Xiaomi’s 4 Lite

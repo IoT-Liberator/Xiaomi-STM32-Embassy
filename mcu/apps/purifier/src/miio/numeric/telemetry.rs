@@ -293,8 +293,8 @@ macro_rules! reports {
     ($($field:expr,)*) => {
         &[
             $($field,)*
-            (miio_device::EXTENSION_SERVICE, 3),
-            (miio_device::EXTENSION_SERVICE, 30),
+            super::access::FAULT_REPORT,
+            super::access::CURVE_REPORT,
             PARTICLE_REPORT_IDS[0],
             PARTICLE_REPORT_IDS[1],
         ]

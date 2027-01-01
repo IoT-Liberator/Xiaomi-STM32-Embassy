@@ -251,18 +251,17 @@ fn checked_domain(domain: Domain, value: i32) -> Result<Domain, i32> {
 /// Returns UNKNOWN for fields and directions outside the published range
 /// contract. A supported field with no current reading returns FAILED.
 pub fn service91_range(query: Query, words: ParticleWords) -> Result<Domain, i32> {
-    let domain = match (query.piid, query.op) {
+    use crate::service91_access::{Property, property};
+    let field = property(query.piid);
+    let domain = match (field, query.op) {
         // These are raw 16-bit fields. In particular H44 compatibility words
         // establish neither a calibrated mass range nor particle counts.
-        (10..=12, 0) => integral(0, u16::MAX),
-        (15, 0) => integral(*COARSE.start(), *COARSE.end()),
-        (21, 1) => return Ok(integral(0, IDENTIFY_MAX_S)),
+        (Property::Pm1 | Property::Pm10 | Property::SensorFan, 0) => integral(0, u16::MAX),
+        (Property::Coarse, 0) => integral(*COARSE.start(), *COARSE.end()),
+        (Property::Identify, 1) => return Ok(integral(0, IDENTIFY_MAX_S)),
         _ => return Err(code::UNKNOWN),
     };
-    checked_domain(
-        domain,
-        i32::from(words.get(query.piid).ok_or(code::FAILED)?),
-    )
+    checked_domain(domain, i32::from(words.get(field).ok_or(code::FAILED)?))
 }
 
 fn aqi_domain(values: &V17Values) -> Result<Domain, i32> {

@@ -5,7 +5,10 @@
 //! checks the grant. See `docs/protocols/service-91/particle-diagnostics.md` for the binary fields.
 
 use super::{Device, DueReply};
-use crate::{EXTENSION_SERVICE, WrittenValue};
+use crate::{
+    EXTENSION_SERVICE, WrittenValue,
+    service91_access::{Property, property},
+};
 
 /// 120 hex digits and two quotes fit the companion's 127-byte lexical value.
 pub(super) const REPLY_MAX: usize = 60;
@@ -24,8 +27,10 @@ impl Device {
         match self.owe {
             DueReply::Get {
                 n: 1,
-                id: [(EXTENSION_SERVICE, p @ (50 | 54..=56 | 58)), ..],
-            } if p == 50 || self.air_request => Some(p),
+                id: [(EXTENSION_SERVICE, p), ..],
+            } if p == 50 || (self.air_request && matches!(property(p), Property::AirGet)) => {
+                Some(p)
+            }
             _ => None,
         }
     }
@@ -36,8 +41,8 @@ impl Device {
         match self.owe {
             DueReply::Get {
                 n: 1,
-                id: [(EXTENSION_SERVICE, piid @ (40..=42 | 44 | 46)), ..],
-            } => Some(piid),
+                id: [(EXTENSION_SERVICE, piid), ..],
+            } if matches!(property(piid), Property::DiagnosticGet) => Some(piid),
             _ => None,
         }
     }
@@ -75,10 +80,14 @@ impl Device {
         }
         let property = self.pending_write(0)?;
         if !matches!(
-            (property.siid, property.piid, property.value),
+            (
+                property.siid,
+                crate::service91_access::property(property.piid),
+                property.value
+            ),
             (
                 EXTENSION_SERVICE,
-                43 | 45 | 51..=53 | 57 | 59,
+                Property::DiagnosticSet | Property::AirSet,
                 WrittenValue::Text
             )
         ) {

@@ -2,7 +2,7 @@ use core::fmt::{self, Write};
 
 use crate::Value;
 
-const CAPACITY: usize = miio_device::LINE_MAX + 1;
+const CAPACITY: usize = miio_device::LINE_BYTES;
 
 /// The port needed to send one complete frame, including its carriage return.
 pub trait UartTx {

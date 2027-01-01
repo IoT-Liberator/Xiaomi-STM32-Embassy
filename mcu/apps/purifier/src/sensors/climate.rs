@@ -20,6 +20,8 @@ mod reader {
     use purifier_profiles::sensors::ClimateSensor;
     use purifier_sensors::climate::{Climate, Step};
 
+    // mcu/apps/purifier/build.rs emits cfg(climate_sensor) from this same
+    // board attachment. The task and runtime/ports.rs share its address and bus.
     pub(crate) const ATTACHMENT: ClimateSensor = crate::MODEL
         .product()
         .board
@@ -35,11 +37,17 @@ mod reader {
     };
     #[cfg(climate_sensor = "sht4x")]
     const SENSOR: purifier_sensors::climate::Sht4x = {
-        let ClimateSensor::Sht4x { route, conversion } = ATTACHMENT else {
+        let ClimateSensor::Sht4x { route, acquisition } = ATTACHMENT else {
             panic!("one SHT4x must be declared on the board");
         };
-        purifier_sensors::climate::Sht4x::new(route.address, conversion)
+        purifier_sensors::climate::Sht4x::new(route.address, acquisition)
     };
+
+    #[cfg(climate_sensor = "sht4x")]
+    const PUBLICATION: drv_sht4x::Publication = crate::MODEL
+        .product()
+        .sht4x_publication
+        .expect("SHT4x output precision");
 
     /// Periodic SHT3x sampling and SGP30 baseline estimation both run at 1 Hz.
     const PERIOD: Duration = Duration::from_secs(1);
@@ -62,7 +70,11 @@ mod reader {
             #[cfg(sgp30)]
             let mut fresh = None;
             match sensor.step(bus, &mut Delay, now).await {
-                Step::Sample((at_ms, reading)) => {
+                Step::Sample((at_ms, sample)) => {
+                    #[cfg(climate_sensor = "sht3x")]
+                    let reading = sample;
+                    #[cfg(climate_sensor = "sht4x")]
+                    let reading = PUBLICATION.project(sample);
                     if first {
                         defmt::info!(
                             "th: first reading temp={} rh={}",
@@ -74,7 +86,13 @@ mod reader {
                     TH_READING.signal((at_ms, reading));
                     #[cfg(sgp30)]
                     {
-                        fresh = Some(reading);
+                        // Compensation uses sensor precision regardless of display
+                        // and radio rounding.
+                        #[cfg(climate_sensor = "sht3x")]
+                        let physical = sample;
+                        #[cfg(climate_sensor = "sht4x")]
+                        let physical = sample.tenths();
+                        fresh = Some(physical);
                     }
                 }
                 Step::Started => {}

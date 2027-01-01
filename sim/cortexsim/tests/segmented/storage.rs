@@ -317,9 +317,8 @@ fn defer_foreground(b: &mut ProductBoard, duration_ms: u64) {
     b.mcu.cpu.regs = saved;
 }
 
-#[test]
-fn rmb1_host_preference_during_restore() {
-    let id = "rmb1";
+profile_tests!(host_preference_during_restore, rmb1);
+fn host_preference_during_restore(id: &str) {
     let mut b = start(id);
     // Let the synthetic host observe the command result promptly while
     // retaining normal UART delivery to the real MCU parser.
@@ -443,6 +442,51 @@ fn filter_survives_rejected_update(id: &str) {
     assert_eq!(b.ee.borrow().image(), image);
 }
 
+// The fitted part is unidentified. Exercise competing page geometries with
+// the same record and a nonzero byte at the page wrap destination.
+profile_tests!(filter_write_respects_unconfirmed_pages, rmb1);
+fn filter_write_respects_unconfirmed_pages(id: &str) {
+    for page in [32, 16, 8] {
+        let mut data = used_filter(id);
+        let mut b = with_image(id, &data);
+        b.ee.borrow_mut().page = page;
+        ask(&mut b, FILTER, used_report(id));
+        ask(&mut b, "action 4 1", "result 4 1 0");
+        run(&mut b, 100);
+        data[13..17].fill(0);
+        let saved = b.ee.borrow().image();
+        if let Some(i) = saved.iter().zip(&data).position(|(a, b)| a != b) {
+            panic!(
+                "page {page} changed data at byte {i}, expected {}, found {}",
+                data[i], saved[i]
+            );
+        }
+        let mut reboot = with_image(id, &saved);
+        ask(&mut reboot, FILTER, "result 4 1 0 100 4 3 0 0 4 4 0 291");
+    }
+}
+
+profile_tests!(filter_second_page_refused, rmb1);
+fn filter_second_page_refused(id: &str) {
+    let mut image = used_filter(id);
+    image[16] = 1;
+    let mut b = with_image(id, &image);
+    ask(&mut b, "get_properties 91 1", "result 91 1 0 1");
+    ask(&mut b, "get_properties 91 3", "result 91 3 0 0");
+    // Make the first page stay busy when the second write starts.
+    b.ee.borrow_mut().t_wr_us = 20_000;
+    ask(&mut b, "action 4 1", "result 4 1 0");
+    run(&mut b, 800);
+    ask(&mut b, "get_properties 91 3", "result 91 3 0 32");
+    ask(&mut b, "set_properties 6 1 true", "result 6 1 0");
+    run(&mut b, 100);
+    let memory = b.ee.borrow();
+    assert_eq!(memory.busy_nacks, 1);
+    assert_eq!(memory.write_log, [(13, vec![0; 3])]);
+    image[13..16].fill(0);
+    assert_eq!(memory.image(), image);
+}
+
 profile_tests!(filter_reset);
 fn filter_reset(id: &str) {
     let mut data = used_filter(id);
@@ -456,7 +500,8 @@ fn filter_reset(id: &str) {
             read_count(id) + 1,
             "unverified filter reset"
         );
-        assert_eq!(b.ee.borrow().write_log, [(13, vec![0; 4])]);
+        // Exact program boundaries. The same four bytes are read back together.
+        assert_eq!(b.ee.borrow().write_log, [(13, vec![0; 3]), (16, vec![0])]);
         data[13..17].fill(0);
         "result 4 1 0 100 4 3 0 0 4 4 0 291"
     } else {

@@ -18,12 +18,13 @@ pub const PRODUCT: Product = Product {
     board: &crate::boards::MB4A_BOARD,
     loader: &crate::boot::OBSERVED_APPLICATION_ONLY,
     execution: Execution::Cooperative,
-    inputs: Inputs::Pair(KeyLayout::ModeWithLock),
+    inputs: Inputs::Pair(KeyLayout::MODE_WITH_LOCK),
     ui: Ui::Segmented {
-        brightness_max: purifier_core::EXTENDED_BRIGHTNESS_MAX,
+        layout: crate::segments::PARTICLES,
     },
     motor: &motor::SPEEDS,
     protocol: Protocol::Numeric(numeric::Session::Factory(&protocol::PROFILE)),
+    sht4x_publication: None,
     drive: crate::motor::Drive::Pulse(crate::motor::PulseDrive {
         limits: &crate::motor::MB4_LIMITS,
         pulses_per_rev: 15,

@@ -22,7 +22,8 @@ pub const PRODUCT: Product = {
         ui: Ui::Oled(Artwork::Four),
         motor: &motor::SPEEDS,
         protocol: Protocol::Properties(&protocol::PROFILE),
-        drive: crate::motor::Drive::Timer(motor::drive(board)),
+        sht4x_publication: Some(crate::sensors::Sht4xPublication::WholePercent),
+        drive: motor::DRIVE,
         treatment: crate::wire::Treatment {
             ionizer: true,
             ..crate::wire::Treatment::NONE

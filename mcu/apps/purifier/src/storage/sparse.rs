@@ -11,23 +11,12 @@ use purifier::Appliance;
 use purifier_profiles::catalogue::Storage;
 use purifier_storage::sparse::{MAX_RECORD_BYTES, Port, Preference, Records, addressed_end};
 
-const ADDRESS: u8 = crate::MODEL
-    .product()
-    .board
-    .i2c_address(purifier_profiles::devices::EEPROM)
-    .expect("one EEPROM must be declared on the board");
-
 const LAYOUT: purifier_profiles::storage::SparseLayout = match crate::MODEL.product().storage {
     Storage::Sparse(layout) => layout,
     Storage::Records(_) => panic!("sparse adapter requires a sparse layout"),
 };
-const EEPROM: drv_ee24::Ee24 = match drv_ee24::Ee24::new(
-    ADDRESS,
-    addressed_end(LAYOUT).next_multiple_of(drv_ee24::CHUNK),
-) {
-    Some(device) => device,
-    None => panic!("invalid sparse EEPROM address window"),
-};
+const EEPROM: drv_ee24::Ee24 =
+    super::eeprom(addressed_end(LAYOUT).next_multiple_of(drv_ee24::CHUNK));
 
 type Bytes = [u8; MAX_RECORD_BYTES];
 
@@ -127,6 +116,9 @@ impl Owner<'_> {
 }
 
 impl Port for Owner<'_> {
+    const FILTER_SPLIT: Option<usize> =
+        purifier_storage::sparse::filter_split(LAYOUT, super::eeprom_geometry());
+
     fn read(&mut self, offset: u16, bytes: &mut [u8]) -> Poll<bool> {
         self.transfer(Request::Read {
             offset,

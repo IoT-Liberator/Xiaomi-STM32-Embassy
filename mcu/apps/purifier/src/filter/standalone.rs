@@ -130,6 +130,7 @@ mod tests {
     }
 
     impl Port for Memory {
+        const FILTER_SPLIT: Option<usize> = None;
         fn read(&mut self, address: u16, bytes: &mut [u8]) -> Poll<bool> {
             let at = usize::from(address);
             bytes.copy_from_slice(&self.bytes[at..at + bytes.len()]);
@@ -274,18 +275,7 @@ mod tests {
         for model in [Model::Mb4, Model::Rmb1] {
             let product = Product {
                 storage: model.product().storage,
-                identity: f4.identity,
-                board: f4.board,
-                loader: f4.loader,
-                execution: f4.execution,
-                inputs: f4.inputs,
-                ui: f4.ui,
-                motor: f4.motor,
-                protocol: f4.protocol,
-                drive: f4.drive,
-                treatment: f4.treatment,
-                outputs: f4.outputs,
-                filter_lifetime: f4.filter_lifetime,
+                ..*f4
             };
             let (mut memory, _) = Memory::with_product(&product);
             let app = &mut memory.app;

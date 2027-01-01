@@ -17,7 +17,7 @@ fn paired() -> (Appliance, Appliance<Numeric>, Polling) {
     );
     buffered.restore(Some(settings));
     buffered.ctl =
-        Controller::for_profile(settings, RMB1.speeds, RMB1.brightness_max.unwrap()).unwrap();
+        Controller::for_profile(settings, RMB1.speeds, RMB1.brightness_max().unwrap()).unwrap();
     let mut polled = Appliance::with_segments(&RMB1);
     polled.ctl = buffered.ctl.clone();
     (buffered, polled, Polling::new(false))

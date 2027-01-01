@@ -50,8 +50,8 @@ fn button_labels_identify_the_pads_without_changing_gestures() {
 #[test]
 fn the_two_3c_revisions_exchange_keys() {
     for (board, layout, keys) in [
-        (MB4, KeyLayout::Combined, [Pb(14), Pb(13)]),
-        (MB4A, KeyLayout::ModeWithLock, [Pb(13), Pb(14)]),
+        (MB4, KeyLayout::COMBINED, [Pb(14), Pb(13)]),
+        (MB4A, KeyLayout::MODE_WITH_LOCK, [Pb(13), Pb(14)]),
     ] {
         assert_eq!(board.key_layout, layout);
         assert_eq!(board.protocol.properties, PropertyLayout::DirectRpm);
@@ -110,7 +110,7 @@ fn the_two_3c_revisions_exchange_keys() {
 #[test]
 fn four_lite_separates_storage_and_climate() {
     let board = RMB1;
-    assert_eq!(board.key_layout, KeyLayout::ModeWithWake);
+    assert_eq!(board.key_layout, KeyLayout::MODE_WITH_WAKE);
     assert_eq!(board.protocol.properties, PropertyLayout::Indexed);
     assert_eq!(board.pins.keys, [Pb(14), Pb(15)]);
     assert_eq!(

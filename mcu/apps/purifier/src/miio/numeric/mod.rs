@@ -9,7 +9,10 @@ pub(crate) mod telemetry;
 use crate::numeric::Projection;
 use crate::{Appliance, Numeric};
 use Value::{Bool, Int};
-use miio_device::{EXTENSION_SERVICE, EXTENSION_VERSION, PEER_LOST_MS, Service91Identity};
+use miio_device::{
+    EXTENSION_SERVICE, EXTENSION_VERSION, PEER_LOST_MS, Service91Identity,
+    service91_access::{self as access, Facilities, Property},
+};
 use miot_session::{Fields, Identity, Properties, ReportPlan, Value, code};
 use purifier_profiles::numeric::{PropertyLayout, address};
 use purifier_profiles::storage::Preference;
@@ -33,52 +36,13 @@ impl<B: Projection> Properties for Appliance<Numeric<B>> {
         if B::FACTORY && s == EXTENSION_SERVICE && p != miio_device::FIRMWARE_VERSION_PIID {
             return Err(code::NOT_FOUND);
         }
+        if s == EXTENSION_SERVICE {
+            return self.read_extension(p);
+        }
         let settings = self.settings();
         let indexed = self.indexed();
 
         Ok(match (s, p) {
-            (EXTENSION_SERVICE, 1) => Int(EXTENSION_VERSION.into()),
-            (EXTENSION_SERVICE, 2) => Int(i32::from(
-                miio_device::capabilities::EXTERNAL_AIR
-                    | miio_device::capabilities::FILTER_CARBON
-                    | miio_device::capabilities::CUSTOM_BEZIER
-                    | miio_device::capabilities::CURVES
-                    | miio_device::capabilities::IDENTIFY
-                    | miio_device::range::CAPABILITY
-                    | self.io.sensors.particles.capabilities(),
-            )),
-            (EXTENSION_SERVICE, 30) => Value::Curve(
-                link_service::curve_record(&self.ctl, self.io.demand.telemetry),
-                self.io.curve_epoch,
-            ),
-            (EXTENSION_SERVICE, 60) => Int(miio_device::AIR_POLICY.into()),
-            (EXTENSION_SERVICE, 63) => Int(self.io.telemetry.filter_has_carbon.into()),
-            (EXTENSION_SERVICE, 3) => Int(self.faults().into()),
-            (EXTENSION_SERVICE, 4) => {
-                let (len, crc) = self.io.image.ok_or(code::FAILED)?;
-                Value::Identity(Service91Identity::Image(len, crc))
-            }
-            (EXTENSION_SERVICE, miio_device::FIRMWARE_VERSION_PIID) => {
-                let version = link_service::FwVersion::running();
-                Value::Identity(Service91Identity::firmware_version(version.fields()))
-            }
-            (EXTENSION_SERVICE, 7) => {
-                Value::Identity(Service91Identity::LastStop(miio_device::LastStop {
-                    cause: self.io.reset_cause,
-                    note: None,
-                }))
-            }
-            (EXTENSION_SERVICE, 13) => Value::Identity(Service91Identity::SensorSerial(
-                self.io.sensors.particles.serial.ok_or(code::FAILED)?,
-            )),
-            (EXTENSION_SERVICE, 14) => Value::Identity(Service91Identity::SensorKind(
-                self.io.sensors.particles.kind.ok_or(code::FAILED)?,
-            )),
-            (EXTENSION_SERVICE, 10..=12 | 15) => {
-                Int(self.particle_words().get(p).ok_or(code::FAILED)?.into())
-            }
-            (EXTENSION_SERVICE, _) if miio_device::service91_listed(p) => return Err(code::FAILED),
-            (EXTENSION_SERVICE, _) => return Err(code::NOT_FOUND),
             address::POWER => Bool(settings.power),
             address::FAULT if indexed => Int(if self.io.motor.stalled { 2 } else { 0 }),
             address::FAULT => Value::Text("null"),
@@ -191,7 +155,7 @@ impl<B: Projection> Properties for Appliance<Numeric<B>> {
         if B::FACTORY {
             return Err(code::NOT_FOUND);
         }
-        if s != EXTENSION_SERVICE || !(31..=33).contains(&p) {
+        if s != EXTENSION_SERVICE || access::property(p) != Property::Curve {
             return self.write_numeric(s, p, Value::Unsupported);
         }
         let was_on = self.settings().power;
@@ -233,10 +197,10 @@ impl<B: Projection> Properties for Appliance<Numeric<B>> {
         if !self.has_display() && display_property((s, p)) {
             return Err(code::UNKNOWN);
         }
-        let indexed = self.indexed();
-        match ((s, p), value) {
-            ((EXTENSION_SERVICE, 21), Int(seconds))
-                if (0..=i32::from(link_service::IDENTIFY_MAX_S)).contains(&seconds) =>
+        if s == EXTENSION_SERVICE {
+            let field = self.facilities().write(p)?;
+            if let (Property::Identify, Int(seconds)) = (field, value)
+                && (0..=i32::from(link_service::IDENTIFY_MAX_S)).contains(&seconds)
             {
                 let now = self.io.telemetry.now_ms;
                 self.io.panel.identify.start(now, seconds as u32);
@@ -244,13 +208,10 @@ impl<B: Projection> Properties for Appliance<Numeric<B>> {
                 self.io.panel.identify_chirp = seconds != 0;
                 return Ok(());
             }
-            ((EXTENSION_SERVICE, 21 | 31..=33), _) => return Err(code::BAD_VALUE),
-            ((EXTENSION_SERVICE, 50..=59), _) => return Err(code::FAILED),
-            ((EXTENSION_SERVICE, _), _)
-                if miio_device::service91_listed(p) && !miio_device::service91_writable(p) =>
-            {
-                return Err(code::NOT_WRITABLE);
-            }
+            return Err(code::BAD_VALUE);
+        }
+        let indexed = self.indexed();
+        match ((s, p), value) {
             (address::POWER, Bool(on)) => self.power(on),
             (address::MODE, Int(v @ 0..=2)) => self.set_preference(Preference::Mode, v as u16)?,
             (address::BUZZER, Bool(b)) => self.set_preference(Preference::Buzzer, b.into())?,
@@ -337,6 +298,61 @@ impl<B: Projection> Properties for Appliance<Numeric<B>> {
 }
 
 impl<B: Projection> Appliance<Numeric<B>> {
+    // Keep the numeric reply compact. The descriptor and permissions are
+    // shared with service91_value in mcu/crates/miio-device/src/service91.rs.
+    fn read_extension(&self, p: u16) -> Result<Value, i32> {
+        Ok(match access::read(p, self.facilities().base_mask())? {
+            Property::Version => Int(EXTENSION_VERSION.into()),
+            Property::Capabilities => Int(self.capability_mask().into()),
+            Property::CurveState => Value::Curve(
+                link_service::curve_record(&self.ctl, self.io.demand.telemetry),
+                self.io.curve_epoch,
+            ),
+            Property::AirPolicy => Int(miio_device::AIR_POLICY.into()),
+            Property::Carbon => Int(self.io.telemetry.filter_has_carbon.into()),
+            Property::Faults => Int(self.faults().into()),
+            Property::Image => {
+                let (len, crc) = self.io.image.ok_or(code::FAILED)?;
+                Value::Identity(Service91Identity::Image(len, crc))
+            }
+            Property::Firmware => {
+                let version = link_service::FwVersion::running();
+                Value::Identity(Service91Identity::firmware_version(version.fields()))
+            }
+            Property::LastStop => {
+                Value::Identity(Service91Identity::LastStop(miio_device::LastStop {
+                    cause: self.io.reset_cause,
+                    note: None,
+                }))
+            }
+            Property::Serial => Value::Identity(Service91Identity::SensorSerial(
+                self.io.sensors.particles.serial.ok_or(code::FAILED)?,
+            )),
+            Property::Kind => Value::Identity(Service91Identity::SensorKind(
+                self.io.sensors.particles.kind.ok_or(code::FAILED)?,
+            )),
+            field => Int(self.particle_words().get(field).ok_or(code::FAILED)?.into()),
+        })
+    }
+
+    // Factory delegates extensions to HostLink. Only the complete local
+    // implementation can advertise the independent air and curve handlers.
+    fn facilities(&self) -> Facilities {
+        Facilities {
+            pairing_display: false,
+            diagnostic_monitor: false,
+            external_air: !B::FACTORY,
+        }
+    }
+
+    fn capability_mask(&self) -> u16 {
+        self.facilities().mask(
+            self.ctl.curve_ready(),
+            self.particle_words(),
+            self.io.sensors.particles.serial.is_some(),
+        )
+    }
+
     fn filter_seconds(&self) -> Result<u32, i32> {
         self.io.binding.filter_seconds().ok_or(code::FAILED)
     }

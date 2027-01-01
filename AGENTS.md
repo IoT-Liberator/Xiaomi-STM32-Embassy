@@ -4,6 +4,10 @@
 
 > **Declare what exists, specify what is required, derive everything else.**
 >
+> Declare facts, capabilities, constraints and policies. Implement algorithms, state transitions and hardware operations in reusable code.
+>
+> A component's behavior must never be inferred from an unrelated hardware characteristic. Declare the capability or policy that actually determines that behavior.
+>
 > Hardware, capabilities, constraints and product characteristics shall be described declaratively, each at its natural level of abstraction and with a single authoritative source.
 >
 > Every configuration that can be derived from these declarations shall be computed automatically at the earliest appropriate stage in the system's lifecycle. Prefer build-time derivation for embedded firmware. Use runtime derivation when hardware discovery, interchangeable components, negotiated capabilities or changing operating conditions require it.

@@ -65,6 +65,7 @@ impl Machine {
 }
 
 impl Port for Machine {
+    const FILTER_SPLIT: Option<usize> = None;
     fn read(&mut self, address: u16, bytes: &mut [u8]) -> Poll<bool> {
         if self.pending {
             return Poll::Pending;
@@ -380,4 +381,39 @@ fn blank_seconds_record_is_replaced_only_on_reset_even_during_boot() {
         assert_eq!(machine.writes, [(13, [0; 4].to_vec())]);
         assert_eq!(machine.usage, Some(0));
     }
+}
+
+#[test]
+fn the_same_filter_layout_uses_the_installed_page_limit() {
+    let memory = drv_ee24::SerialMemory {
+        address_bytes: 2,
+        capacity: None,
+        page_bytes: None,
+    };
+    for (page_bytes, expected) in [
+        (None, Some(3)),
+        (Some(8), Some(3)),
+        (Some(16), Some(3)),
+        (Some(32), None),
+    ] {
+        let part = drv_ee24::SerialMemory {
+            page_bytes,
+            ..memory
+        };
+        assert_eq!(filter_split(PLAIN, part), expected);
+        assert_eq!(filter_split(CHECKSUMMED, part), None);
+    }
+}
+
+#[test]
+#[should_panic(expected = "exceed EEPROM capacity")]
+fn logical_range_must_fit_an_identified_device() {
+    filter_split(
+        CHECKSUMMED,
+        drv_ee24::SerialMemory {
+            address_bytes: 2,
+            capacity: Some(256),
+            page_bytes: Some(16),
+        },
+    );
 }

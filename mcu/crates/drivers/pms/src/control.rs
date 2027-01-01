@@ -7,6 +7,8 @@ use crate::{
     cubic::{self, Answer, Identity},
 };
 
+/// Deadline for writing a command through the final stop bit on either UART adapter.
+pub const WRITE_MS: u64 = 60;
 /// One wire transaction can wait for an answer for half a second.
 const ANSWER_MS: u64 = 500;
 /// Allow one nominal 1 Hz sample plus the 32-byte transfer and scheduling

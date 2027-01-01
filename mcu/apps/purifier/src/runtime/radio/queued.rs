@@ -8,6 +8,7 @@ use link_service::Snapshot;
 use purifier::Appliance;
 use purifier_boards::retained_state::note_step;
 use purifier_core::boot::step;
+use purifier_profiles::transport;
 
 pub(super) struct Radio {
     output: [u8; link_service::LINE_OUT],
@@ -81,10 +82,14 @@ async fn send_reply(
     ) {
         note_step(step::HOST);
         if !matches!(
-            embassy_time::with_timeout(Duration::from_millis(60), uart.write_all(frame)).await,
+            embassy_time::with_timeout(
+                Duration::from_millis(transport::HOST_WRITE_MS),
+                uart.write_all(frame)
+            )
+            .await,
             Ok(Ok(()))
         ) {
-            Timer::after(Duration::from_millis(10)).await;
+            Timer::after_millis(transport::HOST_ERROR_MS).await;
         }
     }
 }

@@ -148,12 +148,16 @@ fn replacement_sht4x_requires_its_own_measurement_policy() {
 
 #[test]
 fn climate_driver_and_address_follow_the_replacement() {
-    use crate::sensors::Sht4xConversion;
+    use crate::sensors::Sht4xAcquisition;
+    const ACQUISITION: Sht4xAcquisition = Sht4xAcquisition {
+        wait: drv_sht4x::Wait::Ms20,
+        all_ones: drv_sht4x::AllOnes::Accept,
+    };
     use bus_config::I2cRoute;
 
     const WIRING: Schematic = {
         let mut wiring = AC_M6_B01.schematic().unwrap();
-        wiring.components.measurement = Some(Sht4xConversion::MilliUnits);
+        wiring.components.measurement = Some(ACQUISITION);
         wiring
     };
     static REPLACEMENT: Board = Board {
@@ -168,11 +172,12 @@ fn climate_driver_and_address_follow_the_replacement() {
                 instance: 3,
                 address: 0x44,
             },
-            conversion: Sht4xConversion::MilliUnits,
+            acquisition: ACQUISITION,
         }),
     );
     let product = crate::Product {
         board: &REPLACEMENT,
+        sht4x_publication: Some(drv_sht4x::Publication::WholePercent),
         ..*crate::Model::Mb3.product()
     };
     assert_eq!(product.check_bindings(), Ok(()));

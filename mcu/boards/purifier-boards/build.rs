@@ -32,17 +32,11 @@ fn main() {
             target.boot().is_none() || retention::binding(retention).is_some(),
             "a buffered boot contract requires a retained state backend"
         );
-        let key = target
-            .product()
-            .board
-            .key
-            .replace('-', "_")
-            .to_ascii_uppercase();
-        assert!(
-            env::var_os(format!("CARGO_FEATURE_WIRING_{key}")).is_some(),
-            "use the {} wiring required by {} through cargo xtask",
-            target.product().board.key,
-            target.id()
+        assert_eq!(
+            env::var_os("CARGO_FEATURE_PORTS").is_some(),
+            matches!(target, purifier_profiles::Target::Buffered(_)),
+            "use the I/O adapter selected for {} by cargo xtask",
+            target.id(),
         );
     }
     if env::var_os("CARGO_FEATURE_HAL").is_none() {

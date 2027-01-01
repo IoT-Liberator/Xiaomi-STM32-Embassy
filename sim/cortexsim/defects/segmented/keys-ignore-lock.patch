@@ -4,8 +4,11 @@ Fails: panel::locked_keys::{board}: locked key changed power
 
 --- a/mcu/apps/purifier/src/segment_keys.rs
 +++ b/mcu/apps/purifier/src/segment_keys.rs
-@@ -60,3 +60,3 @@
+@@ -54,7 +54,4 @@
+             return true;
          }
--        if self.settings().child_lock || key > 1 || self.io.motor.open {
-+        if key > 1 || self.io.motor.open {
-             return false;
+-        if self.settings().child_lock {
+-            return false;
+-        }
+         if held_ms >= u64::from(layout.tap_end_ms) {
+             if key.hold != Hold::PowerOff {

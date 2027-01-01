@@ -4,8 +4,8 @@ Fails: storage::filter_reset::{board}: unverified filter reset
 
 --- a/mcu/crates/purifier-storage/src/sparse.rs
 +++ b/mcu/crates/purifier-storage/src/sparse.rs
-@@ -192,3 +192,3 @@
-                 Poll::Pending => return,
--                Poll::Ready(true) => Phase::ConfirmFilter,
-+                Poll::Ready(true) => Phase::Track,
-                 Poll::Ready(false) => Phase::Held,
+@@ -286,3 +286,3 @@
+                 Some(at) if !tail => (address, &bytes[..at], Phase::WriteFilter { tail: true }),
+-                Some(at) => (address + at as u16, &bytes[at..], Phase::ConfirmFilter),
++                Some(at) => (address + at as u16, &bytes[at..], Phase::Track),
+                 None => (address, &bytes[..], Phase::ConfirmFilter),

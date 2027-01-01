@@ -29,7 +29,7 @@ impl Codec for Layout {
 }
 type Settings = Storage<Layout, 4>;
 fn settings() -> Settings {
-    Storage::new(Ee24::new(0x50, 64).unwrap(), Layout)
+    Storage::new(Ee24::new(0x50, GEOMETRY, 64).unwrap(), Layout)
 }
 
 struct Fake {
@@ -264,7 +264,8 @@ fn a_changed_word_in_a_record_programs_the_six_words_together() {
         }
     }
     block_on(async {
-        let storage: Storage<Group, 6> = Storage::new(Ee24::new(0x50, 64).unwrap(), Group);
+        let storage: Storage<Group, 6> =
+            Storage::new(Ee24::new(0x50, GEOMETRY, 64).unwrap(), Group);
         let mut bus = Fake::default();
         let mut image = [0; 64];
         storage.load(&mut bus, &mut image).await.unwrap();
@@ -287,3 +288,9 @@ fn a_changed_word_in_a_record_programs_the_six_words_together() {
         assert_eq!(bus.writes, [(32, 24)]);
     });
 }
+
+const GEOMETRY: drv_ee24::SerialMemory = drv_ee24::SerialMemory {
+    address_bytes: 2,
+    capacity: None,
+    page_bytes: Some(32),
+};

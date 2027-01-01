@@ -44,14 +44,18 @@ pub use request::{NetState, PendingRequest, PropertyWrite, WrittenValue};
 pub use result_code::code;
 pub use service91::{
     AIR_POLICY, CURVE_FIELDS, EXTENSION_SERVICE, EXTENSION_VERSION, FIRMWARE_VERSION_PIID,
-    LastStop, PARTICLE_REPORT_IDS, ParticleWords, Service91, Service91Identity, capabilities,
-    service91_listed, service91_writable,
+    LastStop, PARTICLE_REPORT_IDS, ParticleWords, Service91, Service91Identity,
+    access as service91_access, capabilities,
 };
 pub use state::{DeviceState, V17Values};
 pub use wire_value::quoted_hex;
 
 /// Bytes of text before the CR. Same limit as in the ESP32 firmware.
 pub const LINE_MAX: usize = 511;
+/// Largest complete protocol line, including CR. The optional LF is never emitted.
+pub const LINE_BYTES: usize = LINE_MAX + 1;
+/// The peer answers one command poll before the next request.
+pub const RESPONSE_BURST: usize = 1;
 /// `get_down` period for a host that has probed service 91, while no reply is outstanding.
 pub const POLL_MS: u64 = 200;
 /// Longest wait for a reply. The ESP32 firmware discards a partial line after the same time, so

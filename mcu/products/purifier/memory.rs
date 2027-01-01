@@ -112,7 +112,7 @@ impl Reservations {
     }
 
     const fn radio_dma() -> LowReservation {
-        LowReservation::startup(stm32f0_wiring::RADIO_DMA_BYTES, WORD)
+        LowReservation::startup(crate::transport::DMA_RADIO.rx as u32, WORD)
     }
 
     /// Motor safety owns a single warm-reset latch word in startup SRAM.

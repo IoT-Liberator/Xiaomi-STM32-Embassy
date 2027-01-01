@@ -584,7 +584,15 @@ fn factory_radio_composes_with_a_buffered_product_and_full_records() {
             assert!(std::ptr::eq(product.board, mb3::PRODUCT.board));
             let control = product.control(Model::Mb3.expect_buffered());
             assert_eq!(control.wire.model, radio.radio_id);
-            assert_eq!(control.motor, drive.buffered(mb3::PRODUCT.board));
+            assert_eq!(
+                control.motor,
+                product
+                    .resolve_resources()
+                    .unwrap()
+                    .buffered()
+                    .unwrap()
+                    .drive
+            );
         }
     }
 

@@ -33,15 +33,7 @@ pub(crate) const LAYOUT: Layout = match Layout::for_model(crate::MODEL.model()) 
 const MIRROR: bool = LAYOUT.mirrors_filter();
 const LEN: usize = LAYOUT.read_len();
 const SLOTS: usize = LAYOUT.slot_count();
-const ADDRESS: u8 = crate::MODEL
-    .product()
-    .board
-    .i2c_address(purifier_profiles::devices::EEPROM)
-    .expect("one EEPROM must be declared on the board");
-const EEPROM: drv_ee24::Ee24 = match drv_ee24::Ee24::new(ADDRESS, LEN) {
-    Some(device) => device,
-    None => panic!("invalid EEPROM geometry"),
-};
+const EEPROM: drv_ee24::Ee24 = super::eeprom(LEN);
 static SETTINGS: Storage<Layout, SLOTS> = Storage::new(EEPROM, LAYOUT);
 
 /// Result of the start-up read-out.

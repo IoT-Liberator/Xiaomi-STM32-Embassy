@@ -40,11 +40,21 @@ for the initial read to finish, including on failure.
 and two address bytes, high first. A random read writes the starting address
 then reads data in the same transaction. `load_verified` reads the configured
 region twice in 16-byte chunks, with up to three attempts per chunk on bus
-errors. It reports the first mismatching offset. A matching second pass checks
+errors. A random read costs 180 clocks for the two slave addresses, two
+offset bytes and 16 data bytes with acknowledgements. That takes 1.8 ms at
+100 kHz or 0.45 ms at 400 kHz before start, stop and clock stretching. The
+[driver](../../../mcu/crates/drivers/ee24/src/lib.rs) checks this nominal cost
+against the shared bus timeout of 5 ms at build time.
+It reports the first mismatching offset. A matching second pass checks
 repeatability. The application still has to recognise the layout.
 
-`write_page` sends the address followed by up to 32 data bytes. A write crossing
-a 32-byte page or the configured end returns `Range` without bus traffic.
+The [device declarations](../../../mcu/crates/drivers/timing.rs) describe
+the internal address width and any known physical capacity and page size.
+The FT24C64A on the 3H has 8192 bytes and 32-byte pages. For the other
+four shared-bus assemblies these dimensions remain unknown. The driver
+retains a 32-byte write boundary for those assemblies. It rejects a write
+that crosses the selected page, exceeds the 32-byte transmit buffer or
+passes the end of the layout window before sending any bytes.
 An empty write sends nothing. All five OLED models keep requested and confirmed
 values separately, so a change arriving during read-back can still be saved.
 A successful MIIO write acknowledges a change in RAM before EEPROM confirmation.
@@ -156,6 +166,19 @@ or failed write verification halts all EEPROM writes until reboot and
 sets the same fault. The firmware never initializes an erased image.
 The [layout](../../apps/purifier/eeprom-layout.md#3c-and-4-lite) describes which values survive
 restart. Page size and write timing on the physical chips remain unverified.
+
+The [sparse codec](../../../mcu/crates/purifier-storage/src/sparse.rs)
+checks address width, mapped fields and any known capacity at build time.
+For unknown page sizes it divides writes on eight-byte boundaries. This
+covers the 8, 16 and 32 byte page hypotheses. The 4 Lite counter occupies
+`0x0d–0x10`. A single write on a 16-byte part would wrap the final byte
+to `0x00`, potentially even passing readback if the high byte was already
+zero. The controller programs three bytes, waits for the write cycle, then
+programs the fourth and verifies the whole counter. It halts writes on a
+transfer or verification failure. A power cut between writes can leave a
+partial record. The original format provides no transaction journal.
+The [full-image comparison](../../../sim/cortexsim/tests/segmented/storage.rs)
+checks all three page hypotheses and reboots with the resulting image.
 
 ## Simulation coverage
 
