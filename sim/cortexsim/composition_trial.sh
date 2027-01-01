@@ -21,19 +21,27 @@ if grep -q 'Synth => synth,' "$registry"; then
     exit 1
 fi
 mkdir "$(dirname "$product")"
-awk '{ print } /^[[:space:]]+Mb3 => mb3,$/ { print "                Synth => synth," }' "$registry" > "$trial/registry.rs"
+awk '{ print } /\$consumer![[:space:]]*\{/ { print "            Synth => synth," }' "$registry" > "$trial/registry.rs"
 cp "$trial/registry.rs" "$registry"
 
-for display in oled headless; do
-    fixture=../sim/cortexsim/fixtures/composition/product.rs
-    case "$display" in
-        oled) cp "$fixture" "$product" ;;
-        headless) sed 's/Ui::Oled(Artwork::ThreeH)/Ui::None/' "$fixture" > "$product" ;;
+fixtures=../sim/cortexsim/fixtures/composition
+radio=products/purifier/synth/radio.rs
+for variant in oled headless factory-direct factory-indexed; do
+    case "$variant" in
+        headless) sed 's/Ui::Oled(Artwork::ThreeH)/Ui::None/' "$fixtures/product.rs" > "$product" ;;
+        *) cp "$fixtures/product.rs" "$product" ;;
     esac
-    image="$trial/$display.bin"
-    elf="$trial/$display.elf"
-    cargo xtask pack --product synth --out "$image"
-    cargo xtask verify --product synth "$image"
+    case "$variant" in
+        oled|headless) cp "$fixtures/radio_buffered.rs" "$radio" ;;
+        factory-direct) cp "$fixtures/radio_factory.rs" "$radio" ;;
+        factory-indexed) sed 's@../mb4/protocol.rs@../rmb1/protocol.rs@' "$fixtures/radio_factory.rs" > "$radio" ;;
+    esac
+
+    image="$trial/$variant.bin"
+    elf="$trial/$variant.elf"
+    cargo xtask --offline --locked --product synth pack --out "$image"
     cp target/synth/thumbv7em-none-eabihf/release/purifier "$elf"
-    (cd ../sim/cortexsim && cargo run --locked --release --example composition -- "$display" "$image" "$elf")
+    cargo xtask --offline --locked --product synth inspect --elf "$elf"
+    cargo xtask --offline --locked --product synth verify "$image"
+    (cd ../sim/cortexsim && cargo run --locked --release --example composition -- "$variant" "$image" "$elf")
 done

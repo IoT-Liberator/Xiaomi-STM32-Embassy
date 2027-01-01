@@ -5,16 +5,7 @@ use super::*;
 pub mod motor;
 #[path = "../mb3/outputs.rs"]
 pub(crate) mod outputs;
-#[path = "../mb4/protocol.rs"]
-pub mod protocol;
-
-static RADIO: numeric::NumericProperties = numeric::NumericProperties {
-    properties: protocol::PROFILE.properties,
-    radio_id: "example.airpurifier.synth",
-    ble: protocol::PROFILE.ble,
-    poll_ms: protocol::PROFILE.poll_ms,
-    radio_info: numeric::RadioInfo::Clock,
-};
+mod radio;
 
 /// Source declaration used only in the isolated simulator trial.
 pub const PRODUCT: Product = Product {
@@ -29,7 +20,7 @@ pub const PRODUCT: Product = Product {
     inputs: Inputs::Panel(Controls::TouchAndRear),
     ui: Ui::Oled(Artwork::ThreeH),
     motor: &motor::SPEEDS,
-    protocol: Protocol::Numeric(numeric::Session::Buffered(&RADIO)),
+    protocol: radio::PROTOCOL,
     drive: motor::DRIVE,
     treatment: crate::wire::Treatment::NONE,
     filter_lifetime: purifier_core::filter::Lifetime::floor_remaining(3500),

@@ -2,11 +2,14 @@
 //! to AC-M6-B01. The fixture fixes the expected addresses and values.
 use cortexsim_core::{cpu::Memory, mcu::Stop};
 use firmware_scenarios::{
-    assembly::{ProductBoard, ProductOptions, MB3},
+    assembly::{MB3, ProductBoard, ProductOptions},
     devices::fan::FanParams,
     elf::{Elf, Segment},
 };
 use std::fs;
+
+#[path = "composition/factory.rs"]
+mod factory;
 
 const SLOT: u32 = 0x0800_C000;
 const EARLY_VTOR: u32 = 0x0800_C200;
@@ -46,15 +49,68 @@ fn ask(board: &mut ProductBoard, command: &str) -> String {
     panic!("no reply to {command:?}");
 }
 
-fn boot(image: &str, elf: &str, eeprom: Vec<u8>) -> ProductBoard {
-    let mut image_metadata = Elf::parse(&fs::read(elf).expect("ELF input")).expect("ELF");
-    image_metadata.segments = vec![Segment {
+fn native_image(image: &str, elf: &str) -> Elf {
+    let image = fs::read(image).expect("native slot image");
+    let mut elf = Elf::parse(&fs::read(elf).expect("ELF input")).expect("ELF");
+    let word = |offset: usize| u32::from_le_bytes(image[offset..offset + 4].try_into().unwrap());
+    assert!((1024..=208 * 1024).contains(&image.len()));
+    assert_eq!(word(4) as usize, image.len(), "native stored length");
+    assert!(image[8..512].iter().all(|&b| b == 0xff), "native padding");
+
+    // Independent bitwise verifier for the native loader's reflected CRC32:
+    // zero initial value, no final XOR. The packer uses a nibble table.
+    let mut crc = 0u32;
+    for &byte in &image[8..] {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            let polynomial = if crc & 1 == 0 { 0 } else { 0xedb8_8320 };
+            crc = (crc >> 1) ^ polynomial;
+        }
+    }
+    assert_ne!(crc, 0);
+    assert_eq!(word(0), crc, "native slot CRC");
+    for vector in [512, 1024] {
+        let stack = word(vector);
+        assert!(stack.is_multiple_of(8) && (0x2000_0008..=0x2003_fff0).contains(&stack));
+        let reset = word(vector + 4);
+        assert_eq!(reset & 1, 1, "Thumb reset vector");
+        assert!((RUNTIME_VTOR..SLOT + image.len() as u32).contains(&(reset & !1)));
+    }
+    assert_eq!(word(512), word(1024), "early and runtime stack pointers");
+
+    for address in [EARLY_VTOR, RUNTIME_VTOR] {
+        assert!(
+            elf.segments.iter().any(|segment| segment.paddr == address),
+            "ELF missing vector segment at {address:#x}"
+        );
+    }
+    for segment in &elf.segments {
+        let start = usize::try_from(segment.paddr.checked_sub(SLOT).expect("flash segment"))
+            .expect("slot offset");
+        assert!(start >= 512, "ELF overlaps the native header");
+        assert_eq!(
+            &image[start..start + segment.data.len()],
+            &segment.data,
+            "native segment at {:#x} differs from ELF",
+            segment.paddr
+        );
+    }
+    elf.segments = vec![Segment {
         paddr: SLOT,
-        data: fs::read(image).expect("native slot image"),
+        data: image,
     }];
+    elf
+}
+
+fn boot(
+    image: &str,
+    elf: &str,
+    eeprom: Vec<u8>,
+    factory_layout: Option<factory::Layout>,
+) -> ProductBoard {
     let mut board = ProductBoard::from_image(
         &MB3,
-        image_metadata,
+        native_image(image, elf),
         EARLY_VTOR,
         ProductOptions {
             eeprom: Some(eeprom),
@@ -63,12 +119,18 @@ fn boot(image: &str, elf: &str, eeprom: Vec<u8>) -> ProductBoard {
         },
     )
     .expect("AC-M6-B01 simulator");
-    board.pms.borrow_mut().pm25 = 0;
+    board.set_pm25(0);
+    if let Some(layout) = factory_layout {
+        factory::prepare_host(&mut board, layout);
+    }
     assert_eq!(vector_table(&board), EARLY_VTOR);
     run(&mut board, 3_000);
     assert_eq!(vector_table(&board), RUNTIME_VTOR);
     assert_eq!(board.mcu.mem.read32(0x0800_0000), u32::MAX);
-    assert_eq!(board.host.lines.first().expect("startup model").1, MODEL);
+    match factory_layout {
+        Some(layout) => factory::assert_startup(&board, layout),
+        None => assert_eq!(board.host.lines.first().expect("startup model").1, MODEL),
+    }
 
     board
 }
@@ -89,11 +151,13 @@ fn check_running_window(board: &mut ProductBoard) {
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let [display, image, elf] = args.as_slice() else {
-        panic!("usage: composition oled|headless IMAGE ELF");
+        panic!("usage: composition oled|headless|factory-direct|factory-indexed IMAGE ELF");
     };
     let has_oled = match display.as_str() {
         "oled" => true,
         "headless" => false,
+        "factory-direct" => return factory::check(image, elf, factory::Layout::Direct),
+        "factory-indexed" => return factory::check(image, elf, factory::Layout::Indexed),
         _ => panic!("unknown display selection"),
     };
 
@@ -108,7 +172,7 @@ fn main() {
     ] {
         eeprom[offset..offset + 4].copy_from_slice(&start.to_le_bytes());
     }
-    let mut board = boot(image, elf, eeprom);
+    let mut board = boot(image, elf, eeprom, None);
     assert_eq!(ask(&mut board, "get_properties 2 1"), "result 2 1 0 false");
     assert_eq!(
         &board.ee.borrow().image()[FAVORITE..FAVORITE + 4],
@@ -142,7 +206,7 @@ fn main() {
     // restart cannot distinguish an accepted write from a persisted one.
     let saved = board.ee.borrow().image().to_vec();
     drop(board);
-    let mut board = boot(image, elf, saved);
+    let mut board = boot(image, elf, saved, None);
     assert_eq!(
         ask(&mut board, "get_properties 2 1 2 4 9 3"),
         "result 2 1 0 true 2 4 0 2 9 3 0 937"
@@ -206,7 +270,6 @@ fn main() {
     }
     println!(
         "PASS: {display}: numeric command/feedback, whole-Hz motor, local key, Identify and display bus ({} command, {} data bytes)",
-        oled.cmd_bytes,
-        oled.data_bytes
+        oled.cmd_bytes, oled.data_bytes
     );
 }

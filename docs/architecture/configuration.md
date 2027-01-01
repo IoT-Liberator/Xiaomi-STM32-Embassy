@@ -76,10 +76,22 @@ countdown, independent display switch, region echo or filter action where
 the selected layout defines them.
 
 The [standalone trial](../../sim/cortexsim/fixtures/composition/README.md)
-registers an AC-M6-B01 with a direct-RPM host in a temporary copy. It boots
-the packed firmware in CortexSim with and without a display and exercises
-the UART, local key, speaker, EEPROM and timer. Its fixture stays outside
-the production registry and the release list.
+adds one registry entry for the AC-M6-B01 in a temporary copy. It exercises
+a queued numeric session with and without an OLED, then two timed Factory
+sessions on the same board. Direct RPM and indexed settings reach the
+[shared numeric decoder](../../mcu/apps/purifier/src/miio/numeric/mod.rs).
+The [Factory adapter](../../mcu/apps/purifier/src/miio/factory.rs) supplies
+a snapshot and submits accepted changes to the common control pass. A
+missing or unreadable tag leaves wear unavailable, including after a
+restart. An open door also prevents a reset from reaching the tag.
+
+The [build script](../../mcu/apps/purifier/build.rs) selects the UART
+adapter from the board routing and session contract before linking.
+On AC-M6-B01, keeping both live implementations in the same async frame
+exceeded the native slot by 7,804 bytes in a development build. The trial
+checks the four choices separately, including the native CRC, the match
+between ELF and transfer bytes, and observed replies in CortexSim.
+Synthetic identities stay outside the production and distribution lists.
 
 ## Adding a product
 
