@@ -155,7 +155,7 @@ sh sim/cortexsim/configuration_trial.sh "$SCRATCH_DIR"
 
 Use [the companion setup guide](https://github.com/IoT-Liberator/Xiaomi-ESP32-Matter/blob/main/sim/e2e/README.md)
 from the **ESP32 checkout** for these tests. Set `MCU_ROOT` to the absolute
-path of the STM32 checkout. Compare its revision with the one used in CI
+path of the companion’s pinned STM32 fixture checkout. Compare its revision with the one used in CI
 from the ESP32 repository root.
 
 ```sh
@@ -165,6 +165,8 @@ cat mcu-revision.txt
 ```
 
 For the test using esp-emu, the ESP32 checkout supplies the host
-runtime, the ESP-IDF project and the firmware signing tools. The STM32
-checkout supplies the application and the stand-ins. See [the scenarios](../simulation/paired-controllers.md#serial-timing-and-image-handoff)
+runtime, the ESP-IDF project and the firmware signing tools. The
+[paired launcher](../simulation/paired-controllers.md#run-the-paired-tests)
+sets `MCU_APP_ROOT` and `MCU_STANDIN_ROOT` to the STM32 revision under test.
+Both default to the fixture checkout in standalone companion runs. See [the scenarios](../simulation/paired-controllers.md#serial-timing-and-image-handoff)
 for the scope of the simulation.

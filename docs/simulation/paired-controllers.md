@@ -51,7 +51,7 @@ printf '%s\n' '{"op":"hello"}' '{"op":"quit"}' | ./ambassador-cosim
 [The server](../../sim/cortexsim/runner/server.rs) uses CortexSim's
 [protocol 1](https://github.com/IoT-Liberator/CortexSim/blob/a2e2691c578e735b02f9d3115fd5b36b555decda/docs/COSIM.md)
 over standard input and output, one JSON request and reply per line.
-`hello` lists the registered names and application vectors. The
+`hello` returns the board names and the address of each vector table. The
 [board list](../../sim/cortexsim/assembly/topology.rs) in `boards.json`
 has schema version 1 and numeric `app_vectors`, `link_uart` and `pm_uart`
 per entry. `mb3` identifies the 3H. A client comparing older servers can
@@ -78,15 +78,19 @@ also need a companion sender, stand-ins and a signed development package.
 For a companion checkout that supports the assembly registry, run this
 from the STM32 repository root. Supply the ESP32 checkout, the CortexSim
 checkout from the lockfile and the firmware fixture checkout at the
-companion's `mcu-revision.txt`. The latter supplies the stand-ins.
+companion's `mcu-revision.txt`. This third checkout provides the image
+fixtures and packer imported by the companion test host.
 
 ```sh
 sim/cortexsim/run-paired.sh ../Xiaomi-ESP32-Matter ../CortexSim ../stm32-fixtures
 ```
 
 The [launcher](../../sim/cortexsim/run-paired.sh) selects this checkout for
-the application and assemblies. It passes both full revisions to the ESP32
-host launcher. That launcher builds the test sender and calls
+the application, assemblies and [loader stand-ins](../../sim/standin/README.md).
+Use a companion launcher with `MCU_STANDIN_ROOT` support so it builds the
+receiver that drains its final UART acknowledgement before reset. Keep
+`MCU_ROOT` on the companion's fixture revision. The script passes the
+assembly and CortexSim revisions to the ESP32 host launcher. That launcher builds the test sender and calls
 [build-server.sh](../../sim/cortexsim/build-server.sh) with its own output
 directory. For the 3H, the `mb3` entry in `release/boards.json` reports
 `link_uart=1` and `pm_uart=6`. The companion creates a temporary signing
