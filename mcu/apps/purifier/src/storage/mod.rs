@@ -1,12 +1,17 @@
-//! Controller::restore_untouched in purifier-core/src/controller.rs keeps
-//! preferences claimed by accepted commands during the boot read. The
-//! settings.rs adapter keeps the decoded image as the writeback baseline.
-//! Only the worker in eeprom.rs programs and verifies pages.
-//! tag_task.rs owns the reader, authentication and tag writes. The filter
-//! account in filter/account.rs submits optional EEPROM checkpoints through
-//! filter_mirror.rs. The worker drains them in eeprom/filter_queue.rs.
+//! Boot and persistence for preferences and filter wear.
+//!
+//! On boards with an EEPROM mirror, runtime/control.rs calls
+//! filter_mirror::restore once after the verified boot read. It loads the
+//! UID and accumulated seconds into ../filter/account.rs before tag events.
+//! TagAccount::read reconciles the first readable tag against that record.
+//! Checkpoints flow back through filter_mirror::observe and eeprom/filter_queue.rs.
+//! Only eeprom.rs programs and verifies pages. tag_task.rs owns the reader.
 //! Without a reader, runtime/segments/settings.rs persists the same wear
 //! through crates/purifier-storage/src/segmented/filter.rs.
+//!
+//! For preferences, settings.rs keeps the decoded image as the writeback
+//! baseline. Controller::restore_untouched in purifier-core/src/controller.rs
+//! preserves commands already accepted while the read was in progress.
 pub(crate) mod eeprom;
 pub(crate) mod filter_mirror;
 mod settings;

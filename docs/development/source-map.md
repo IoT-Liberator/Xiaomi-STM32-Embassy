@@ -66,22 +66,30 @@ sensor sleep cannot extend the Auto index or its display lifetime.
 | [3C and 4 Lite contacts and tachometer](../../mcu/apps/purifier/src/runtime/segments/mod.rs) | The loop samples the filter contact and [tachometer edges](../../mcu/apps/purifier/src/motor/polled.rs). [`Appliance<Numeric>`](../../mcu/apps/purifier/src/numeric.rs) cancels power on opening and computes zero demand in the same pass, bypassing the Auto tick. [`waveform`](../../mcu/apps/purifier/src/runtime/segments/registers.rs) stops the timer. A [SysTick deadline and watchdog](../../mcu/apps/purifier/src/runtime/segments/boot.rs) protect against a blocked loop. The [settings adapter](../../mcu/apps/purifier/src/runtime/segments/settings.rs) reads back each write. |
 | [Supervisor deadline](../../mcu/boards/purifier-boards/src/drivers/deadline.rs) | [One-pulse timer](../../mcu/boards/purifier-boards/src/drivers/supervisor_timer.rs), [rearming policy](../../mcu/crates/purifier-core/src/deadline.rs) and hardware shutdown |
 | [Motor fault recovery](../../mcu/apps/purifier/src/motor/interrupt.rs) | [3H retained RAM](../../mcu/boards/purifier-boards/src/boot/retained_state/ram.rs) and [backup registers](../../mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs) preserve the latch. On each OLED a [release](../../mcu/crates/ui/src/keys/panel/release.rs) arms the next [press](../../mcu/crates/ui/src/keys/panel.rs). The [effect handler](../../mcu/apps/purifier/src/ui/effects.rs) requests a restart. The motor supervisor checks the local restart policy and interlocks. |
-| [OLED settings and filter](../../mcu/apps/purifier/src/storage/mod.rs) | [Settings](../../mcu/apps/purifier/src/storage/settings.rs) merges the boot record with input through [Controller::restore_untouched](../../mcu/crates/purifier-core/src/controller.rs). The [EEPROM worker](../../mcu/apps/purifier/src/storage/eeprom.rs) uses [verified writes](../../mcu/crates/purifier-storage/src/sync.rs). The [filter account](../../mcu/apps/purifier/src/filter/account.rs) supplies the optional [UID and wear mirror](../../mcu/apps/purifier/src/storage/filter_mirror.rs). |
+| [EEPROM preferences](../../mcu/apps/purifier/src/storage/mod.rs) | [Settings](../../mcu/apps/purifier/src/storage/settings.rs) merges the boot record with input through [Controller::restore_untouched](../../mcu/crates/purifier-core/src/controller.rs). The [EEPROM worker](../../mcu/apps/purifier/src/storage/eeprom.rs) uses [verified writes](../../mcu/crates/purifier-storage/src/sync.rs). |
 | [3C and 4 Lite settings](../../mcu/crates/purifier-storage/src/segmented.rs) | The [record adapter](../../mcu/apps/purifier/src/runtime/segments/settings.rs) consults the same [Controller::untouched](../../mcu/crates/purifier-core/src/controller.rs) rule. The [filter record](../../mcu/crates/purifier-storage/src/segmented/filter.rs) has its own readback. [Reporting](../../mcu/apps/purifier/src/filter/numeric_usage.rs) converts [accumulated wear](../../mcu/crates/purifier-core/src/filter.rs) to the units used by each radio. |
 
 ### Filter usage
 
-Start at [filter/mod.rs](../../mcu/apps/purifier/src/filter/mod.rs). Both drive paths
-use [WearClock](../../mcu/crates/purifier-core/src/filter.rs). The segment panels
-[report the counter](../../mcu/apps/purifier/src/filter/numeric_usage.rs) in hours or days
-and save it in [EEPROM records](../apps/purifier/filter-life.md#3c-and-4-lite).
+For boot reconciliation, start at
+[filter_mirror::restore](../../mcu/apps/purifier/src/storage/filter_mirror.rs).
+The [control pass](../../mcu/apps/purifier/src/runtime/control.rs) calls it once
+after the initial EEPROM read. When the layout includes a mirror, the
+[queue adapter](../../mcu/apps/purifier/src/storage/eeprom/filter_queue.rs)
+supplies the UID, accumulated seconds and interrupted-write status.
+[TagAccount::read](../../mcu/apps/purifier/src/filter/account.rs) reconciles
+the next readable tag. For the same UID the larger valid duration wins.
+A deliberately lower value needs an explicit adjustment for that tag.
 
-On all five OLED profiles, [reader events](../../mcu/apps/purifier/src/filter/tag.rs)
-update [one account](../../mcu/apps/purifier/src/filter/account.rs). The
-[reader task](../../mcu/apps/purifier/src/storage/tag_task.rs) submits checkpoints and
-explicit requests to the [tag writer](../../mcu/crates/purifier-sensors/src/rfid.rs).
-On 3H the [mirror adapter](../../mcu/apps/purifier/src/storage/filter_mirror.rs)
-also hands the UID and use to the [EEPROM queue](../../mcu/apps/purifier/src/storage/eeprom/filter_queue.rs).
+Both drive paths [charge applied drive](../../mcu/apps/purifier/src/filter/mod.rs)
+through [WearClock](../../mcu/crates/purifier-core/src/filter.rs).
+On profiles with a reader, [reader events](../../mcu/apps/purifier/src/filter/tag.rs)
+update that account. The [reader task](../../mcu/apps/purifier/src/storage/tag_task.rs)
+directs writes to the [tag writer](../../mcu/crates/purifier-sensors/src/rfid.rs).
+For mirrored records, `filter_mirror::observe` submits the reconciled UID and
+duration for [ordered persistence](../../mcu/crates/purifier-storage/src/sync/filter_binding.rs).
+3C and 4 Lite [report use](../../mcu/apps/purifier/src/filter/numeric_usage.rs)
+in hours or days and save it in [EEPROM records](../apps/purifier/filter-life.md#3c-and-4-lite).
 The [checkpoint scenarios](../../sim/cortexsim/tests/filter/checkpoint.rs) exercise both paths.
 
 ## Installed firmware and updates

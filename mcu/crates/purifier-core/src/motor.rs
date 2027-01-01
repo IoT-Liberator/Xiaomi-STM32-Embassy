@@ -1,5 +1,5 @@
 //! Shared motor loop. No executor, board, logging or atomics here.
-//! OLED interrupt tasks and the segment polling loop both call `MotorLoop::drive`.
+//! The interrupt and polling adapters both call `MotorLoop::drive`.
 //! Only the interrupt adapter waits for a tick and feeds a dedicated deadline.
 //! Its fault handlers and independent timer gate do not depend on this loop running.
 //! See apps/purifier/src/motor/interrupt.rs for the interrupt adapter and

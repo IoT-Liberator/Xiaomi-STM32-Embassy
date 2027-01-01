@@ -6,7 +6,8 @@
 //! `TagAccount` in `account.rs` reconciles the UID and use. The control
 //! pass below applies any authorized adjustment, charges wear, and publishes
 //! the result for display and radio. `storage/tag_task.rs` owns tag writes.
-//! For boards that mirror use in EEPROM, `storage/filter_mirror.rs` submits
+//! On boards with a mirror, `storage/filter_mirror.rs::restore` seeds the
+//! account before the first tag event. Its `observe` function submits
 //! the reconciled record through `storage/eeprom/filter_queue.rs` to the
 //! ordered writer in `crates/purifier-storage/src/sync/filter_binding.rs`.
 //!

@@ -30,16 +30,17 @@ builds have no installation path.
 ## Build a controller
 
 Install Rust through rustup and put OpenSSL on your path. From the repository
-root, build and simulate a 3H with these commands.
+root, select a purifier from the table above. This example uses the 4 Pro.
 
 ```sh
 cd mcu
 cargo install flip-link --version 0.1.12 --locked
 export XTASK_LOCKED=1
-cargo xtask inspect --product mb3
+product=vb4
+cargo xtask inspect --product "$product"
 cargo xtask test
-cargo xtask build --board mb3
-cargo xtask sim --board mb3
+cargo xtask build --board "$product"
+cargo xtask sim --board "$product"
 ```
 
 [Other build targets](docs/development/build-targets.md) · [Test instructions](docs/validation/README.md) · [Development artifacts](docs/development/ci.md)
