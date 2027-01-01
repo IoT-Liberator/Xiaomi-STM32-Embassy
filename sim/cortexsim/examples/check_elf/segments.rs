@@ -3,6 +3,7 @@
 //! The segmented scenarios exercise the packed file and fault-stop paths.
 use cortexsim_core::mcu::Stop;
 use firmware_scenarios::assembly::{Product, ProductBoard, ProductOptions};
+use firmware_scenarios::wiring_reference::{uart_pads, UartMux};
 use std::path::Path;
 
 pub fn divisors(id: &str, path: &Path) {
@@ -42,4 +43,29 @@ pub fn divisors(id: &str, path: &Path) {
     };
     assert_eq!(read(radio), 417, "radio BRR");
     assert_eq!(read(particles), 5000, "particle BRR");
+
+    for (role, route) in ["radio", "particles", "controls"]
+        .into_iter()
+        .zip(uart_pads(id))
+    {
+        let Some(route) = route else { continue };
+        let UartMux::Alternate(expected) = route.mux else {
+            panic!("{id} {role} has no F030 mux reference");
+        };
+        for (direction, (port, pad)) in [("TX", route.wires.tx), ("RX", route.wires.rx)] {
+            let base = 0x4800_0000 + 0x400 * u32::from(port);
+            let pad = u32::from(pad);
+            assert_eq!(
+                read(base) >> (2 * pad) & 3,
+                2,
+                "{id} {role} {direction} MODER"
+            );
+            let afr = base + 0x20 + 4 * (pad / 8);
+            assert_eq!(
+                read(afr) >> (4 * (pad % 8)) & 15,
+                expected,
+                "{id} {role} {direction} AFR"
+            );
+        }
+    }
 }

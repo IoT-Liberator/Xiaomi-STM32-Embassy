@@ -1,7 +1,8 @@
 //! Inspect post-init state and exercise the real drive and interrupt routines.
-//! All expected pin modes and frequencies come from profile.rs.
+//! Electrical settings come from profile.rs. UART roles use wiring_reference.rs.
 use super::{machine::Probe, profile::*};
-use std::collections::HashSet;
+use firmware_scenarios::wiring_reference::{uart_pads, UartMux};
+use std::collections::HashMap;
 
 const DRIVE: &str = "<purifier_boards::resources::motor::Motor>::drive";
 const FEED: &str = "<purifier_boards::resources::motor::Motor>::feed";
@@ -29,12 +30,13 @@ impl Probe {
 
     pub fn pins(&self) {
         let p = self.profile;
-        let mut seen = HashSet::new();
+        let mut sampled = HashMap::new();
         let latch = if p.f4() { 20 } else { 12 };
         for (mode, group) in p.pins {
             for name in group.split_whitespace() {
                 let (port, i) = p.pin(name);
-                assert_eq!(&self.pin_mode(port, i), mode, "{} {name}", p.id);
+                let observed = self.pin_mode(port, i);
+                assert_eq!(&observed, mode, "{} {name}", p.id);
                 let high = self.rd(port + latch) & (1 << i) != 0;
                 assert_eq!(
                     high,
@@ -42,10 +44,36 @@ impl Probe {
                     "{} {name} latch",
                     p.id
                 );
-                seen.insert(name);
+                sampled.insert((port, i), observed);
             }
         }
-        assert_eq!(seen.len(), p.pin_count);
+        assert_eq!(sampled.len(), p.pin_count);
+
+        // Bind the existing electrical readbacks to their independent UART roles.
+        // F1 AFIO remapping is checked with the other muxes in divisors().
+        for (role, route) in ["radio", "particles", "controls"]
+            .into_iter()
+            .zip(uart_pads(p.id))
+        {
+            let Some(route) = route else { continue };
+            let mode =
+                |(port, pad)| sampled.get(&(p.gpio() + u32::from(port) * 0x400, u32::from(pad)));
+            let tx = mode(route.wires.tx);
+            let rx = mode(route.wires.rx);
+            let routed = match route.mux {
+                UartMux::Alternate(af) => {
+                    let alternate = |pin: Option<&PinMode>| matches!(pin, Some(PinMode::Alternate(actual, ..)) if *actual == af);
+                    p.f4() && alternate(tx) && alternate(rx)
+                }
+                UartMux::Fixed => {
+                    !p.f4()
+                        && matches!(tx, Some(PinMode::Nibble(n)) if n & 0b1100 == 0b1000 && n & 3 != 0)
+                        && matches!(rx, Some(PinMode::Nibble(n)) if n & 3 == 0 && n & 0b1100 != 0)
+                }
+                UartMux::Unknown => false,
+            };
+            assert!(routed, "{} {role} UART pad mux: TX {tx:?}, RX {rx:?}", p.id);
+        }
         let exticr = if p.f4() { 0x40013808 } else { 0x40010008 };
         for (i, want) in p.exticr.into_iter().enumerate() {
             assert_eq!(self.rd(exticr + 4 * i as u32), want, "EXTICR{i}");

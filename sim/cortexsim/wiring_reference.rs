@@ -1,7 +1,8 @@
 //! Independent fixtures transcribed from the 72932f29 product registry and
-//! dedicated 3H assembly. Do not generate these expectations from MCU routing.
+//! dedicated 3H assembly, supplemented by the documented board pinouts.
+//! Do not generate these expectations from MCU routing.
 use crate::{
-    assembly::{BusPins, OledBus, Panel, Pin, Product, NONE},
+    assembly::{BusPins, OledBus, Panel, Pin, Product, UartPins, NONE},
     devices::led_digits::Wires,
 };
 
@@ -11,10 +12,38 @@ const C: u8 = 2;
 const D: u8 = 3;
 const F: u8 = 5;
 
+/// Register scheme used by a recorded UART route.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UartMux {
+    /// F1-style fixed UART pins, with the AFIO register checked independently.
+    Fixed,
+    /// F0/F4 alternate-function selector on both pads.
+    Alternate(u32),
+    /// A legacy virtual route without an independent register witness.
+    Unknown,
+}
+
+/// TX and RX are named from the MCU's perspective.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct UartPads {
+    pub wires: UartPins,
+    pub mux: UartMux,
+}
+
+const fn uart(tx: Pin, rx: Pin, mux: UartMux) -> Option<UartPads> {
+    Some(UartPads {
+        wires: UartPins { tx, rx },
+        mux,
+    })
+}
+
+use UartMux::{Alternate, Fixed, Unknown};
+
 struct Reference {
     id: &'static str,
     vectors: u32,
     uart: (usize, usize, Option<usize>),
+    uart_pads: [Option<UartPads>; 3],
     i2c: &'static [BusPins],
     panel: Panel,
     motor: (Pin, Pin, Pin),
@@ -30,6 +59,11 @@ const REFERENCE: &[Reference] = &[
         id: "mb3",
         vectors: 0x0800_c200,
         uart: (1, 6, None),
+        uart_pads: [
+            uart((A, 9), (A, 10), Alternate(7)),
+            uart((A, 11), (A, 12), Alternate(8)),
+            None,
+        ],
         i2c: &[(1, (B, 6), (B, 7)), (3, (A, 8), (C, 9))],
         panel: Panel::Ssd1327 {
             dc: (B, 14),
@@ -46,6 +80,11 @@ const REFERENCE: &[Reference] = &[
         id: "meb1",
         vectors: 0x0800_8000,
         uart: (1, 2, None),
+        uart_pads: [
+            uart((B, 6), (B, 7), Alternate(7)),
+            uart((A, 2), (A, 3), Alternate(7)),
+            None,
+        ],
         i2c: &[(1, (B, 8), (B, 9)), (3, (A, 8), (C, 9))],
         panel: Panel::Ssd1327 {
             dc: (C, 6),
@@ -62,6 +101,11 @@ const REFERENCE: &[Reference] = &[
         id: "mb4",
         vectors: 0x0800_2000,
         uart: (1, 2, None),
+        uart_pads: [
+            uart((B, 6), (B, 7), Alternate(0)),
+            uart((A, 2), (A, 3), Alternate(1)),
+            None,
+        ],
         i2c: &[(2, (B, 10), (B, 11))],
         panel: Panel::Digits(Wires::Two {
             clock: (B, 8),
@@ -78,6 +122,11 @@ const REFERENCE: &[Reference] = &[
         id: "mb4a",
         vectors: 0x0800_2000,
         uart: (1, 2, None),
+        uart_pads: [
+            uart((B, 6), (B, 7), Alternate(0)),
+            uart((A, 2), (A, 3), Alternate(1)),
+            None,
+        ],
         i2c: &[(2, (B, 10), (B, 11))],
         panel: Panel::Digits(Wires::Two {
             clock: (B, 8),
@@ -94,6 +143,11 @@ const REFERENCE: &[Reference] = &[
         id: "mb5",
         vectors: 0x0800_8000,
         uart: (1, 4, None),
+        uart_pads: [
+            uart((A, 9), (A, 10), Fixed),
+            uart((C, 10), (C, 11), Fixed),
+            None,
+        ],
         i2c: &[(1, (B, 6), (B, 7))],
         panel: Panel::Ssd1327 {
             dc: (B, 14),
@@ -110,6 +164,7 @@ const REFERENCE: &[Reference] = &[
         id: "mb5a",
         vectors: 0x0800_c200,
         uart: (1, 3, None),
+        uart_pads: [uart((A, 9), (A, 10), Unknown), None, None],
         i2c: &[(1, (B, 6), (B, 7))],
         panel: Panel::Ssd1327 {
             dc: (B, 14),
@@ -126,6 +181,11 @@ const REFERENCE: &[Reference] = &[
         id: "rmb1",
         vectors: 0x0800_2000,
         uart: (2, 1, None),
+        uart_pads: [
+            uart((A, 2), (A, 3), Alternate(1)),
+            uart((A, 9), (A, 10), Alternate(1)),
+            None,
+        ],
         i2c: &[(1, (B, 8), (B, 9)), (2, (F, 6), (F, 7))],
         panel: Panel::Digits(Wires::Three {
             strobe: (B, 10),
@@ -143,6 +203,11 @@ const REFERENCE: &[Reference] = &[
         id: "vb4",
         vectors: 0x0800_8000,
         uart: (4, 2, None),
+        uart_pads: [
+            uart((C, 10), (C, 11), Fixed),
+            uart((A, 2), (A, 3), Fixed),
+            None,
+        ],
         i2c: &[(2, (B, 10), (B, 11))],
         panel: Panel::Ssd1327 {
             dc: (C, 6),
@@ -159,6 +224,11 @@ const REFERENCE: &[Reference] = &[
         id: "za1",
         vectors: 0x0800_2000,
         uart: (2, 4, Some(1)),
+        uart_pads: [
+            uart((A, 2), (A, 3), Fixed),
+            uart((C, 10), (C, 11), Fixed),
+            uart((A, 9), (A, 10), Fixed),
+        ],
         i2c: &[(1, (B, 6), (B, 7)), (2, (B, 10), (B, 11))],
         panel: Panel::Ssd1320 {
             dc: (B, 14),
@@ -173,16 +243,31 @@ const REFERENCE: &[Reference] = &[
     },
 ];
 
+fn reference(selector: &str) -> &'static Reference {
+    REFERENCE
+        .iter()
+        .find(|r| r.id == selector)
+        .unwrap_or_else(|| panic!("no independent pin reference for {selector}"))
+}
+
+/// Fitted UART pad expectations in radio, particle sensor and control order.
+pub fn uart_pads(selector: &str) -> [Option<UartPads>; 3] {
+    reference(selector).uart_pads
+}
+
 /// Check the independently recorded connections before either side of a
 /// paired run. No fixture here constructs or reconfigures a virtual appliance.
 pub fn assert_matches(selector: &str, p: &Product) {
-    let r = REFERENCE
-        .iter()
-        .find(|r| r.id == selector)
-        .unwrap_or_else(|| panic!("no independent pin reference for {selector}"));
+    let r = reference(selector);
     assert_eq!(p.id, r.id, "assembly selector");
     assert_eq!(p.vectors, r.vectors, "{} vectors", r.id);
     assert_eq!((p.miio, p.particles, p.gestures), r.uart, "{} UART", r.id);
+    assert_eq!(
+        p.uart_pins,
+        r.uart_pads.map(|route| route.map(|pad| pad.wires)),
+        "{} UART pads",
+        r.id
+    );
     assert_eq!(p.i2c_pins().collect::<Vec<_>>(), r.i2c, "{} I²C", r.id);
     assert_eq!(p.pulses_per_rev, 15, "{} reference tachometer", r.id);
     assert_eq!(p.panel, r.panel, "{} display", r.id);
@@ -237,5 +322,14 @@ fn assembled_routes_match_independent_pin_reference() {
 fn the_reference_rejects_a_swapped_sensor_and_radio_before_boot() {
     let mut board = crate::assembly::MB3;
     std::mem::swap(&mut board.particles, &mut board.miio);
+    assert_matches("mb3", &board);
+}
+
+#[test]
+#[should_panic(expected = "mb3 UART pads")]
+fn the_reference_rejects_reversed_tx_and_rx_on_the_same_controller() {
+    let mut board = crate::assembly::MB3;
+    let pins = board.uart_pins[0].as_mut().unwrap();
+    std::mem::swap(&mut pins.tx, &mut pins.rx);
     assert_matches("mb3", &board);
 }

@@ -101,6 +101,11 @@ files to [ProductBoard](assembly/mod.rs). Each loader checks its own native
 format before the simulator executes the bytes. A deliberate fault build
 runs from its ELF instead. The [wiring checks](wiring_reference.rs)
 keep the expected pins and UARTs independent of the product declarations.
+The [ELF register probe](examples/check_elf.rs) checks UART pad selection after
+firmware initialization alongside the clock and interrupt witnesses. The pinned
+UART model sends bytes by controller instance. Configured GPIO mux and fixed-pad
+AFIO routes are therefore verified through registers. The simulator-only mb5a
+has no qualified particle UART pads or register probe.
 The [peripheral probes](tests/harness/peripherals.rs) expose hardware-specific
 operations and the [RTT reader](tests/harness/log.rs) collects firmware logs
 when available. A [shared peer](tests/harness/miio.rs) drives the host link.
