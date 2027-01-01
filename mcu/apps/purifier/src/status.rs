@@ -57,6 +57,11 @@ pub fn take() -> Taken {
     }
 }
 
+/// Inspect the current latch without consuming sticky supervisor events.
+pub fn latched() -> bool {
+    status_word::now(WORD.load(Ordering::Relaxed)).latched
+}
+
 /// Wake the link when standstill changes.
 pub fn wake() {
     CHANGED.signal(());

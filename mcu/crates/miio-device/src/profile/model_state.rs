@@ -1,7 +1,7 @@
 //! Values and settings that only some models have, and how each is written by the host and read by
 //! it. The application of the Elite, 4, 4 Pro and Smartmi fills it.
 
-use super::ModelProperty;
+use super::{ModelProperty, ranges};
 use crate::wire_value::WireValue;
 use crate::{DeviceState, code};
 
@@ -49,6 +49,8 @@ pub struct ModelState {
     pub filter_days: Option<u16>,
     /// Identity of the filter's tag.
     pub tag: Option<Tag>,
+    /// The current scan confirms a writable counter in this closed-door interval.
+    pub tag_writable: bool,
     /// Favorite speed, and whether a level has it.
     pub favorite_rpm: Option<(u16, bool)>,
     /// The EEPROM contains no Favorite yet. The safe control fallback remains private.
@@ -115,7 +117,7 @@ const AREAS: &str = "10~17,13~22,18~31,20~34,23~39,26~44,28~47,29~50,31~53,32~55
 const AREAS_50: &str = "7~13,9~16,14~25,15~26,17~30,20~34,21~36,22~38,24~41,25~43,26~45,28~48";
 
 /// Favorite level of a speed that is not in the list of twelve.
-const NO_LEVEL: u16 = 12;
+pub(super) const NO_LEVEL: u16 = 12;
 
 /// Four decimal places. A byte that is no ASCII digit counts as 0.
 fn decimal(page: [u8; 4]) -> u16 {
@@ -128,6 +130,12 @@ fn decimal(page: [u8; 4]) -> u16 {
 }
 
 impl ModelState {
+    /// A retained identity alone does not grant write or reset access.
+    #[must_use]
+    pub const fn can_adjust_wear(&self) -> bool {
+        self.tag.is_some() && self.tag_writable
+    }
+
     /// Apply a typed write from the selected profile.
     pub fn write(&mut self, field: ModelProperty, value: crate::WrittenValue) -> i32 {
         use crate::WrittenValue;
@@ -160,12 +168,10 @@ impl ModelState {
                 | ModelProperty::Areas,
                 _,
             ) => return code::UNKNOWN,
-            (
-                ModelProperty::UsedHours | ModelProperty::SetUsedHours,
-                WrittenValue::Int(n @ 0..=10_000),
-            ) => {
-                // Without a tag there is nothing to keep it on.
-                if self.tag.is_none() {
+            (ModelProperty::UsedHours | ModelProperty::SetUsedHours, WrittenValue::Int(n))
+                if (0..=ranges::TAG_HOURS_MAX).contains(&n) =>
+            {
+                if !self.can_adjust_wear() {
                     return code::FAILED;
                 }
                 self.filter_set = u16::try_from(n).ok();
@@ -173,8 +179,8 @@ impl ModelState {
             (ModelProperty::Country, WrittenValue::Int(n)) => self.country = Some(n),
             (ModelProperty::AirHold, WrittenValue::Int(n @ 0..)) => self.air_hold = n,
             (ModelProperty::Gestures, WrittenValue::Bool(b)) => self.gestures = b,
-            (ModelProperty::Units, WrittenValue::Int(n @ 1..=2)) => {
-                self.fahrenheit = n == 2;
+            (ModelProperty::Units, WrittenValue::Int(n)) if ranges::DISPLAY_UNITS.contains(&n) => {
+                self.fahrenheit = n == *ranges::DISPLAY_UNITS.end();
                 self.unit_unset = false;
             }
             (ModelProperty::Uv, WrittenValue::Bool(b)) => self.uv = b,
@@ -188,13 +194,16 @@ impl ModelState {
         match field {
             ModelProperty::Index => self
                 .coarse
-                .filter(|n| (1..=100).contains(n))
+                .filter(|n| ranges::COARSE.contains(n))
                 .map(WireValue::Num),
             ModelProperty::Band => self
                 .band
-                .filter(|&b| b <= 5)
+                .filter(|&b| b <= ranges::BAND_MAX)
                 .map(|b| WireValue::Num(b.into())),
-            ModelProperty::Gas => self.gas.filter(|&v| v <= 500).map(WireValue::Num),
+            ModelProperty::Gas => self
+                .gas
+                .filter(|&v| v <= ranges::GAS_INDEX_MAX)
+                .map(WireValue::Num),
             ModelProperty::Gestures => Some(WireValue::Bool(self.gestures)),
             ModelProperty::Units if self.unit_unset => Some(WireValue::Int(-1)),
             ModelProperty::Units => Some(WireValue::Num(if self.fahrenheit { 2 } else { 1 })),

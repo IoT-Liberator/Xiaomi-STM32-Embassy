@@ -1,0 +1,11 @@
+Board: meb1 za1
+Suite: sensor_bus
+Fails: gas_sensor::{board}::native_tvoc_distinguishes_warmup_zero_and_a_failed_read: estimate duplicated native data
+
+--- a/mcu/crates/external-air/src/gas.rs
++++ b/mcu/crates/external-air/src/gas.rs
+@@ -68,3 +68,3 @@
+     pub fn estimated_ppb(&self, now: u64) -> Option<u16> {
+-        if self.native_ppb(now).is_some() {
++        if false && self.native_ppb(now).is_some() {
+             return None;

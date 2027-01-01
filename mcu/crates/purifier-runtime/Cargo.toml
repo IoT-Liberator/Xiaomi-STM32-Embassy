@@ -14,9 +14,9 @@ external-air.workspace = true
 link-service.workspace = true
 purifier-core.workspace = true
 embassy-futures.workspace = true
+purifier-profiles.workspace = true
 
 [dev-dependencies]
-purifier-profiles.workspace = true
 purifier-boards.workspace = true
 
 [lints]

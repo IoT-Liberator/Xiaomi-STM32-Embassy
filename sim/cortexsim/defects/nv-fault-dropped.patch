@@ -2,14 +2,16 @@ Board: mb3
 Suite: settings_memory
 Fails: an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_stays_in_use: 91:3 bit 5 missing
 
+Board: meb1 mb5 vb4 za1
+Suite: sensor_bus
+Fails: a_line_held_for_good_costs_the_sensors_and_not_the_settings: settings memory
+
 --- a/mcu/crates/link-service/src/host_link/property_state.rs
 +++ b/mcu/crates/link-service/src/host_link/property_state.rs
-@@ -30,7 +30,7 @@
-             ext_caps |= capabilities::SENSOR_SERIAL;
-         }
-         let fw = self.identity.fw;
+@@ -36,5 +36,5 @@
+             .facilities()
+             .mask(self.curve_ready, words, particles.serial.is_some());
 -        let faults = fault_mask(&snap);
 +        let faults = fault_mask(&snap) & !crate::fault::NVM;
          let service91 = Service91 {
              capabilities: ext_caps,
-             faults,

@@ -1,13 +1,13 @@
-//! Restore the 3H peripherals after its slot loader hands off. The rest of
-//! the boards clean up their inherited state in start.rs.
-//! For the opposite direction, a 3H firmware update, see `update_entry.rs`.
+//! Restore peripherals after the slot loader calls the application.
+//! Direct-reset startup cleans up inherited state in reset_entry.rs.
+//! For returning control to the slot loader during an update, see `update_entry.rs`.
 
 // RM0402 §6.3.1–6.3.14, and Arm Cortex-M4 Devices Generic User Guide §4.3–4.4.
 // External interrupt numbers 0 through 96 require ceil(97 / 32) words.
 /// Number of implemented NVIC bitmap words.
-pub const NVIC_WORD_COUNT: usize = 4;
+pub const NVIC_WORD_COUNT: usize = NVIC_LINE_COUNT.div_ceil(u32::BITS as usize);
 /// Number of external interrupt lines (0 through 96).
-pub const NVIC_LINE_COUNT: usize = 97;
+pub const NVIC_LINE_COUNT: usize = super::flash_map::EXTERNAL_IRQS as usize;
 /// All bits of a reset or NVIC bitmap word.
 pub const ALL_BITS: u32 = u32::MAX;
 /// Reset pulse for each AHB and APB reset register.
@@ -117,10 +117,9 @@ unsafe fn disable_interrupts() {
     // SAFETY: called exclusively during pre-init; four words cover all F412 lines.
     unsafe {
         let nvic = &*cortex_m::peripheral::NVIC::PTR;
-        nvic.icer[0].write(ALL_BITS);
-        nvic.icer[1].write(ALL_BITS);
-        nvic.icer[2].write(ALL_BITS);
-        nvic.icer[3].write(ALL_BITS);
+        for register in nvic.icer.iter().take(NVIC_WORD_COUNT) {
+            register.write(ALL_BITS);
+        }
         clear_pending();
         let mut line = 0;
         while line < NVIC_LINE_COUNT {
@@ -138,10 +137,9 @@ unsafe fn clear_pending() {
     // SAFETY: called exclusively during pre-init.
     unsafe {
         let nvic = &*cortex_m::peripheral::NVIC::PTR;
-        nvic.icpr[0].write(ALL_BITS);
-        nvic.icpr[1].write(ALL_BITS);
-        nvic.icpr[2].write(ALL_BITS);
-        nvic.icpr[3].write(ALL_BITS);
+        for register in nvic.icpr.iter().take(NVIC_WORD_COUNT) {
+            register.write(ALL_BITS);
+        }
     }
 }
 

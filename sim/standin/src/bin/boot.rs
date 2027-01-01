@@ -1,6 +1,6 @@
 //! STAND-IN for the manufacturer's bootloader of the STM32. Simulation only; never flash it.
 //!
-//! It is a behavioural stand-in written from `docs/STOCK_BOOTLOADER.md` (sections
+//! It is a behavioural stand-in written from `docs/firmware/bootloaders.md` (sections
 //! in brackets below), so that the update can be simulated where the real bootloader is not
 //! available. It is not a copy, contains no code, data or text of the real one, and is not
 //! compatible with it beyond what that document states. `sim/stock-bootloader/compare.rs` runs the same scenarios on both when the private capture is present and
@@ -11,8 +11,8 @@
 
 use standin::{
     APP_VECTORS, FLAG, FLASH_END, NVIC_ISER, PRIMARY, STAGING, STAGING_BYTES, VECTORS, VTOR,
-    Vector, copy, delay, erase, flash_byte, idle, is_offer, now, program, rd, receive,
-    receive_within, send, system_reset, tick, tick_interrupt_off, tick_start, uarts_start,
+    Vector, copy, delay, erase, finish_transmission, flash_byte, idle, is_offer, now, program, rd,
+    receive, receive_within, send, system_reset, tick, tick_interrupt_off, tick_start, uarts_start,
     unexpected, wr,
 };
 
@@ -211,6 +211,7 @@ fn receive_image(offset: &mut u32) -> Ended {
             Some(EOT) => {
                 clear_flag();
                 send(&[ACK]);
+                finish_transmission();
                 return Ended::Complete;
             }
             Some(CAN) => {

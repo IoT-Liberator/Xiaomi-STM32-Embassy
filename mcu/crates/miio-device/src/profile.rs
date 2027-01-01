@@ -4,6 +4,7 @@
 
 mod model_state;
 mod property;
+pub mod ranges;
 
 pub use model_state::{ModelState, Plasma, Tag};
 pub use property::{Field, ModelProperty};
@@ -26,6 +27,8 @@ pub enum Startup {
         /// Some modules have no BLE announcement.
         ble: Option<u16>,
     },
+    /// The BLE protocol revision is independent of the compiled MCU version.
+    VersionThenBleRevision(u16, u16),
 }
 
 /// Property semantics independent of the boot announcement sequence.
@@ -42,12 +45,14 @@ pub enum Dialect {
 pub enum FaultEncoding {
     /// One prioritized code for motor, particle and climate faults.
     Priority,
-    /// Particle, climate and missing-filter codes. Motor faults are separate.
+    /// Particle and climate codes. Motor faults are separate.
     Sensor,
+    /// A missing tag also contributes code 4 after the two sensor faults.
+    SensorAndFilter,
 }
 
 /// Additional information requested alongside network status.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RadioInfo {
     /// Ask for time while online.
     Clock,
@@ -73,6 +78,8 @@ pub enum ReportStyle {
     ParticleBand,
     /// Cloud snapshot includes the gas sensor.
     Gas,
+    /// Report changed bindings without an appliance-specific startup, power or cloud burst.
+    BoundChanges,
 }
 
 /// Delivery of unsolicited reports to an unextended host.
@@ -92,7 +99,18 @@ pub type Bindings = &'static [(Address, Field)];
 /// Common report fields and model additions in transmission order.
 pub type Properties = (Bindings, Bindings);
 
+/// Wire reply to a power-on request while a cover is open.
+/// Electrical inhibition is unconditional and independent of this reply.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum OpenContactReply {
+    /// Acknowledge the request while the interlock prevents motion.
+    Acknowledge,
+    /// Return the factory refusal code.
+    Refuse,
+}
+
 /// A static MIIO description supplied by the application.
+#[derive(Clone, Copy)]
 pub struct Profile {
     /// Argument of the model announcement.
     pub model: &'static str,
@@ -118,22 +136,35 @@ pub struct Profile {
     pub properties: Properties,
     /// Addresses available to GET or SET but excluded from notifications.
     pub unreported: Bindings,
+    /// Numeric controls selected with this product's speed profile.
+    pub controls: ranges::Controls,
     /// Maximum valid tachometer reading on the stock wire.
     pub rpm_limit: u16,
+    /// Whether a local display can act on its wire controls.
+    pub display: bool,
     /// Wire brightness decreases as light output increases.
     pub inverted_brightness: bool,
     /// Maximum reported PM2.5.
     pub pm_limit: u16,
+    /// Lower bound specific to the factory H44 radio field.
+    pub h44_min: u16,
+    /// Upper bound before applying the general display-independent wire limit.
+    pub h44_max: u16,
     /// Maximum used filter hours.
     pub hours_limit: u16,
+    /// Full life in whole days where the wire exposes the remaining days.
+    pub filter_days_limit: Option<u16>,
+    /// Respond to a start request with the factory refusal code while open.
+    /// The motor interlock applies whatever the host acknowledgement says.
+    pub open_contact_reply: OpenContactReply,
     /// Door open event where supported.
     pub door_opened_event: Option<Address>,
     /// Top-grille opening event on boards with a confirmed separate input.
     pub grille_opened_event: Option<Address>,
     /// Filter exhausted event.
-    pub filter_spent_event: Address,
+    pub filter_spent_event: Option<Address>,
     /// Child lock notification.
-    pub locked_key_event: Address,
+    pub locked_key_event: Option<Address>,
     /// Stalled motor event.
     pub motor_stalled_event: Option<Address>,
     /// Toggle power, mode, fan level and filter reset actions.
@@ -146,7 +177,27 @@ impl Profile {
     /// Fields that can be sent in a change notification.
     pub(super) fn reports(&self) -> impl Iterator<Item = &'static (Address, Field)> {
         let (base, extra) = self.properties;
-        base.iter().chain(extra)
+        base.iter()
+            .chain(extra)
+            .filter(|(_, field)| self.supports(*field))
+    }
+
+    const fn supports(&self, field: Field) -> bool {
+        self.display
+            || !matches!(
+                field,
+                Field::Brightness
+                    | Field::DisplayOn
+                    | Field::ModelSpecific(ModelProperty::Units)
+                    | Field::Stored((15, 12))
+            )
+    }
+
+    /// Set display availability from the application declaration.
+    #[must_use]
+    pub const fn with_display(mut self, display: bool) -> Self {
+        self.display = display;
+        self
     }
 
     /// Resolve aliases for both reads and writes.
@@ -154,7 +205,7 @@ impl Profile {
     pub fn field(&self, id: Address) -> Option<Field> {
         self.reports()
             .chain(self.unreported)
-            .find(|(key, _)| *key == id)
+            .find(|(key, field)| *key == id && self.supports(*field))
             .map(|(_, f)| *f)
     }
 
@@ -162,11 +213,42 @@ impl Profile {
     #[must_use]
     pub const fn brightness(&self, level: u8) -> u8 {
         if self.inverted_brightness {
-            2u8.saturating_sub(level)
+            self.controls.brightness_max.saturating_sub(level)
         } else {
             level
         }
     }
+
+    /// Apply the H44-specific radio field bounds before the general PM2.5 cap.
+    #[must_use]
+    pub fn h44_pm25(&self, value: u16) -> u16 {
+        value.max(self.h44_min).min(self.h44_max)
+    }
+
+    fn pm25_limit(&self, view: &DeviceState) -> u16 {
+        if self.dialect == Dialect::V17 && view.pm25_wide {
+            ranges::WIDE_PM25_MAX
+        } else {
+            self.pm_limit
+        }
+    }
+
+    fn temperatures(&self) -> core::ops::RangeInclusive<i16> {
+        if self.dialect == Dialect::V17 {
+            -400..=1250
+        } else {
+            -300..=1000
+        }
+    }
+
+    fn target_rpm_max(&self) -> u16 {
+        if self.dialect == Dialect::V17 {
+            3000
+        } else {
+            2000
+        }
+    }
+
     pub(super) fn read(&self, id: Address, v: &DeviceState) -> Result<WireValue, i32> {
         let field = self.field(id).ok_or(code::NOT_FOUND)?;
         let value = self.value(field, v);
@@ -185,39 +267,44 @@ impl Profile {
         let v17 = self.dialect == Dialect::V17;
         match field {
             Fault if v17 && v.fault > 5 => None,
-            Mode if v17 && v.mode > 3 => None,
-            Preset if v17 && !(1..=3).contains(&v.preset) => None,
-            Brightness if v17 && v.brightness > 2 => None,
+            Mode if v17 && v.mode > self.controls.mode_max() => None,
+            Preset if v17 && !self.controls.manual_accepts(v.preset) => None,
+            Brightness if v17 && v.brightness > self.controls.brightness_max => None,
             Favorite if v17 => v
-                .values_3h
+                .v17
                 .favorite_index
-                .filter(|&index| index <= 14)
-                .or_else(|| (v.favorite <= 14).then_some(v.favorite))
+                .filter(|&index| index <= self.controls.favorite_level_max)
+                .or_else(|| (v.favorite <= self.controls.favorite_level_max).then_some(v.favorite))
                 .map(|index| WireValue::Num(index.into())),
-            Pm25 if v17 && v.pm25_wide => v.pm25.map(|pm| WireValue::Num(pm.min(1000))),
-            Temperature if v17 => v
-                .temp_deci
-                .filter(|t| (-400..=1250).contains(t))
-                .map(WireValue::Deci),
-            Field::Stored((s, p)) => crate::properties_3h::value_3h(s, p, &v.values_3h),
-            Field::DisplayOn => (v.brightness <= 2).then_some(WireValue::Bool(v.brightness != 2)),
+            Field::Null => Some(WireValue::Null),
+            Field::StallFault => Some(WireValue::Num(v.service91.faults & 2)),
+            Field::TemperatureTenths => v.temp_deci.map(|t| WireValue::Int(t.into())),
+            Field::Stored((s, p)) => crate::properties_v17::value(s, p, &v.v17),
+            Field::DisplayOn => (v.brightness <= self.controls.brightness_max).then_some(
+                WireValue::Bool(v.brightness != self.controls.brightness_max),
+            ),
             Power => Some(WireValue::Bool(v.power)),
             Fault => Some(WireValue::Num(v.fault.into())),
             Mode => Some(WireValue::Num(v.mode.into())),
             Preset => Some(WireValue::Num(v.preset.into())),
+            // The mapped level property reports the last index for an
+            // erased slot. A raw RPM contract resolves its own preset above.
+            Favorite if v.model_state.favorite_unset => {
+                Some(WireValue::Num(self.controls.favorite_level_max.into()))
+            }
             Favorite => Some(WireValue::Num(v.favorite.into())),
-            Pm25 => v.pm25.map(|pm| WireValue::Num(pm.min(self.pm_limit))),
+            Pm25 => v.pm25.map(|pm| WireValue::Num(pm.min(self.pm25_limit(v)))),
             Humidity => v
                 .humidity
-                .filter(|&h| h <= 100)
+                .filter(|&h| h <= ranges::PERCENT_MAX)
                 .map(|h| WireValue::Num(h.into())),
             Temperature => v
                 .temp_deci
-                .filter(|t| (-300..=1000).contains(t))
+                .filter(|t| self.temperatures().contains(t))
                 .map(WireValue::Deci),
             FilterLife => v
                 .filter_life
-                .filter(|&n| n <= 100)
+                .filter(|&n| n <= ranges::PERCENT_MAX)
                 .map(|n| WireValue::Num(n.into())),
             FilterHours => v
                 .filter_hours
@@ -232,7 +319,7 @@ impl Profile {
                 .map(WireValue::Num),
             TargetRpm => v
                 .motor_set_rpm
-                .filter(|&rpm| rpm <= if v17 { 3000 } else { 2000 })
+                .filter(|&rpm| rpm <= self.target_rpm_max())
                 .map(WireValue::Num),
             Door => Some(WireValue::Bool(v.door_open)),
             Field::ModelSpecific(extra) => v.model_state.value(extra, v),
@@ -240,49 +327,23 @@ impl Profile {
     }
 }
 
-/// The 3H.
-pub const MB3: Profile = Profile {
-    model: "zhimi.airpurifier.mb3",
-    radio_info: RadioInfo::Clock,
-    factory_poll_ms: 180,
-    command_slot_ms: 100,
-    active_poll_ms: None,
-    reporting: ReportStyle::PowerMode,
-    notifications: Notifications::Always,
-    startup: Startup::BleBeforeVersion(super::BLE_PRODUCT),
-    dialect: Dialect::V17,
-    fault_encoding: FaultEncoding::Priority,
-    properties: (crate::properties_3h::REPORT, &[]),
-    unreported: crate::properties_3h::QUIET,
-    rpm_limit: 3000,
-    inverted_brightness: true,
-    pm_limit: 600,
-    hours_limit: 10000,
-    door_opened_event: Some((9, 2)),
-    grille_opened_event: None,
-    filter_spent_event: (9, 1),
-    locked_key_event: (8, 1),
-    motor_stalled_event: None,
-    actions: [Some((8, 1)), Some((8, 2)), None, None],
-    takes_update_words: false,
-};
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixtures::V17_FIXTURE;
 
     #[test]
     fn boot_order_does_not_select_property_semantics() {
         let v17_with_version_first = Profile {
             startup: Startup::VersionFirst {
                 echo_off: false,
-                ble: Some(crate::BLE_PRODUCT),
+                ble: Some(1182),
             },
-            ..MB3
+            ..V17_FIXTURE
         };
         let mapped_with_ble_first = Profile {
             dialect: Dialect::Mapped,
-            ..MB3
+            ..V17_FIXTURE
         };
         let state = DeviceState {
             pm25: Some(900),

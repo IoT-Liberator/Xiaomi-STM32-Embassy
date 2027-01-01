@@ -15,6 +15,41 @@ use purifier_ui::screens::ModeView;
 use scene::{HOLDS, frame, st};
 
 #[test]
+fn glyph_offsets_round_trip_at_every_signed_nibble_position() {
+    use purifier_ui::gfx::{Bearings, Glyph};
+
+    assert_eq!(size_of::<Glyph>(), 8);
+    for left in -8..=7 {
+        for below in -8..=7 {
+            let b = Bearings::new(left, below);
+            assert_eq!((b.left(), b.below()), (left, below));
+        }
+    }
+    for bad in [-9, 8] {
+        assert!(std::panic::catch_unwind(|| Bearings::new(bad, 0)).is_err());
+        assert!(std::panic::catch_unwind(|| Bearings::new(0, bad)).is_err());
+    }
+}
+
+#[test]
+fn a_font_indexes_only_its_generated_unicode_points_and_pixel_spans() {
+    let font = &a::TITLE;
+    assert!(font.covers("A ȘȚăâîșț…"));
+    // Narrowing this input before lookup would alias the capital A.
+    assert!(!font.covers("\u{10041}"));
+    assert_eq!(font.measure("\u{10041}", 0), 0);
+    for pair in font.glyphs.windows(2) {
+        assert!(pair[0].code < pair[1].code);
+        assert!(pair[0].offset <= pair[1].offset);
+    }
+    // A space has an advance but shares its empty span with the next glyph.
+    let space = font.glyph(' ').unwrap();
+    assert_eq!((space.w, space.h), (0, 0));
+    assert_eq!(space.offset, font.glyph('(').unwrap().offset);
+    assert!(space.adv > 0);
+}
+
+#[test]
 fn every_string_drawn_has_its_glyphs() {
     for h in HOLDS {
         assert!(a::TITLE.covers(h.title()), "{}", h.title());
@@ -65,6 +100,9 @@ fn temperature_follows_the_unit() {
         (220, 22, 72),
         (215, 22, 71),
         (0, 0, 32),
+        (-3, 0, 31),
+        (-25, -3, 28),
+        (-225, -23, -9),
         (-50, -5, 23),
         (-178, -18, 0),
         (-400, -40, -40),
@@ -73,13 +111,15 @@ fn temperature_follows_the_unit() {
         assert_eq!(TempUnit::Celsius.from_tenths_c(tenths), c, "{tenths}");
         assert_eq!(TempUnit::Fahrenheit.from_tenths_c(tenths), f, "{tenths}");
     }
-    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
-    let mut s = st();
-    s.temp = Some(22);
-    let celsius = frame(&mut ui, 20_000, &s);
-    let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
-    s.temp = Some(72);
-    s.temp_unit = TempUnit::Fahrenheit;
-    let fahrenheit = frame(&mut ui, 20_000, &s);
-    assert_ne!(celsius.0.bytes(), fahrenheit.0.bytes());
+    for profile in scene::profiles() {
+        let mut ui = Ui::with_profile(profile);
+        let mut s = st();
+        s.temp = Some(22);
+        let celsius = frame(&mut ui, 20_000, &s);
+        let mut ui = Ui::with_profile(profile);
+        s.temp = Some(72);
+        s.temp_unit = TempUnit::Fahrenheit;
+        let fahrenheit = frame(&mut ui, 20_000, &s);
+        assert_ne!(celsius.0.bytes(), fahrenheit.0.bytes());
+    }
 }

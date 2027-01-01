@@ -1,6 +1,6 @@
 # Simulating an appliance on the STM32F030
 
-[Fan controls](../../../../docs/FAN.md) · [Humidifier controls](../../../../docs/HUMIDIFIER.md) · [Board maps](../../../../docs/SMARTMI_BOARDS.md)
+[Fan controls](../../../../docs/apps/fan/README.md) · [Humidifier controls](../../../../docs/apps/humidifier/README.md) · [Board maps](../../../../docs/boards/smartmi.md)
 
 The [runner](../../tests/fan_humidifier/machine.rs) executes a freestanding ARMv6-M [probe](src/main.rs)
 on the pinned CortexSim STM32F030C8 model. Each scenario exercises the application's
@@ -21,8 +21,8 @@ device loader or actuator driver. Never convert the probe to a device image.
 
 ## Where the simulation boundary lies
 
-* [Clock and GPIO](../stm32f030/mod.rs) select 48 MHz from HSI/2 × 12. The
-  [radio](../stm32f030/uart.rs) uses the profile's pins, alternate function and baud
+* [Clock and GPIO](../../../../mcu/boards/stm32f0-wiring/peripherals/mod.rs) select 48 MHz from HSI/2 × 12. The
+  [radio](../../../../mcu/boards/stm32f0-wiring/peripherals/uart.rs) uses the profile's pins, alternate function and baud
   rate. The peer checks the resulting registers separately, since passing bytes
   through a simulated USART alone does not establish correct pin selection.
 * The runner advances protocol time explicitly. Serial transmission takes
@@ -51,10 +51,13 @@ It does not reproduce every stock host query, retry period or autonomous restore
 * [CA4](../../tests/fan_humidifier/ca4.rs) receives raw SHT3x bytes and separate water, fault
   and speed observations. The optional [software I²C peer](../../tests/fan_humidifier/ca4_bus.rs)
   checks GPIO edges on PB10/PB11, address and command ACKs, both CRCs and
-  recovery. It assumes ideal pull-ups and immediate data. Clock stretching,
+  recovery. Each SCL half-cycle lasts at least 5 µs in the 48 MHz model.
+  The probe derives this interval from the shared clock configuration.
+  It assumes ideal pull-ups and immediate data. Clock stretching,
   conversion time, other accessories and the HDC device remain unverified.
 * [ZA5](../../tests/fan_humidifier/climate.rs) uses the simulated I²C2 registers and an SHT3x
-  peer on PB10/PB11. The synthetic bus runs at 100 kHz. A ready peer returns
+  peer on PB10/PB11. The shared [timing calculation](../../../../mcu/crates/bus-config/src/i2c.rs)
+  configures the synthetic bus for 100 kHz. A ready peer returns
   a complete frame immediately. A busy peer can refuse the read.
 * [Fan settings](../../tests/fan_humidifier/fan.rs) cover the indicated reference revisions.
   The legacy fans do not attempt ZA5 climate acquisition.
@@ -74,7 +77,7 @@ It does not reproduce every stock host query, retry period or autonomous restore
 * [Decision tests](../../tests/fan_humidifier/decision.rs) inject diagnosed faults and observe
   the resulting requests. They make no inference about raw ADC thresholds.
 * [Restart tests](../../tests/fan_humidifier/storage.rs) retain two synthetic records across a
-  warm reset. A record carries the board and format, an eight-bit sequence,
+  warm reset. A record carries the reference selector and format, an eight-bit sequence,
   eight bytes of settings and the project CRC. The header is written last.
   Interruptions before each word, a corrupt checksum, sequence wrap,
   out-of-range data with a valid CRC, device absence and reconnection are

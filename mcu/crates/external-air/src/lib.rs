@@ -1,5 +1,5 @@
-//! Local air measurements and optional observations from service 91.
-//! Without a radio, `gas.rs` still supplies local VOC index and native ppb
+//! Local air measurements and optional observations from other producers.
+//! Without external observations, `gas.rs` still supplies local VOC index and native ppb
 //! requests to `control.rs`. Only the local index can supply an estimate.
 //!
 //! [`Sources::reading`] always addresses one producer. [`Sources::effective`]
@@ -15,16 +15,16 @@ mod gas;
 mod reading;
 mod source;
 
-pub use control::Demand;
+pub use control::{AirControl, Demand};
 use reading::Sample;
 pub use reading::{CHANNELS, Channel, Error, MAX_MS, Observation, Reading, State, Value};
 use source::Source;
 
-/// Slots open to the radio in addition to the local sensor.
+/// External producer slots in addition to the local sensor.
 pub const CAPACITY: usize = 8;
 /// Maximum UTF-8 bytes in a complete label.
 pub const NAME_BYTES: usize = 24;
-/// The local producer is never writable by the radio.
+/// Identifier reserved for measurements made by this purifier.
 pub const LOCAL: u16 = 0;
 
 /// One presentation request consumed by a panel already allowed to show it.
@@ -49,11 +49,14 @@ pub struct Winner {
     pub value: i32,
 }
 
-/// Cooperative state for one consumer. The radio owns authorization, session
+/// Full capacity on controllers with an OLED.
+pub type Sources = SourceSet<CAPACITY>;
+
+/// Cooperative state for one consumer. The caller owns authorization, session
 /// ordering and mapping of opaque IDs. No source label acts as an identity.
-pub struct Sources {
+pub struct SourceSet<const SLOTS: usize> {
     local: [Sample; CHANNELS + 1],
-    external: [Source; CAPACITY],
+    external: [Source; SLOTS],
     preferred: [u16; CHANNELS + 1],
     generation: u32,
     enabled: bool,
@@ -65,19 +68,19 @@ pub struct Sources {
     pub pending_show: Option<Show>,
 }
 
-impl Default for Sources {
+impl<const N: usize> Default for SourceSet<N> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Sources {
+impl<const SLOTS: usize> SourceSet<SLOTS> {
     /// Local-only operation until the host explicitly enables cooperation.
     #[must_use]
     pub const fn new() -> Self {
         Self {
             local: [Sample::EMPTY; CHANNELS + 1],
-            external: [Source::EMPTY; CAPACITY],
+            external: [Source::EMPTY; SLOTS],
             preferred: [LOCAL; CHANNELS + 1],
             generation: 0,
             enabled: false,
@@ -129,16 +132,23 @@ impl Sources {
     /// Earliest channel expiration strictly after now, or u64::MAX.
     #[must_use]
     pub fn deadline(&self, now_ms: u64) -> u64 {
-        self.external
-            .iter()
-            .filter(|s| s.id != 0)
-            .flat_map(|s| s.samples.iter())
-            .chain(self.local.iter())
-            .chain(core::iter::once(&self.voc_index))
-            .map(|s| s.deadline())
-            .filter(|&t| t > now_ms)
-            .min()
-            .unwrap_or(u64::MAX)
+        let mut next = u64::MAX;
+        let mut visit = |channels: &[Sample]| {
+            for sample in channels {
+                let t = sample.deadline();
+                if t > now_ms && t < next {
+                    next = t;
+                }
+            }
+        };
+        for source in &self.external {
+            if source.id != 0 {
+                visit(&source.samples);
+            }
+        }
+        visit(&self.local);
+        visit(core::slice::from_ref(&self.voc_index));
+        next
     }
 
     /// Record a local channel with its true acquisition time. The caller

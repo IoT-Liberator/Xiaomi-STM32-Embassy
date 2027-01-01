@@ -1,9 +1,9 @@
 //! Synthetic slot handoff. Apply the register state seen on the 3H
 //! and execute a minimal jump stub, without loading a manufacturer image.
-//! See docs/STOCK_BOOTLOADER.md, section 4.3.
-use super::sim::SlotSim;
+//! See docs/firmware/bootloaders.md, section 4.3.
+use super::sim::Sim;
 
-impl SlotSim {
+impl Sim {
     /// Interrupt lines 15, 57, 58 and 70 enabled plus the unused line 5, SysTick counting
     /// with its interrupt off, both USARTs enabled.
     pub fn preset_stock_handoff(&mut self) {
@@ -24,7 +24,11 @@ impl SlotSim {
             self.b.mcu.load(&0xBF00u16.to_le_bytes(), a);
         }
         // ldr r0, [pc, #4]; blx r0; b .; literal: the reset entry.
-        for (a, h) in [(0x0800_0108u32, 0x4801u16), (0x0800_010A, 0x4780), (0x0800_010C, 0xE7FE)] {
+        for (a, h) in [
+            (0x0800_0108u32, 0x4801u16),
+            (0x0800_010A, 0x4780),
+            (0x0800_010C, 0xE7FE),
+        ] {
             self.b.mcu.load(&h.to_le_bytes(), a);
         }
         self.b.mcu.load(&vector.to_le_bytes(), 0x0800_0110);

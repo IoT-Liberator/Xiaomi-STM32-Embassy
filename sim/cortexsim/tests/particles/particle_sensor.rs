@@ -3,7 +3,7 @@
 use crate::harness::{
     image::transfer_with_tag,
     miio::reported_properties,
-    unit::{both, MiioLink, Setup, Unit},
+    unit::{MiioLink, Setup, Unit},
 };
 
 pub fn reads_particles_through_the_sensor_line() {
@@ -87,10 +87,11 @@ pub fn powers_its_sensor_and_motor() {
 /// Wake restores the stream without a GPIO pulse on every OLED board.
 pub fn names_its_particle_sensor() {
     let mut u = Unit::silent(Setup::default());
-    both!(u, b => {
+    {
+        let b = &mut u.board.b;
         let mut p = b.pms.borrow_mut();
         (p.words[0], p.words[9]) = (37, 0);
-    });
+    };
     u.run(3500);
     assert_eq!(u.get(91, 1), "1");
     let check = |u: &mut Unit, expected: [(u32, &str); 6], coarse: &str| {
@@ -111,14 +112,15 @@ pub fn names_its_particle_sensor() {
         (11, "91"),
         (12, "-4004"),
         (13, "-4004"),
-        (2, "487"),
+        (2, "4071"),
     ];
     check(&mut u, h44, "37");
 
-    both!(u, b => {
+    {
+        let b = &mut u.board.b;
         let mut p = b.pms.borrow_mut();
         (p.header, p.words[0]) = (0x42, 640);
-    });
+    };
     u.run(5000);
     check(
         &mut u,
@@ -128,7 +130,7 @@ pub fn names_its_particle_sensor() {
             (11, "91"),
             (12, "640"),
             (13, "-4004"),
-            (2, "495"),
+            (2, "4079"),
         ],
         "-4004",
     );
@@ -156,7 +158,7 @@ pub fn names_its_particle_sensor() {
             (11, "-4004"),
             (12, "-4004"),
             (13, r#""00000001000200030004""#),
-            (2, "499"),
+            (2, "4083"),
         ],
         "-4004",
     );
@@ -171,7 +173,7 @@ pub fn names_its_particle_sensor() {
         crate::particle_uart::DIALOGUE.concat(),
         "asked again"
     );
-    let mut replaced = both!(link.board, b => b.pms.borrow().frame());
+    let mut replaced = link.board.board.b.pms.borrow().frame();
     replaced[0] = 0x44;
     replaced[6..8].copy_from_slice(&300u16.to_be_bytes());
     replaced[10..12].copy_from_slice(&8u16.to_be_bytes());
@@ -193,7 +195,7 @@ pub fn names_its_particle_sensor() {
 pub fn auto_uses_only_the_current_h44_index() {
     let mut u = Unit::silent(Setup::default());
     crate::harness::gas::Gas::steady_if_fitted(&mut u);
-    both!(u, b => b.pms.borrow_mut().period_ms = 0);
+    u.board.b.pms.borrow_mut().period_ms = 0;
     u.run(3500);
     u.on();
     let (_, speeds) = u.anchors();
@@ -207,10 +209,11 @@ pub fn auto_uses_only_the_current_h44_index() {
             .unwrap()
     };
     let send = |u: &mut Unit, header, pm10, index, flag| {
-        both!(u, b => {
+        {
+            let b = &mut u.board.b;
             let mut p = b.pms.borrow_mut();
             (p.header, p.pm25, p.pm10, p.words[0], p.words[9]) = (header, 20, pm10, index, flag);
-        });
+        };
         u.send_particle_frame();
         u.run(500);
     };

@@ -4,6 +4,8 @@
 //! temporary authorization on a simulation-only RAM probe.
 mod harness;
 
+#[path = "harness/auto_policy.rs"]
+mod auto_policy;
 #[path = "particles/dialogue.rs"]
 mod dialogue;
 #[path = "particles/oled.rs"]
@@ -14,6 +16,8 @@ mod particle_uart;
 #[path = "particles/diagnostics.rs"]
 mod bridge;
 
+#[path = "particles/air_control.rs"]
+mod air_control;
 #[path = "particles/frames.rs"]
 mod frames;
 #[path = "particles/particle_sensor.rs"]
@@ -27,6 +31,8 @@ crate::scenarios! { [mb3] {
     frames::sensor_silence_falls_back_to_the_no_reading_speed,
     frames::parser_resynchronises_after_garbage_and_a_truncated_frame,
     frames::all_three_header_kinds_are_accepted,
+    frames::auto_responds_to_clean_h42_after_corrupted_input,
+    frames::auto_responds_to_h43_and_h44_measurements,
     frames::manual_mode_ignores_pm25,
     frames::an_open_door_stops_the_fan_under_a_flood_of_sensor_frames,
     frames::sensor_silence_raises_and_clears_the_pm_sensor_fault,
@@ -36,7 +42,18 @@ crate::scenarios! { [mb3] {
 
 crate::scenarios! { [meb1, mb5, vb4, za1] {
     particle_sensor::contact_stop_during_a_particle_flood,
+    air_control::auto_uses_the_corrected_pm25_on_startup,
+    air_control::corrupt_frames_expire_and_valid_frames_restore_the_motor,
+    air_control::sensor_silence_raises_and_clears_the_pm_sensor_fault,
+    air_control::favorite_keeps_its_speed_while_air_reports_change,
 } }
+
+mod manual {
+    // Smartmi has no Manual preset.
+    crate::scenarios! { [meb1, mb5, vb4] {
+        air_control::manual_mode_ignores_pm25,
+    } }
+}
 
 mod interchangeable_sensor {
     crate::scenarios! { [mb3, meb1, mb5, vb4, za1] {
@@ -49,6 +66,14 @@ mod sensor_line {
     crate::scenarios! { [mb5, vb4] {
         particle_sensor::reads_particles_through_the_sensor_line,
         particle_sensor::notices_a_dead_sensor_in_the_dark,
+    } }
+}
+
+mod continuous_while_on {
+    // These boards run the sensor with the motor even if the display is dark.
+    // The 4 and 4 Pro have the periodic wake test above.
+    crate::scenarios! { [mb3, meb1, za1] {
+        air_control::a_dark_panel_keeps_the_sensor_live_and_detects_a_lost_stream,
     } }
 }
 
@@ -81,28 +106,30 @@ fn h42_range_and_length_follow_the_wire_contract() {
 /// transmitted frame in each phase so a sleeping sensor cannot pass the test.
 #[test]
 fn only_complete_frames_with_a_good_checksum_replace_the_reading() {
-    use harness::unit::{both, MiioLink, Setup, Unit};
+    use harness::unit::{MiioLink, Setup, Unit};
     let mut u = Unit::new(Setup::default());
     u.on();
     let (service, field) = u.ids().pm25;
     assert_eq!(u.get(service, field), "60");
-    let before = both!(u, b => {
+    let before = {
+        let b = &mut u.board.b;
         let mut p = b.pms.borrow_mut();
         p.corrupt_checksum = true;
         p.pm25 = 200;
         p.frames_sent
-    });
+    };
     u.run(2000);
-    assert!(both!(u,b => b.pms.borrow().frames_sent) > before);
+    assert!(u.board.b.pms.borrow().frames_sent > before);
     assert_eq!(u.get(service, field), "60", "accepted a bad checksum");
-    both!(u, b => {
+    {
+        let b = &mut u.board.b;
         let now = b.now_ps();
         let mut p = b.pms.borrow_mut();
         p.send_garbage(now, 7);
         p.send_truncated(now, 20);
         p.corrupt_checksum = false;
         p.pm25 = 120;
-    });
+    };
     u.run(3500);
     assert_eq!(u.get(service, field), "120", "failed to resynchronize");
     assert_eq!(u.resets(), 0);
@@ -136,8 +163,8 @@ mod standby {
     } }
 }
 
-/// Only the OLED controllers currently have the extended MIIO link.
-/// All five use a synthetic companion on the emulated radio UART.
+/// The five OLED controllers support eight sources and source pages.
+/// The one-slot UART cases are in segmented/air.rs.
 #[path = "particles/external_air.rs"]
 mod external_air;
 #[path = "particles/source_display.rs"]
@@ -149,6 +176,8 @@ mod cooperative_auto {
         external_air::independent_expiry_and_radio_reconnection,
         external_air::split_masses_share_only_their_overlapping_lifetimes,
         external_air::binding_tvoc_respects_filter_selection_and_expiry,
+        external_air::carbon_policy_survives_session_replacement,
+        external_air::custom_uses_the_peer_measurement_and_local_motor_range,
         external_air::peers_do_not_recirculate_the_disappearing_maximum,
         external_air::full_registry_under_capture_and_contact_load,
         external_air::local_fault_and_update_override_cooperation,

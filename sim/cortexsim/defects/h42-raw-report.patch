@@ -1,0 +1,30 @@
+Board: mb3 meb1 mb5 vb4 za1
+Suite: particles
+Fails: h42_range_and_length_follow_the_wire_contract: H42 raw 300
+
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: h42_range_and_length_follow_the_wire_contract::{board}: H42 raw 300
+
+--- a/mcu/crates/drivers/pms/src/lib.rs
++++ b/mcu/crates/drivers/pms/src/lib.rs
+@@ -158,18 +158,3 @@
+ pub fn stock_h42(raw: u16) -> u16 {
+-    match raw {
+-        0 | 1 => 0,
+-        1000.. => 999,
+-        40 => 24,
+-        496 => 399,
+-        800 => 799,
+-        _ => {
+-            let x = u32::from(raw);
+-            // 2 <= x <= 999: the divisor is at least 3203.
+-            let y = 3800u32
+-                .saturating_mul(x)
+-                .checked_div(6200u32.saturating_sub(x.saturating_mul(3)))
+-                .unwrap_or(0);
+-            u16::try_from(y).unwrap_or(u16::MAX)
+-        }
+-    }
++    raw.min(REPORTED_MAX)
+ }

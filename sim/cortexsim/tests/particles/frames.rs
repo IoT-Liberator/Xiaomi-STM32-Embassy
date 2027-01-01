@@ -3,10 +3,10 @@
 
 use crate::harness::{
     image::slot_with_host,
-    sim::{Machine, MiioLink, SlotSim},
+    sim::{MiioLink, Sim},
 };
 
-fn wait_for_air(s: &mut SlotSim, value: u32, limit: u64, failure: &str) {
+fn wait_for_air(s: &mut Sim, value: u32, limit: u64, failure: &str) {
     match s.wait_value(3, 6, &value.to_string(), limit, 200) {
         Ok(t) => eprintln!("3:6 = {value} after {t} ms"),
         Err(e) => panic!("{failure}: {e}"),
@@ -17,7 +17,7 @@ fn near(clock: u32, expected: u32) -> bool {
     clock > 0 && clock.abs_diff(expected) <= 1
 }
 
-fn clock_stays(s: &mut SlotSim, expected: u32, duration: u64, failure: &str) {
+fn clock_stays(s: &mut Sim, expected: u32, duration: u64, failure: &str) {
     let mut t = 0;
     while t < duration {
         s.run(50);
@@ -32,7 +32,7 @@ fn clock_stays(s: &mut SlotSim, expected: u32, duration: u64, failure: &str) {
     }
 }
 
-fn wait_for_clock_near(s: &mut SlotSim, expected: u32, max_ms: u64, failure: &str) -> u64 {
+fn wait_for_clock_near(s: &mut Sim, expected: u32, max_ms: u64, failure: &str) -> u64 {
     let mut t = 0;
     while t < max_ms {
         s.run(10);
@@ -44,7 +44,7 @@ fn wait_for_clock_near(s: &mut SlotSim, expected: u32, max_ms: u64, failure: &st
     panic!("{failure} (clock {})", s.clock());
 }
 
-fn wait_for_mask_bit(s: &mut SlotSim, bit: u32, expected: u32, limit: u64, failure: &str) {
+fn wait_for_mask_bit(s: &mut Sim, bit: u32, expected: u32, limit: u64, failure: &str) {
     let t0 = s.now_ms();
     while s.now_ms() - t0 < limit {
         let m: u32 = s.get(91, 3).parse().unwrap();
@@ -91,7 +91,7 @@ pub fn header_0x42_readings_are_corrected_over_the_whole_range() {
 pub fn auto_uses_the_corrected_pm25_on_startup() {
     let mut s = slot_with_host();
     // H42 sends 63 and the calibrated reading is 39. At 39 the common
-    // curve is one fifth of the way from 340 to 376 Hz.
+    // curve is one fifth of the way from 1363 to 1506 RPM.
     s.b.set_pm25(63);
     s.establish();
     wait_for_air(&mut s, 39, 2500, "missing corrected reading");
@@ -136,7 +136,15 @@ pub fn sensor_silence_falls_back_to_the_no_reading_speed() {
     }
     s.wait_value(3, 6, "-4004", 3000, 100)
         .expect("3:6 still has a value");
-    wait_for_clock_near(&mut s, 97, RAMP_DOWN_MS, "no-reading speed not reached");
+    // Expiration must change the motor command promptly. The motor reaches
+    // the fallback gradually under the current down-ramp policy.
+    let expired = s.now_ms();
+    while s.now_ms() - expired < 3000 && s.clock().abs_diff(537) <= 1 {
+        s.run(50);
+    }
+    assert!(s.clock() < 536, "motor did not ramp down after expiry");
+    let remaining = RAMP_DOWN_MS.saturating_sub(s.now_ms() - expired);
+    wait_for_clock_near(&mut s, 97, remaining, "no-reading speed not reached");
     s.b.pms.borrow_mut().enabled = true;
     wait_for_clock_near(&mut s, 537, RAMP_UP_MS, "sensor did not recover");
 }
@@ -165,6 +173,53 @@ pub fn all_three_header_kinds_are_accepted() {
     wait_for_air(&mut s, 63, 2500, "0x44 was not accepted");
 }
 
+pub fn auto_responds_to_clean_h42_after_corrupted_input() {
+    let mut s = slot_with_host();
+    s.b.set_pm25(10);
+    s.establish();
+    wait_for_air(&mut s, 6, 2500, "initial H42 sample missing");
+    // Start from a stable positive clock so the subsequent acceleration
+    // cannot be the delayed initial startup ramp.
+    s.run(RAMP_UP_MS);
+    let initial = s.clock();
+    assert!(initial > 0);
+    clock_stays(&mut s, initial, 500, "unstable initial clock");
+    let now = s.b.now_ps();
+    s.b.pms.borrow_mut().send_garbage(now, 7);
+    s.b.pms.borrow_mut().send_truncated(now, 20);
+    s.b.set_pm25(217);
+    s.run(3500);
+    assert!(
+        s.clock() > initial + 1,
+        "Auto did not accelerate after H42 resynchronisation"
+    );
+}
+
+pub fn auto_responds_to_h43_and_h44_measurements() {
+    let mut s = slot_with_host();
+    s.b.set_pm25(1);
+    s.establish();
+    wait_for_air(&mut s, 1, 2500, "initial H42 sample missing");
+    wait_for_clock_near(
+        &mut s,
+        97,
+        BOOT_EXTRA_MS + 3000,
+        "initial Auto clock missing",
+    );
+    s.b.pms.borrow_mut().header = 0x43;
+    s.b.set_pm25(80);
+    wait_for_air(&mut s, 69, 9000, "calibrated H43 sample missing");
+    s.run(RAMP_UP_MS);
+    let h43 = s.clock();
+    assert!(h43 > 98, "H43 did not accelerate Auto");
+    clock_stays(&mut s, h43, 500, "unstable H43 clock");
+    s.b.pms.borrow_mut().header = 0x44;
+    s.b.set_pm25(10);
+    wait_for_air(&mut s, 10, 2500, "H44 sample missing");
+    s.run(3000);
+    assert!(s.clock() + 1 < h43, "H44 did not decelerate Auto");
+}
+
 pub fn manual_mode_ignores_pm25() {
     let mut s = slot_with_host();
     s.establish();
@@ -186,7 +241,7 @@ pub fn an_open_door_stops_the_fan_under_a_flood_of_sensor_frames() {
     );
     s.b.pms.borrow_mut().period_ms = 32;
     let pressed = s.now_us();
-    s.b.set_door(true);
+    s.b.set_guard(true);
     s.run(50);
     assert_eq!(s.clock(), 0, "door did not stop clock within 50 ms");
     let elapsed = s.b.fan.borrow().last_stop_us - pressed;
@@ -212,11 +267,33 @@ pub fn sensor_silence_raises_and_clears_the_pm_sensor_fault() {
     wait_for_mask_bit(&mut s, 4, 0, 3500, "fault not cleared in 91:3");
 }
 
+/// Observe the electrical interval independently of driver timestamps
+/// and of the simulated sensor's decision to resume its stream.
+#[derive(Default)]
+struct RecoveryLine {
+    falling_ps: Option<u64>,
+    pulses_ps: Vec<u64>,
+}
+
+impl firmware_scenarios::devices::Device for RecoveryLine {
+    fn pin(&mut self, io: &firmware_scenarios::devices::Io, e: &cortexsim_core::soc::PinEvent) {
+        if (e.port, e.pin) == (0, 15) {
+            if !e.level {
+                self.falling_ps = Some(io.ps(e.cycle));
+            } else if let Some(start) = self.falling_ps.take() {
+                self.pulses_ps.push(io.ps(e.cycle) - start);
+            }
+        }
+    }
+}
+
 /// A header-0x43 sensor (Cubic PM2008MZ) is asked for its identity, which
-/// stops its stream until the 1 s SET pulse (bench, DRIVER_PMS.md); the
+/// stops its stream until the 1 s SET pulse (bench, docs/drivers/sensors/particles.md); the
 /// serial number reaches 91:13 and the stream comes back.
 pub fn a_header_0x43_sensor_is_identified_and_streams_again() {
     let mut s = slot_with_host();
+    let line = std::rc::Rc::new(std::cell::RefCell::new(RecoveryLine::default()));
+    s.b.devices.push(line.clone());
     s.b.pms.borrow_mut().header = 0x43;
     s.establish();
     s.run(4000);
@@ -237,13 +314,25 @@ pub fn a_header_0x43_sensor_is_identified_and_streams_again() {
     assert_eq!(s.get(91, 13), "\"00000001000200030004\"");
     let frames = s.b.pms.borrow().frames_sent;
     s.run(3000);
+    let duration = line
+        .borrow()
+        .pulses_ps
+        .iter()
+        .copied()
+        .max()
+        .expect("PA15 pulse");
+    eprintln!("SET recovery low {} us", duration / 1_000_000);
+    assert!(
+        duration >= 1_000_000_000_000,
+        "short recovery pulse: {duration} ps"
+    );
     assert!(
         s.b.pms.borrow().frames_sent >= frames + 2,
         "the stream did not come back after the SET pulse"
     );
     // With the coefficient read (1.15) the value is reported with it
-    // divided out: 300 * 100 / 115 = 260 (DRIVER_PMS.md).
-    s.b.pms.borrow_mut().pm25 = 300;
+    // divided out: 300 * 100 / 115 = 260 (docs/drivers/sensors/particles.md).
+    s.b.set_pm25(300);
     s.wait_value(3, 6, "260", 2500, 200)
         .expect("readings did not resume");
 }
@@ -253,8 +342,8 @@ pub fn a_header_0x43_sensor_is_identified_and_streams_again() {
 /// identified too.
 pub fn a_sensor_swapped_while_running_is_noticed() {
     let mut s = slot_with_host();
-    let swap = |s: &SlotSim, header: u8| s.b.pms.borrow_mut().header = header;
-    let serial_bit = |s: &mut SlotSim| s.get(91, 2).parse::<u32>().unwrap() >> 4 & 1;
+    let swap = |s: &Sim, header: u8| s.b.pms.borrow_mut().header = header;
+    let serial_bit = |s: &mut Sim| s.get(91, 2).parse::<u32>().unwrap() >> 4 & 1;
     swap(&s, 0x43);
     s.b.set_pm25(300);
     s.establish();

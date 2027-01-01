@@ -1,7 +1,7 @@
 //! STAND-IN for the manufacturer's application of the STM32. Simulation only; never flash it.
 //!
 //! It polls with `get_down` every 200 ms. When the reply offers `update_fw` it answers with a
-//! `result` line, sets the mode flag as `docs/STOCK_BOOTLOADER.md` section 4.1 describes (erase
+//! `result` line, sets the mode flag as `docs/firmware/bootloaders.md` section 4.1 describes (erase
 //! sector 2, program 0x01), waits 200 ms and resets. The interval, the wording and the delay are
 //! this program's own choice. It does nothing else: no fan, no sensors, no properties.
 #![no_std]

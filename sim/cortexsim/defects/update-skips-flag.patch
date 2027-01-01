@@ -5,15 +5,15 @@ Fails: {board}::an_update_works_for_a_host_that_never_probed_service_91: flag by
 
 --- a/mcu/boards/purifier-boards/src/boot/update_entry.rs
 +++ b/mcu/boards/purifier-boards/src/boot/update_entry.rs
-@@ -54,56 +54,7 @@
+@@ -23,56 +23,7 @@
      // However this ends, it is no stop that counts.
      #[cfg(target_os = "none")]
-     crate::retained_state::note_stop(crate::retained_state::why::HAND_OVER);
+     crate::retained_state::note_stop(purifier_core::boot::why::HAND_OVER);
 -    let written = {
 -        use embassy_stm32::pac::{FLASH, flash::vals::Psize};
 -        // Bounded wait: several seconds at the core clock (a few cycles per pass), well above
 -        // the erase time of a 16 KiB sector when the processor can execute.
--        const WAIT_ITERATIONS: u32 = crate::clocks::SYSCLK_HZ;
+-        const WAIT_ITERATIONS: u32 = crate::clocks::CLOCKS.sys;
 -        let wait = || {
 -            for _ in 0..WAIT_ITERATIONS {
 -                crate::drivers::watchdog::feed();
@@ -61,5 +61,5 @@ Fails: {board}::an_update_works_for_a_host_that_never_probed_service_91: flag by
 -    };
 +    let written = false;
      // A requested hand-over is not a failed start; give the next image its full attempts
-     // (BOOT_ATTEMPT.md). If the flag did not take, the restart stays a counted attempt, so
+     // (docs/firmware/boot-attempt.md). If the flag did not take, the restart stays a counted attempt, so
      // repeated failures still reach the loader window.

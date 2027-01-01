@@ -1,17 +1,7 @@
-//! Panel inputs. The shared tracker measures press durations using the key
-//! layouts in `layout.rs`. Polled panels use [`crate::panel::Controls`]. The
-//! 3H receives debounced edges and uses [`Panel`] for the gestures below.
-//!
-//! Stock gestures keep their stock durations and effects: touch short = next mode, touch held
-//! 3 s = power, back short = brightness, both keys 5 s then release = pairing (network reset on
-//! MIIO; also unlocks the child lock), both keys 15 s = factory reset. New gestures exist only
-//! for new actions: back held 3–6 s = sound, back held 6–10 s = Matter code (with the MIIO extensions), door
-//! open + back held 5 s = filter reset, fault screen + touch held 3 s = fan restart. The last two
-//! wait for a confirming tap.
-//!
-//! [`Panel`] keeps the gesture state. The firmware feeds it debounced key edges and a tick (at
-//! least every 100 ms while [`Panel::busy`]); it draws its feedback into [`crate::Ui`] and returns
-//! [`Effect`]s for the control task to apply. Pure logic over a millisecond clock.
+//! One gesture engine for OLED panels. `layout.rs` describes key roles,
+//! timing and the original companion's chord. [`Controls::sample`] feeds
+//! edges, masks and validated serial IDs into the same clock and effect path.
+//! See `panel/held.rs` for holds and `panel/release.rs` for actions on release.
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -22,11 +12,10 @@
 mod effects;
 pub(crate) mod layout;
 mod panel;
-pub(crate) mod tracker;
 
 pub use crate::Effect;
 pub use effects::Effects;
-pub use panel::Panel;
+pub use panel::{Controls, Input};
 
 /// A release before this is a short press; the ring appears from here.
 pub const SHORT_MS: u64 = 1_000;

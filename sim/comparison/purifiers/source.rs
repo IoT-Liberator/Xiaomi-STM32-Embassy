@@ -86,11 +86,9 @@ impl Source {
 
     pub fn candidate(profile: &str) -> Result<Vec<u8>, &'static str> {
         let prefix = format!("PEMU_{}", profile.to_ascii_uppercase());
-        if firmware_scenarios::segmented_model(profile).is_some() {
-            return file(&format!("{}_ELF", prefix));
-        }
         let pack = file(&format!("{}_PACK", prefix))?;
-        let model: purifier_models::Model = profile.parse().map_err(|_| "unknown image profile")?;
+        let model: purifier_profiles::Target =
+            profile.parse().map_err(|_| "unknown image profile")?;
         model
             .verify(&pack)
             .map_err(|_| "invalid candidate transfer")?;

@@ -3,6 +3,8 @@ use super::{Entry, Slots};
 
 pub(super) const PREFIX_LEN: usize = 0x161;
 
+pub(super) const SERIAL: usize = 14;
+
 const POWER: usize = 0;
 const MODE: usize = 1;
 const FAVORITE: usize = 2;
@@ -25,21 +27,21 @@ pub(super) const SLOTS: Slots = Slots {
 
 pub(super) fn field(slot: usize) -> Option<Entry> {
     Some(match slot {
-        POWER => ("power", 0, 1, true),
-        MODE => ("mode", 1, 1, true),
-        FAVORITE => ("favorite_index", 2, 1, true),
-        MANUAL_LEVEL => ("manual_level", 3, 1, true),
-        BRIGHTNESS => ("brightness", 0x40, 1, true),
-        BUZZER => ("beep", 0x20, 1, true),
-        CHILD_LOCK => ("child_lock", 0x60, 1, true),
-        7 => ("setting_140", 0x140, 1, false),
-        8 => ("setting_e0", 0xe0, 1, false),
-        PLASMA => ("plasma", 0x81, 1, true),
-        NO_PLASMA_IN_SLEEP => ("no_plasma_in_sleep", 0x160, 1, true),
-        UV => ("uv", 0x80, 1, true),
-        12 => ("setting_c0", 0xc0, 4, false),
-        13 => ("setting_100", 0x100, 1, false),
-        14 => ("serial", 0x120, 20, false),
+        POWER => (0, 1, true),
+        MODE => (1, 1, true),
+        FAVORITE => (2, 1, true),
+        MANUAL_LEVEL => (3, 1, true),
+        BRIGHTNESS => (0x40, 1, true),
+        BUZZER => (0x20, 1, true),
+        CHILD_LOCK => (0x60, 1, true),
+        7 => (0x140, 1, false),
+        8 => (0xe0, 1, false),
+        PLASMA => (0x81, 1, true),
+        NO_PLASMA_IN_SLEEP => (0x160, 1, true),
+        UV => (0x80, 1, true),
+        12 => (0xc0, 4, false),
+        13 => (0x100, 1, false),
+        SERIAL => (0x120, 20, false),
         _ => return None,
     })
 }

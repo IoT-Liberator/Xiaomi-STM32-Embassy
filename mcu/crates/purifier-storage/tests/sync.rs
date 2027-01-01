@@ -13,15 +13,14 @@ impl Codec for Layout {
         image.len() == 64 && image[63] == 0x55
     }
     fn field(&self, index: usize) -> Option<Field> {
-        let (name, address, width, writable) = match index {
-            0 => ("flag", 1, 1, true),
-            1 => ("time", 4, 4, true),
-            2 => ("record", 32, 20, true),
-            3 => ("model", 12, 4, false),
+        let (address, width, writable) = match index {
+            0 => (1, 1, true),
+            1 => (4, 4, true),
+            2 => (32, 20, true),
+            3 => (12, 4, false),
             _ => return None,
         };
         Some(Field {
-            name,
             address,
             width,
             writable,
@@ -30,7 +29,7 @@ impl Codec for Layout {
 }
 type Settings = Storage<Layout, 4>;
 fn settings() -> Settings {
-    Storage::new(Ee24::new(0x50, 64).unwrap(), Layout)
+    Storage::new(Ee24::new(0x50, GEOMETRY, 64).unwrap(), Layout)
 }
 
 struct Fake {
@@ -100,16 +99,13 @@ fn writes_of_1_and_4_bytes_leave_their_neighbours_and_the_first_image_alone() {
         assert!(storage.want(1, 0x1234_5678));
         let mut saved = vec![];
         storage
-            .flush(&mut bus, &mut delay, |name, outcome| {
-                saved.push((name, outcome))
+            .flush(&mut bus, &mut delay, |index, outcome| {
+                saved.push((index, outcome))
             })
             .await;
         assert_eq!(
             saved,
-            [
-                ("flag", Sync::Saved(0x5a)),
-                ("time", Sync::Saved(0x1234_5678))
-            ]
+            [(0, Sync::Saved(0x5a)), (1, Sync::Saved(0x1234_5678))]
         );
         assert_eq!(bus.writes, [(1, 1), (4, 4)]);
         let mut expected = [0x55; 64];
@@ -208,26 +204,41 @@ fn returning_to_the_previous_value_after_failed_readback_repairs_the_cell() {
         let mut bus = Fake::default();
         let mut image = [0; 64];
         storage.load(&mut bus, &mut image).await.unwrap();
-        let mut cursor = 0;
+        let mut cursor = 0..4;
         image[1] = 1;
         image[4] = 22;
         storage.stage(&image);
         bus.corrupt_after = bus.reads;
-        storage
-            .flush_next(&mut cursor, &mut bus, &mut Delay(|| {}))
-            .await;
+        assert_eq!(
+            storage
+                .flush_next(&mut cursor, &mut bus, &mut Delay(|| {}))
+                .await,
+            Some((0, Sync::Failed))
+        );
         assert_eq!(bus.image[1], 1);
         // The user undoes the setting before we can read it back.
         image[1] = 0x55;
         storage.stage(&image);
         bus.corrupt_after = usize::MAX;
-        storage
-            .flush_next(&mut cursor, &mut bus, &mut Delay(|| {}))
-            .await;
+        assert_eq!(
+            storage
+                .flush_next(&mut cursor, &mut bus, &mut Delay(|| {}))
+                .await,
+            Some((1, Sync::Saved(0x5555_5516)))
+        );
         assert_eq!(bus.image[4], 22);
-        storage
-            .flush_next(&mut cursor, &mut bus, &mut Delay(|| {}))
-            .await;
+        assert!(
+            storage
+                .flush_next(&mut cursor, &mut bus, &mut Delay(|| {}))
+                .await
+                .is_none()
+        );
+        assert_eq!(
+            storage
+                .flush_next(&mut (0..4), &mut bus, &mut Delay(|| {}))
+                .await,
+            Some((0, Sync::Saved(0x55)))
+        );
         assert_eq!(bus.image, image);
     })
 }
@@ -247,26 +258,39 @@ fn a_changed_word_in_a_record_programs_the_six_words_together() {
         fn field(&self, index: usize) -> Option<Field> {
             Some(Field {
                 address: *[52, 32, 36, 40, 44, 48].get(index)?,
-                name: "gas",
                 width: 4,
                 writable: true,
             })
         }
     }
     block_on(async {
-        let storage: Storage<Group, 6> = Storage::new(Ee24::new(0x50, 64).unwrap(), Group);
+        let storage: Storage<Group, 6> =
+            Storage::new(Ee24::new(0x50, GEOMETRY, 64).unwrap(), Group);
         let mut bus = Fake::default();
         let mut image = [0; 64];
         storage.load(&mut bus, &mut image).await.unwrap();
         image[54] = 0xff;
         storage.stage(&image);
-        let mut cursor = 0;
-        for _ in 0..2 {
+        let mut cursor = 0..6;
+        assert!(
             storage
                 .flush_next(&mut cursor, &mut bus, &mut Delay(|| {}))
-                .await;
-        }
+                .await
+                .is_some()
+        );
+        assert!(
+            storage
+                .flush_next(&mut cursor, &mut bus, &mut Delay(|| {}))
+                .await
+                .is_none()
+        );
         assert_eq!(bus.image, image);
         assert_eq!(bus.writes, [(32, 24)]);
     });
 }
+
+const GEOMETRY: drv_ee24::SerialMemory = drv_ee24::SerialMemory {
+    address_bytes: 2,
+    capacity: None,
+    page_bytes: Some(32),
+};

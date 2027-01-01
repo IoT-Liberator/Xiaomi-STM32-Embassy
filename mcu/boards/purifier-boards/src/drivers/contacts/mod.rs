@@ -1,15 +1,16 @@
-//! Tachometer, door, lid and key edges on every board. `interrupts.rs` captures
-//! the active lines from the selected pin map. The motor task consumes latched
-//! openings even if the contact has already closed by the time it runs.
-//! The interrupt calls `fan::emergency_stop` on an opening.
-//! For reopening the gate after closure see `DoorFilter` in
-//! `crates/purifier-core/src/door.rs` and the motor supervisor.
-//! `apps/purifier/src/motor/outputs.rs` withdraws a latched request on the
-//! four boards that require a fresh command after closure.
-//! See `resources/motor.rs` for the final interlock and pulse accounting.
-//! The edge and pulses per revolution come from `crates/profiles/src/motor.rs`.
-//! `purifier-boards/src/init.rs` enables the edges. Only 4 and 4 Pro have a separate lid input
-//! (`board/mb5.rs` and `board/vb4.rs`).
+//! EXTI events for motor tachometer, door, lid and keys.
+//! `interrupts.rs` captures the selected board's enabled lines. It calls
+//! `fan::emergency_stop` on an opening. `Events` counts tach pulses and
+//! preserves contact openings until the motor task can observe them.
+//!
+//! `../../resources/motor.rs` reads pulse deltas and rechecks the contacts before
+//! driving. `mcu/crates/purifier-core/src/door.rs` governs reopening the gate
+//! after closure. `mcu/crates/purifier-runtime/src/motor.rs` withdraws a latched
+//! request on boards that require a fresh command after closure.
+//! For captured edges, follow the port into mcu/apps/purifier/src/motor/interrupt.rs.
+//! The cooperative runtime samples the door and tach pins in
+//! `mcu/apps/purifier/src/runtime/cooperative/mod.rs` and
+//! `mcu/apps/purifier/src/motor/polled.rs`.
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
 
 #[cfg(feature = "hal")]
@@ -25,7 +26,7 @@ pub(crate) type Line = embassy_stm32::exti::ExtiInput<'static, embassy_stm32::mo
 #[cfg(feature = "hal")]
 pub(crate) fn tach_edge() -> TriggerEdge {
     use purifier_profiles::motor::Edge;
-    match wiring::MOTOR.tach {
+    match wiring::FEEDBACK {
         Edge::Rising => TriggerEdge::Rising,
         Edge::Falling => TriggerEdge::Falling,
     }
@@ -51,7 +52,6 @@ pub(crate) static EVENTS: Events = Events::new();
 pub(crate) struct Events {
     pulses: AtomicU32,
     contacts: AtomicU8,
-    #[cfg(any(test, feature = "polled-io"))]
     key: AtomicU8,
 }
 
@@ -60,7 +60,6 @@ impl Events {
         Self {
             pulses: AtomicU32::new(0),
             contacts: AtomicU8::new(0),
-            #[cfg(any(test, feature = "polled-io"))]
             key: AtomicU8::new(0),
         }
     }
@@ -73,7 +72,6 @@ impl Events {
         if open != 0 {
             self.contacts.fetch_or(open, Relaxed);
         }
-        #[cfg(any(test, feature = "polled-io"))]
         if pending & lines.key != 0 {
             self.key.store(1, Relaxed);
         }
@@ -91,7 +89,6 @@ impl Events {
         self.contacts.swap(0, Relaxed) | u8::from(door) | (u8::from(lid) << 1)
     }
 
-    #[cfg(any(test, feature = "polled-io"))]
     pub(crate) fn keys(&self, down: [bool; 3]) -> u8 {
         self.key.swap(0, Relaxed)
             | u8::from(down[0])
@@ -101,10 +98,10 @@ impl Events {
 }
 
 /// Touch controller event line. Rearm it only when the task can read the controller.
-#[cfg(feature = "mb3")]
+#[cfg(feature = "hal")]
 pub struct TouchInput(pub(crate) Line);
 
-#[cfg(feature = "mb3")]
+#[cfg(feature = "hal")]
 impl TouchInput {
     /// Wait for a controller notification, including one received during a read.
     pub async fn wait_for_rising_edge(&mut self) {

@@ -2,17 +2,19 @@ Board: mb3
 Suite: supervisor_deadline
 Fails: mb3::stalled_supervisor_is_preempted_by_the_deadline_interrupt: clock did not stop after the supervisor stalled
 
+Board: meb1 mb5 vb4 za1
+Suite: safety
+Fails: the_motor_executor_is_preempted_if_it_stalls: deadline did not preempt the motor task
+
 --- a/mcu/boards/purifier-boards/src/drivers/deadline.rs
 +++ b/mcu/boards/purifier-boards/src/drivers/deadline.rs
-@@ -74,5 +74,10 @@
- pub fn on_deadline_interrupt(stop: fn() -> !) {
+@@ -74,5 +74,8 @@
+ pub(crate) fn on_deadline_interrupt() {
      match supervisor_timer::take_event() {
--        supervisor_timer::TickEvent::Tick => NVIC::pend(interrupt::SDIO),
+-        supervisor_timer::TickEvent::Tick => NVIC::pend(MOTOR_TICK_IRQ),
 +        supervisor_timer::TickEvent::Tick => {
-+            embassy_stm32::pac::TIM4
-+                .cnt()
-+                .write_value(embassy_stm32::pac::timer::regs::CntCore(0));
-+            NVIC::pend(interrupt::SDIO);
++            supervisor_timer::recover_debug_halt();
++            NVIC::pend(MOTOR_TICK_IRQ);
 +        }
-         supervisor_timer::TickEvent::DeadlineMissed => missed(stop),
+         supervisor_timer::TickEvent::DeadlineMissed => missed(),
          supervisor_timer::TickEvent::None => {}

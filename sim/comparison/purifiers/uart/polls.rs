@@ -99,6 +99,40 @@ pub fn check(p: &Profile, side: &str, phases: &Phases, polls: &[(usize, u64)]) -
     Ok(())
 }
 
+/// Decompose the total without publishing a trace. Boundary polls start the
+/// next phase. Gaps crossing a boundary are excluded from both histograms.
+pub fn summarize(p: &Profile, side: &str, phases: &Phases, polls: &[(usize, u64)]) {
+    let boundaries = [
+        ("boot", 0),
+        ("on", phases.start.ms),
+        ("open", phases.open.ms),
+        ("closed", phases.close.ms),
+        ("restart", phases.restart.ms),
+        ("off", phases.stop.ms),
+        ("end", phases.end_ms),
+    ];
+    for edge in boundaries.windows(2) {
+        let ((name, begin), (_, end)) = (edge[0], edge[1]);
+        let start = polls.partition_point(|&(_, time)| time < begin);
+        let stop = polls.partition_point(|&(_, time)| time < end);
+        let within = &polls[start..stop];
+        let mut quiet = std::collections::BTreeMap::<u64, usize>::new();
+        let mut busy = std::collections::BTreeMap::<u64, usize>::new();
+        for pair in within.windows(2) {
+            let ((a, before), (b, after)) = (pair[0], pair[1]);
+            let histogram = if b == a + 1 { &mut quiet } else { &mut busy };
+            *histogram.entry(after - before).or_default() += 1;
+        }
+        let count = within.len();
+        let span_ms = end - begin;
+        let first = within.first().map(|(_, ms)| ms - begin);
+        eprintln!(
+            "{} {side} POLLS network={} phase={name} span_ms={span_ms} count={count} first_ms={first:?} quiet_ms={quiet:?} busy_ms={busy:?}",
+            p.selector,p.network
+        );
+    }
+}
+
 #[test]
 fn one_correct_interval_cannot_conceal_an_unaccounted_poll_gap() {
     let expected = &Profile::new("mb5").expectations.running_polls;

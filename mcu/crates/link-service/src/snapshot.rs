@@ -8,13 +8,15 @@ use crate::CurveState;
 pub struct MotorSpeeds {
     /// Measured speed, rpm.
     pub rpm: u16,
-    /// Speed the controller aims for, rpm.
+    /// Nominal RPM accepted by the drive, before MIIO field conversion.
     pub target_rpm: u16,
 }
 
 /// What was read from the filter tag.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FilterTag {
+    /// True only when the wear counter is readable and the account matches this UID.
+    pub use_readable: bool,
     /// UID, as read.
     pub uid: [u8; 7],
     /// Pages 4–7; `None` when they could not be read.
@@ -37,6 +39,17 @@ pub struct Particles {
 }
 
 impl Particles {
+    /// The two MIIO adapters present the same measurements for GET and `range_get`.
+    #[must_use]
+    pub const fn words(self, coarse: Option<u16>) -> miio_device::ParticleWords {
+        miio_device::ParticleWords {
+            pm1: self.pm1,
+            pm10: self.pm10,
+            sensor_fan: self.fan,
+            coarse,
+        }
+    }
+
     /// What stays known of the sensor without a fresh reading.
     #[must_use]
     pub const fn stale(self) -> Self {

@@ -1,12 +1,18 @@
-//! Shared high-priority motor loop. No executor, board, logging or atomics here.
-//! The application supplies event waiting, input sampling and synchronous output.
+//! Shared motor loop. No executor, board, logging or atomics here.
+//! The interrupt and polling adapters both call `MotorLoop::drive`.
+//! Only the interrupt adapter waits for a tick and feeds a dedicated deadline.
 //! Its fault handlers and independent timer gate do not depend on this loop running.
+//! See apps/purifier/src/motor/interrupt.rs for the interrupt adapter and
+//! apps/purifier/src/motor/polled.rs for the polled adapter.
+//! Its independent `SysTick` cutoff and watchdog setup are in
+//! apps/purifier/src/runtime/cooperative/boot.rs.
 pub use crate::motor_params::SpeedLimits;
+pub use crate::supervisor::RpmSupervisor;
 use crate::{
-    Door, Drive, Inputs, Instant, MotorParams, Output, ParamsError, RpmMeter, Standstill,
-    Supervisor, motor_params::timing, profile::Rpm,
+    Door, Drive, Inputs, Instant, Output, ParamsError, RpmMeter, Standstill, fan::TimerResolution,
+    motor_params::timing, profile::Rpm,
 };
-use core::{future::Future, num::NonZeroU16};
+use core::future::Future;
 
 /// The single owner of normal motor supervision and pulse accounting.
 pub struct MotorLoop<A> {
@@ -14,6 +20,25 @@ pub struct MotorLoop<A> {
     rpm: RpmMeter,
     standstill: Standstill,
 }
+impl<T: TimerResolution> MotorLoop<RpmSupervisor<T>> {
+    /// Restore the retained inhibit before the first sample. All purifier
+    /// drives require 500 ms without pulses to establish standstill.
+    #[must_use]
+    pub fn start(mut safety: RpmSupervisor<T>, pulses_per_rev: u32, latched: bool) -> Self {
+        if latched {
+            safety.latch();
+        }
+        Self::new(safety, pulses_per_rev, 500)
+    }
+
+    /// Current fault, including a latch restored before the first motor sample.
+    /// The polling adapter uses it to detect a local acknowledgement.
+    #[must_use]
+    pub fn latched(&self) -> bool {
+        self.safety.latched()
+    }
+}
+
 impl<A: Safety> MotorLoop<A> {
     /// Create a supervisor using one tach pulse stream for all consumers.
     #[must_use]
@@ -25,8 +50,9 @@ impl<A: Safety> MotorLoop<A> {
         }
     }
 
-    /// One event, including the final feed. No task suspension or independent feed here.
-    pub fn pass(&mut self, now: Instant, io: &mut impl MotorIo<A::Speed>) {
+    /// One synchronous decision. The same pulse stream feeds the tachometer
+    /// and stall monitor. An opening or stall takes priority over a new request.
+    pub fn drive(&mut self, now: Instant, io: &mut impl MotorStep<A::Speed>) -> Drive<A::Speed> {
         let door = io.door(now);
         let pulses = io.pulses();
         if let Some(value) = self.rpm.add(now.as_millis(), pulses) {
@@ -47,6 +73,13 @@ impl<A: Safety> MotorLoop<A> {
         }
         let stopped = self.standstill.step(now, applied != Drive::Stop, pulses);
         io.report(decision, applied, stopped);
+        applied
+    }
+
+    /// Complete one interrupt pass before feeding its deadline. A polling
+    /// caller feeds its separate watchdog only at the end of the entire loop.
+    pub fn pass(&mut self, now: Instant, io: &mut impl MotorIo<A::Speed>) {
+        self.drive(now, io);
         io.feed();
     }
 
@@ -60,10 +93,8 @@ impl<A: Safety> MotorLoop<A> {
     }
 }
 
-/// Board/application boundary. The only suspension is waiting for the next event.
-pub trait MotorIo<S> {
-    /// Wait for a door transition or an independent tick, returning the observation time.
-    fn wait(&mut self) -> impl Future<Output = Instant>;
+/// Nonblocking boundary shared by interrupt and polling adapters.
+pub trait MotorStep<S> {
     /// Sample every interlock. Uncertain observations must remain unknown.
     fn door(&mut self, now: Instant) -> Door;
     /// Atomically take all pulses since the last pass.
@@ -75,11 +106,17 @@ pub trait MotorIo<S> {
     /// Consume a deliberate local request to clear a stall.
     fn take_clear(&mut self) -> bool;
     /// Indicate a successful clear.
-    fn cleared(&mut self);
+    fn cleared(&mut self) {}
     /// Publish interlocks and apply the decision. Return the actual command.
     fn apply(&mut self, door: Door, decision: Output<S>) -> Drive<S>;
     /// Publish standstill, mismatch and changed status before allowing a feed.
     fn report(&mut self, decision: Output<S>, applied: Drive<S>, stopped: bool);
+}
+
+/// Independent interrupt executor. The only suspension is waiting for a tick.
+pub trait MotorIo<S>: MotorStep<S> {
+    /// Wait for a door transition or an independent tick, returning the observation time.
+    fn wait(&mut self) -> impl Future<Output = Instant>;
     /// Arm or feed the deadline timer. A missed deadline must take the fault path.
     fn feed(&mut self);
 }
@@ -88,6 +125,17 @@ pub trait MotorIo<S> {
 pub type RpmLimits = SpeedLimits<Rpm>;
 
 impl RpmLimits {
+    /// Validate the same envelope for calibration and supervision.
+    ///
+    /// # Errors
+    /// The stall threshold is outside the drive range or the timings are invalid.
+    pub fn validate(&self) -> Result<(), ParamsError> {
+        if self.minimum > self.stall_threshold || self.stall_threshold > self.maximum {
+            return Err(ParamsError::Frequency);
+        }
+        self.validate_timing()
+    }
+
     /// Apply the shared stall and retry policy to nominal RPM limits.
     #[must_use]
     pub const fn for_range(minimum: Rpm, maximum: Rpm) -> Self {
@@ -105,39 +153,6 @@ impl RpmLimits {
     }
 }
 
-/// The supervisor and its output share a single unit, including during clamping.
-pub struct RpmSupervisor(Supervisor<Rpm>);
-impl RpmSupervisor {
-    /// Restore a latch remembered across reset. Only local acknowledgement clears it.
-    pub fn latch(&mut self) {
-        self.0.latch();
-    }
-
-    /// Convert a validated 3H calibration to RPM. Overflow disables the motor.
-    #[must_use]
-    pub fn from_clock(motor: Option<MotorParams>) -> Self {
-        let limits = motor.and_then(|m| {
-            m.limits()
-                .try_map(|hz| Rpm::new(hz.get().checked_mul(Rpm::RPM_PER_HZ)?))
-        });
-        Self(Supervisor::with_limits(limits))
-    }
-
-    /// Construct an RPM-domain supervisor. Absent limits inhibit operation.
-    ///
-    /// # Errors
-    /// The limits break a rule of [`MotorParams::new`].
-    pub fn new(limits: Option<RpmLimits>) -> Result<Self, ParamsError> {
-        if let Some(v) = limits {
-            if v.minimum > v.stall_threshold || v.stall_threshold > v.maximum {
-                return Err(ParamsError::Frequency);
-            }
-            v.validate_timing()?;
-        }
-        Ok(Self(Supervisor::with_limits(limits)))
-    }
-}
-
 /// A typed safety authority. Its speed unit must match the actuator.
 pub trait Safety {
     /// Requested and accepted speed unit.
@@ -152,33 +167,18 @@ pub trait Safety {
     /// Step the safety state machine.
     fn decide(&mut self, now: Instant, inputs: Inputs) -> Output<Self::Speed>;
 }
-impl Safety for Supervisor {
-    type Speed = NonZeroU16;
+impl<T: TimerResolution> Safety for RpmSupervisor<T> {
+    type Speed = Rpm;
     fn drive_withheld(&mut self) {
-        Supervisor::drive_withheld(self);
+        RpmSupervisor::drive_withheld(self);
     }
-    fn request_speed(&mut self, speed: Option<Self::Speed>) {
-        self.request(speed.map_or(0, NonZeroU16::get));
+    fn request_speed(&mut self, speed: Option<Rpm>) {
+        self.request_rpm(speed);
     }
     fn clear_latch(&mut self) -> bool {
         self.clear_fault()
     }
-    fn decide(&mut self, now: Instant, inputs: Inputs) -> Output {
-        self.step(now, inputs)
-    }
-}
-impl Safety for RpmSupervisor {
-    type Speed = Rpm;
-    fn drive_withheld(&mut self) {
-        self.0.drive_withheld();
-    }
-    fn request_speed(&mut self, speed: Option<Rpm>) {
-        self.0.request_speed_in_unit(speed);
-    }
-    fn clear_latch(&mut self) -> bool {
-        self.0.clear_fault()
-    }
     fn decide(&mut self, now: Instant, inputs: Inputs) -> Output<Rpm> {
-        self.0.step(now, inputs)
+        self.step(now, inputs)
     }
 }

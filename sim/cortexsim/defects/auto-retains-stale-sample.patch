@@ -1,6 +1,14 @@
 Board: mb3
 Suite: particles
-Fails: mb3::sensor_silence_falls_back_to_the_no_reading_speed: no-reading speed not reached
+Fails: mb3::sensor_silence_falls_back_to_the_no_reading_speed: motor did not ramp down after expiry
+
+Board: meb1 mb5 vb4 za1
+Suite: particles
+Fails: {board}::corrupt_frames_expire_and_valid_frames_restore_the_motor: expired particles still drive Auto
+
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: curve::minute_mean::{board}: silent sensor left the mean valid
 
 --- a/mcu/crates/purifier-core/src/mean.rs
 +++ b/mcu/crates/purifier-core/src/mean.rs

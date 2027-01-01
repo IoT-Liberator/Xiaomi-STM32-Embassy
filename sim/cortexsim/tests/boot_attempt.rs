@@ -7,11 +7,11 @@ mod harness;
 use harness::{
     image::slot_without_host,
     profile::hz,
-    sim::{MiioLink, SlotSim},
+    sim::{MiioLink, Sim},
 };
 
 const DEMAND_HZ: u32 = hz::LOWEST;
-// RECORD_ADDR from mcu/boards/purifier-boards/src/boot/retained_state/ram.rs, MAGIC and LIMIT
+// RECORD_ADDR from mcu/boards/purifier-boards/src/boot/call_record.rs, MAGIC and LIMIT
 // from mcu/crates/purifier-core/src/boot.rs.
 const RECORD: u32 = 0x2003_FFF0;
 const ZERO: u32 = 0xB07A_00FF;
@@ -19,11 +19,11 @@ const ONE: u32 = 0xB07A_01FE;
 const TWO: u32 = 0xB07A_02FD;
 const THREE: u32 = 0xB07A_03FC;
 
-fn record_should_be(s: &SlotSim, word: u32) {
+fn record_should_be(s: &Sim, word: u32) {
     assert_eq!(s.read32(RECORD), word, "wrong record word");
 }
 
-fn wait_for_healthy_record(s: &mut SlotSim) {
+fn wait_for_healthy_record(s: &mut Sim) {
     for _ in (0..5000).step_by(50) {
         if s.read32(RECORD) == ZERO {
             return;
@@ -33,7 +33,7 @@ fn wait_for_healthy_record(s: &mut SlotSim) {
     panic!("healthy mark missing");
 }
 
-fn loader_pc_should_be_stopped(s: &SlotSim) {
+fn loader_pc_should_be_stopped(s: &Sim) {
     assert_eq!(s.pc(), 0x0800_010C, "loader did not regain control");
 }
 

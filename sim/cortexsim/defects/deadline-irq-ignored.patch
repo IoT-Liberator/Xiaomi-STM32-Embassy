@@ -3,13 +3,16 @@ Suite: supervisor_deadline
 Fails: mb3::lost_supervisor_tick_stops_the_clock_and_requests_a_reset: the interrupt path did not stop the timer
 Fails: mb3::stalled_supervisor_is_preempted_by_the_deadline_interrupt: the interrupt path did not stop the timer
 
+Board: meb1 mb5 vb4 za1
+Suite: supervisor_deadline
+Fails: {board}::losing_only_the_tick_triggers_a_deadline_reset: deadline handler did not reset
+
 --- a/mcu/boards/purifier-boards/src/drivers/deadline.rs
 +++ b/mcu/boards/purifier-boards/src/drivers/deadline.rs
-@@ -65,5 +65,6 @@
-         supervisor_timer::recover_debug_halt();
+@@ -49,3 +49,5 @@
      } else {
 -        stop();
-+        let _ = stop;
-+        embassy_stm32::pac::TIM4.dier().modify(|w| w.set_uie(false));
++        crate::board::wiring::DEADLINE_TIMER
++            .dier()
++            .modify(|w| w.set_uie(false));
      }
- }

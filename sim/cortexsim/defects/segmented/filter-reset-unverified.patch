@@ -1,0 +1,11 @@
+Board: rmb1
+Suite: segmented
+Fails: storage::filter_reset::{board}: unverified filter reset
+
+--- a/mcu/crates/purifier-storage/src/sparse.rs
++++ b/mcu/crates/purifier-storage/src/sparse.rs
+@@ -286,3 +286,3 @@
+                 Some(at) if !tail => (address, &bytes[..at], Phase::WriteFilter { tail: true }),
+-                Some(at) => (address + at as u16, &bytes[at..], Phase::ConfirmFilter),
++                Some(at) => (address + at as u16, &bytes[at..], Phase::Track),
+                 None => (address, &bytes[..], Phase::ConfirmFilter),

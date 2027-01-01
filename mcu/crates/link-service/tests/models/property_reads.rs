@@ -1,6 +1,29 @@
 //! Factory GET replies with a blank settings prefix. Keep the controller's
 //! fallback separate from what the radio sees before an explicit SET.
 use super::{MB5, MEB1, VB4, ZA1, link_of, pull};
+use purifier_profiles::Model;
+
+#[test]
+fn v17_reports_the_clock_and_mapped_fields_keep_nominal_rpm() {
+    let mut snap = super::running(1177);
+    snap.motor.as_mut().unwrap().target_rpm = 1199;
+    let mut link = crate::common::new_link();
+    let mut ctl = crate::common::ctl();
+    crate::common::ready_to_poll(&mut link, &mut ctl);
+    link.on_bytes(3, b"down get_properties 10 8 10 9\r", &mut ctl);
+    assert_eq!(
+        super::with_snapshot(&mut link, &ctl, 3, snap),
+        "result 10 8 0 1177 10 9 0 1196\r"
+    );
+    for product in [&MB5, &VB4] {
+        let (mut link, mut ctl) = link_of(product);
+        link.on_bytes(3, b"down get_properties 9 1 9 4\r", &mut ctl);
+        assert_eq!(
+            super::with_snapshot(&mut link, &ctl, 3, snap),
+            "result 9 1 0 1177 9 4 0 1199\r"
+        );
+    }
+}
 
 #[test]
 fn extra_read_addresses_are_product_specific() {
@@ -79,10 +102,7 @@ fn erased_settings_affect_reads_only_until_the_first_valid_write() {
         let rpm = ctl.favorite_rpm();
         link.model_state.favorite_unset = true;
         link.model_state.favorite_rpm = rpm;
-        link.model_state.unit_unset = matches!(
-            product.model,
-            purifier_profiles::Model::Mb5 | purifier_profiles::Model::Vb4
-        );
+        link.model_state.unit_unset = matches!(product.model.model(), Model::Mb5 | Model::Vb4);
         let read = format!("down get_properties {request}\r");
         let mut now = 1;
         link.on_bytes(now, read.as_bytes(), &mut ctl);

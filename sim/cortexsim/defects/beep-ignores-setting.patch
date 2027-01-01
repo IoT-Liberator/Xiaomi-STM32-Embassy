@@ -2,14 +2,20 @@ Board: mb3
 Suite: buzzer
 Fails: mb3::buzzer_setting_suppresses_chirps_but_not_presses: chirp despite disabled setting
 
---- a/mcu/apps/purifier/src/ui/effects.rs
-+++ b/mcu/apps/purifier/src/ui/effects.rs
-@@ -44,7 +44,7 @@
- ) {
-     use purifier_core::{Request, panel};
-     use purifier_ui::keys::Effect;
--    let chirp = ctl.settings().buzzer;
-+    let chirp = true;
-     match effect {
-         Effect::RestartFan => crate::motor::request_fault_clear(),
-         Effect::Chirp | Effect::Beep => {
+Board: meb1 mb5 vb4 za1
+Suite: buzzer
+Fails: {board}::a_mode_key_uses_one_shared_acknowledgement_when_enabled: chirp despite disabled setting
+
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: panel::muted::{board}: muted key chirped
+
+--- a/mcu/apps/purifier/src/power_and_tone.rs
++++ b/mcu/apps/purifier/src/power_and_tone.rs
+@@ -10,5 +10,5 @@
+     key: bool,
+ ) -> Option<Tone> {
+-    if !now.buzzer {
++    if !now.buzzer && false {
+         return None;
+     }

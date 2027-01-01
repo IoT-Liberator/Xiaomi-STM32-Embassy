@@ -38,16 +38,29 @@ pub fn decode(frame: &[u8; FRAME_LEN]) -> Result<Reading, FrameError> {
     })
 }
 /// State of the periodic sensor.
-#[derive(Default)]
 pub struct Sht3x {
+    address: u8,
     started: bool,
     invalid: u8,
 }
+impl Default for Sht3x {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Sht3x {
     /// Create an unstarted sensor.
     #[must_use]
     pub const fn new() -> Self {
+        Self::with_address(ADDRESS)
+    }
+
+    /// Create an unstarted sensor at the board-wired address.
+    #[must_use]
+    pub const fn with_address(address: u8) -> Self {
         Self {
+            address,
             started: false,
             invalid: 0,
         }
@@ -63,7 +76,7 @@ impl Sht3x {
         bus: &mut B,
     ) -> Result<Option<Reading>, Error<B::Error>> {
         if !self.started {
-            bus.write(ADDRESS, &CMD_START_PERIODIC)
+            bus.write(self.address, &CMD_START_PERIODIC)
                 .await
                 .map_err(Error::Bus)?;
             self.started = true;
@@ -71,12 +84,12 @@ impl Sht3x {
             return Ok(None);
         }
         let mut frame = [0; FRAME_LEN];
-        if let Err(e) = bus.write(ADDRESS, &CMD_FETCH).await {
+        if let Err(e) = bus.write(self.address, &CMD_FETCH).await {
             self.started = false;
             self.invalid = 0;
             return Err(Error::Bus(e));
         }
-        if let Err(e) = bus.read(ADDRESS, &mut frame).await {
+        if let Err(e) = bus.read(self.address, &mut frame).await {
             self.started = false;
             self.invalid = 0;
             return Err(Error::Bus(e));

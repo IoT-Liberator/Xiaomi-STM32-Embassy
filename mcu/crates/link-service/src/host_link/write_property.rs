@@ -60,6 +60,15 @@ impl HostLink {
             let field = profile.field((siid, prop.piid));
             if let Some(Field::ModelSpecific(extra)) = field {
                 return match extra {
+                    ModelProperty::FavoriteRpm
+                        if !matches!(
+                            (profile.controls.favorite_rpm, prop.value),
+                            (Some((min, max)), WrittenValue::Int(rpm))
+                                if (i32::from(min)..=i32::from(max)).contains(&rpm)
+                        ) =>
+                    {
+                        code::BAD_VALUE
+                    }
                     ModelProperty::FavoriteRpm | ModelProperty::FavoriteLevel => {
                         let code = speed_code(ctl, extra, prop.value);
                         if code == code::OK {
@@ -87,7 +96,7 @@ impl HostLink {
             }
             return result;
         }
-        self.write_3h_property(ctl, index, prop)
+        self.write_v17_property(ctl, index, prop)
     }
 }
 

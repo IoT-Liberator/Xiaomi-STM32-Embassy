@@ -2,14 +2,17 @@ Board: mb3
 Suite: climate
 Fails: a_silent_sensor_is_reported_as_no_reading_and_as_a_fault: reading kept after the sensor went silent
 
+Board: meb1 mb5 vb4 za1
+Suite: sensor_bus
+Fails: {board}::a_silent_climate_sensor_raises_and_clears_the_fault: stale climate values
+
 --- a/mcu/crates/purifier-runtime/src/fresh_readings.rs
 +++ b/mcu/crates/purifier-runtime/src/fresh_readings.rs
-@@ -55,7 +55,7 @@
-         if let Some((at_ms, value)) = climate {
-             self.th_tracker.update(Instant::from_millis(at_ms), value);
+@@ -81,6 +81,6 @@
+         Readings {
+             pm,
+-            th: th.and_then(|tracker| tracker.current(now)),
++            th: th.and_then(|tracker| tracker.current(Instant::from_millis(0))),
+             pm_fault,
+             th_fault,
          }
--        let th = self.th_tracker.current(Instant::from_millis(now_ms));
-+        let th = self.th_tracker.current(Instant::from_millis(0));
-         // The schedule may mask silence for the radio. Once the hold ends,
-         // report freshness and silence immediately from the last real frame.
-         let pm = if input.pm_held {

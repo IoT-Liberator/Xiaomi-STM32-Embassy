@@ -12,7 +12,7 @@ pub const GAS_OFFSET: usize = 0x02e0;
 /// Smartmi gesture enable switch. Slot 3 immediately precedes it.
 pub const GESTURE_ENABLE: usize = 4;
 
-const POWER: usize = 0x3f;
+pub(super) const POWER: usize = 0x3f;
 const MODE: usize = 0;
 const FAVORITE: usize = 3;
 const BRIGHTNESS: usize = 0x1c;
@@ -34,19 +34,19 @@ pub(super) const SLOTS: Slots = Slots {
 
 pub(super) fn field(slot: usize) -> Option<Entry> {
     Some(match slot {
-        MODE => ("mode", 0x40, 1, true),
-        FAVORITE => ("favorite_index", 0x44, 1, true),
-        USE_TIME => ("use_time", 0x48, 4, true),
-        CLEANED_AIR => ("cleaned_air", 0x248, 4, true),
-        PM25_SUM => ("pm25_sum", 0x24c, 4, true),
-        PM25_SAMPLES => ("pm25_samples", 0x250, 4, true),
-        GESTURE_ENABLE => ("gestures", 0x45, 1, true),
-        BRIGHTNESS => ("brightness", 0x2a4, 1, true),
-        BUZZER => ("beep", 0x46, 1, true),
-        POWER => ("power", 0x1e0, 1, true),
+        MODE => (0x40, 1, true),
+        FAVORITE => (0x44, 1, true),
+        USE_TIME => (0x48, 4, true),
+        CLEANED_AIR => (0x248, 4, true),
+        PM25_SUM => (0x24c, 4, true),
+        PM25_SAMPLES => (0x250, 4, true),
+        GESTURE_ENABLE => (0x45, 1, true),
+        BRIGHTNESS => (0x2a4, 1, true),
+        BUZZER => (0x46, 1, true),
+        POWER => (0x1e0, 1, true),
         _ => {
             let index = GAS_SLOTS.iter().position(|&s| s == slot)?;
-            ("gas_state", (GAS_OFFSET + 4 * index) as u16, 4, true)
+            ((GAS_OFFSET + 4 * index) as u16, 4, true)
         }
     })
 }

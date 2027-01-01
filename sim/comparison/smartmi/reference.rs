@@ -6,9 +6,10 @@ use crate::eeprom::Eeprom;
 use crate::scenarios::{self, Fixture};
 use crate::trace::{Response, Trace};
 use cortexsim_core::{
+    board::Board,
     chip::STM32F030C8,
-    f4::I2cDevice,
     mcu::{Mcu, Stop},
+    soc::{Context, I2cDevice},
     system::System,
 };
 use std::{cell::RefCell, rc::Rc};
@@ -31,7 +32,7 @@ pub(crate) fn run(
         return Err("invalid application extent");
     }
     mcu.sys.strict.on.set(true);
-    experiment.configure(&mcu.sys.p.f4.f0.timer_bus)?;
+    experiment.configure(&mcu.sys.p.f0.timer_bus)?;
     mcu.stop_on_strict = true;
     mcu.load(&vec![0xff; flash_size], FLASH);
     mcu.load(image, APPLICATION);
@@ -48,9 +49,9 @@ pub(crate) fn run(
         trace.eeprom_ns = std::mem::take(&mut memory.event_ns);
     }
     trace.strict_errors = mcu.sys.strict_errors();
-    trace.interruptions = mcu.sys.p.f4.f0.usart_interruptions[0].get();
+    trace.interruptions = mcu.sys.p.f0.usart_interruptions[0].get();
     trace.gaps = crate::gaps::summarize(&mcu.sys.strict.errors.borrow());
-    trace.timers = crate::timers::Activity::capture(&mcu.sys.p.f4.f0.timer_bus)?;
+    trace.timers = crate::timers::Activity::capture(&mcu.sys.p.f0.timer_bus)?;
     Ok(trace)
 }
 
@@ -105,16 +106,15 @@ fn connect(
             }
         }
         2..=4 | 8 | 9 => {
-            let bus = &mut sys.p.f4.i2c_devs.borrow_mut()[2];
             if let Some(peer) = eeprom {
-                bus.push((0x50, peer));
+                sys.attach_i2c(2, 0x50, peer);
             }
             if let Some(frame) = fixture.sensor_frame(selector) {
                 let peer = Rc::new(RefCell::new(Climate {
                     frame,
                     ..Climate::default()
                 }));
-                bus.push((0x44, peer.clone()));
+                sys.attach_i2c(2, 0x44, peer.clone());
                 if matches!(fixture, Fixture::AfterClimateSample(_)) {
                     return Ok(Sample::I2c(peer));
                 }
@@ -142,8 +142,8 @@ fn uncertain_at(cycle: u64, strict: Option<u64>, paused: Option<u64>) -> bool {
 // the last reply or a framing error. A terminal emulator stop can also
 // leave transmitted bytes in the current slice.
 fn finish_slice(sys: &System, trace: &mut Trace, stop: Stop) -> Result<(), &'static str> {
-    let clocks = sys.p.f4.clocks.borrow();
-    for byte in &sys.p.f4.uart_tx.borrow()[1] {
+    let clocks = sys.p.soc.clocks.borrow();
+    for byte in &sys.p.st.uart_tx.borrow()[1] {
         trace.transmitted(byte.byte, clocks.ns(byte.cycle));
     }
     match stop {
@@ -168,7 +168,7 @@ fn exchange(
     while mcu.ns() < deadline {
         if let Sample::Sweep { next_ms } = sample {
             if mcu.ns() >= u64::from(*next_ms) * NS_PER_MS {
-                let hub = &sys.p.f4;
+                let hub = &sys.p.st;
                 if hub.ports.borrow()[0].mode(3) != 2
                     || hub.ports.borrow()[0].afr[0] >> 12 & 15 != 0
                 {
@@ -207,18 +207,19 @@ fn exchange(
                 Response::Service(text) => text.bytes(),
                 Response::Command(command) => command.bytes(),
             };
-            sys.p.f4.uart_rx.borrow_mut()[1].extend(bytes.chain(*b"\r"));
+            // Check dispatch to the mapped peripheral. Replies are observed separately.
+            sys.p.st.uart_rx.borrow_mut()[1].extend(bytes.chain(*b"\r"));
             if !sys.p.rx_byte(&sys, USART1, 0) {
                 return Err("reference receive path unavailable");
             }
             trace.sent(response);
         }
-        for byte in sys.p.f4.uart_tx.borrow_mut()[1].drain(..) {
+        for byte in sys.p.st.uart_tx.borrow_mut()[1].drain(..) {
             if byte.byte != b'\r' {
                 line.push(byte.byte);
                 continue;
             }
-            let paused = sys.p.f4.f0.first_usart_interruption[0].get();
+            let paused = sys.p.f0.first_usart_interruption[0].get();
             let uncertain = uncertain_at(byte.cycle, first_strict, paused);
             trace.stop_on_line = Some(uncertain);
             let incoming = String::from_utf8(std::mem::take(&mut line))
@@ -249,7 +250,7 @@ struct Climate {
 }
 
 impl I2cDevice for Climate {
-    fn start(&mut self, _: &System, read: bool) -> bool {
+    fn start(&mut self, _: &dyn Context, read: bool) -> bool {
         // Each read consumes the preceding conversion, even if the
         // controller aborts before the last byte. A repeated START
         // discards any incomplete transfer.
@@ -259,18 +260,18 @@ impl I2cDevice for Climate {
         !read || ready
     }
 
-    fn write(&mut self, _: &System, byte: u8) -> bool {
+    fn write(&mut self, _: &dyn Context, byte: u8) -> bool {
         self.command.push(byte);
         true
     }
 
-    fn read(&mut self, _: &System) -> u8 {
+    fn read(&mut self, _: &dyn Context) -> u8 {
         let byte = self.frame.get(self.index).copied().unwrap_or(0xff);
         self.index += 1;
         byte
     }
 
-    fn stop(&mut self, _: &System) {
+    fn stop(&mut self, _: &dyn Context) {
         self.complete |= self.index == self.frame.len();
         self.index = 0;
     }
@@ -282,7 +283,7 @@ mod tests {
 
     #[test]
     fn terminal_slices_keep_every_byte_even_after_a_line_terminator() {
-        use cortexsim_core::f4::UartByte;
+        use cortexsim_core::soc::UartByte;
         let mcu = Mcu::new(&STM32F030C8);
         let sys = &mcu.sys;
         let mut prefix = Trace::default();
@@ -303,7 +304,7 @@ mod tests {
                 byte: b'b',
             },
         ];
-        sys.p.f4.uart_tx.borrow_mut()[1].extend(bytes);
+        sys.p.st.uart_tx.borrow_mut()[1].extend(bytes);
         let mut normal = Trace::default();
         let mut stopped = Trace::default();
         assert_eq!(finish_slice(sys, &mut normal, Stop::Reached), Ok(()));
@@ -311,7 +312,7 @@ mod tests {
         assert!(!normal.same_uart(&prefix));
         assert!(normal.same_uart(&stopped));
         assert_eq!(normal.max_skew_ns(&stopped), Some(0));
-        assert_eq!(sys.p.f4.uart_tx.borrow()[1], bytes);
+        assert_eq!(sys.p.st.uart_tx.borrow()[1], bytes);
     }
 
     #[test]

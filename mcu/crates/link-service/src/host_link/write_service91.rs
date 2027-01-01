@@ -5,14 +5,12 @@
 //! in `particle-diagnostics/src/wire.rs` uses that origin for passive capture
 //! and requires a separate local grant for active operations.
 
-use miio_device::{PropertyWrite, WrittenValue, code};
-use purifier_core::{Controller, CurveReject, CurveSet};
+use miio_device::{PropertyWrite, WrittenValue, code, service91_access::Property};
+use purifier_core::Controller;
 
 use super::HostLink;
-use crate::mode_from_code;
 
-/// Longest identify 91:21 accepts, in seconds.
-pub const IDENTIFY_MAX_S: u16 = 600;
+use crate::IDENTIFY_MAX_S;
 
 impl HostLink {
     /// The quoted value of property `index` of the pending set, whole; `None` otherwise.
@@ -21,8 +19,8 @@ impl HostLink {
             .then(|| self.miio.pending_text())
     }
 
-    /// A write of service 91. See `docs/MIIO_EXTENSIONS.md` and
-    /// `docs/PARTICLE_DIAGNOSTICS.md`.
+    /// A write of service 91. See `docs/protocols/service-91/README.md` and
+    /// `docs/protocols/service-91/particle-diagnostics.md`.
     pub(super) fn write_service91_property(
         &mut self,
         ctl: &mut Controller,
@@ -30,16 +28,14 @@ impl HostLink {
         prop: PropertyWrite,
     ) -> i32 {
         let piid = prop.piid;
-        if !miio_device::service91_listed(piid) {
-            return code::UNKNOWN;
-        }
-        if (50..=59).contains(&piid) {
+        if self.miio.air_request() {
             return self.write_air(piid);
         }
-        if !miio_device::service91_writable(piid) {
-            return code::NOT_WRITABLE;
-        }
-        if matches!(piid, 43 | 45) {
+        let field = match self.facilities().write(piid) {
+            Ok(field) => field,
+            Err(status) => return status,
+        };
+        if field == Property::DiagnosticSet {
             if self.update_hold() {
                 return code::BAD_VALUE;
             }
@@ -64,7 +60,7 @@ impl HostLink {
                 code::BAD_VALUE
             };
         }
-        if piid == 21 {
+        if field == Property::Identify {
             return match prop.value {
                 WrittenValue::Int(n) if (0..=i32::from(IDENTIFY_MAX_S)).contains(&n) => {
                     self.identify = u16::try_from(n).ok();
@@ -79,7 +75,7 @@ impl HostLink {
         else {
             return code::BAD_VALUE;
         };
-        if piid == 20 {
+        if field == Property::Pairing {
             return match crate::qr::parse(text) {
                 Ok(request) => {
                     self.qr = Some(request);
@@ -88,107 +84,11 @@ impl HostLink {
                 Err(status) => status,
             };
         }
-        let mut fields = [None::<i32>; 5];
-        let Some(n) = csv(text, &mut fields) else {
-            return code::BAD_VALUE;
-        };
-        let accepted = match (piid, n, fields) {
-            (31, 5, [Some(set), Some(rev), Some(gamma), Some(offset), Some(cap)]) => {
-                if !self.curve_ready {
-                    return code::UNKNOWN;
-                }
-                let (Some(set), Ok(rev), Ok(gamma_x100), Ok(offset), Ok(cap)) = (
-                    curve_set(set),
-                    u16::try_from(rev),
-                    u16::try_from(gamma),
-                    i8::try_from(offset),
-                    u8::try_from(cap),
-                ) else {
-                    return code::BAD_VALUE;
-                };
-                let result = ctl.set_curve(
-                    set,
-                    rev,
-                    purifier_core::CurveParams {
-                        gamma_x100,
-                        offset,
-                        cap,
-                    },
-                );
-                if result.is_ok() {
-                    // Also when the set is the same as before.
-                    self.miio.owe_curve_report();
-                }
-                result
-            }
-            (32, 5, [Some(mode), Some(expect), Some(set), Some(rev), Some(start)]) => {
-                if !self.curve_ready {
-                    return code::UNKNOWN;
-                }
-                let (Some(mode), Ok(expect), Some(set), Ok(rev), Some(start)) = (
-                    mode_from_code(mode),
-                    u16::try_from(expect),
-                    curve_set(set),
-                    u16::try_from(rev),
-                    flag(start),
-                ) else {
-                    return code::BAD_VALUE;
-                };
-                ctl.set_mode_if(mode, expect, set, rev, start).map(|_| ())
-            }
-            (33, 3, [Some(expect), power, mode, ..]) => {
-                let Ok(expect) = u16::try_from(expect) else {
-                    return code::BAD_VALUE;
-                };
-                let power = match power.map(flag) {
-                    Some(None) => return code::BAD_VALUE,
-                    other => other.flatten(),
-                };
-                let mode = match mode.map(mode_from_code) {
-                    Some(None) => return code::BAD_VALUE,
-                    other => other.flatten(),
-                };
-                ctl.set_if_gen(expect, power, mode).map(|_| ())
-            }
-            _ => return code::BAD_VALUE,
-        };
-        match accepted {
-            Ok(()) => code::OK,
-            Err(CurveReject::OutOfRange) => code::BAD_VALUE,
-            Err(CurveReject::Unsupported) => code::UNKNOWN,
-            Err(CurveReject::Stale) => code::STALE,
+        let status =
+            crate::apply_curve_write(ctl, piid, text, self.curve_ready, self.start_interlock);
+        if piid == 31 && status == code::OK {
+            self.miio.owe_curve_report();
         }
-    }
-}
-
-/// Split `a,b,-,c` into `fields`; `-` is `None`. The number of fields, or `None` when a field is
-/// not an integer or `-`, or there are more fields than room.
-fn csv(text: &[u8], fields: &mut [Option<i32>]) -> Option<usize> {
-    let mut n = 0usize;
-    for part in text.split(|&b| b == b',') {
-        let slot = fields.get_mut(n)?;
-        *slot = if part == b"-" {
-            None
-        } else {
-            Some(core::str::from_utf8(part).ok()?.parse::<i32>().ok()?)
-        };
-        n = n.checked_add(1)?;
-    }
-    Some(n)
-}
-
-const fn curve_set(value: i32) -> Option<CurveSet> {
-    match value {
-        0 => Some(CurveSet::Auto),
-        1 => Some(CurveSet::Sleep),
-        _ => None,
-    }
-}
-
-const fn flag(value: i32) -> Option<bool> {
-    match value {
-        0 => Some(false),
-        1 => Some(true),
-        _ => None,
+        status
     }
 }

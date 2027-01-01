@@ -1,7 +1,7 @@
 //! Local VOC observations and the two independent gas response curves.
 //! Only native ppb readings share the external concentration channel.
 //! The estimated equivalent is telemetry only. It never feeds Auto.
-use crate::{Channel, LOCAL, Sample, Sources, Value};
+use crate::{Channel, LOCAL, Sample, SourceSet, Value};
 use purifier_core::{
     curve::{self, ANCHORS, CurveParams},
     freshness::TH_STALE_MS,
@@ -24,7 +24,14 @@ pub(crate) fn index_request(index: u16, speeds: [u16; ANCHORS]) -> u16 {
     request(INDEX, speeds, index)
 }
 
-impl Sources {
+impl<const N: usize> SourceSet<N> {
+    /// Whether TVOC contributes to Auto. This is a declared filter property,
+    /// independent of the RFID record, current measurements and participation.
+    #[must_use]
+    pub const fn has_activated_carbon(&self) -> bool {
+        self.gas_filter
+    }
+
     /// An activated-carbon filter is the default configuration. A host may
     /// override it for a replacement filter independently of tag availability.
     pub fn set_gas_filter(&mut self, present: bool) {

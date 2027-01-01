@@ -1,10 +1,11 @@
 //! CA4 settings survive simulated power loss independently of sensor data.
 
+use humidifier::products::ca4::PRODUCT as CA4;
 use humidifier::{Demand, Humidifier, Observations};
-use smartmi_link::{Properties, Revision, Value};
+use smartmi_link::{Properties, Value};
 
 fn running() -> Humidifier {
-    let mut unit = Humidifier::default();
+    let mut unit = Humidifier::new(&CA4);
     unit.observe(Observations {
         water_level: Some(31),
         actual_speed_rpm: Some(570),
@@ -69,7 +70,7 @@ fn preferences_round_trip_without_starting_a_cycle() {
                 for (s, p) in [(2, 7), (3, 7), (3, 9), (7, 1)] {
                     assert_eq!(
                         unit.read_numeric(s, p),
-                        Humidifier::default().read_numeric(s, p)
+                        Humidifier::new(&CA4).read_numeric(s, p)
                     );
                 }
             }
@@ -102,14 +103,15 @@ fn invalid_bytes_cannot_partially_replace_live_preferences() {
 
 #[test]
 fn only_ca4_0017_uses_the_observed_initial_preferences() {
-    let generic = Humidifier::default().settings();
+    let generic = Humidifier::new(&CA4).settings();
     assert_eq!(generic, [50, 0, 0, 0, 0, 0, 0, 0]);
-    assert_eq!(
-        Humidifier::for_revision(Revision::Za5V24).settings(),
-        generic
-    );
+    let foreign = fan::products::za5::PRODUCT
+        .protocol
+        .reference("0024")
+        .unwrap();
+    assert!(Humidifier::for_revision(&CA4, foreign).is_none());
 
-    let mut unit = Humidifier::for_revision(Revision::Ca4V17);
+    let mut unit = Humidifier::for_revision(&CA4, CA4.protocol.reference("0017").unwrap()).unwrap();
     assert_eq!(unit.settings(), [70, 2, 1, 1, 0, 0, 0, 0]);
     assert_eq!(unit.demand(), Demand::Off);
     assert_eq!(unit.read_numeric(2, 5), Ok(Value::Int(0)));

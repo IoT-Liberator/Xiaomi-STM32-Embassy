@@ -1,71 +1,89 @@
-use crate::{Status, Ui};
+use super::PanelUpdate;
 use display_core::{BLACK, Brightness, Framebuffer, HEIGHT, Panel, ROW_BYTES, WIDTH, Window};
 
 /// Rows compared and sent together.
 const BAND_ROWS: u16 = 8;
 const BANDS: usize = (HEIGHT / BAND_ROWS) as usize;
 
+// Boot rendering shares thread mode with the verified EEPROM read. Leave
+// 100 ms after each completed logo transfer for the other tasks. Only the
+// logo is paced here. Status, gestures and alerts keep their usual cadence.
+const LOGO_INTERVAL_MS: u64 = 100;
+
+enum Schedule {
+    InitializeAt(u64),
+    Ready,
+    NextLogoAt(u64),
+}
+
 /// An independent display consumer. Only one frame is kept even when the
 /// transport uses DMA. Failed transfers invalidate the entire displayed image.
 pub struct Screen {
-    /// UI state, also accepts input when the transport is offline.
-    pub ui: Ui,
     frame: Framebuffer,
     /// One hash per band of the picture on the panel. None: unknown, send it whole.
     sent: Option<[u32; BANDS]>,
-    // Some(t) requires initialization no earlier than t. None means online.
-    init_at: Option<u64>,
+    schedule: Schedule,
+}
+
+impl Default for Screen {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Screen {
     /// Start with the first initialization due immediately.
     #[must_use]
-    pub const fn new(ui: Ui) -> Self {
+    pub const fn new() -> Self {
         Self {
-            ui,
             frame: Framebuffer::new(),
             sent: None,
-            init_at: Some(0),
+            schedule: Schedule::InitializeAt(0),
         }
     }
 
-    /// Process input before trying the panel, including during recovery.
-    /// The caller sets the retry delay. A failed initialization delays from
-    /// the tick start and a failed frame delays from transfer completion.
+    /// Draw a disposable copy. The control task can apply gestures and
+    /// expire pairing while a transfer is pending or the display is offline.
+    /// An init error delays from the start of the attempt, a frame error
+    /// from transfer completion. Both delays are one second.
     ///
     /// # Errors
     /// The first transport error. No further I/O occurs until the next init.
     pub async fn tick<P: Panel>(
         &mut self,
         panel: &mut P,
-        status: Option<&Status>,
+        update: &mut PanelUpdate,
         clock_ms: impl Fn() -> u64,
-        retry_ms: u64,
-        input: impl FnOnce(&mut Ui, &Status, u64),
     ) -> Result<(), P::Error> {
+        const RETRY_MS: u64 = 1_000;
         let now = clock_ms();
-        if let Some(st) = status {
-            input(&mut self.ui, st, now);
-        }
-        if let Some(at) = self.init_at {
-            // Pairing expiration and fault dismissal are independent of I/O.
-            self.ui.maintain(now, status);
+        if let Schedule::InitializeAt(at) = self.schedule {
             if now < at {
                 return Ok(());
             }
-            self.init_at = Some(now.saturating_add(retry_ms));
+            self.schedule = Schedule::InitializeAt(now.saturating_add(RETRY_MS));
             panel.initialize(&mut self.frame).await?;
-            self.init_at = None;
+            self.schedule = Schedule::Ready;
         }
-        if let Some(st) = status {
-            let level = self.ui.render(now, st, &mut self.frame).brightness;
-            if let Err(e) = self.show(panel, level).await {
-                self.sent = None;
-                self.frame.clear(BLACK);
-                self.init_at = Some(clock_ms().saturating_add(retry_ms));
-                return Err(e);
-            }
+        let defer_logo = matches!(self.schedule, Schedule::NextLogoAt(at) if now < at);
+        let (frame, logo) =
+            update
+                .ui
+                .render_for_display(now, &update.status, &mut self.frame, defer_logo);
+        if logo && defer_logo {
+            return Ok(());
         }
+        if let Err(e) = self.show(panel, frame.brightness).await {
+            self.sent = None;
+            self.frame.clear(BLACK);
+            self.schedule = Schedule::InitializeAt(clock_ms().saturating_add(RETRY_MS));
+            return Err(e);
+        }
+        self.schedule = if logo {
+            Schedule::NextLogoAt(clock_ms().saturating_add(LOGO_INTERVAL_MS))
+        } else {
+            Schedule::Ready
+        };
         Ok(())
     }
 
@@ -98,8 +116,8 @@ impl Screen {
     }
 }
 
-/// The rows from the first to the last band that differ. Slow panels take 44 ms for a whole frame,
-/// and the other work of the loop waits for it.
+/// Transfer only the span of changed bands. With no previous frame the
+/// whole screen must be sent, including after a controller reset.
 fn changed(sent: Option<&[u32; BANDS]>, now: &[u32; BANDS]) -> Option<Window> {
     let Some(sent) = sent else {
         return Some(Window::FULL);

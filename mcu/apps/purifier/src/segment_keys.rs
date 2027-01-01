@@ -1,89 +1,145 @@
-//! Debounced releases on the two-key segment panels, including the combined
-//! 3C power/mode key. The mode sequence itself belongs to purifier_core::panel.
-//! In lib.rs, `Appliance<SegmentPanel>::power` checks the contact and stall latch
-//! before submitting SetPower. Its clock_hz reads the shared controller demand.
-use super::{Appliance, Request, SegmentPanel};
-use purifier_boards::KeyLayout;
-/// A held key remains cancelled until it is physically released.
-#[derive(Clone, Copy)]
-pub(super) enum Press {
-    Released,
-    Held(u64),
-    Cancelled,
-}
+//! Two independent press clocks use the same Press tracker as the OLED
+//! controls. Products map taps and holds in products/purifier/segment_keys.rs.
+//! An accepted action can request a tone. The output owner applies mute.
+use super::{Appliance, Numeric, Request};
+use purifier_core::panel::{Effect, Event, Press};
+use purifier_profiles::segment_keys::{Hold, Tap};
 
-impl Appliance<SegmentPanel> {
-    pub(super) fn cycle_mode(&mut self) {
-        for request in purifier_core::panel::next_mode_for(&self.ctl).requests() {
-            let _ = self.ctl.apply(request);
+impl Appliance<Numeric> {
+    /// Sample after checking the contact and the retained stall latch. A press
+    /// spanning a stop cannot count as a fresh acknowledgement after closure.
+    pub fn sample_keys(&mut self, now_ms: u64, down: [bool; 2]) -> bool {
+        let layout = self.io.board().key_layout;
+        if down == [true, true] && layout.cancel_locked_overlap() && self.settings().child_lock {
+            self.io.panel.keys = [Press::Cancelled; 2];
+            return false;
         }
-    }
-
-    /// Sample after checking the contact and feedback. A press spanning
-    /// a stop cannot count as a fresh acknowledgement, even after closure.
-    pub fn sample_keys(&mut self, now_ms: u64, down: [bool; 2]) {
+        let mut accepted = false;
         for (index, pressed) in down.into_iter().enumerate() {
-            if pressed {
-                if self.io.open {
-                    self.io.keys[index] = Press::Cancelled;
-                } else if matches!(self.io.keys[index], Press::Released) {
-                    self.io.keys[index] = Press::Held(now_ms);
+            if pressed && self.io.motor.open {
+                self.io.panel.keys[index] = Press::Cancelled;
+            }
+            match self.io.panel.keys[index].sample(None, u8::from(pressed), now_ms) {
+                Some(Event::Held(elapsed))
+                    if self.settings().child_lock
+                        && let Some(key) = layout.key(index)
+                        && let Hold::UnlockWhileHeldAlone(ms) = key.hold
+                        && elapsed >= u64::from(ms) =>
+                {
+                    self.io.panel.keys[index] = Press::Cancelled;
+                    let _ = Effect::ChildLock(false).apply(&mut self.ctl);
+                    accepted = true;
                 }
-            } else if let Press::Held(start) =
-                core::mem::replace(&mut self.io.keys[index], Press::Released)
-            {
-                let elapsed = now_ms.saturating_sub(start);
-                if elapsed >= 30 {
-                    self.release(index, elapsed);
-                }
+                Some(Event::Released { elapsed, .. }) => accepted |= self.release(index, elapsed),
+                _ => {}
             }
         }
+        accepted
     }
 
-    /// Apply a debounced key release in board order. The first 3C combines
-    /// power and mode. Only the later 3C toggled lock with a five-second hold.
-    pub fn release(&mut self, key: usize, held_ms: u64) {
-        if self.io.board.key_layout == KeyLayout::ModeWithLock && key == 1 && held_ms >= 5000 {
-            let _ = self
-                .ctl
-                .apply(Request::SetChildLock(!self.settings().child_lock));
-            return;
+    /// Resolve one release, including a lock toggle that may be used when
+    /// locked. The independent held-only unlock cannot fire here.
+    pub fn release(&mut self, index: usize, held_ms: u64) -> bool {
+        let layout = self.io.board().key_layout;
+        let Some(key) = layout.key(index) else {
+            return false;
+        };
+        if held_ms < u64::from(layout.min_tap_ms) || self.io.motor.open {
+            return false;
         }
-        if self.settings().child_lock || key > 1 || self.io.open {
-            return;
+        if let Hold::ToggleLockOnRelease(ms) = key.hold
+            && held_ms >= u64::from(ms)
+        {
+            let _ = Effect::ChildLock(!self.settings().child_lock).apply(&mut self.ctl);
+            return true;
         }
-        if self.io.board.key_layout == KeyLayout::Combined && key == 0 && held_ms >= 2000 {
+        if self.settings().child_lock {
+            return false;
+        }
+        if held_ms >= u64::from(layout.tap_end_ms) {
+            if key.hold != Hold::PowerOff {
+                return false;
+            }
             self.power(false);
-            return;
+            return true;
         }
-        if held_ms >= 2000 {
-            return;
-        }
-        if key == 0 && !self.settings().power {
-            self.io.stalled = false;
-            self.power(true);
-        } else if self.io.board.key_layout == KeyLayout::Combined {
-            if key == 0 {
-                self.cycle_mode()
-            } else {
-                let brightness = match self.settings().brightness {
-                    8 => 3,
-                    3 => 0,
-                    _ => 8,
+        let settings = self.settings();
+        match key.tap {
+            Tap::Power | Tap::StartOrAdvance if !settings.power => {
+                self.io.motor.stalled = false;
+                self.power(true);
+            }
+            Tap::Power => self.power(false),
+            Tap::Brightness => {
+                let Some(panel) = self.io.board().panel else {
+                    return false;
                 };
+                let brightness = panel.intensity.next(settings.brightness);
                 let _ = self.ctl.apply(Request::SetBrightness(brightness));
             }
-        } else if key == 0 {
-            self.power(false);
-        } else if self.settings().power {
-            if self.io.board.key_layout == KeyLayout::ModeWithWake
-                && self.settings().brightness == 0
-                && !self.io.wake_display
+            Tap::WakeOrAdvance
+                if settings.power
+                    && self.has_display()
+                    && settings.brightness == 0
+                    && !self.io.panel.wake_display =>
             {
-                self.io.wake_display = true;
-            } else {
-                self.cycle_mode();
+                self.io.panel.wake_display = true;
             }
+            Tap::StartOrAdvance | Tap::Advance | Tap::WakeOrAdvance if settings.power => {
+                self.cycle_mode()
+            }
+            _ => return false,
         }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use miot_session::{Properties, Value};
+    use purifier_boards::fixtures::{MB4, MB4A, RMB1};
+    use purifier_core::Setting;
+
+    #[test]
+    fn only_the_accepted_field_preempts_boot_settings() {
+        for board in [&MB4, &MB4A, &RMB1] {
+            let mut unit = Appliance::with_segments(board);
+            unit.downlink(50);
+            assert_eq!(unit.read_numeric(2, 1), Ok(Value::Bool(false)));
+            assert!(unit.write_numeric(2, 4, Value::Int(99)).is_err());
+            unit.sample_keys(0, [true, false]);
+            unit.sample_keys(20, [false; 2]);
+            assert!(unit.can_restore_setting(Setting::Mode));
+            assert!(unit.can_restore_setting(Setting::Power));
+            unit.write_numeric(2, 4, Value::Int(0)).unwrap();
+            assert!(!unit.can_restore_setting(Setting::Mode));
+            assert!(unit.can_restore_setting(Setting::Buzzer));
+            let favorite = if unit.indexed() { (9, 11) } else { (9, 3) };
+            assert!(unit.can_restore_setting(Setting::Favorite));
+
+            let mut local = Appliance::with_segments(board);
+            local.sample_keys(0, [true, false]);
+            local.sample_keys(40, [false; 2]);
+            assert!(!local.can_restore_setting(Setting::Power));
+            assert!(local.can_restore_setting(Setting::Mode));
+            assert!(local.can_restore_setting(Setting::Buzzer));
+            let current = local.read_numeric(favorite.0, favorite.1).unwrap();
+            local
+                .write_numeric(favorite.0, favorite.1, current)
+                .unwrap();
+            assert!(!local.can_restore_setting(Setting::Favorite));
+            assert!(local.can_restore_setting(Setting::Mode));
+        }
+        let mut unit = Appliance::with_segments(&RMB1);
+        unit.action(4, 1).unwrap();
+        assert!(unit.can_restore_setting(Setting::Mode));
+        unit.action(9, 1).unwrap();
+        assert!(!unit.can_restore_setting(Setting::Mode));
+        assert!(unit.can_restore_unit());
+        unit.write_numeric(14, 1, Value::Int(1)).unwrap();
+        assert!(!unit.can_restore_unit());
+        assert!(unit.can_restore_setting(Setting::Brightness));
+        assert!(unit.can_restore_setting(Setting::ChildLock));
     }
 }

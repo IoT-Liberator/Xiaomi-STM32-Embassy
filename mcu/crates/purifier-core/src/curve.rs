@@ -1,13 +1,48 @@
-//! Continuous Auto and Sleep curves (`docs/AUTO_CURVE.md`).
+//! Continuous Auto and Sleep curves (`docs/apps/purifier/auto-curve.md`).
 //!
-//! The curve maps the one-minute PM2.5 mean to a motor command, in the units of the board's
-//! speed table: whole Hz on the 3H, RPM on the others. It passes through six anchors: the Auto
-//! speeds at common PM2.5 concentrations from 0 to 150 µg/m³. Between two anchors
+//! The curve maps the one-minute PM2.5 mean to nominal RPM. Custom uses a single
+//! quintic Bézier with a global exponent. The anchored response passes
+//! through six Auto speed anchors at common PM2.5 concentrations from 0 to 150 µg/m³.
+//! Between two anchors
 //! `v = yᵢ + (yᵢ₊₁ − yᵢ)·t^γ`; past the last anchor `v = y₅`; a cap then limits `v` to the speed
 //! of one anchor. The host may move anchors 1–5 by an offset.
 //!
 //! Auto uses the boot curve as soon as the unit has valid speed calibration. A host may
 //! customize the two parameter sets independently.
+
+mod bezier;
+
+/// How PM2.5 maps to RPM. Gas uses its own anchored response.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Response {
+    /// Factory presets, Sleep and the power-on curve.
+    #[default]
+    Anchored,
+    /// The shared Home and Away Custom profile.
+    Bezier,
+}
+
+impl Response {
+    /// Apply the selected shape to one PM2.5 value, using the same motor
+    /// range and cap for the local reading and every external source.
+    #[must_use]
+    pub fn rpm(
+        self,
+        x: [i16; ANCHORS],
+        y: [u16; ANCHORS],
+        params: CurveParams,
+        pm25_x10: u16,
+    ) -> u16 {
+        match self {
+            Self::Anchored => command(x, y, params, pm25_x10),
+            Self::Bezier => {
+                let [min, .., max] = y;
+                let fraction = bezier::response(x, pm25_x10, params.gamma_x100);
+                gamma::interpolate(min, max, fraction).min(cap_speed(y, params.cap))
+            }
+        }
+    }
+}
 
 /// Number of anchors.
 pub const ANCHORS: usize = 6;
@@ -15,7 +50,7 @@ pub const ANCHORS: usize = 6;
 /// Every motor spans the same fractions of its own usable range.
 pub const REFERENCE_AUTO_RPM: [u16; ANCHORS] = [470, 900, 1150, 1250, 1400, 1700];
 
-/// Map the reference fractions to an ordered calibration in its native units.
+/// Map the reference fractions to an ordered calibration in nominal RPM.
 /// Use integer half-up interpolation, including for a single-speed range.
 pub(crate) fn auto_targets(minimum: u16, maximum: u16) -> [u16; ANCHORS] {
     let [low, .., high] = REFERENCE_AUTO_RPM;
@@ -120,7 +155,7 @@ pub fn cap_speed(y: [u16; ANCHORS], cap: u8) -> u16 {
 }
 
 /// The curve command for a mean of `pm25_x10` tenths of µg/m³, with shifted anchors `x` (from
-/// [`CurveParams::shifted`]), anchor speeds `y`, γ and cap (`docs/AUTO_CURVE.md`).
+/// [`CurveParams::shifted`]), anchor speeds `y`, γ and cap (`docs/apps/purifier/auto-curve.md`).
 #[must_use]
 pub fn command(xs: [i16; ANCHORS], ys: [u16; ANCHORS], params: CurveParams, pm25_x10: u16) -> u16 {
     let cap = cap_speed(ys, params.cap);
@@ -140,12 +175,12 @@ pub fn command(xs: [i16; ANCHORS], ys: [u16; ANCHORS], params: CurveParams, pm25
             let rise = u32::from(y_hi.saturating_sub(*y_lo));
             linear_speed(*y_lo, rise, position, width)
         } else {
-            let pm = f32::from(pm25_x10) / 10.0;
-            let (x_lo, x_hi) = (f32::from(*x_lo), f32::from(*x_hi));
-            let frac = (pm - x_lo) / (x_hi - x_lo);
-            let rise = f32::from(*y_hi) - f32::from(*y_lo);
-            let gamma = f32::from(params.gamma_x100) / 100.0;
-            round_half_up(f32::from(*y_lo) + rise * libm::powf(frac, gamma))
+            let fraction = gamma::fraction(
+                pm.abs_diff(low_x10),
+                high_x10.abs_diff(low_x10),
+                params.gamma_x100,
+            );
+            gamma::interpolate(*y_lo, *y_hi, fraction)
         };
         return speed.min(cap);
     }
@@ -162,23 +197,4 @@ fn linear_speed(low: u16, rise: u32, position: u32, width: u32) -> u16 {
     low.saturating_add(u16::try_from(rounded).unwrap_or(u16::MAX))
 }
 
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the value is clamped to the u16 range first"
-)]
-fn round_half_up(v: f32) -> u16 {
-    libm::floorf(v.clamp(0.0, f32::from(u16::MAX)) + 0.5) as u16
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn halves_are_rounded_up() {
-        assert_eq!(round_half_up(201.787), 202);
-        assert_eq!(round_half_up(201.5), 202);
-        assert_eq!(round_half_up(201.49), 201);
-    }
-}
+mod gamma;

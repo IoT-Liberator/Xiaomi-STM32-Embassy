@@ -2,20 +2,20 @@
 //! reset, and the record of failed starts lives through it. Three starts that end so give way
 //! to the loader. `restart.rs` has what comes after the reset on all five models.
 
-use crate::harness::deadline_timer::{Deadline, tim5_enabled_at};
-use crate::harness::{sim::{MiioLink, SlotSim}};
+use crate::harness::deadline_timer::{tim5_enabled_at, Deadline};
 use crate::harness::faults::*;
+use crate::harness::sim::{MiioLink, Sim};
 
 /// After the reset the core is halted with RAM kept: select the slot's table, restore
 /// what the loader leaves behind and resume the core at the loader's end.
-fn enter_through_the_stand_in_loader(s: &mut SlotSim) {
+fn enter_through_the_stand_in_loader(s: &mut Sim) {
     s.preset_stock_handoff();
     s.write32(0xE000_ED08, 0x0800_C200);
     s.install_loader_epilogue();
     s.b.mcu.halted = false;
 }
 
-fn fault_reset_should_not_have_been_requested(s: &SlotSim, msg: &str) {
+fn fault_reset_should_not_have_been_requested(s: &Sim, msg: &str) {
     assert_eq!(s.read32(0xE000_ED08), 0x0800_C400, "{msg}");
     assert!(!s.reset_requested(), "{msg} (reset log)");
 }
@@ -24,10 +24,16 @@ fn fault_reset_should_not_have_been_requested(s: &SlotSim, msg: &str) {
 /// loses the clock within 20 ms anyway. The fault handler must not rely
 /// on that: it disables the timer itself, before the gate acts and before a
 /// reset, which would clear the timer too.
-fn handler_stopped_the_timer(s: &SlotSim, d: &mut Deadline) {
+fn handler_stopped_the_timer(s: &Sim, d: &mut Deadline) {
     let gate_stops = d.stats(s).gate_stops;
-    assert!(!tim5_enabled_at(&d.log, u64::MAX), "handler did not stop the timer");
-    assert_eq!(gate_stops, 0, "the deadline gate stopped the clock before the handler did");
+    assert!(
+        !tim5_enabled_at(&d.log, u64::MAX),
+        "handler did not stop the timer"
+    );
+    assert_eq!(
+        gate_stops, 0,
+        "the deadline gate stopped the clock before the handler did"
+    );
 }
 
 fn fault_before_mark_requests_reset(fault: Fault) {
@@ -39,6 +45,27 @@ fn fault_before_mark_requests_reset(fault: Fault) {
     s.reset_should_have_been_requested("no reset before the healthy mark");
     clock_stays_stopped(&mut s);
     assert_eq!(record(&s), 0xB07A_01FE, "wrong record");
+}
+
+/// A critical section can already own an RTT frame. BASEPRI models that
+/// boundary without depending on the logger's private memory layout.
+#[test]
+fn a_fault_inside_a_critical_section_preserves_the_reason_without_logging() {
+    let (mut s, mut d) = prepare_fault();
+    start_healthy_fan(&mut s, "fan did not start");
+    wait_for_fault_healthy_mark(&mut s);
+    inject_fault(&mut s, Fault::UndefinedInstruction);
+    s.b.mcu.cpu.regs.basepri = 0x10;
+    wait_for_stop(&mut s, "clock did not stop within 50 ms");
+    s.reset_should_have_been_requested("no reset in critical section");
+    handler_stopped_the_timer(&s, &mut d);
+    let note = s.read32(0x2003_fff8);
+    assert_eq!(note >> 16, 0x4e07, "missing retained note");
+    assert_eq!((note >> 12) & 7, 2, "wrong retained fault cause");
+    assert!(
+        !s.log_contains("fault: HardFault"),
+        "re-entered diagnostics in critical section"
+    );
 }
 
 /// The firmware starts again, and the next start judges the stop (`restart.rs`).
@@ -68,8 +95,16 @@ fn three_faulting_starts_end_in_the_loader_window() {
         inject_fault(&mut s, Fault::Panic);
         wait_for_stop(&mut s, "clock did not stop within 50 ms");
         s.reset_should_have_been_requested("no reset before the healthy mark");
-        assert_eq!(s.b.reset_log.len(), resets + 1, "no reset before the healthy mark");
-        assert_eq!(record(&s), expected, "record lost across the simulated reset");
+        assert_eq!(
+            s.b.reset_log.len(),
+            resets + 1,
+            "no reset before the healthy mark"
+        );
+        assert_eq!(
+            record(&s),
+            expected,
+            "record lost across the simulated reset"
+        );
     }
     // Restore the loader hand-off and its SysTick return vector for the
     // fourth entry.
@@ -79,19 +114,35 @@ fn three_faulting_starts_end_in_the_loader_window() {
     // The starts of the fan count from power-on, so compare with the count at the entry.
     let episodes = s.episodes();
     s.run(200);
-    assert_eq!(s.pc(), 0x0800_010C, "loader did not regain control after three faulting starts");
+    assert_eq!(
+        s.pc(),
+        0x0800_010C,
+        "loader did not regain control after three faulting starts"
+    );
     assert_eq!(s.read32(0xE000_ED08), 0x0800_0000);
     assert_eq!(s.read32(0xE000_E010) & 7, 7);
     assert_eq!(s.b.mcu.cpu.regs.primask, 0);
     assert_eq!(s.b.mcu.cpu.regs.r[13], 0x2000_1000);
     assert_eq!(record(&s), 0xB07A_00FF, "wrong record");
     assert_eq!(s.clock(), 0);
-    assert_eq!(s.episodes(), episodes, "fan started during the loader window");
+    assert_eq!(
+        s.episodes(),
+        episodes,
+        "fan started during the loader window"
+    );
     assert_eq!(s.read32(0x4001_100C) & 0x2000, 0x2000);
     s.run(3500);
     assert_eq!(record(&s), 0xB07A_00FF, "wrong record");
-    assert_eq!(s.pc(), 0x0800_010C, "loader did not regain control after three faulting starts");
-    assert_eq!(s.episodes(), episodes, "fan started during the loader window");
+    assert_eq!(
+        s.pc(),
+        0x0800_010C,
+        "loader did not regain control after three faulting starts"
+    );
+    assert_eq!(
+        s.episodes(),
+        episodes,
+        "fan started during the loader window"
+    );
 }
 
 #[test]
@@ -221,7 +272,10 @@ fn hardfault_entry_with_an_exhausted_stack_stops_the_clock() {
     wait_for_stop(&mut s, "clock did not stop within 50 ms");
     handler_stopped_the_timer(&s, &mut d);
     let sp = s.b.mcu.cpu.regs.r[13] as i64;
-    assert!(top - 4096 <= sp && sp <= top, "MSP was not reloaded near stack start");
+    assert!(
+        top - 4096 <= sp && sp <= top,
+        "MSP was not reloaded near stack start"
+    );
     clock_stays_stopped(&mut s);
     fault_log_should_contain(&s, &["fault: HardFault"]);
     fault_reset_should_not_have_been_requested(&s, "reset requested without a valid record");
@@ -240,11 +294,11 @@ fn a_fault_behind_an_open_door_does_not_restart_the_fan() {
     wait_for_fault_healthy_mark(&mut s);
     // Without a valid record it halts, so that what the handler did can be seen.
     s.write32(RECORD, 0x1234_5678);
-    s.b.set_door(true);
+    s.b.set_guard(true);
     wait_for_stop(&mut s, "door did not stop clock");
     inject_fault(&mut s, Fault::Panic);
     s.run(50);
-    s.b.set_door(false);
+    s.b.set_guard(false);
     clock_stays_stopped(&mut s);
     fault_log_should_contain(&s, &["fault: panic"]);
     fault_reset_should_not_have_been_requested(&s, "reset requested without a valid record");

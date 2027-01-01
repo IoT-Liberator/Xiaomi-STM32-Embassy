@@ -1,0 +1,184 @@
+//! OLED adapter from buffered observations and host overrides to drive and lamp effects.
+//! `step` prepares fresh readings and calls `Cycle::step`
+//! in `cycle.rs`. The polled adapter reaches the same decision from
+//! `mcu/apps/purifier/src/polling/mod.rs`.
+use crate::Inputs;
+use crate::fresh_readings::{Readings, Sensors};
+use crate::{Cycle, Demand};
+use drv_pms::CoarseIndex;
+use external_air::Channel;
+use link_service::HostLink;
+use purifier_core::demand_ramp::CurveOutput;
+use purifier_core::freshness::PM_STALE_MS;
+use purifier_core::profile::{AirSample, Rpm};
+use purifier_core::{Controller, CurveSet, Fresh, Instant, indicator};
+
+/// Publish a validated frame using its acquisition clock and calibrated PM2.5.
+/// Missing channels replace the previous sensor's channels; zero remains valid.
+#[inline(always)]
+pub fn publish_particle_sample<const N: usize>(
+    sources: &mut external_air::SourceSet<N>,
+    sample: drv_pms::Sample,
+) {
+    for (channel, value) in [
+        (Channel::Pm25, Some(sample.pm25)),
+        (Channel::Pm1, sample.raw.physical_pm1()),
+        (Channel::Pm10, sample.raw.physical_pm10()),
+        (Channel::Coarse, sample.coarse.map(|v| u16::from(v.get()))),
+    ] {
+        sources.local(
+            channel,
+            value.map(i32::from),
+            sample.at_ms,
+            purifier_core::freshness::PM_STALE_MS.get(),
+        );
+    }
+}
+
+/// Thread-mode state. Only the board converts the final request to a timer value.
+pub struct BufferedInputs {
+    sensors: Sensors,
+    coarse: Fresh<CoarseIndex>,
+    cycle: Cycle,
+    motor_override: Option<(Rpm, u16)>,
+    led_bands: indicator::Bands<2>,
+}
+
+/// Fresh measurements and a request in the same units as the product table.
+pub struct Effects {
+    /// None means stop.
+    pub rpm: Option<Rpm>,
+    /// Independent observations used by Auto.
+    pub air: AirSample,
+    /// Temperature in tenths of a degree and relative humidity in permille.
+    pub th: Option<(i16, u16)>,
+    /// PM silence timeout.
+    pub pm_fault: bool,
+    /// Climate silence timeout.
+    pub th_fault: bool,
+    /// Local air quality band 0..=5 for board-specific light outputs.
+    pub air_band: Option<u8>,
+    /// ESP32 boot progress moved backwards during an update. This affects
+    /// only the lamp signal, leaving measured air quality unchanged.
+    pub update_warning: bool,
+    /// Curve telemetry.
+    pub curve_out: CurveOutput,
+}
+
+impl BufferedInputs {
+    /// Start tracking silence only for the sensors fitted to this board.
+    #[must_use]
+    pub fn new(now_ms: u64, board: &purifier_profiles::Board) -> Self {
+        Self {
+            sensors: Sensors::new(board.climate_sensor().is_some()),
+            coarse: Fresh::new(PM_STALE_MS),
+            cycle: Cycle::new(now_ms),
+            motor_override: None,
+            led_bands: indicator::Bands::new(indicator::LED_THRESHOLDS),
+        }
+    }
+
+    /// Particle and climate silence at dispatch, before the next control pass.
+    /// This reads the acquisition clocks without advancing either tracker.
+    #[must_use]
+    pub fn sensor_silence(&self, now: Instant) -> (bool, bool) {
+        self.sensors.silence(now)
+    }
+
+    /// Earliest protocol or measurement transition.
+    #[must_use]
+    pub fn deadline(&self, now: Instant, link_deadline_ms: u64) -> u64 {
+        let at = self
+            .sensors
+            .deadline(now, link_deadline_ms)
+            .min(self.cycle.deadline());
+        self.coarse
+            .next_change(now)
+            .map_or(at, |t| at.min(t.as_millis()))
+    }
+
+    /// Consume both mailboxes after the receiver has published any new frames.
+    pub fn step(
+        &mut self,
+        input: Inputs,
+        coarse: Option<(u64, CoarseIndex)>,
+        ctl: &mut Controller,
+        link: &mut HostLink,
+    ) -> Effects {
+        let Readings {
+            pm,
+            th,
+            pm_fault,
+            th_fault,
+        } = self.sensors.update(input);
+        if !input.pm_held {
+            if let Some((at, value)) = coarse {
+                self.coarse.update(Instant::from_millis(at), value);
+            } else if input.pm.is_some() {
+                self.coarse.clear();
+            }
+        }
+        let air = AirSample {
+            pm25: pm,
+            coarse: self
+                .coarse
+                .current(Instant::from_millis(input.now_ms))
+                .map(|v| u16::from(v.get())),
+        };
+        let mut demand = Demand::default();
+        let rpm = self
+            .cycle
+            .step(input, air, ctl, link.control_sources(), &mut demand);
+        let rpm = self.request(rpm, ctl, link);
+        let curve_out = demand.telemetry;
+        let air_band = self.air_band(input.now_ms, pm, ctl).max(
+            purifier_core::profile::coarse_band(air.coarse).and_then(|b| u8::try_from(b).ok()),
+        );
+        Effects {
+            rpm,
+            air,
+            th,
+            pm_fault,
+            th_fault,
+            curve_out,
+            air_band,
+            update_warning: link.update_progress().red(),
+        }
+    }
+
+    /// The 3H's direct speed command lives until the next power or mode
+    /// request. It cannot bypass the interlocks or pending memory read.
+    fn request(
+        &mut self,
+        demand: Option<Rpm>,
+        ctl: &Controller,
+        link: &mut HostLink,
+    ) -> Option<Rpm> {
+        if let Some((value, generation)) = link.take_motor_speed() {
+            self.motor_override = u16::try_from(value)
+                .ok()
+                .and_then(Rpm::new)
+                .map(|rpm| (rpm, generation));
+        }
+        if self
+            .motor_override
+            .is_some_and(|(_, generation)| generation != ctl.mode_gen())
+        {
+            self.motor_override = None;
+        }
+        let requested = demand?;
+        Some(self.motor_override.map_or(requested, |(rpm, _)| rpm))
+    }
+
+    fn air_band(&mut self, now_ms: u64, pm: Option<u16>, ctl: &Controller) -> Option<u8> {
+        let customized = ctl.curve(CurveSet::Auto).rev != 0 || ctl.curve(CurveSet::Sleep).rev != 0;
+        if ctl.curve_ready() && customized {
+            // Use the first hardware band in each of the three hysteretic bands.
+            self.led_bands
+                .update(indicator::indicator_input(&self.cycle.curve.mean, now_ms))
+                .map(|band| band * 2)
+        } else {
+            pm.map(|value| indicator::band(value, indicator::AIR_QUALITY_PM25_LIMITS))
+        }
+    }
+}

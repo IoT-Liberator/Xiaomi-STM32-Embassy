@@ -1,190 +1,196 @@
-//! What happens while keys are held: the ring fills, a limit passes, a confirmation runs out.
-//! The firmware calls [`Panel::tick`] for it.
-
-use super::{Panel, Press, elapsed};
+//! Hold thresholds, countdowns and the confirmation window. A release
+//! between two samples checks the same thresholds in release.rs.
+use super::{Chord, Controls, Effect, Effects, Press, Role};
 use crate::keys::{
-    BACK_CANCEL_MS, CODE_MS, COMBO_FACTORY_MS, COMBO_PAIR_MS, CONFIRM_MS, Effect, Effects,
-    FILTER_MS, POWER_MS, RESTART_MS, SHORT_MS, SOUND_MS,
+    BACK_CANCEL_MS, CODE_MS, COMBO_FACTORY_MS, CONFIRM_MS, FILTER_MS, POWER_MS, RESTART_MS,
+    SHORT_MS, SOUND_MS,
+    layout::{HOLD_RING_MS, LongPress},
 };
-use crate::ring::{STEPS, steps_for};
-use crate::{HoldAction, Note, Overlay, Status, Ui};
+use crate::ring::steps_for;
+use crate::{HoldAction, Note, Overlay, Status};
 
-fn ring(e: u64, total: u64) -> u16 {
+fn ring(elapsed: u64, total: u64) -> u16 {
     steps_for(
-        u32::try_from(e).unwrap_or(u32::MAX),
+        u32::try_from(elapsed).unwrap_or(u32::MAX),
         u32::try_from(total).unwrap_or(u32::MAX),
     )
 }
 
-fn secs_until(now: u64, until: u64) -> u8 {
-    u8::try_from(until.saturating_sub(now).div_ceil(1000)).unwrap_or(u8::MAX)
+fn show(ui: &mut super::Feedback<'_>, now: u64, action: HoldAction, elapsed: u64, total: u64) {
+    let countdown = (action == HoldAction::FactoryReset)
+        .then(|| u8::try_from(total.saturating_sub(elapsed).div_ceil(1000)).unwrap_or(u8::MAX));
+    ui.show(
+        Overlay::Hold {
+            action,
+            steps: ring(elapsed, total),
+            countdown,
+        },
+        now,
+    );
 }
 
-impl Panel {
-    /// Advance timers: rings, thresholds that fire while held, the confirmation window.
-    pub fn tick(&mut self, now: u64, st: &Status, ui: &mut Ui) -> Effects {
-        let mut out = Effects::default();
+impl<P: crate::PanelProfile> Controls<P> {
+    pub(super) fn advance_confirmation(&mut self, now: u64, ui: &mut super::Feedback<'_>) {
         if let Some((action, until)) = self.confirm {
             if now >= until {
                 self.confirm = None;
-                self.unshow(ui);
-                self.note(ui, Note::Cancelled, now);
+                Self::clear_hold(ui, now);
+                ui.show(Overlay::Note(Note::Cancelled), now);
             } else {
-                self.show(
-                    ui,
+                ui.show(
                     Overlay::Confirm {
                         action,
-                        steps: ring(until.saturating_sub(now), CONFIRM_MS),
+                        steps: ring(until - now, CONFIRM_MS),
                     },
                     now,
                 );
             }
-            return out;
         }
-        match self.gesture {
-            Press::Down {
-                mask: 1 | 2,
-                at: since,
-            } => {
-                let e = elapsed(now, since);
-                if e >= SHORT_MS {
-                    let done = if self.mask == 1 {
-                        self.touch_held(e, now, st, ui)
+    }
+
+    /// The threshold is inclusive, whether the keys remain down or have
+    /// just been released. Only an original host permits the shorter reset.
+    pub(super) fn threshold(&self, mask: u8, elapsed: u64, st: &Status) -> Option<Effect> {
+        if mask == self.map().pair {
+            return (elapsed >= self.factory_ms(st)).then_some(Effect::FactoryReset);
+        }
+        let (action, after) = self.map().hold(mask)?;
+        (elapsed >= after).then_some(match action {
+            LongPress::PowerOff => Effect::SetPower(false),
+            LongPress::Lock => Effect::ChildLock(!st.child_lock),
+            LongPress::Pairing => Effect::PairingKey,
+        })
+    }
+
+    fn factory_ms(&self, st: &Status) -> u64 {
+        if st.original && self.map().chord == Chord::FactoryResetWhileHeld {
+            self.map().pair_ms
+        } else {
+            COMBO_FACTORY_MS
+        }
+    }
+
+    pub(super) fn held(
+        &mut self,
+        elapsed: u64,
+        now: u64,
+        st: &Status,
+        ui: &mut super::Feedback<'_>,
+        out: &mut Effects,
+    ) {
+        let mask = self.mask;
+        let pair = mask == self.map().pair;
+        let restart = self.fault && mask == self.map().restart;
+        if pair
+            && self.map().chord == Chord::NetworkResetOnRelease
+            && elapsed >= self.map().pair_ms
+            && !self.beeped
+        {
+            out.push(Effect::Beep);
+            self.beeped = true;
+        }
+        if !restart && let Some(action) = self.threshold(mask, elapsed, st) {
+            self.press = Press::Cancelled;
+            Self::clear_hold(ui, now);
+            if let Some(effect) = self.allowed(action, st) {
+                if effect == Effect::FactoryReset {
+                    ui.show(Overlay::Note(Note::Resetting), now);
+                }
+                out.push(effect);
+            }
+            return;
+        }
+        if pair {
+            self.chord_ring(elapsed, now, st, ui);
+            return;
+        }
+        if elapsed < SHORT_MS {
+            return;
+        }
+        if restart {
+            show(ui, now, HoldAction::RestartFan, elapsed, RESTART_MS);
+            return;
+        }
+        match self.map().role(mask) {
+            Some(Role::TouchModeHoldPower | Role::BrightnessSoundCode) => {
+                let touch = self.map().role(mask) == Some(Role::TouchModeHoldPower);
+                if self.fault || (touch && st.door_open) {
+                    self.press = Press::Cancelled;
+                } else if st.child_lock {
+                    self.press = Press::Cancelled;
+                    ui.show(Overlay::Note(Note::ChildLock), now);
+                } else if touch {
+                    let action = if st.powered {
+                        HoldAction::PowerOff
                     } else {
-                        self.back_held(e, now, st, ui)
+                        HoldAction::PowerOn
                     };
-                    if done {
-                        self.gesture = Press::WaitForRelease;
-                    }
+                    show(ui, now, action, elapsed, POWER_MS);
+                } else if st.door_open {
+                    show(ui, now, HoldAction::ResetFilter, elapsed, FILTER_MS);
+                } else if st.matter && elapsed >= BACK_CANCEL_MS {
+                    self.press = Press::Cancelled;
+                    ui.show(Overlay::Note(Note::Cancelled), now);
+                } else if st.matter && elapsed >= CODE_MS {
+                    show(ui, now, HoldAction::MatterCode, CODE_MS, CODE_MS);
+                } else if elapsed >= CODE_MS {
+                    Self::clear_hold(ui, now);
+                } else {
+                    show(ui, now, HoldAction::Sound(!st.sound), elapsed, SOUND_MS);
                 }
             }
-            Press::Down { mask: 3, at: since } => {
-                let e = elapsed(now, since);
-                let beep = e >= COMBO_PAIR_MS && !self.beeped;
-                if beep {
-                    out.push(Effect::Beep);
-                }
-                let done = e >= COMBO_FACTORY_MS;
-                if done {
-                    out.push(Effect::FactoryReset);
-                    self.note(ui, Note::Resetting, now);
-                } else if !st.matter && !st.original && !st.child_lock {
-                    let o = Overlay::Hold {
-                        action: HoldAction::FactoryReset,
-                        steps: ring(e, COMBO_FACTORY_MS),
-                        countdown: Some(secs_until(now, since.saturating_add(COMBO_FACTORY_MS))),
-                    };
-                    self.show(ui, o, now);
-                } else if e >= COMBO_PAIR_MS {
-                    let o = Overlay::Hold {
-                        action: HoldAction::FactoryReset,
-                        steps: ring(e - COMBO_PAIR_MS, COMBO_FACTORY_MS - COMBO_PAIR_MS),
-                        countdown: Some(secs_until(now, since.saturating_add(COMBO_FACTORY_MS))),
-                    };
-                    self.show(ui, o, now);
+            Some(Role::ModeAndLock | Role::BrightnessAndPair) if !ui.qr_shown(now) => {
+                let action = if self.map().role(mask) == Some(Role::ModeAndLock) {
+                    HoldAction::Lock(!st.child_lock)
+                } else if st.child_lock {
+                    return;
+                } else if st.original {
+                    HoldAction::NetworkReset { unlock: false }
                 } else {
-                    let action = if st.matter {
-                        HoldAction::Pairing {
-                            unlock: st.child_lock,
-                        }
-                    } else if st.original {
-                        HoldAction::NetworkReset {
-                            unlock: st.child_lock,
-                        }
-                    } else {
-                        HoldAction::Lock(false)
-                    };
-                    let o = Overlay::Hold {
-                        action,
-                        steps: ring(e, COMBO_PAIR_MS),
-                        countdown: None,
-                    };
-                    self.show(ui, o, now);
-                }
-                self.beeped |= beep;
-                if done {
-                    self.gesture = Press::WaitForRelease;
-                }
+                    HoldAction::Pairing { unlock: false }
+                };
+                ui.input(now);
+                show(ui, now, action, elapsed, u64::from(HOLD_RING_MS));
             }
             _ => {}
         }
-        out
     }
 
-    /// Touch held alone past [`SHORT_MS`]; returns whether the gesture is spent.
-    fn touch_held(&mut self, e: u64, now: u64, st: &Status, ui: &mut Ui) -> bool {
-        if st.fault.is_some() && !st.door_open {
-            let o = Overlay::Hold {
-                action: HoldAction::RestartFan,
-                steps: ring(e, RESTART_MS),
-                countdown: None,
-            };
-            self.show(ui, o, now);
-            return false;
+    fn chord_ring(&self, elapsed: u64, now: u64, st: &Status, ui: &mut super::Feedback<'_>) {
+        let network = self.map().chord == Chord::NetworkResetOnRelease;
+        if !network {
+            if elapsed < SHORT_MS
+                || (!self.map().pair_when_locked && st.child_lock)
+                || ui.qr_shown(now)
+            {
+                return;
+            }
+            ui.input(now);
         }
-        if st.door_open {
-            return true;
-        }
-        if st.child_lock {
-            self.note(ui, Note::ChildLock, now);
-            return true;
-        }
-        let action = if st.powered {
-            HoldAction::PowerOff
+        let unlock = st.child_lock;
+        let short = self.map().pair_ms;
+        let first = if st.matter {
+            Some(HoldAction::Pairing { unlock })
+        } else if network && st.original {
+            Some(HoldAction::NetworkReset { unlock })
+        } else if network && unlock {
+            Some(HoldAction::Lock(false))
         } else {
-            HoldAction::PowerOn
+            None
         };
-        let o = Overlay::Hold {
-            action,
-            steps: ring(e, POWER_MS),
-            countdown: None,
-        };
-        self.show(ui, o, now);
-        false
-    }
-
-    /// Back held alone past [`SHORT_MS`]; returns whether the gesture is spent.
-    fn back_held(&mut self, e: u64, now: u64, st: &Status, ui: &mut Ui) -> bool {
-        if st.fault.is_some() && !st.door_open {
-            return true;
-        }
-        if st.child_lock {
-            self.note(ui, Note::ChildLock, now);
-            return true;
-        }
-        if st.door_open {
-            let o = Overlay::Hold {
-                action: HoldAction::ResetFilter,
-                steps: ring(e, FILTER_MS),
-                countdown: None,
-            };
-            self.show(ui, o, now);
-            return false;
-        }
-        if st.matter && e >= BACK_CANCEL_MS {
-            self.unshow(ui);
-            self.note(ui, Note::Cancelled, now);
-            return true;
-        }
-        if st.matter && e >= CODE_MS {
-            let o = Overlay::Hold {
-                action: HoldAction::MatterCode,
-                // Armed: full ring until the release, or until the cancel at 10 s.
-                steps: STEPS,
-                countdown: None,
-            };
-            self.show(ui, o, now);
-        } else if e >= CODE_MS {
-            // MIIO: no step after sound; the release changes brightness, as v17.
-            self.unshow(ui);
+        if let Some(action) = first
+            && elapsed < short
+        {
+            show(ui, now, action, elapsed, short);
         } else {
-            let o = Overlay::Hold {
-                action: HoldAction::Sound(!st.sound),
-                steps: ring(e, SOUND_MS),
-                countdown: None,
-            };
-            self.show(ui, o, now);
+            let from = if first.is_some() { short } else { 0 };
+            show(
+                ui,
+                now,
+                HoldAction::FactoryReset,
+                elapsed - from,
+                self.factory_ms(st) - from,
+            );
         }
-        false
     }
 }

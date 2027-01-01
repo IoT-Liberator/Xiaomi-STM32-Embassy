@@ -4,13 +4,9 @@ Fails: mb3::stored_filter_values_are_reported: stored values missing
 Fails: mb3::an_out_of_range_filter_life_falls_back_to_the_default: default life missing
 Fails: mb3::an_exhausted_filter_reports_zero: exhausted life missing
 
---- a/mcu/apps/purifier/src/storage/filter.rs
-+++ b/mcu/apps/purifier/src/storage/filter.rs
-@@ -118,6 +118,7 @@
-     let Some((used, max)) = crate::storage::eeprom::filter_seed() else {
-         return;
+--- a/mcu/apps/purifier/src/storage/filter_mirror.rs
++++ b/mcu/apps/purifier/src/storage/filter_mirror.rs
+@@ -11,2 +11,3 @@
      };
 +    let used = used.min(0);
-     let mut recovering = eeprom::filter_id() == FilterId::Interrupted;
-     // A valid model marker does not imply the counter has been written.
-     // Never report an erased word as a spent filter or copy it to a new tag.
+     let id = eeprom::filter_id();

@@ -1,7 +1,6 @@
 //! Verified EEPROM synchronisation. One owner runs load and flush on its bus.
 //! Clients only change desired scalar values. The immutable boot image is separate.
-//! The 3H stores its filter identity and usage together in `sync/filter_binding.rs`.
-use crate::layout::{Layout, mb3::Cell};
+//! See `sync/filter_binding.rs` for layouts that mirror tag identity and usage.
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use drv_ee24::{Ee24, LoadError, PAGE};
 use embedded_hal_async::{delay::DelayNs, i2c::I2c};
@@ -11,8 +10,6 @@ mod filter_binding;
 /// One mapped field. Access, width, address and data interpretation belong to the codec.
 #[derive(Clone, Copy, Debug)]
 pub struct Field {
-    /// Diagnostic label.
-    pub name: &'static str,
     /// Byte offset from the beginning of the device.
     pub address: u16,
     /// Number of bytes changed by one update.
@@ -28,6 +25,11 @@ pub trait Codec {
     fn recognises(&self, image: &[u8]) -> bool;
     /// Define field boundaries and write permissions.
     fn field(&self, index: usize) -> Option<Field>;
+    /// The slot belongs to a transaction that must advance in verified steps.
+    /// Ordinary setting writes must never replay a partially staged step.
+    fn ordered_write(&self, _index: usize) -> bool {
+        false
+    }
     /// Slots programmed as one page record, in physical order. The first
     /// slot identifies the record. The bus owner stages its words together.
     fn record(&self, _index: usize) -> Option<&'static [usize]> {
@@ -54,7 +56,7 @@ pub trait Codec {
 }
 
 /// The EEPROM and the requested and confirmed values of its fields.
-/// N counts mapped fields, regardless of how many bytes each one occupies.
+/// N covers the logical slot range, including any gaps in a sparse map.
 pub struct Storage<C, const N: usize> {
     device: Ee24,
     codec: C,
@@ -111,6 +113,10 @@ impl<C: Codec, const N: usize> Storage<C, N> {
     /// Submit live requests after the owner's successful load. Loading an image
     /// initializes the target fields from that image.
     pub fn want(&self, index: usize, value: u32) -> bool {
+        !self.codec.ordered_write(index) && self.set_target(index, value)
+    }
+
+    fn set_target(&self, index: usize, value: u32) -> bool {
         let Some((target, width)) = self.writable_scalar(index) else {
             return false;
         };
@@ -122,6 +128,9 @@ impl<C: Codec, const N: usize> Storage<C, N> {
     /// never written holds only ones, which counts as -1 and goes on from there:
     /// saturating would keep it there for good.
     pub fn add(&self, index: usize, amount: u32) -> bool {
+        if self.codec.ordered_write(index) {
+            return false;
+        }
         let Some((target, width)) = self.writable_scalar(index) else {
             return false;
         };
@@ -198,51 +207,40 @@ impl<C: Codec, const N: usize> Storage<C, N> {
         }
     }
 
-    /// One pass over dirty fields. A request received during read-back stays pending.
+    /// One pass over ordinary settings. Every slot gets a turn, even after
+    /// another fails. The writer may yield between attempts on a shared bus.
     pub async fn flush<B: I2c, D: DelayNs>(
         &self,
         bus: &mut B,
         delay: &mut D,
-        report: impl FnMut(&'static str, Sync),
+        mut report: impl FnMut(usize, Sync),
     ) {
-        self.flush_except(bus, delay, &[], report).await;
-    }
-
-    async fn flush_except<B: I2c, D: DelayNs>(
-        &self,
-        bus: &mut B,
-        delay: &mut D,
-        skip: &[usize],
-        mut report: impl FnMut(&'static str, Sync),
-    ) {
-        for index in 0..N {
-            if skip.contains(&index) {
-                continue;
-            }
-            if let Some((name, result)) = self.sync_field(index, bus, delay).await {
-                report(name, result);
-                if result == Sync::Held {
-                    break;
-                }
-            }
-        }
-    }
-
-    /// Program at most one dirty field per turn on a shared sensor bus.
-    /// Continue after the last attempt so a bad cell cannot starve the rest.
-    pub async fn flush_next<B: I2c, D: DelayNs>(
-        &self,
-        cursor: &mut usize,
-        bus: &mut B,
-        delay: &mut D,
-    ) {
-        for _ in 0..N {
-            let index = *cursor % N;
-            *cursor = (index + 1) % N;
-            if self.sync_field(index, bus, delay).await.is_some() {
+        let mut slots = 0..N;
+        while let Some((index, result)) = self.flush_next(&mut slots, bus, delay).await {
+            report(index, result);
+            if result == Sync::Held {
                 break;
             }
         }
+    }
+
+    /// Attempt the next dirty setting in this pass. A target becomes
+    /// `Sync::Saved` only after `write_verified` reads matching bytes back.
+    /// The caller owns the cursor and can yield between transfers.
+    pub async fn flush_next<B: I2c, D: DelayNs>(
+        &self,
+        slots: &mut core::ops::Range<usize>,
+        bus: &mut B,
+        delay: &mut D,
+    ) -> Option<(usize, Sync)> {
+        for index in slots {
+            if !self.codec.ordered_write(index)
+                && let Some(result) = self.sync_field(index, bus, delay).await
+            {
+                return Some(result);
+            }
+        }
+        None
     }
 
     async fn sync_field<B: I2c, D: DelayNs>(
@@ -250,7 +248,7 @@ impl<C: Codec, const N: usize> Storage<C, N> {
         index: usize,
         bus: &mut B,
         delay: &mut D,
-    ) -> Option<(&'static str, Sync)> {
+    ) -> Option<(usize, Sync)> {
         let single = [index];
         let slots = self.codec.record(index).unwrap_or(&single);
         if slots.first() != Some(&index) {
@@ -267,7 +265,7 @@ impl<C: Codec, const N: usize> Storage<C, N> {
         }
         let first = self.codec.field(index)?;
         if !self.recognised.load(Ordering::Acquire) {
-            return Some((first.name, Sync::Held));
+            return Some((index, Sync::Held));
         }
         let start = usize::from(first.address);
         let mut page = [0; PAGE];
@@ -280,7 +278,7 @@ impl<C: Codec, const N: usize> Storage<C, N> {
                 || usize::from(field.address) != start + len
                 || !self.codec.encode(slot, value, page.get_mut(len..end)?)
             {
-                return Some((first.name, Sync::Failed));
+                return Some((index, Sync::Failed));
             }
             len = end;
         }
@@ -288,7 +286,7 @@ impl<C: Codec, const N: usize> Storage<C, N> {
         // read-back on the next pass if the target returns to its old value.
         unverified.store(true, Ordering::Relaxed);
         if !self.write_verified(bus, delay, start, &page[..len]).await {
-            return Some((first.name, Sync::Failed));
+            return Some((index, Sync::Failed));
         }
         // Decode the exact bytes that were verified: a concurrent request may
         // already have replaced the target.
@@ -302,12 +300,12 @@ impl<C: Codec, const N: usize> Storage<C, N> {
         }
         unverified.store(false, Ordering::Relaxed);
         Some((
-            first.name,
+            index,
             Sync::Saved(self.confirmed.get(index)?.load(Ordering::Relaxed)),
         ))
     }
 
-    /// Keep the 3H programming interval, attempts and read-back policy.
+    /// Confirm the exact bytes after the EEPROM programming interval.
     async fn write_verified<B: I2c, D: DelayNs>(
         &self,
         bus: &mut B,
@@ -335,18 +333,5 @@ impl<C: Codec, const N: usize> Storage<C, N> {
             }
         }
         false
-    }
-}
-
-impl Storage<Layout, { Cell::COUNT }> {
-    /// Flush unrelated settings independently of a failed filter write.
-    pub async fn flush_mb3_settings<B: I2c, D: DelayNs>(
-        &self,
-        bus: &mut B,
-        delay: &mut D,
-        report: impl FnMut(&'static str, Sync),
-    ) {
-        self.flush_except(bus, delay, &filter_binding::FIELDS, report)
-            .await;
     }
 }

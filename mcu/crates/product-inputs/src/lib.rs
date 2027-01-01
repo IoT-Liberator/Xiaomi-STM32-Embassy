@@ -10,21 +10,8 @@ pub use drv_sensirion::{FrameError, Reading};
 pub use gas::{Gas, GasSample};
 pub use particles::Sample;
 
-pub use purifier_profiles::{Hardware, Model};
+pub use purifier_profiles::{BufferedModel, Hardware};
 
-/// The SHT4x of a model, by its rounding. None: it has a SHT3x, which measures every second by
-/// itself and is asked for the latest result. Both are at the same address.
-#[must_use]
-pub const fn on_request_climate(model: Model) -> Option<drv_sht4x::Conversion> {
-    match model.hardware() {
-        Hardware::Mb3 | Hardware::Za1 => None,
-        Hardware::Meb1 => Some(drv_sht4x::Conversion::MilliUnits),
-        Hardware::Mb5 | Hardware::Vb4 => Some(drv_sht4x::Conversion::WholePercent),
-    }
-}
-
-/// Elite CKS05T address, on the same bus as its climate sensor.
-pub const ELITE_TOUCH_ADDRESS: u8 = 0x15;
 /// Read this register after a falling interrupt edge.
 pub const ELITE_TOUCH_STATUS: u8 = 0x22;
 /// Four active-high touch channels, in hardware order.
@@ -76,12 +63,19 @@ pub enum Reader {
     Unknown,
 }
 
-/// Select the protocol after probing the candidate readers at address 0x28.
-/// Elite first uses reset low then high and reads 0x37. The CLRC path uses
-/// reset high then low, reading 0x7f. No writes are made by this selector.
+/// Interpret the register observations allowed by the attached reader's probe policy.
+/// The alternate probe uses register 0x37 after reset low then high. The CLRC663
+/// probe reads 0x7f after reset high then low. This selector performs no I/O.
 #[must_use]
-pub const fn reader(model: Model, reg37: Option<u8>, reg7f: Option<u8>) -> Reader {
-    if matches!(model.hardware(), Hardware::Meb1) && matches!(reg37, Some(0xa1)) {
+pub const fn reader(
+    probe: purifier_profiles::sensors::RfidProbe,
+    reg37: Option<u8>,
+    reg7f: Option<u8>,
+) -> Reader {
+    use purifier_profiles::sensors::RfidProbe;
+    if matches!(probe, RfidProbe::AlternateResetLowThenClrc663ResetHigh)
+        && matches!(reg37, Some(0xa1))
+    {
         Reader::Alternate
     } else if matches!(reg7f, Some(0x18 | 0x1a)) {
         Reader::Clrc663

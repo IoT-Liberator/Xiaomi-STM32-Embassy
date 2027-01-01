@@ -3,19 +3,25 @@
 //! at transmit time. Both paths use the same units and missing-value rules.
 //!
 //! The installed version (91:5) stays fixed. The application supplies
-//! `identity.fw` at startup. See `version.rs` in
+//! `identity.fw` at startup. See `firmware_version.rs` in
 //! link-service for selection and `wire_value.rs` in miio-device for encoding.
 
 use miio_device::profile::{Dialect, FaultEncoding};
-use miio_device::{DeviceState, LastStop, Service91, Values3h, capabilities};
+use miio_device::{DeviceState, LastStop, Service91, V17Values, service91_access::Facilities};
 use purifier_core::Settings;
-use purifier_profiles::Hardware;
 
 use super::HostLink;
-use crate::eeprom_values;
 use crate::{Snapshot, fault_mask, mode_code};
 
 impl HostLink {
+    pub(super) fn facilities(&self) -> Facilities {
+        Facilities {
+            pairing_display: self.miio.profile().display,
+            diagnostic_monitor: self.particles.is_some(),
+            external_air: self.air.is_some(),
+        }
+    }
+
     pub(super) fn build_property_state(
         &self,
         settings: Settings,
@@ -23,52 +29,33 @@ impl HostLink {
         now_ms: u64,
     ) -> DeviceState {
         let particles = snap.particles;
-        let mut ext_caps =
-            capabilities::PAIRING_CODE | capabilities::WINDOW_INDICATOR | capabilities::IDENTIFY;
-        if self.air.is_some() {
-            ext_caps |= capabilities::EXTERNAL_AIR;
-        }
-        if self.particles.is_some() {
-            ext_caps |= capabilities::PARTICLE_DIAGNOSTICS;
-        }
-        if self.curve_ready {
-            ext_caps |= capabilities::CURVES;
-        }
-        if particles.pm1.is_some() || particles.pm10.is_some() {
-            ext_caps |= capabilities::PM1_PM10;
-        }
-        if particles.fan.is_some() {
-            ext_caps |= capabilities::SENSOR_FAN;
-        }
-        if particles.serial.is_some() {
-            ext_caps |= capabilities::SENSOR_SERIAL;
-        }
-        let fw = self.identity.fw;
+        let words = particles.words(self.model_state.coarse);
+        let ext_caps = self
+            .facilities()
+            .mask(self.curve_ready, words, particles.serial.is_some());
         let faults = fault_mask(&snap);
         let service91 = Service91 {
             capabilities: ext_caps,
             faults,
             image: self.identity.image,
-            version: (fw.major, fw.minor, fw.patch, fw.build),
+            version: self.identity.fw.fields(),
             uid: self.identity.uid,
             last_stop: self.identity.last_stop.unwrap_or(LastStop {
                 cause: self.reboot_cause,
                 note: None,
             }),
-            pm1: particles.pm1,
-            pm10: particles.pm10,
-            sensor_fan: particles.fan,
+            particles: words,
             sensor_serial: particles.serial,
             sensor_kind: particles.kind,
-            coarse: self.model_state.coarse,
+            filter_has_carbon: self.air.as_ref().map(|air| air.has_activated_carbon()),
             tvoc_ppb: self.air.as_ref().and_then(|air| air.native_ppb(now_ms)),
             estimated_tvoc_ppb: self.air.as_ref().and_then(|air| air.estimated_ppb(now_ms)),
-            curve: snap.curve.map(|c| c.fields),
+            curve: snap.curve.map(|c| c.record.fields()),
         };
         let profile = self.miio.profile();
-        let values_3h = match profile.dialect {
+        let v17 = match profile.dialect {
             Dialect::V17 => self.v17_values(snap),
-            Dialect::Mapped => Values3h::default(),
+            Dialect::Mapped => V17Values::default(),
         };
         DeviceState {
             model_state: miio_device::profile::ModelState {
@@ -78,22 +65,22 @@ impl HostLink {
             power: settings.power,
             mode: mode_code(settings.mode),
             preset: settings.fan_level,
-            // Both index-based profiles report 14 with an erased Favorite byte.
-            favorite: if self.model_state.favorite_unset {
-                14
-            } else {
-                settings.favorite_level
-            },
+            favorite: settings.favorite_level,
             pm25: self.wire_pm25(snap),
             pm25_wide: self.miio.extended(),
+            pm25_h42_limit: matches!(
+                (profile.dialect, particles.kind),
+                (Dialect::V17, Some(0x42))
+            )
+            .then_some(drv_pms::REPORTED_MAX),
             humidity: humidity_percent(snap.rh),
             temp_deci: snap.temp,
             fault: match profile.fault_encoding {
                 FaultEncoding::Priority => priority_fault(&snap),
-                FaultEncoding::Sensor if snap.pm_fault => 1,
-                FaultEncoding::Sensor if snap.th_fault => 2,
-                FaultEncoding::Sensor if self.model_state.filter_missing => 4,
-                FaultEncoding::Sensor => 0,
+                _ if snap.pm_fault => 1,
+                _ if snap.th_fault => 2,
+                FaultEncoding::SensorAndFilter if self.model_state.filter_missing => 4,
+                FaultEncoding::Sensor | FaultEncoding::SensorAndFilter => 0,
             },
             filter_life: snap.filter.map(|life| life.life_pct),
             filter_hours: snap
@@ -103,9 +90,11 @@ impl HostLink {
             brightness: self.miio.profile().brightness(settings.brightness),
             buzzer: settings.buzzer,
             motor_rpm: snap.motor.map(|motor| motor.rpm),
-            motor_set_rpm: snap.motor.map(|motor| motor.target_rpm),
+            motor_set_rpm: snap
+                .motor
+                .map(|motor| self.product.reported_target(motor.target_rpm)),
             door_open: snap.door_open,
-            values_3h,
+            v17,
             service91,
         }
     }
@@ -113,39 +102,35 @@ impl HostLink {
     /// Apply the factory PM2.5 encodings only when building the radio view.
     fn wire_pm25(&self, snap: Snapshot) -> Option<u16> {
         let pm25 = snap.pm25?;
-        if snap.particles.kind == Some(0x42)
-            && self.hardware != Hardware::Mb3
-            && let Some(raw) = snap.raw_pm25
-        {
-            return Some(drv_pms::stock_h42(raw));
-        }
-        let pm25 = match (self.hardware, snap.particles.kind) {
-            (Hardware::Meb1, Some(0x44)) => pm25.clamp(1, 600),
-            (Hardware::Za1, Some(0x44)) => pm25.max(1),
+        let profile = self.miio.profile();
+        let pm25 = match (snap.particles.kind, profile.dialect, snap.raw_pm25) {
+            (Some(0x42), Dialect::Mapped, Some(raw)) => drv_pms::stock_h42(raw),
+            (Some(0x44), _, _) => profile.h44_pm25(pm25),
             _ => pm25,
         };
         Some(pm25)
     }
 
-    /// Legacy v17 fields backed by the unit's EEPROM and live readings.
-    fn v17_values(&self, snap: Snapshot) -> Values3h {
-        let bands = self
-            .eeprom_values
-            .map_or(purifier_profiles::whole_hz::STOCK_PM25_BANDS, |s| s.bands());
-        let radio_settings = self
-            .eeprom_values
-            .map(eeprom_values::EepromValues::for_radio);
-        Values3h {
+    /// v17 fields backed by the unit's EEPROM and live readings.
+    fn v17_values(&self, snap: Snapshot) -> V17Values {
+        let bands =
+            miio_device::profile::ranges::v17_aqi_bands(self.eeprom_values.map(|s| s.aqi_good));
+        let radio_settings = self.eeprom_values.map(|s| s.for_radio(self.product.speeds));
+        V17Values {
+            settings_loaded: self.eeprom_values.is_some(),
             filter_max_h: radio_settings.map(|s| s.filter_max_h),
             filter_use_h: snap.filter.map(|life| u32::from(life.used_hours)),
             speeds: radio_settings.map(|s| s.speeds),
-            favorite_index: radio_settings.map(|s| s.favorite_index()),
+            favorite_index: radio_settings
+                .and_then(|s| self.product.speeds.favorite_index(s.favorite_rpm())),
             use_time_s: self.eeprom_values.map(|s| s.use_time_s),
             purify_volume: self.eeprom_values.map(|s| s.purify_volume),
             aqi_sum: self.eeprom_values.map(|s| s.aqi_sum),
             aqi_samples: self.eeprom_values.map(|s| s.aqi_samples),
             aqi_bands: Some(bands),
-            aqi_level: snap.pm25.map(|pm| eeprom_values::aqi_band(pm, bands)),
+            aqi_level: snap
+                .pm25
+                .map(|pm| purifier_core::indicator::band(pm, bands)),
             aqi_heartbeat: self.aqi_heartbeat,
             tag_uid: snap.filter_tag.map(|tag| tag.uid),
             tag_pages: snap.filter_tag.and_then(|tag| tag.pages),

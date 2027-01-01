@@ -1,5 +1,5 @@
 //! Translate sampled keys and serial gestures into panel input events.
-use crate::Edge;
+
 use purifier_core::{
     Instant,
     button::{Button, ButtonConfig, Press},
@@ -69,4 +69,16 @@ impl SerialGestures {
             }
         }
     }
+}
+
+/// A debounced key transition. A key is a board's logical role, independent
+/// of the sampling method, pin polarity and identifier used for diagnostics.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Edge<K> {
+    /// Time of the qualified transition in milliseconds since boot.
+    pub at_ms: u64,
+    /// Product-specific key role.
+    pub key: K,
+    /// True on press, false on release.
+    pub down: bool,
 }

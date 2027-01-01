@@ -4,7 +4,7 @@
 use crate::registers::{MAILBOX, read, write};
 use fan::Fan;
 use humidifier::Humidifier;
-use smartmi_link::Revision;
+use smartmi_link::Reference;
 
 const FAILURE: u32 = MAILBOX + 0x40;
 const STATUS: u32 = MAILBOX + 0x44;
@@ -19,7 +19,7 @@ pub trait Settings: Clone {
     fn running_lock(&self) -> u8 {
         0
     }
-    fn restore(&mut self, revision: Revision, bytes: [u8; 8]) -> bool;
+    fn restore(&mut self, reference: Reference, bytes: [u8; 8]) -> bool;
 }
 
 impl Settings for Fan {
@@ -39,8 +39,8 @@ impl Settings for Fan {
         self.settings()
     }
 
-    fn restore(&mut self, revision: Revision, bytes: [u8; 8]) -> bool {
-        self.restore_settings_for(revision, bytes)
+    fn restore(&mut self, reference: Reference, bytes: [u8; 8]) -> bool {
+        self.restore_settings_for(reference, bytes)
     }
 }
 
@@ -53,7 +53,7 @@ impl Settings for Humidifier {
         self.settings()
     }
 
-    fn restore(&mut self, _: Revision, bytes: [u8; 8]) -> bool {
+    fn restore(&mut self, _: Reference, bytes: [u8; 8]) -> bool {
         self.restore_settings(bytes)
     }
 }
@@ -102,11 +102,11 @@ pub struct Store {
     connection: Connection,
     pending: u8,
     running_lock: u8,
-    revision: Revision,
+    reference: Reference,
 }
 
 impl Store {
-    pub fn load(revision: Revision, unit: &mut impl Settings) -> Self {
+    pub fn load(reference: Reference, unit: &mut impl Settings) -> Self {
         // The selector includes the reference revision. Replaying a different
         // model with the same simulated storage cannot cross-load settings.
         let tag = FORMAT | (read(MAILBOX) << 8);
@@ -116,7 +116,7 @@ impl Store {
             write(STATUS, 1);
             (None, Connection::AbsentAtBoot)
         } else {
-            (Self::read_latest(tag, revision, unit), Connection::Online)
+            (Self::read_latest(tag, reference, unit), Connection::Online)
         };
         Self {
             tag,
@@ -125,11 +125,11 @@ impl Store {
             connection,
             pending: 0,
             running_lock: unit.running_lock(),
-            revision,
+            reference,
         }
     }
 
-    fn read_latest(tag: u32, revision: Revision, unit: &mut impl Settings) -> Option<Record> {
+    fn read_latest(tag: u32, reference: Reference, unit: &mut impl Settings) -> Option<Record> {
         let mut candidates = [Record::read(A, tag), Record::read(B, tag)];
         if let [Some(a), Some(b)] = &candidates
             && b.sequence == a.sequence.wrapping_add(1)
@@ -137,7 +137,7 @@ impl Store {
             candidates.swap(0, 1);
         }
         for record in candidates.into_iter().flatten() {
-            if unit.restore(revision, record.settings) {
+            if unit.restore(reference, record.settings) {
                 write(STATUS, 2);
                 return Some(record);
             }
@@ -195,10 +195,10 @@ impl Store {
         // Even a blank device may have been attached to a live session.
         // Import cold preferences only if the initial read never happened.
         let mut saved = unit.clone();
-        self.active = Self::read_latest(self.tag, self.revision, &mut saved);
+        self.active = Self::read_latest(self.tag, self.reference, &mut saved);
         // Keep the erased defaults captured before applying any fallback.
         if self.connection == Connection::AbsentAtBoot
-            && (self.active.is_some() || saved.restore(self.revision, self.defaults))
+            && (self.active.is_some() || saved.restore(self.reference, self.defaults))
         {
             unit.merge(&saved, self.pending);
             self.running_lock = unit.running_lock();

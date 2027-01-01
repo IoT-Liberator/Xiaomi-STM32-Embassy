@@ -1,4 +1,6 @@
 //! Sustained motor supervision qualifies the boot even when the radio is silent.
+//! The drive cutoff runs independently in boards/purifier-boards/src/drivers/deadline.rs
+//! or, with the polling adapter, in runtime/cooperative/boot.rs.
 use purifier_boards::retained_state as record;
 use purifier_core::boot::{GOOD_MS, HealthyGate, step};
 
@@ -18,7 +20,7 @@ pub fn note_supervisor_pass() {
 }
 /// Six consecutive slices with progress provide positive evidence of supervisor operation.
 /// Once the first feed arms the deadline, a later stall ends in the fault stop
-/// (SUPERVISOR_DEADLINE.md).
+/// (docs/apps/purifier/motor-deadlines.md).
 #[embassy_executor::task]
 pub async fn healthy_task() {
     let mut gate = HealthyGate::new(SUPERVISOR_PASSES.load(Ordering::Relaxed));

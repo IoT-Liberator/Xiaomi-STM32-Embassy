@@ -2,18 +2,27 @@
 //! Register access and time advancement live in sim.rs.
 use super::{
     endless_loop,
-    sim::{MiioLink, SlotSim, TransferSim},
+    sim::{MiioLink, Sim},
 };
+use cortexsim_core::board::Board;
 use cortexsim_core::cpu::Memory;
+use cortexsim_core::peripherals::nvic::irq::HARD_FAULT;
 
-impl TransferSim {
+impl Sim {
+    /// Enter the HardFault exception at the fault point. Replacing only the PC
+    /// would leave the interrupted instruction's IT state and stack selection active.
+    pub fn fault(&mut self) {
+        let mcu = &mut self.b.mcu;
+        mcu.cpu.raise_sync(&mcu.sys, &mut mcu.mem, HARD_FAULT);
+    }
+
     /// One of the 4 and 4 Pro, which have most in common.
     pub fn is_4_or_4_pro(&self) -> bool {
         matches!(self.id, "mb5" | "vb4")
     }
     /// The pin is high.
     pub fn level(&self, pin: (u8, u8)) -> bool {
-        self.b.mcu.sys.p.f4.level(pin.0, pin.1)
+        self.b.mcu.sys.p.st.level(pin.0, pin.1)
     }
     /// What each reset so far was asked by.
     pub fn resets(&self) -> Vec<&'static str> {
@@ -43,9 +52,7 @@ impl TransferSim {
     pub fn hang(&mut self) {
         self.b.mcu.cpu.regs.r[15] = endless_loop(&mut self.b.mcu.mem);
     }
-}
 
-impl SlotSim {
     pub fn episodes(&self) -> u64 {
         self.b.fan.borrow().run_episodes
     }
@@ -119,15 +126,24 @@ impl SlotSim {
     pub fn host_silent(&mut self, silent: bool) {
         self.b.host.silent = silent;
     }
-    /// Bytes into USART1 as they are.
-    pub fn usart1_write(&mut self, bytes: &[u8]) {
-        let sys = self.b.mcu.sys.clone();
-        sys.p.f4.uart_rx.borrow_mut()[1].extend(bytes.iter().copied());
-        sys.p.rx_byte(&sys, 0x4001_1000, 0);
-    }
-    /// Write `text` and a CR to the MCU outside the exchange.
+    /// Send a line on the radio UART at the time chosen by the scenario.
     pub fn host_write_raw(&mut self, text: &str) {
-        self.usart1_write(&[text.as_bytes(), b"\r"].concat());
+        self.host_write_bytes(format!("{text}\r").as_bytes());
+    }
+
+    /// Inject an exact byte sequence on the fitted radio port, without framing.
+    pub fn host_write_bytes(&mut self, bytes: &[u8]) {
+        let link = self.b.product.miio;
+        self.b
+            .mcu
+            .sys
+            .uart_send(link, self.b.product.uart_base(link), bytes)
+            .expect("radio UART");
+    }
+
+    /// Bytes still waiting for the USART to begin a frame.
+    pub fn radio_bytes_queued(&self) -> usize {
+        self.b.mcu.sys.p.st.uart_rx.borrow()[self.b.product.miio].len()
     }
 
     // Keys -----------------------------------------------------------------
@@ -139,10 +155,10 @@ impl SlotSim {
         key_events_between(before, self.key_counts())
     }
     pub fn touch(&mut self, on: bool) {
-        self.b.set_touch(on);
+        self.b.set_dedicated_touch(on);
     }
     pub fn button(&mut self, pressed: bool) {
-        self.b.set_button(pressed);
+        self.b.set_key(0, pressed);
     }
 
     // Outputs ----------------------------------------------------------------
@@ -170,7 +186,7 @@ impl SlotSim {
     pub fn irq_line(&self, line: u16, level: bool) {
         let sys = &self.b.mcu.sys;
         sys.p
-            .f4
+            .soc
             .irq_level(sys, line, 0xF000_0000 | line as u32, level);
     }
 

@@ -4,7 +4,10 @@
 use super::{Device, IdentityLine, Phase, Query, SentLine, Wait};
 use crate::profile::Startup;
 use crate::profile::{Profile, RadioInfo};
-use crate::service91::Service91Report;
+use crate::service91::{
+    Service91Report,
+    access::{CURVE_REPORT, FAULT_REPORT},
+};
 use crate::text::{Writer, write_line};
 use crate::wire_value::{WireValue, write_csv, write_value};
 use crate::{
@@ -37,10 +40,17 @@ impl Device {
         let version = self.version;
         let n = write_line(out, |w| {
             w.str("ble_config set ")?;
-            w.u16(match self.profile.startup {
-                Startup::BleBeforeVersion(id) | Startup::VersionFirst { ble: Some(id), .. } => id,
+            match self.profile.startup {
+                Startup::BleBeforeVersion(id) | Startup::VersionFirst { ble: Some(id), .. } => {
+                    w.u16(id)?;
+                }
                 Startup::VersionFirst { ble: None, .. } => return Err(()),
-            })?;
+                Startup::VersionThenBleRevision(id, revision) => {
+                    w.u16(id)?;
+                    w.sp()?;
+                    return crate::Number::Revision(revision).write(w);
+                }
+            }
             if let Some(digits) = version {
                 w.sp()?;
                 w.digits(digits)?;
@@ -173,10 +183,10 @@ impl Device {
         for report in
             core::iter::once(&mut self.service91_reported).chain(self.service91_pending.as_mut())
         {
-            if sensor_changed || view.service91.pm1.is_none() {
+            if sensor_changed || view.service91.particles.pm1.is_none() {
                 report.pm1 = None;
             }
-            if sensor_changed || view.service91.pm10.is_none() {
+            if sensor_changed || view.service91.particles.pm10.is_none() {
                 report.pm10 = None;
             }
         }
@@ -222,7 +232,11 @@ impl Device {
         let n = write_line(out, |w| {
             w.str("properties_changed")?;
             let [(_, pm1), (_, pm10)] = crate::PARTICLE_REPORT_IDS;
-            for (piid, value) in [(3, due.faults), (pm1, due.pm1), (pm10, due.pm10)] {
+            for (piid, value) in [
+                (FAULT_REPORT.1, due.faults),
+                (pm1, due.pm1),
+                (pm10, due.pm10),
+            ] {
                 if let Some(value) = value {
                     w.sp()?;
                     w.u16(EXTENSION_SERVICE)?;
@@ -235,7 +249,9 @@ impl Device {
             if let Some(fields) = curve {
                 w.sp()?;
                 w.u16(EXTENSION_SERVICE)?;
-                w.str(" 30 ")?;
+                w.sp()?;
+                w.u16(CURVE_REPORT.1)?;
+                w.sp()?;
                 write_csv(w, &fields)?;
             }
             Ok(())

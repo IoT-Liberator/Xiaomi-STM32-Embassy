@@ -1,9 +1,13 @@
-# CA4 humidifier model
+# Smartmi Evaporative Humidifier 2
 
-See the [humidifier guide](../../../docs/HUMIDIFIER.md) for running the model,
+See the [humidifier guide](../../../docs/apps/humidifier/README.md) for running the model,
 using its radio interface and interpreting control and restart behavior.
 
-The application handles numeric MIoT requests for `zhimi.humidifier.ca4`.
+The [CA4 product](../../products/humidifier/ca4/mod.rs) declares the
+[board](../../boards/humidifier/ca4.rs), valid settings, observed defaults
+and numeric MIoT contract for `zhimi.humidifier.ca4`.
+The [declaration tests](src/product_tests.rs) check that synthetic limits
+apply equally to radio requests, restart records and control decisions.
 Power, fan level and target humidity determine the requested humidification
 mode. Drying, alarm, brightness, physical-control lock and cleaning requests
 are stored as separate settings. Both the generic host model and the CA4 0017
@@ -55,8 +59,11 @@ numeric values return `-4002` and leave all settings unchanged. The field
 has no assigned function. Other unknown addresses keep their own status
 and position in a batch.
 
-Only `Humidifier::for_revision(Revision::Ca4V17)` supplies those startup
-values. The simulator can override the 2:10 byte and 2:11 word independently
+When [`PRODUCT.protocol.reference("0017")`](../../crates/smartmi-link/src/identity.rs)
+returns `Some(reference)`, pass that reference to
+[`Humidifier::for_revision(&PRODUCT, reference)`](src/state.rs) to use
+these startup values. A reference from another product is rejected. Use
+`Humidifier::new(&PRODUCT)` for a model-only exchange. The simulator can override the 2:10 byte and 2:11 word independently
 for one snapshot. An out-of-width value makes just that field unavailable.
 The next ordinary observation or restart restores the startup values.
 Generic fixtures still accept two full-width words. Mailbox offset 0x34

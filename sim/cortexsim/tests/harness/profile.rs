@@ -1,45 +1,56 @@
 //! Independent expectations for shared CortexSim scenarios. Only the selector
-//! comes from purifier-models. Values here must remain independent of firmware profiles.
+//! comes from purifier-profiles. Values here must remain independent of firmware profiles.
 //! For the external board and the simulated peripherals see image.rs and peripherals.rs.
 
 use super::unit::Unit;
-use purifier_models::{Hardware, Model};
+use purifier_profiles::{BufferedModel, Hardware, Model};
 
 /// Which board to simulate, which column to test, and what the device must call itself.
 /// Keep these expectations independent of the application's profile and pin selection.
 pub struct Product {
+    /// CortexSim's assembly selector for this exact product. This is a
+    /// test oracle, independent of the production board selection.
+    pub assembly: &'static str,
     pub board: Hardware,
     pub column: &'static str,
     pub model_line: &'static str,
 }
 
-pub fn product(model: Model) -> Product {
-    match model {
+pub fn product(model: BufferedModel) -> Product {
+    match model.model() {
         Model::Mb3 => Product {
-            board: Hardware::Mb3,
+            assembly: "mb3",
+            board: Hardware::AcM6B01,
             column: "3H",
             model_line: "zhimi.airpurifier.mb3",
         },
         Model::Meb1 => Product {
-            board: Hardware::Meb1,
+            assembly: "meb1",
+            board: Hardware::Meb1Board,
             column: "Elite",
             model_line: "zhimi.airp.meb1",
         },
         Model::Mb5 => Product {
-            board: Hardware::Mb5,
+            assembly: "mb5",
+            board: Hardware::Mb5Board,
             column: "4",
             model_line: "zhimi.airp.mb5",
         },
         Model::Vb4 => Product {
-            board: Hardware::Vb4,
+            assembly: "vb4",
+            board: Hardware::AcM15ScB01,
             column: "4 Pro",
             model_line: "zhimi.airp.vb4",
         },
         Model::Za1 => Product {
-            board: Hardware::Za1,
+            assembly: "za1",
+            board: Hardware::Za1Board,
             column: "Smartmi",
             model_line: "zhimi.airpurifier.za1",
         },
+        Model::Mb4 | Model::Mb4a | Model::Rmb1 => {
+            unreachable!("polled assembly in buffered fixture")
+        }
     }
 }
 
@@ -50,6 +61,12 @@ pub fn assert_startup(lines: &[(u64, String)]) {
     assert!(
         lines.iter().any(|(_, line)| line == &expected),
         "missing {expected}"
+    );
+    assert!(
+        !lines
+            .iter()
+            .any(|(_, line)| { line.split_ascii_whitespace().any(|token| token == "mlink") }),
+        "unexpected mlink offer before MIIO polling"
     );
     let reports = super::miio::reported_properties(lines);
     assert!(
@@ -63,6 +80,9 @@ pub fn assert_startup(lines: &[(u64, String)]) {
         "service 91 event before the probe"
     );
 }
+
+/// Nominal drive ratio. Tachometer pulses per revolution are independent.
+pub const RPM_PER_HZ: u32 = 4;
 
 type Property = (u32, u32);
 enum Properties {
@@ -79,16 +99,16 @@ pub struct Expected {
     ids: Properties,
     pub set_filter_hours: Property,
     pub cleaned_air: [Property; 2],
-    pub speed_per_hz: u32,
     pub sleep_cap_one: i32,
+    pub top_favorite: u8,
     auto: [i32; 6],
 }
 
 pub fn expected(id: &str) -> Expected {
     const SPI4: u32 = 84;
     const SPI3: u32 = 51;
-    match product(id.parse::<Model>().expect("board selector")).board {
-        Hardware::Mb3 => Expected {
+    match product(id.parse::<BufferedModel>().expect("board selector")).board {
+        Hardware::AcM6B01 => Expected {
             motor_irq: SPI4,
             power_bytes: super::image::POWER_WORD..super::image::POWER_WORD + 4,
             air_treatment_pins: &[],
@@ -96,11 +116,11 @@ pub fn expected(id: &str) -> Expected {
             ids: Properties::Slot,
             set_filter_hours: (9, 2),
             cleaned_air: [(13, 1), (13, 2)],
-            speed_per_hz: 1,
-            sleep_cap_one: 192,
-            auto: [97, 251, 340, 376, 430, 537],
+            sleep_cap_one: 770,
+            top_favorite: 14,
+            auto: [390, 1005, 1363, 1506, 1721, 2150],
         },
-        Hardware::Meb1 => Expected {
+        Hardware::Meb1Board => Expected {
             motor_irq: SPI4,
             power_bytes: 0..1,
             air_treatment_pins: &[(2, 11), (1, 3)],
@@ -108,11 +128,11 @@ pub fn expected(id: &str) -> Expected {
             ids: Properties::Modern { favorite: (14, 1) },
             set_filter_hours: (10, 1),
             cleaned_air: [(11, 1), (11, 2)],
-            speed_per_hz: 4,
             sleep_cap_one: 900,
+            top_favorite: 14,
             auto: [470, 900, 1150, 1250, 1400, 1700],
         },
-        Hardware::Mb5 => Expected {
+        Hardware::Mb5Board => Expected {
             motor_irq: SPI3,
             power_bytes: 0x4c..0x50,
             air_treatment_pins: &[(2, 13)],
@@ -120,11 +140,11 @@ pub fn expected(id: &str) -> Expected {
             ids: Properties::Modern { favorite: (9, 5) },
             set_filter_hours: (10, 1),
             cleaned_air: [(11, 1), (11, 2)],
-            speed_per_hz: 4,
             sleep_cap_one: 900,
+            top_favorite: 11,
             auto: [450, 992, 1307, 1433, 1622, 2000],
         },
-        Hardware::Vb4 => Expected {
+        Hardware::AcM15ScB01 => Expected {
             motor_irq: SPI3,
             power_bytes: 0x4c..0x50,
             air_treatment_pins: &[(2, 13)],
@@ -132,11 +152,11 @@ pub fn expected(id: &str) -> Expected {
             ids: Properties::Modern { favorite: (9, 5) },
             set_filter_hours: (10, 1),
             cleaned_air: [(11, 1), (11, 2)],
-            speed_per_hz: 4,
             sleep_cap_one: 860,
+            top_favorite: 11,
             auto: [490, 896, 1131, 1226, 1367, 1650],
         },
-        Hardware::Za1 => Expected {
+        Hardware::Za1Board => Expected {
             motor_irq: SPI3,
             power_bytes: 0x1e0..0x1e1,
             air_treatment_pins: &[],
@@ -144,8 +164,8 @@ pub fn expected(id: &str) -> Expected {
             ids: Properties::Smartmi,
             set_filter_hours: (9, 2),
             cleaned_air: [(13, 1), (13, 2)],
-            speed_per_hz: 4,
             sleep_cap_one: 640,
+            top_favorite: 14,
             auto: [420, 1025, 1376, 1517, 1728, 2150],
         },
     }
@@ -172,20 +192,46 @@ impl Unit {
         expected(self.id)
     }
 
+    /// Shortest qualified low pulse to resume a silent particle sensor.
+    /// A supply-enable line alone must not trigger recovery.
+    pub fn particle_recovery_ms(&self) -> Option<u64> {
+        match self.id {
+            "mb3" => Some(1000),
+            "mb5" | "vb4" => Some(1100),
+            "meb1" | "za1" => None,
+            _ => unreachable!(),
+        }
+    }
+
     /// The bus of the settings memory comes first.
     pub fn buses(&self) -> &'static [usize] {
         self.expected().buses
     }
 
     /// Expected Auto targets at the six shared PM2.5 concentrations. Each
-    /// profile spans its own calibrated range. The 3H reports whole Hz.
+    /// profile spans its own calibrated range in nominal RPM.
     pub fn anchors(&self) -> ([i32; 6], [i32; 6]) {
         let p = self.expected();
         ([0, 20, 35, 55, 100, 150], p.auto)
     }
 
     pub fn ids(&self) -> Ids {
-        match self.expected().ids {
+        self.expected().ids()
+    }
+}
+
+impl Expected {
+    /// Transfer motors share the endpoints of Auto and Favorite.
+    pub fn favorite_limits(&self) -> (u32, u32) {
+        assert!(
+            !matches!(self.ids, Properties::Slot),
+            "calibrated slot clock"
+        );
+        (self.auto[0] as u32 / RPM_PER_HZ, self.auto[5] as u32)
+    }
+
+    pub fn ids(&self) -> Ids {
+        match self.ids {
             Properties::Slot => Ids {
                 power: (2, 2),
                 mode: (2, 5),
@@ -245,4 +291,50 @@ pub mod hz {
     pub const LOWEST: u32 = 97;
     /// Manual levels 1 to 3.
     pub const MANUAL: [u32; 3] = [192, 400, 475];
+}
+
+/// PSC, ARR and the active channel's CCR for the minimum speed in clean air.
+/// Offsets are relative to the motor timer. Include the alternate timer clock trials.
+pub fn minimum_drive(id: &str) -> [(u32, u32); 3] {
+    const CCR2: u32 = 0x38;
+    const CCR3: u32 = 0x3c;
+    let (prescaler, reload, compare) = match id {
+        "mb3" => {
+            let kernel = firmware_scenarios::clock_trial::selected().mhz * 1_000_000;
+            let ticks = (kernel + hz::LOWEST / 2) / hz::LOWEST;
+            (0, ticks - 1, (CCR2, ticks / 2))
+        }
+        "meb1" => (71, 8509, (CCR2, 4255)),
+        "mb5" => (71, 8927, (CCR2, 4463)),
+        "vb4" => (576, 1023, (CCR3, 511)),
+        "za1" => (960, 1189, (CCR2, 594)),
+        _ => panic!("missing minimum motor speed fixture for {id}"),
+    };
+    [(0x28, prescaler), (0x2c, reload), compare]
+}
+
+/// The page with the loader's mark and the first word of the application.
+pub fn page_mark(id: &str) -> (u32, u32) {
+    match id {
+        "mb5" | "vb4" => (0x0800_7800, 0x0800_8000),
+        "za1" => (0x0807_F800, 0x0800_2000),
+        _ => panic!("{id} has no such mark"),
+    }
+}
+
+/// The transfer targets retain the count in backup registers, independent of SRAM.
+/// STM32F4 counts from register 0, GD32 from register 1.
+pub fn attempt_registers(id: &str) -> [u32; 2] {
+    match id {
+        "meb1" => [0x4000_2870, 0x4000_2874],
+        "mb5" | "vb4" | "za1" => [0x4000_6C24, 0x4000_6C28],
+        _ => panic!("{id} has no backup-register attempt record"),
+    }
+}
+
+pub fn watchdog(id: &str) -> &'static str {
+    match id {
+        "meb1" | "mb3" => "IWDG",
+        _ => "FWDGT",
+    }
 }

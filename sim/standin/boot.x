@@ -1,4 +1,4 @@
-/* Stand-in bootloader: sectors 0-1 (STOCK_BOOTLOADER.md section 2). Its RAM is the lowest 16 KiB,
+/* Stand-in bootloader: sectors 0-1 (docs/firmware/bootloaders.md section 2). Its RAM is the lowest 16 KiB,
    far from the record our application keeps at the top of RAM across a reset. */
 MEMORY
 {

@@ -111,7 +111,7 @@ fn before_erase(m: &mut Machine, slot: &[u8]) {
             .is_some_and(|&(addr, v)| addr == FLASH + 16 && v & 0x1_0002 == 0x1_0002)
     });
     trace.finish(m);
-    let requests = m.mcu.sys.p.f4.flash_erase_req.borrow();
+    let requests = m.mcu.sys.p.st.flash_erase_req.borrow();
     assert_eq!(requests.len(), 1);
     assert_eq!((requests[0].0, requests[0].1), (FLAG, 0x4000));
 }

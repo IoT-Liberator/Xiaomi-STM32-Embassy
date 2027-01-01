@@ -1,5 +1,40 @@
 //! Bounded ASCII writers. A short caller buffer fails the write; it never panics.
 
+/// Shared formatter for the legacy and numeric `MIoT` links. Reserve the
+/// terminator in the caller, including when a field does not fit.
+pub enum Number {
+    /// Signed decimal.
+    Integer(i32),
+    /// Fixed point with a single digit after the decimal separator.
+    Tenths(i16),
+    /// BLE protocol revision, at least four digits.
+    Revision(u16),
+}
+
+impl Number {
+    /// Return the number of bytes written, or None for a short buffer.
+    pub fn encode(self, out: &mut [u8]) -> Option<usize> {
+        let mut writer = Writer::new(out);
+        self.write(&mut writer).ok()?;
+        Some(writer.len())
+    }
+
+    pub(crate) fn write(self, writer: &mut Writer<'_>) -> Result<(), ()> {
+        match self {
+            Self::Integer(value) => writer.i32(value),
+            Self::Tenths(value) => writer.deci(value),
+            Self::Revision(value) => {
+                for place in [1000, 100, 10] {
+                    if value < place {
+                        writer.byte(b'0')?;
+                    }
+                }
+                writer.u16(value)
+            }
+        }
+    }
+}
+
 /// Cursor into a caller-owned buffer.
 pub(crate) struct Writer<'a> {
     out: &'a mut [u8],
@@ -123,4 +158,23 @@ pub(crate) fn write_line(
     body(&mut writer).ok()?;
     writer.cr().ok()?;
     Some(writer.len())
+}
+
+#[test]
+fn bounded_numbers_match_the_wire_even_at_the_limits() {
+    for (value, expected) in [
+        (Number::Integer(i32::MIN), "-2147483648"),
+        (Number::Integer(i32::MAX), "2147483647"),
+        (Number::Revision(0), "0000"),
+        (Number::Revision(58), "0058"),
+        (Number::Revision(u16::MAX), "65535"),
+        (Number::Tenths(-1), "-0.1"),
+        (Number::Tenths(0), "0.0"),
+        (Number::Tenths(i16::MIN), "-3276.8"),
+    ] {
+        let mut out = [0; 12];
+        assert_eq!(value.encode(&mut out), Some(expected.len()));
+        assert!(out.starts_with(expected.as_bytes()));
+    }
+    assert_eq!(Number::Revision(58).encode(&mut [0; 3]), None);
 }

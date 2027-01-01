@@ -28,7 +28,7 @@ pub const fn mode_from_code(code: i32) -> Option<Mode> {
     }
 }
 
-/// Fault codes of 91:3 (`MIIO_EXTENSIONS.md` §3).
+/// Fault codes of 91:3 (`docs/protocols/service-91/README.md` §3).
 pub mod fault {
     /// Stall retry backoff.
     pub const MOTOR_STALL: u16 = 1 << 0;

@@ -1,5 +1,6 @@
 //! Run each release ELF to the end of board initialization, then invoke
-//! the linked motor driver and interrupt handlers under CortexSim.
+//! the linked motor driver and interrupt handlers on buffered boards.
+//! For polled boards, read the clock and bus registers after startup.
 //! From sim/cortexsim, after building the boards with xtask:
 //! cargo run --locked --release --example check_elf [-- MODEL ...]
 //! The probe depends on the Rust release ABI, DWARF and llvm-tools. It
@@ -12,6 +13,10 @@ mod linked;
 mod machine;
 #[path = "check_elf/profile.rs"]
 mod profile;
+#[path = "check_elf/segments.rs"]
+mod segments;
+
+use purifier_profiles::{BufferedModel, Target};
 
 use std::path::PathBuf;
 
@@ -22,29 +27,49 @@ fn main() {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => {
-                let ids = purifier_models::Model::ALL.map(purifier_models::Model::id);
+                let ids = BufferedModel::all()
+                    .map(BufferedModel::id)
+                    .collect::<Vec<_>>();
                 println!("Usage: check_elf [--target-dir DIR] [MODEL ...]");
-                println!("Models (default all): {}", ids.join(" "));
+                println!("Default motor and clock probes: {}", ids.join(" "));
+                println!(
+                    "Explicit clock probes: {}",
+                    Target::all()
+                        .filter(|target| target.polled().is_some())
+                        .map(Target::id)
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                );
                 return;
             }
             "--target-dir" => dir = args.next().expect("expected target directory").into(),
-            id => models.push(id.parse::<purifier_models::Model>().expect("unknown product")),
+            id => models.push(id.parse::<Target>().expect("unknown product")),
         }
     }
     if models.is_empty() {
-        models.extend(purifier_models::Model::ALL);
+        models.extend(BufferedModel::all().map(Target::Buffered));
     }
-    let nm = linked::llvm_nm();
-    for model in models {
-        let board = model.hardware().reference().id();
-        let p = profile::PROFILES
-            .iter()
-            .find(|p| p.id == board)
-            .expect("register profile");
+    let mut nm = None;
+    for target in models {
+        let Target::Buffered(model) = target else {
+            let path = dir
+                .join(target.id())
+                .join("thumbv6m-none-eabi/release/purifier");
+            segments::divisors(target.id(), &path);
+            println!(
+                "PASS {} clocks=48MHz deadline=20 sha256={}",
+                target.id(),
+                linked::digest(&path)
+            );
+            continue;
+        };
+        // Fixture lookup must not follow a potentially wrong production wiring assignment.
+        let board = model.id();
+        let p = profile::for_board(board);
         let path = dir
             .join(model.id())
             .join("thumbv7em-none-eabihf/release/purifier");
-        let mut probe = machine::Probe::boot(p, &path, &nm);
+        let mut probe = machine::Probe::boot(p, &path, nm.get_or_insert_with(linked::llvm_nm));
         probe.pins();
         probe.divisors();
         probe.motor();

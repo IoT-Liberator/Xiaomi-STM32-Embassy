@@ -148,25 +148,30 @@ impl Fonts {
             )
             .unwrap();
             let characters: BTreeSet<_> = strings.iter().flat_map(|s| s.chars()).collect();
+            let mut pixels = Vec::new();
             for ch in characters {
                 let mut g = glyph(face, px, ch)?;
                 g.ink.map(gray4);
                 let (x, y, ink) = g.ink.crop();
-                write!(
+                // Every font has its own byte stream. Pad each glyph to a
+                // byte so random access needs only a checked 16-bit offset.
+                let offset = u16::try_from(pixels.len())?;
+                let code = u16::try_from(u32::from(ch))?;
+                writeln!(
                     out,
-                    "    Glyph {{ ch: '{}', left: {}, top: {}, w: {}, h: {}, adv: {}, pixels: ",
-                    ch.escape_default(),
+                    "    Glyph {{ code: 0x{code:04X}, bearings: Bearings::new({}, {}), w: {}, h: {}, adv: {}, offset: {offset} }}, // {ch:?}",
                     g.left + x as i32,
-                    g.top - y as i32,
+                    ink.height as i32 - (g.top - y as i32),
                     ink.width,
                     ink.height,
                     g.advance
                 )
                 .unwrap();
-                encode::pixels(out, &ink);
-                out.push_str(" },\n");
+                pixels.extend(encode::encode(&ink.data));
             }
-            out.push_str("] };\n");
+            out.push_str("], pixels: ");
+            encode::write_pixels(out, &pixels);
+            out.push_str(" };\n");
         }
         Ok(())
     }

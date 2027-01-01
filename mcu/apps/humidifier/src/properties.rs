@@ -2,7 +2,7 @@
 //! specification and the community UART configuration.
 
 use smartmi_link::{
-    Properties, Revision, Value,
+    Properties, Protocol, Value, WriteStatus,
     code::{BAD_VALUE, FAILED, NOT_FOUND, NOT_WRITABLE, UNKNOWN},
 };
 
@@ -52,8 +52,16 @@ impl Property {
 }
 
 impl Properties for Humidifier {
-    fn model(&self) -> smartmi_link::Model {
-        smartmi_link::Model::Ca4
+    fn protocol(&self) -> &'static Protocol {
+        &self.product.protocol
+    }
+
+    fn write_error(&self, siid: u16, piid: u16, status: i32) -> WriteStatus {
+        if status == BAD_VALUE && matches!((siid, piid), (2, 1 | 5 | 6) | (5, 2)) {
+            WriteStatus::Rejected(-4002)
+        } else {
+            WriteStatus::Rejected(status)
+        }
     }
 
     fn numeric_mask(&self, siid: u16, piid: u16) -> u8 {
@@ -99,7 +107,10 @@ impl Properties for Humidifier {
             Property::ControlsLocked => Ok(Value::Bool(self.controls_locked)),
             Property::Clean => Ok(Value::Bool(self.clean_requested)),
             Property::Fault => measurement(observations.fault_code, 15),
-            Property::WaterLevel => measurement(observations.water_level, 128),
+            Property::WaterLevel => measurement(
+                observations.water_level,
+                self.product.limits.max_water_raw.into(),
+            ),
             Property::Temperature => observations
                 .temperature_tenths_celsius
                 .map(Value::DecimalTenths)
@@ -109,14 +120,20 @@ impl Properties for Humidifier {
                 .map(Value::DecimalTenths)
                 .ok_or(FAILED),
             Property::RelativeHumidity => measurement(observations.relative_humidity_percent, 100),
-            Property::ActualSpeed => measurement(observations.actual_speed_rpm, 2000),
+            Property::ActualSpeed => measurement(
+                observations.actual_speed_rpm,
+                self.product.limits.max_speed_rpm.into(),
+            ),
         }
     }
 
     fn write_numeric(&mut self, siid: u16, piid: u16, value: Value) -> Result<(), i32> {
         // CA4 0017 rejects writes to 2:3 even though a read has no
         // value. Its function is unknown. Never change a setting here.
-        if (self.revision, siid, piid) == (Some(Revision::Ca4V17), 2, 3) {
+        if self
+            .observed
+            .is_some_and(|profile| profile.reserved_writes.contains(&(siid, piid)))
+        {
             return Err(NOT_WRITABLE);
         }
         match Property::at(siid, piid).ok_or(UNKNOWN)? {
@@ -130,10 +147,18 @@ impl Properties for Humidifier {
                 };
                 self.fan_level = FanLevel::from_wire(level).ok_or(BAD_VALUE)?;
             }
-            Property::TargetHumidity => self.target_humidity = integer_in(value, 30, 80)?,
+            Property::TargetHumidity => {
+                self.target_humidity = integer_in(
+                    value,
+                    self.product.limits.min_humidity,
+                    self.product.limits.max_humidity,
+                )?
+            }
             Property::Dry => self.dry_enabled = boolean(value)?,
             Property::Alarm => self.alarm_enabled = boolean(value)?,
-            Property::Brightness => self.brightness = integer_in(value, 0, 2)?,
+            Property::Brightness => {
+                self.brightness = integer_in(value, 0, self.product.limits.max_brightness)?
+            }
             Property::ControlsLocked => self.controls_locked = boolean(value)?,
             Property::Clean => self.clean_requested = boolean(value)?,
             Property::Fault
@@ -170,208 +195,5 @@ fn integer_in(value: Value, minimum: u8, maximum: u8) -> Result<u8, i32> {
             Ok(value as u8)
         }
         _ => Err(BAD_VALUE),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use smartmi_link::{Dialect, Model};
-
-    use super::*;
-    use crate::{Demand, Observations};
-
-    #[test]
-    fn power_transitions_preserve_humidity_target_and_selected_level() {
-        let mut unit = Humidifier::default();
-        assert_eq!(unit.demand(), Demand::Off);
-
-        assert_eq!(unit.write_numeric(2, 6, Value::Int(65)), Ok(()));
-        assert_eq!(unit.demand(), Demand::Off);
-        assert_eq!(unit.write_numeric(2, 1, Value::Bool(true)), Ok(()));
-        assert_eq!(unit.demand(), Demand::Automatic { target_percent: 65 });
-
-        assert_eq!(unit.write_numeric(2, 5, Value::Int(3)), Ok(()));
-        assert_eq!(unit.demand(), Demand::Manual(FanLevel::Three));
-        assert_eq!(unit.write_numeric(2, 1, Value::Bool(false)), Ok(()));
-        assert_eq!(unit.demand(), Demand::Off);
-        assert_eq!(unit.write_numeric(2, 1, Value::Bool(true)), Ok(()));
-        assert_eq!(unit.demand(), Demand::Manual(FanLevel::Three));
-        assert_eq!(unit.read_numeric(2, 6), Ok(Value::Int(65)));
-    }
-
-    #[test]
-    fn sht3x_temperatures_round_independently_and_clear_together() {
-        let mut unit = Humidifier::default();
-        for (raw, celsius, fahrenheit) in [
-            (0x0751, -400, -400),
-            (0x1000, -341, -293),
-            (0x4000, -12, 298),
-            (0x4c00, 70, 445),
-            (0x5c00, 179, 642),
-            (0xf8ae, 1250, 2570),
-        ] {
-            unit.observe_sht3x(Observations::default(), raw);
-            assert_eq!(unit.read_numeric(3, 7), Ok(Value::DecimalTenths(celsius)));
-            assert_eq!(
-                unit.read_numeric(3, 8),
-                Ok(Value::DecimalTenths(fahrenheit))
-            );
-        }
-
-        // A host supplying only rounded Celsius cannot provide the extra precision.
-        unit.observe(Observations {
-            temperature_tenths_celsius: Some(70),
-            ..Observations::default()
-        });
-        assert_eq!(unit.read_numeric(3, 8), Ok(Value::DecimalTenths(446)));
-
-        // The two words adjacent to the allowed range would round to its endpoints.
-        for raw in [0x0750, 0xf8af, u16::MAX] {
-            unit.observe_sht3x(Observations::default(), raw);
-            assert_eq!(unit.read_numeric(3, 7), Err(FAILED));
-            assert_eq!(unit.read_numeric(3, 8), Err(FAILED));
-        }
-    }
-
-    #[test]
-    fn both_temperature_units_follow_the_same_observation() {
-        let mut unit = Humidifier::default();
-        for (celsius, fahrenheit) in [(-400, -400), (-3, 315), (0, 320), (251, 772), (1250, 2570)] {
-            unit.observe(Observations {
-                temperature_tenths_celsius: Some(celsius),
-                ..Observations::default()
-            });
-            assert_eq!(
-                unit.read_numeric(3, 8),
-                Ok(Value::DecimalTenths(fahrenheit))
-            );
-            assert_eq!(unit.write_numeric(3, 8, Value::Int(0)), Err(NOT_WRITABLE));
-            assert_eq!(unit.read_numeric(3, 7), Ok(Value::DecimalTenths(celsius)));
-        }
-        unit.observe(Observations::default());
-        assert_eq!(unit.read_numeric(3, 8), Err(FAILED));
-    }
-
-    #[test]
-    fn settings_can_be_read_back_without_changing_other_properties() {
-        let mut unit = Humidifier::default();
-        for (siid, piid, value) in [
-            (2, 8, Value::Bool(true)),
-            (4, 1, Value::Bool(true)),
-            (5, 2, Value::Int(2)),
-            (6, 1, Value::Bool(true)),
-            (7, 5, Value::Bool(true)),
-        ] {
-            assert_eq!(unit.write_numeric(siid, piid, value), Ok(()));
-            assert_eq!(unit.read_numeric(siid, piid), Ok(value));
-        }
-        assert_eq!(unit.demand(), Demand::Off);
-        assert_eq!(unit.read_numeric(2, 1), Ok(Value::Bool(false)));
-    }
-
-    #[test]
-    fn wrong_types_and_out_of_range_writes_leave_settings_intact() {
-        let mut unit = Humidifier::default();
-        let initial = unit;
-        for (siid, piid, value) in [
-            (2, 1, Value::Int(1)),
-            (2, 5, Value::Int(-1)),
-            (2, 5, Value::Int(4)),
-            (2, 6, Value::Int(29)),
-            (2, 6, Value::Int(81)),
-            (5, 2, Value::Int(3)),
-        ] {
-            assert_eq!(unit.write_numeric(siid, piid, value), Err(BAD_VALUE));
-            assert_eq!(unit, initial);
-        }
-        assert_eq!(unit.write_numeric(2, 6, Value::Int(30)), Ok(()));
-        assert_eq!(unit.write_numeric(2, 6, Value::Int(80)), Ok(()));
-    }
-
-    #[test]
-    fn observations_report_raw_water_level_and_fractional_temperature() {
-        let mut unit = Humidifier::default();
-        unit.observe(Observations {
-            fault_code: Some(0),
-            water_level: Some(128),
-            temperature_tenths_celsius: Some(-23),
-            relative_humidity_percent: Some(42),
-            actual_speed_rpm: Some(320),
-            auxiliary: None,
-        });
-        assert_eq!(unit.read_numeric(2, 2), Ok(Value::Int(0)));
-        assert_eq!(unit.read_numeric(2, 7), Ok(Value::Int(128)));
-        assert_eq!(unit.read_numeric(3, 7), Ok(Value::DecimalTenths(-23)));
-        assert_eq!(unit.read_numeric(3, 9), Ok(Value::Int(42)));
-        assert_eq!(unit.read_numeric(7, 1), Ok(Value::Int(320)));
-        assert_eq!(unit.write_numeric(2, 7, Value::Int(30)), Err(NOT_WRITABLE));
-        assert_eq!(unit.read_numeric(2, 7), Ok(Value::Int(128)));
-    }
-
-    #[test]
-    fn missing_and_out_of_range_observations_are_unavailable() {
-        let mut unit = Humidifier::default();
-        assert_eq!(unit.read_numeric(2, 7), Err(FAILED));
-
-        unit.observe(Observations {
-            water_level: Some(0),
-            ..Observations::default()
-        });
-        assert_eq!(unit.read_numeric(2, 7), Ok(Value::Int(0)));
-
-        unit.observe(Observations {
-            water_level: Some(129),
-            relative_humidity_percent: Some(101),
-            temperature_tenths_celsius: Some(-401),
-            fault_code: Some(16),
-            actual_speed_rpm: Some(2001),
-            auxiliary: None,
-        });
-        for (siid, piid) in [(2, 2), (2, 7), (3, 7), (3, 9), (7, 1)] {
-            assert_eq!(unit.read_numeric(siid, piid), Err(FAILED));
-        }
-    }
-
-    #[test]
-    fn unrelated_and_unimplemented_properties_are_unknown() {
-        let mut unit = Humidifier::default();
-        assert_eq!(unit.read_numeric(91, 1), Err(NOT_FOUND));
-        assert_eq!(unit.write_numeric(91, 1, Value::Int(0)), Err(UNKNOWN));
-        assert_eq!(unit.read_numeric(2, 12), Err(NOT_FOUND));
-        assert_eq!(unit.write_numeric(2, 12, Value::Int(300)), Err(UNKNOWN));
-    }
-
-    #[test]
-    fn raw_reference_fields_never_set_speed_and_empty_water_rejects_level() {
-        let mut unit = Humidifier::default();
-        assert_eq!(unit.read_numeric(2, 11), Err(FAILED));
-        unit.observe(Observations {
-            water_level: Some(0),
-            auxiliary: Some([0, 0, 200]),
-            ..Observations::default()
-        });
-        assert_eq!(unit.read_numeric(2, 11), Ok(Value::Int(200)));
-        for value in [199, 200, 201, 300, 1000, 2000, 2001] {
-            assert_eq!(
-                unit.write_numeric(2, 11, Value::Int(value)),
-                Err(NOT_WRITABLE)
-            );
-        }
-        for level in 0..=4 {
-            assert_eq!(
-                unit.write_numeric(2, 5, Value::Int(level)),
-                Err(NOT_WRITABLE)
-            );
-        }
-        assert_eq!(unit.read_numeric(2, 5), Ok(Value::Int(0)));
-        assert_eq!(unit.demand(), Demand::Off);
-    }
-
-    #[test]
-    fn board_uses_numeric_dialect_for_the_exact_humidifier_model() {
-        let model = humidifier_boards::CA4.model;
-        assert_eq!(model, Model::Ca4);
-        assert_eq!(model.id(), "zhimi.humidifier.ca4");
-        assert_eq!(model.dialect(), Dialect::Numeric);
     }
 }

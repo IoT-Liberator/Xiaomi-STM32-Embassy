@@ -1,10 +1,11 @@
 //! Decision boundaries for the simulated CA4 water and climate inputs.
+use humidifier::products::ca4::PRODUCT as CA4;
 use humidifier::{Decision, Demand, FanLevel, Humidifier, Observations};
 use smartmi_link::{Properties, Value};
 
 #[test]
 fn automatic_demand_follows_the_latest_valid_snapshot() {
-    let mut unit = Humidifier::default();
+    let mut unit = Humidifier::new(&CA4);
     let mut sample = Observations {
         water_level: Some(1),
         fault_code: Some(0),
@@ -34,7 +35,7 @@ fn automatic_demand_follows_the_latest_valid_snapshot() {
 #[test]
 fn water_and_fault_take_priority_at_every_manual_level() {
     for level in [FanLevel::One, FanLevel::Two, FanLevel::Three] {
-        let mut unit = Humidifier::default();
+        let mut unit = Humidifier::new(&CA4);
         unit.write_numeric(2, 5, Value::Int(level as i32)).unwrap();
         unit.write_numeric(2, 1, Value::Bool(true)).unwrap();
         for (water, fault, expected) in [

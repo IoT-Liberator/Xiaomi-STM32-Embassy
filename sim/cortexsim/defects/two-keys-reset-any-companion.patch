@@ -2,16 +2,12 @@ Board: meb1 mb5 vb4 za1
 Suite: display
 Fails: {board}::sends_our_companion_no_restore_when_two_keys_are_held: restore to our companion
 
---- a/mcu/crates/ui/src/panel/controls.rs
-+++ b/mcu/crates/ui/src/panel/controls.rs
-@@ -269,8 +269,8 @@
-     fn hold(&self, key: u8, elapsed: u64) -> Option<Action> {
-         let (pair, short) = self.pair();
-         if key == pair {
--            let after = if self.host == Host::Original {
--                short
-+            let after = if self.host != Host::Unknown {
-+                7000
-             } else {
-                 FACTORY_MS
-             };
+--- a/mcu/crates/ui/src/keys/panel/held.rs
++++ b/mcu/crates/ui/src/keys/panel/held.rs
+@@ -65,4 +65,4 @@
+     fn factory_ms(&self, st: &Status) -> u64 {
+-        if st.original && self.map().chord == Chord::FactoryResetWhileHeld {
+-            self.map().pair_ms
++        if (st.original || st.matter) && self.map().chord == Chord::FactoryResetWhileHeld {
++            7000
+         } else {

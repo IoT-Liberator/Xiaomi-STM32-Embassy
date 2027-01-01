@@ -24,7 +24,7 @@ impl Interface for Recorder {
 
 #[test]
 fn each_panel_starts_in_its_own_order_and_with_its_own_pauses() {
-    for model in [Variant::Elite, Variant::Fourth] {
+    for model in [Variant::OffsetThenRemap, Variant::RemapThenOffset] {
         let mut bus = Recorder::default();
         block_on(model.initialize(&mut &mut bus)).unwrap();
         let mut expected: [&[u8]; 18] = [
@@ -50,7 +50,7 @@ fn each_panel_starts_in_its_own_order_and_with_its_own_pauses() {
             &[0xaf],
             &[0xcb],
         ];
-        if model == Variant::Elite {
+        if model == Variant::OffsetThenRemap {
             expected.swap(5, 6);
             assert_eq!(bus.delays, [(16, 10)]);
         } else {
@@ -62,7 +62,10 @@ fn each_panel_starts_in_its_own_order_and_with_its_own_pauses() {
 
 #[test]
 fn each_panel_has_its_own_contrast() {
-    for (model, bright, dim) in [(Variant::Elite, 0xff, 0x40), (Variant::Fourth, 0x80, 0x10)] {
+    for (model, bright, dim) in [
+        (Variant::OffsetThenRemap, 0xff, 0x40),
+        (Variant::RemapThenOffset, 0x80, 0x10),
+    ] {
         let mut bus = Recorder::default();
         for level in [Brightness::Bright, Brightness::Off, Brightness::Dim] {
             block_on(model.set_brightness(&mut bus, level)).unwrap();

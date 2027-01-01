@@ -1,7 +1,7 @@
 //! Contact events on the transfer products. Elite sends 9:4 for the lower door.
 //! Smartmi sends 9:2. The 4 and 4 Pro distinguish the lower door from the lid.
 use crate::harness::unit::{Contact, MiioLink, Unit};
-use cortexsim_purifier::miio::EventAnswer;
+use firmware_scenarios::miio::EventAnswer;
 
 fn opening(contact: Contact) -> Option<u32> {
     match (crate::harness::image::reference_board_id(), contact) {
@@ -59,6 +59,13 @@ pub fn a_contact_present_at_start_is_not_an_opening() {
                 }
             );
         }
+        let (service, property) = u.ids().power;
+        let _ = u.set(service, property, "true");
+        u.run(1000);
+        assert_eq!(u.clock(), 0, "boot-open contact admitted motor drive");
+        assert_eq!(u.board.b.fan.borrow().run_episodes, 0);
+        assert_eq!(u.get(service, property), "false");
+        count(&mut u, 0, None, 0);
     }
 }
 
@@ -83,4 +90,56 @@ pub fn an_unanswered_contact_event_gets_three_attempts() {
         assert_eq!(u.get(2, 1), "false");
         assert_eq!(u.clock(), 0);
     }
+}
+
+/// A sustained opening is one event, even when it outlasts many polls.
+/// A subsequent edge must get a fresh delivery, including on the upper lid.
+pub fn a_sustained_contact_is_reported_once_and_rearms_after_closing() {
+    for &contact in Contact::fitted() {
+        let mut u = Unit::new(Default::default());
+        let event = opening(contact);
+        u.on();
+        let since = u.now_ms();
+        // The OEM contract reports openings while powered. The first
+        // contact cancels power. Verify silence on the next edge, then
+        // request power again and require a second notification.
+        for (start, n) in [(false, 1), (false, 1), (true, 2)] {
+            if start {
+                u.on();
+            }
+            contact.set(&mut u, true);
+            u.run(1500);
+            assert_eq!(u.clock(), 0);
+            count(&mut u, since, event, n);
+            if matches!(u.id, "mb5" | "vb4") {
+                assert_eq!(u.get(9, 6), (contact == Contact::Door).to_string());
+            }
+            contact.set(&mut u, false);
+            u.run(1500);
+            count(&mut u, since, event, n);
+            assert_eq!(u.get(2, 1), "false");
+            if matches!(u.id, "mb5" | "vb4") {
+                assert_eq!(u.get(9, 6), "false");
+            }
+        }
+        assert_eq!(u.resets(), 0);
+    }
+}
+
+pub fn opening_arms_the_contact_edges() {
+    // Independent MB5 reference: PB4 is EXTI4, PD2 is EXTI2, both open high.
+    const DOOR: u32 = 1 << 4;
+    const LID: u32 = 1 << 2;
+    const LINE_MASK: u32 = DOOR | LID;
+    const RISING: u32 = 0x4001_0408;
+    const FALLING: u32 = 0x4001_040c;
+
+    let mut u = Unit::startup();
+    let sys = u.transfer().mcu.sys.clone();
+    assert!(!sys.p.st.level(1, 4), "closed door");
+    assert!(!sys.p.st.level(3, 2), "closed lid");
+    u.establish();
+    u.run(500);
+    assert_eq!(sys.p.probe_read(&sys, RISING, 4) & LINE_MASK, DOOR | LID);
+    assert_eq!(sys.p.probe_read(&sys, FALLING, 4) & LINE_MASK, 0);
 }

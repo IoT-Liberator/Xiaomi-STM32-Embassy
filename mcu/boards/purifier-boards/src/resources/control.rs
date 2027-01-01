@@ -1,53 +1,43 @@
-//! I/O borrowed by the control loop between motor and display updates.
+//! Fast physical outputs and transfers of exclusive ownership.
 use super::Ports;
-use crate::drivers::{buzzer, contacts::EVENTS, lights};
-use embassy_stm32::gpio::{Input, Level};
+use crate::drivers::buzzer;
 
 impl Ports {
-    /// OLED reset is active low.
-    pub fn oled_reset(&mut self, asserted: bool) {
-        self.oled_rst.handle.set_level(Level::from(!asserted));
-    }
-
-    /// Lights beside the display, percent of each channel.
-    pub fn lights(&mut self, lamps: [u8; lights::LAMPS]) {
+    /// Apply simultaneous indicator and key levels to the wired PWM channels.
+    pub fn lights(&mut self, lamps: [u8; 5]) {
         self.light.show(lamps);
     }
 
-    /// The particle sensor runs while its line is high.
-    pub fn sensor(&mut self, on: bool) {
-        self.sensor.handle.set_level(Level::from(on));
-    }
-
-    /// Start a tone.
-    pub fn tone(&mut self, notes: &'static [purifier_profiles::tone::Note]) {
-        // It stays high from the first tone on, silent or not.
-        #[cfg(feature = "vb4")]
-        self.buzzer_enable.set_high();
-        buzzer::play(notes);
+    /// Apply the sensor level and report an actual falling edge.
+    /// Repeating a level must not restart the recovery timer.
+    #[must_use]
+    pub fn sensor(&mut self, on: bool) -> bool {
+        let falling = !on && self.sensor.is_set_high();
+        self.sensor.set_level(on.into());
+        falling
     }
 }
 
-impl super::KeyInputs {
-    /// Take one gesture byte on Smartmi. Other products have no such port.
-    pub fn gesture_read(&mut self) -> Option<u8> {
-        #[cfg(feature = "za1")]
-        {
-            crate::drivers::io::byte(&mut self.gestures)
+/// A timer-driven speaker.
+pub struct Speaker {
+    #[cfg(wired = "buzzer_enable")]
+    pub(crate) enable: embassy_stm32::gpio::Output<'static>,
+    pub(crate) gate: buzzer::Buzzer,
+}
+
+impl Speaker {
+    /// Start notes whose duration is measured by the buzzer timer.
+    pub fn start(&mut self, notes: &'static [purifier_profiles::tone::Note]) {
+        if notes.is_empty() {
+            return;
         }
-        #[cfg(not(feature = "za1"))]
-        {
-            None
-        }
+        #[cfg(wired = "buzzer_enable")]
+        self.enable.set_high();
+        self.gate.play(notes);
     }
 
-    /// Active buttons in product ID order. On Elite bit 0 means the
-    /// active-low touch interrupt, read the contacts via the climate bus.
-    pub fn buttons(&self) -> u8 {
-        EVENTS.keys([
-            self.key.is_high() == cfg!(feature = "za1"),
-            self.other_keys[0].as_ref().is_some_and(Input::is_low),
-            self.other_keys[1].as_ref().is_some_and(Input::is_low),
-        ])
+    /// Stop immediately, including any queued timer periods.
+    pub fn stop(&mut self) {
+        critical_section::with(|_| buzzer::silence());
     }
 }

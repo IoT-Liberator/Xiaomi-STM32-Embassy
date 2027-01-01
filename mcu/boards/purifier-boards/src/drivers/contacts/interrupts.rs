@@ -1,19 +1,17 @@
-//! Each EXTI vector acknowledges only its own pending lines. The 4 Pro can
-//! have tachometer, lid and key edges together on EXTI9_5. The 3H touch task
-//! must never clear a simultaneous tachometer or door event.
+//! Each EXTI vector acknowledges only its own pending lines. The touch
+//! controller must never clear a simultaneous tachometer or door event.
+//! The wiring comes from the active schematic included by board/mod.rs.
+//! On a door edge the handler cuts the drive here, before the next task poll.
 use super::{EVENTS, wiring::LINES};
 use embassy_stm32::{interrupt, pac};
 
-#[cfg(feature = "mb3")]
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 
-#[cfg(feature = "mb3")]
 pub(super) static TOUCH: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 fn handle(group: u32) {
     let pending = LINES.pending(group, pac::EXTI.pr(0).read().0);
-    #[cfg(feature = "mb3")]
-    if pending & LINES.key != 0 {
+    if super::wiring::KEY_LINE.rearm_after_read() && pending & LINES.key != 0 {
         pac::EXTI.imr(0).modify(|w| w.0 &= !LINES.key);
     }
     // Write one to clear only the bits from this vector's snapshot.
@@ -21,36 +19,50 @@ fn handle(group: u32) {
     if pending & (LINES.door | LINES.lid) != 0 {
         crate::drivers::fan::emergency_stop();
         // Reset can arrive before the motor task samples this edge.
-        #[cfg(feature = "backup-registers")]
-        crate::retained_state::note_contact_stop();
+        if matches!(
+            super::wiring::MOTOR.open,
+            purifier_profiles::motor::OpeningPolicy::StopOnEdge
+        ) {
+            crate::retained_state::note_contact_stop();
+        }
     }
     EVENTS.record(LINES, pending);
-    #[cfg(feature = "mb3")]
-    if pending & LINES.key != 0 {
+    if super::wiring::KEY_LINE.rearm_after_read() && pending & LINES.key != 0 {
         TOUCH.signal(());
     }
 }
 
-#[cfg(any(feature = "mb3", feature = "mb5", feature = "za1"))]
+#[cfg(contact_exti = "0")]
 #[interrupt]
 fn EXTI0() {
     handle(1);
 }
-#[cfg(feature = "mb5")]
+#[cfg(contact_exti = "1")]
+#[interrupt]
+fn EXTI1() {
+    handle(1 << 1);
+}
+#[cfg(contact_exti = "2")]
 #[interrupt]
 fn EXTI2() {
     handle(1 << 2);
 }
+#[cfg(contact_exti = "3")]
+#[interrupt]
+fn EXTI3() {
+    handle(1 << 3);
+}
+#[cfg(contact_exti = "4")]
 #[interrupt]
 fn EXTI4() {
     handle(1 << 4);
 }
-#[cfg(not(feature = "mb5"))]
+#[cfg(contact_exti = "9_5")]
 #[interrupt]
 fn EXTI9_5() {
     handle(0x03e0);
 }
-#[cfg(any(feature = "meb1", feature = "mb5"))]
+#[cfg(contact_exti = "15_10")]
 #[interrupt]
 fn EXTI15_10() {
     handle(0xfc00);

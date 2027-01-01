@@ -16,9 +16,19 @@ pub struct Measurements {
     pub at_ms: u64,
     pub index: Option<u16>,
     pub ppb: Option<u16>,
-    #[cfg(hardware = "za1")]
     pub history: [u8; 24],
 }
+
+pub(crate) const ATTACHMENT: purifier_profiles::sensors::GasSensor = {
+    let Ok(Some(sensor)) = crate::MODEL.product().board.gas_sensor() else {
+        panic!("gas task requires a valid gas attachment")
+    };
+    assert!(
+        sensor.route.address == gas::ADDRESS,
+        "the SGP30 probe requires its fixed I2C address"
+    );
+    sensor
+};
 
 pub static TVOC: Signal<CriticalSectionRawMutex, Measurements> = Signal::new();
 
@@ -30,7 +40,10 @@ enum State {
 
 // An expected gas sensor can return after a silent start. On an optional
 // port we probe once and require an unambiguous product code before startup.
-const OPTIONAL: bool = cfg!(hardware = "meb1");
+const OPTIONAL: bool = matches!(
+    ATTACHMENT.port,
+    purifier_profiles::sensors::GasPort::Optional
+);
 
 pub struct GasSensor {
     history: Gas,
@@ -93,7 +106,6 @@ impl GasSensor {
             at_ms,
             index: raw.map(|sample| sample.voc_index),
             ppb: native.flatten(),
-            #[cfg(hardware = "za1")]
             history: self.history.state(),
         });
     }

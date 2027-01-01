@@ -1,6 +1,7 @@
-Board: mb3
+Board: mb3 mb5 vb4 za1
 Suite: update
-Fails: {board}::miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets: hand-over before standstill
+Fails: mb3::miio_update_fw_stops_the_fan_writes_only_the_flag_and_resets: hand-over before standstill
+Fails: {board}::continuing_feedback_delays_handover_until_the_deadline: hand-over with a spinning rotor
 
 --- a/mcu/crates/link-service/src/host_link.rs
 +++ b/mcu/crates/link-service/src/host_link.rs

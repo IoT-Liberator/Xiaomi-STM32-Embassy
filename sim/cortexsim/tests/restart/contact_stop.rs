@@ -3,19 +3,20 @@
 
 use crate::harness::{
     run_ends::End,
-    unit::{Contact, MiioLink, Slot, Unit, both},
+    unit::{Contact, MiioLink, Unit},
 };
+use cortexsim_core::{board::Board, soc::I2cRef};
 
 // Read the actual EEPROM, independently of the application's layout decoder.
 fn saved_power(u: &mut Unit) -> u32 {
     let field = u.expected().power_bytes;
     let mut bytes = [0; 4];
-    both!(u, b => bytes[..field.len()].copy_from_slice(&b.ee.borrow().memory[field]));
+    bytes[..field.len()].copy_from_slice(&u.board.b.ee.borrow().memory[field]);
     u32::from_le_bytes(bytes)
 }
 
 fn starts(u: &mut Unit) -> u64 {
-    both!(u, b => b.fan.borrow().run_episodes)
+    u.board.b.fan.borrow().run_episodes
 }
 
 #[track_caller]
@@ -27,7 +28,7 @@ fn stays_off(u: &mut Unit, before: u64) {
     assert_eq!(u.get(s, p), "false", "{id}: stale power request");
     for &(port, pin) in u.expected().air_treatment_pins {
         assert!(
-            !u.transfer().mcu.sys.p.f4.level(port, pin),
+            !u.transfer().mcu.sys.p.st.level(port, pin),
             "{id}: air treatment resumed"
         );
     }
@@ -48,9 +49,9 @@ fn watchdog_preserves_the_contact_policy() {
         assert_eq!(saved_power(&mut u), 1, "{id}: test needs saved ON");
         u.run(16_000);
         assert_eq!(u.resets(), 1, "{id}: expected watchdog reset");
-        let why = both!(u, b => b.reset_log[0].1);
+        let why = u.board.b.reset_log[0].1;
         assert!(matches!(why, "IWDG" | "FWDGT"), "{id}: reset by {why}");
-        if matches!(u.board, Slot(_)) {
+        if u.id == "mb3" {
             let (s, p) = u.ids().power;
             assert_eq!(u.clock(), clock, "3H must resume after closure");
             assert_eq!(u.get(s, p), "true");
@@ -97,11 +98,20 @@ pub fn a_contact_edge_before_the_motor_tick_survives_reset() {
 pub fn an_unwritable_eeprom_cannot_revive_a_cancelled_request() {
     let mut u = Unit::running();
     let sys = u.transfer().mcu.sys.clone();
-    let bus = u.transfer().product.storage;
-    let eeprom = {
-        let devices = &mut sys.p.f4.i2c_devs.borrow_mut()[bus];
-        let index = devices.iter().position(|(addr, _)| *addr == 0x50).unwrap();
-        devices.remove(index)
+    let peer: I2cRef = u.transfer().ee.clone();
+    let (bus, (address, eeprom)) = {
+        let mut buses = sys.p.soc.i2c_devs.borrow_mut();
+        let (bus, index) = buses
+            .iter()
+            .enumerate()
+            .find_map(|(bus, devices)| {
+                let index = devices.iter().position(|(addr, device)| {
+                    *addr == 0x50 && std::rc::Rc::ptr_eq(device, &peer)
+                })?;
+                Some((bus, index))
+            })
+            .expect("EEPROM is attached at 0x50");
+        (bus, buses[bus].remove(index))
     };
     u.door(true);
     u.run(100);
@@ -116,7 +126,7 @@ pub fn an_unwritable_eeprom_cannot_revive_a_cancelled_request() {
     assert_eq!(u.resets(), 1);
     assert_eq!(u.transfer().reset_log[0].1, "SYSRESETREQ");
     stays_off(&mut u, before);
-    sys.p.f4.i2c_devs.borrow_mut()[bus].push(eeprom);
+    sys.attach_i2c(bus, address, eeprom);
     assert_eq!(saved_power(&mut u), 1);
     u.transfer().pin_reset();
     u.run(8_000);

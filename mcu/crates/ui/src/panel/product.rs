@@ -1,110 +1,127 @@
-//! OLED state, panel transport and link notifications. The board owns the bus.
-//! [`live_status`] selects the bar from the current readings. Both
-//! `apps/purifier/src/ui/effects.rs::publish_panel` on 3H and
-//! `ProductPanel::status_from_link` here use that selection. The segment
-//! levels are drawn by `air_bar` in `crates/ui/src/ui.rs`. Paths start at mcu/.
-use super::{Effect, HeldKey, Hold, Screen};
+//! ProductPanel::input consumes timestamped input and applies controller
+//! requests. Controls::sample_with_display in ../keys/panel.rs owns gesture recognition.
+//! Each accepted effect reaches the application before the next input.
+//! Host requests and readings then produce the latest snapshot. Only
+//! screen.rs draws and transfers it.
+use super::{Controls, Input};
+use crate::keys::Effects;
 use crate::{
-    Function, HoldAction, NetUi, Note, Overlay, Profile, SecondaryReading, Status, Ui,
-    art::Art,
-    ring::steps_for,
+    Effect, Function, NetUi, Note, Overlay, Profile, SecondaryReading, Status, Ui,
     screens::{BrightnessView, Functions, ModeView, TempUnit},
 };
-use display_core::{Brightness, Framebuffer, Interface, Panel, Window};
-use drv_ssd1320::Ssd1320;
-use drv_ssd1327::{Ssd1327, Variant};
 use link_service::{CommissioningAnswer, HostLink, NetState, QrRequest, Snapshot};
+use purifier_core::Controller;
 use purifier_core::{Mode, Settings};
-use purifier_profiles::Hardware;
 use purifier_profiles::wire::Product;
 
-use purifier_profiles::Model;
-
-fn variant(model: Model) -> Option<Variant> {
-    match model.hardware() {
-        Hardware::Meb1 => Some(Variant::Elite),
-        Hardware::Mb5 | Hardware::Vb4 => Some(Variant::Fourth),
-        Hardware::Mb3 | Hardware::Za1 => None,
-    }
-}
-
-/// A short-lived board borrow. Retain the brightness cache in `PanelOutput`
-/// across updates, even when the bus belongs to a larger set of peripherals.
-struct Connection<'a, I> {
-    model: Model,
-    brightness: &'a mut Option<Brightness>,
-    bus: &'a mut I,
-}
-
-impl<I: Interface> Panel for Connection<'_, I> {
-    type Error = I::Error;
-
-    async fn initialize(&mut self, frame: &mut Framebuffer) -> Result<(), Self::Error> {
-        *self.brightness = None;
-        match variant(self.model) {
-            Some(panel) => panel.initialize(self.bus).await,
-            None => Ssd1320::new(&mut *self.bus).init(frame).await,
-        }
-    }
-
-    async fn flush_window(&mut self, frame: &Framebuffer, area: Window) -> Result<(), Self::Error> {
-        match variant(self.model) {
-            Some(_) => Ssd1327::new(&mut *self.bus).flush_window(frame, area).await,
-            None => Ssd1320::new(&mut *self.bus).flush_window(frame, area).await,
-        }
-    }
-
-    async fn set_brightness(&mut self, level: Brightness) -> Result<(), Self::Error> {
-        if *self.brightness == Some(level) {
-            return Ok(());
-        }
-        *self.brightness = None;
-        match variant(self.model) {
-            Some(panel) => panel.set_brightness(self.bus, level).await?,
-            None => Ssd1320::new(&mut *self.bus).set_brightness(level).await?,
-        }
-        *self.brightness = Some(level);
-        Ok(())
-    }
-}
-
 /// Logical panel state. Drawing and transfers run in the display task.
-pub struct ProductPanel {
-    model: Model,
+pub struct ProductPanel<P = &'static Product> {
+    display: Option<DisplayState>,
+    chirp: bool,
+    keys: Controls<P>,
+}
+
+struct DisplayState {
     ui: Ui,
     preview: Option<Effect>,
-    chirp: bool,
-    ring: bool,
     greeted: bool,
     presentation: super::Presentation,
 }
 
-impl ProductPanel {
-    /// Select the physical controller, the same mode table used by the fan and
-    /// the pictures of the unit.
+impl<P: crate::PanelProfile> ProductPanel<P> {
+    /// Use the panel artwork and mode table of the selected product.
     #[must_use]
-    pub fn new(product: &'static Product, art: &'static Art) -> Self {
-        let speeds = product.speeds;
-        let profile = Profile::new(speeds.manual_rpm.is_some(), art);
+    pub fn new(selector: P) -> Self {
+        let profile = Profile::for_display(selector.product());
         Self {
-            model: product.model,
-            ui: Ui::with_profile(profile),
-            preview: None,
+            display: profile.map(|profile| DisplayState {
+                ui: Ui::with_profile(profile),
+                preview: None,
+                greeted: false,
+                presentation: super::Presentation::default(),
+            }),
             chirp: false,
-            ring: false,
-            greeted: false,
-            presentation: super::Presentation::default(),
+            keys: Controls::new(selector),
         }
     }
 
-    /// Access the UI for boot and product-specific notices.
+    /// Access presentation on an OLED product.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there is no display.
+    #[allow(clippy::expect_used)]
     pub fn ui(&mut self) -> &mut Ui {
-        &mut self.ui
+        &mut self
+            .display
+            .as_mut()
+            .expect("OLED presentation required")
+            .ui
+    }
+
+    /// Update the display wake timer when this product has a display.
+    pub fn local_input(&mut self, now: u64) {
+        if let Some(display) = &mut self.display {
+            display.ui.input(now);
+        }
+    }
+
+    /// Whether a presenter was constructed for this product.
+    #[must_use]
+    pub const fn has_display(&self) -> bool {
+        self.display.is_some()
     }
 
     /// Take a single identify chirp. A stopped request cancels any pending tone.
     pub fn take_chirp(&mut self) -> bool {
         core::mem::take(&mut self.chirp)
+    }
+
+    /// Disabling the serial receiver interrupts a sequence of repeated gestures.
+    pub fn clear_gestures(&mut self) {
+        self.keys.clear_gestures();
+    }
+
+    /// Resolve a timestamped input against current settings and contacts.
+    /// The caller handles the application effects (tones, reset, restart
+    /// and plasma) immediately. Only an accepted action changes settings.
+    pub fn input(
+        &mut self,
+        now: u64,
+        input: Input,
+        ctl: &mut Controller,
+        link: &mut HostLink,
+        door_open: bool,
+        restart_available: bool,
+    ) -> Effects {
+        let mut st = status(ctl.settings());
+        st.door_open = door_open;
+        st.fault = restart_available.then_some(1);
+        st.matter = link.extended();
+        st.original = link.is_original_host(now);
+        if link.update_hold() || link.network() == Some(NetState::Updating) {
+            st.update = Some(None);
+        }
+        let mut accepted = Effects::default();
+        for effect in self
+            .keys
+            .sample_with_display(
+                now,
+                input,
+                &st,
+                self.display.as_mut().map(|display| &mut display.ui),
+            )
+            .iter()
+        {
+            // purifier-core/src/panel/effect.rs converts power, mode, brightness,
+            // lock and sound changes to Controller::apply requests. The accepted
+            // list then reaches apps/purifier/src/ui/effects.rs for device I/O.
+            if effect.apply(ctl).is_ok() {
+                self.feedback(now, effect, link);
+                accepted.push(effect);
+            }
+        }
+        accepted
     }
 
     /// Show feedback for an effect already applied by the input handler.
@@ -113,94 +130,72 @@ impl ProductPanel {
         if link.update_hold() {
             return;
         }
-        let ui = &mut self.ui;
-        ui.input(now_ms);
-        self.preview = None;
-        match effect {
+        if matches!(effect, Effect::Chirp | Effect::Beep) {
+            return;
+        }
+        let display = &mut self.display;
+        if let Some(display) = display {
+            display.preview = None;
+        }
+        let note = match effect {
             Effect::LockedTouch => {
                 link.report_locked_touch();
-                ui.show(Overlay::Note(Note::ChildLock), now_ms);
+                None
             }
-            Effect::Pairing => {
-                if ui.qr_shown(now_ms) {
-                    ui.toggle_qr_page();
-                } else if link.is_original_host(now_ms) {
-                    link.request_restore();
-                    ui.show(Overlay::Note(Note::Resetting), now_ms);
-                } else if !link.request_commissioning() {
-                    ui.show(Overlay::Note(Note::NoControllerSlot), now_ms);
+            Effect::PairingKey
+                if display
+                    .as_ref()
+                    .is_some_and(|display| display.ui.qr_shown(now_ms)) =>
+            {
+                if let Some(display) = display {
+                    display.ui.toggle_qr_page();
                 }
+                None
+            }
+            Effect::PairingKey if link.is_original_host(now_ms) => {
+                link.request_restore();
+                Some(Note::Resetting)
+            }
+            Effect::PairingKey | Effect::MatterCode | Effect::Pairing { .. } => {
+                (!link.request_commissioning()).then_some(Note::NoControllerSlot)
+            }
+            Effect::NetworkReset { .. } if link.is_original_host(now_ms) => {
+                link.request_restore();
+                None
             }
             Effect::FactoryReset => {
                 link.request_restore();
-                ui.show(Overlay::Note(Note::Resetting), now_ms);
+                Some(Note::Resetting)
             }
-            Effect::NextBrightness
-            | Effect::NextMode
+            Effect::PreviousMode
             | Effect::FilterLife
+            | Effect::ResetFilter
             | Effect::Plasma
-            | Effect::SetPower(true) => self.preview = Some(effect),
-            Effect::ChildLock(true) => ui.show(Overlay::Note(Note::ChildLock), now_ms),
-            Effect::ChildLock(false) => ui.show(Overlay::Note(Note::Unlocked), now_ms),
-            Effect::RestartFan | Effect::SetPower(false) | Effect::Main => ui.clear(),
-        }
-    }
-
-    /// Show the ring of a key that is held, or remove it once the key is up. A code on the
-    /// screen stays: the hold only turns its page.
-    pub fn holding(&mut self, now_ms: u64, hold: Option<Hold>, link: &HostLink) {
-        let ui = &mut self.ui;
-        match hold {
-            Some(hold) if !link.update_hold() && !ui.qr_shown(now_ms) => {
-                let mut countdown = None;
-                let action = match hold.action {
-                    HeldKey::RestartFan => HoldAction::RestartFan,
-                    HeldKey::ConfirmRestart => {
-                        ui.input(now_ms);
-                        ui.show(
-                            Overlay::Confirm {
-                                action: crate::ConfirmAction::RestartFan,
-                                steps: steps_for(hold.elapsed_ms, hold.total_ms),
-                            },
-                            now_ms,
-                        );
-                        self.ring = true;
-                        return;
-                    }
-                    HeldKey::Lock(on) => HoldAction::Lock(on),
-                    HeldKey::Pairing { unlock } if link.is_original_host(now_ms) => {
-                        HoldAction::NetworkReset { unlock }
-                    }
-                    HeldKey::Pairing { unlock } => HoldAction::Pairing { unlock },
-                    HeldKey::FactoryReset { seconds } => {
-                        countdown = Some(seconds);
-                        HoldAction::FactoryReset
-                    }
-                };
-                let steps = steps_for(hold.elapsed_ms, hold.total_ms);
-                let overlay = Overlay::Hold {
-                    action,
-                    steps,
-                    countdown,
-                };
-                ui.input(now_ms);
-                ui.show(overlay, now_ms);
-                self.ring = true;
-            }
-            _ if core::mem::take(&mut self.ring) => {
-                if matches!(
-                    ui.overlay(now_ms),
-                    Some(Overlay::Hold { .. } | Overlay::Confirm { .. })
-                ) {
-                    ui.clear();
+            | Effect::SetPower(true) => {
+                if let Some(display) = display {
+                    display.preview = Some(effect);
                 }
+                None
             }
-            _ => {}
+            Effect::ChildLock(true) => Some(Note::ChildLock),
+            Effect::ChildLock(false) => Some(Note::Unlocked),
+            Effect::RestartFan | Effect::SetPower(false) | Effect::Main => {
+                if let Some(display) = display {
+                    display.ui.clear();
+                }
+                None
+            }
+            _ => None,
+        };
+        if let Some(display) = display
+            && let Some(note) = note
+        {
+            display.ui.show(Overlay::Note(note), now_ms);
         }
     }
 
     /// Apply the link's pending requests and map live state to a display snapshot.
-    /// Taking the pairing request first lets host loss cancel identify as well.
+    /// HostLink queues separate cancellations for pairing and Identify on host loss.
     pub fn status_from_link(
         &mut self,
         now_ms: u64,
@@ -208,8 +203,74 @@ impl ProductPanel {
         settings: Settings,
         snap: &Snapshot,
     ) -> Status {
-        let ui = &mut self.ui;
-        match link.take_qr() {
+        self.service_requests(now_ms, link);
+        let unit = if link.model_state.fahrenheit {
+            TempUnit::Fahrenheit
+        } else {
+            TempUnit::Celsius
+        };
+        let mut st = live_status(settings, snap, link, unit);
+        st.original = link.is_original_host(now_ms);
+        st.cover_open = link.model_state.grille_open;
+        let requested = link.requested_treatment(settings.mode);
+        st.functions = Functions {
+            ionizer: requested.ionizer,
+            plasma: requested.plasma,
+            uv: requested.uv,
+        };
+        let Some(display) = &mut self.display else {
+            return st;
+        };
+        let ui = &mut display.ui;
+        match display.preview.take() {
+            Some(Effect::PreviousMode) => ui.show(Overlay::Mode(st.mode), now_ms),
+            Some(Effect::Plasma) => {
+                let (function, on) = (Function::Plasma, st.functions.plasma);
+                ui.show(Overlay::Note(Note::Function { function, on }), now_ms);
+            }
+            Some(Effect::SetPower(_)) => display.greeted = false,
+            Some(Effect::FilterLife | Effect::ResetFilter) => {
+                let note = snap
+                    .filter
+                    .map_or(Note::FilterUnknown, |f| Note::FilterLife(f.life_pct));
+                ui.show(Overlay::Note(note), now_ms);
+            }
+            _ => {}
+        }
+        // Power on shows the filter once, as soon as its life is known. Without a reading the
+        // main screen follows directly.
+        if !st.powered {
+            display.greeted = true;
+        } else if !display.greeted
+            && let Some(filter) = snap.filter
+        {
+            display.greeted = true;
+            if ui.overlay(now_ms).is_none() {
+                ui.show(Overlay::Note(Note::FilterLife(filter.life_pct)), now_ms);
+            }
+        }
+        ui.refresh_filter(snap.filter.map(|reading| reading.life_pct));
+        display.presentation.project_link(now_ms, link, &mut st);
+        ui.maintain(now_ms, Some(&st));
+        st
+    }
+
+    /// Consume panel requests and retain Identify audio for the application.
+    pub fn service_requests(&mut self, now_ms: u64, link: &mut HostLink) {
+        let qr = link.take_qr();
+        let identify = link.take_identify();
+        let commissioning = link.take_commissioning();
+        if let Some(seconds) = identify {
+            self.chirp = seconds > 0 && !link.update_hold();
+        }
+        let Some(display) = &mut self.display else {
+            if let Some(sources) = &mut link.air {
+                sources.pending_show = None;
+            }
+            return;
+        };
+        let ui = &mut display.ui;
+        match qr {
             Some(QrRequest::Show(request)) => {
                 // The link already used the same encoder to check this request.
                 if ui
@@ -228,61 +289,24 @@ impl ProductPanel {
             Some(QrRequest::Window(seconds)) => ui.show_window(u32::from(seconds), now_ms),
             None => {}
         }
-        if let Some(seconds) = link.take_identify() {
-            self.chirp = seconds > 0 && !link.update_hold();
+        if let Some(seconds) = identify {
             ui.identify(u32::from(seconds), now_ms);
         }
-        if let Some(CommissioningAnswer::Refused) = link.take_commissioning() {
+        if let Some(CommissioningAnswer::Refused) = commissioning {
             ui.show(Overlay::Note(Note::NoControllerSlot), now_ms);
         }
-        let mut st = live_status(settings, snap, link, TempUnit::Celsius);
-        st.cover_open = link.model_state.grille_open;
-        st.functions = Functions {
-            ionizer: matches!(self.model.hardware(), Hardware::Mb5 | Hardware::Vb4)
-                && link.model_state.ionizer,
-            plasma: self.model.hardware() == Hardware::Meb1
-                && link.model_state.plasma.runs(settings.mode == Mode::Sleep),
-            uv: self.model.hardware() == Hardware::Meb1 && link.model_state.uv,
-        };
-        match self.preview.take() {
-            Some(Effect::NextBrightness) => ui.show(Overlay::Brightness(st.brightness), now_ms),
-            Some(Effect::NextMode) => ui.show(Overlay::Mode(st.mode), now_ms),
-            Some(Effect::Plasma) => {
-                let (function, on) = (Function::Plasma, st.functions.plasma);
-                ui.show(Overlay::Note(Note::Function { function, on }), now_ms);
-            }
-            Some(Effect::SetPower(_)) => self.greeted = false,
-            Some(Effect::FilterLife) => {
-                let note = snap
-                    .filter
-                    .map_or(Note::FilterUnknown, |f| Note::FilterLife(f.life_pct));
-                ui.show(Overlay::Note(note), now_ms);
-            }
-            _ => {}
-        }
-        // Power on shows the filter once, as soon as its life is known. Without a reading the
-        // main screen follows directly.
-        if !st.powered {
-            self.greeted = true;
-        } else if !self.greeted
-            && let Some(filter) = snap.filter
-        {
-            self.greeted = true;
-            if ui.overlay(now_ms).is_none() {
-                ui.show(Overlay::Note(Note::FilterLife(filter.life_pct)), now_ms);
-            }
-        }
-        self.presentation.project_link(now_ms, link, &mut st);
-        ui.maintain(now_ms, Some(&st));
-        st
     }
 
     /// Hand off a complete logical frame. A newer snapshot can replace a pending one.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there is no display.
     pub fn snapshot(&mut self, status: Status) -> PanelUpdate {
-        self.ui.update_band(status.pm25);
+        let ui = self.ui();
+        ui.update_band(status.pm25);
         PanelUpdate {
-            model: self.model,
-            ui: self.ui.clone(),
+            ui: ui.clone(),
             status,
         }
     }
@@ -290,54 +314,8 @@ impl ProductPanel {
 
 /// Display task input. Contains no framebuffer or borrow of the link.
 pub struct PanelUpdate {
-    model: Model,
-    ui: Ui,
-    status: Status,
-}
-
-/// The display task alone owns the framebuffer and transfer history.
-pub struct PanelOutput {
-    screen: Screen,
-    brightness: Option<Brightness>,
-}
-
-impl PanelOutput {
-    /// Start with the controller and image uninitialised.
-    #[must_use]
-    pub const fn new(profile: Profile) -> Self {
-        Self {
-            screen: Screen::new(Ui::with_profile(profile)),
-            brightness: None,
-        }
-    }
-
-    /// Render once, borrowing the board's bus until its last transfer completes.
-    /// The caller controls the cadence. Unchanged frames and brightness are silent.
-    ///
-    /// # Errors
-    /// The first bus error. A later tick reinitializes the controller.
-    pub async fn tick<I: Interface>(
-        &mut self,
-        now_ms: u64,
-        update: PanelUpdate,
-        bus: &mut I,
-    ) -> Result<(), I::Error> {
-        self.screen.ui = update.ui;
-        let mut connection = Connection {
-            model: update.model,
-            brightness: &mut self.brightness,
-            bus,
-        };
-        self.screen
-            .tick(
-                &mut connection,
-                Some(&update.status),
-                || now_ms,
-                1000,
-                |_, _, _| {},
-            )
-            .await
-    }
+    pub(super) ui: Ui,
+    pub(super) status: Status,
 }
 
 /// Live settings, readings, network and update state shared by all panels.

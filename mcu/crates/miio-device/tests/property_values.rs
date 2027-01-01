@@ -1,5 +1,4 @@
-//! What a GET, a SET and a report of the 3H carry: the values, their formats, their ranges and the
-//! result codes.
+//! MIIO v17 GET, SET and report formats, domains and result codes.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -15,6 +14,20 @@
 mod common;
 
 use common::{device, identify, probe, pull, ready, view};
+
+#[test]
+fn v17_air_bands_preserve_order_for_every_writable_threshold() {
+    use miio_device::profile::ranges::{aqi_good_range, v17_aqi_bands};
+    assert_eq!(aqi_good_range(), 36..=114);
+    for raw in [None, Some(0), Some(35), Some(115), Some(u32::MAX)] {
+        assert_eq!(v17_aqi_bands(raw), [35, 75, 115, 150, 250]);
+    }
+    for good in 36..=114 {
+        let limits = v17_aqi_bands(Some(good));
+        assert_eq!(u32::from(limits[1]), good);
+        assert!(limits.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+}
 // A 3H reserves a 100 ms result slot in addition to its 180 ms poll.
 const AFTER_COMMAND_MS: u64 = 280;
 
@@ -155,10 +168,11 @@ fn pm25_is_sent_up_to_1000_to_an_extended_host() {
 }
 
 #[test]
-fn the_further_properties_of_the_3h_have_the_original_formats() {
+fn v17_stored_properties_keep_their_original_formats() {
     let mut device = device();
     let mut view = view();
-    view.values_3h = miio_device::Values3h {
+    view.v17 = miio_device::V17Values {
+        settings_loaded: true,
         filter_max_h: Some(3500),
         filter_use_h: Some(12),
         speeds: Some([2150, 1900, 1600, 1300, 770, 390, 2150]),
@@ -208,8 +222,8 @@ fn the_further_properties_of_the_3h_have_the_original_formats() {
         b"result 13 7 0 0 13 8 0 1 13 9 0 60 14 1 0 \"80:5d:3c:b:2:a1:4\" 14 3 0 \"a:b:c:d\" 14 5 0 \"ff:10:0:1\" 15 1 0 -2 15 2 0 44 15 4 0 \"abcde\" 15 9 0 30797 15 11 0 44 15 12 0 0\r"
     );
     device.push(402, b"ok\r");
-    view.values_3h.aqi_level = None;
-    view.values_3h.tag_pages = None;
+    view.v17.aqi_level = None;
+    view.v17.tag_pages = None;
     assert_eq!(pull(&mut device, 800, &view), b"get_down\r");
     device.push(801, b"down get_properties 13 5 13 7 14 2\r");
     assert_eq!(
@@ -222,8 +236,8 @@ fn the_further_properties_of_the_3h_have_the_original_formats() {
 fn a_counter_beyond_the_int_range_is_left_out() {
     let mut device = device();
     let mut view = view();
-    view.values_3h.use_time_s = Some(u32::MAX);
-    view.values_3h.purify_volume = Some(1_000);
+    view.v17.use_time_s = Some(u32::MAX);
+    view.v17.purify_volume = Some(1_000);
     ready(&mut device, &view);
     probe(&mut device, &view, 3);
     let report = String::from_utf8(pull(&mut device, 3, &view)).unwrap();
@@ -240,9 +254,9 @@ fn erased_eeprom_words_stay_out_of_the_report() {
     let mut device = device();
     let mut view = view();
     view.favorite = 7;
-    view.values_3h.favorite_index = Some(15);
-    view.values_3h.aqi_bands = Some([35, 65_535, 115, 150, 250]);
-    view.values_3h.temp_unit = Some(-1);
+    view.v17.favorite_index = Some(15);
+    view.v17.aqi_bands = Some([35, 65_535, 115, 150, 250]);
+    view.v17.temp_unit = Some(-1);
     ready(&mut device, &view);
     probe(&mut device, &view, 3);
     let report = String::from_utf8(pull(&mut device, 3, &view)).unwrap();

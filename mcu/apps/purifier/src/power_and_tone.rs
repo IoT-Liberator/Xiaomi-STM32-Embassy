@@ -1,13 +1,113 @@
-//! Contact, power and tone policy shared by Elite, 4, 4 Pro and Smartmi.
-use super::{Appliance, Request, Tone, voice};
-use purifier_profiles::tone::Speaker;
+//! Contact, power and tone policy for the operator panel.
+use super::{Appliance, Numeric, Request, Tone};
+use purifier_core::Settings;
+
+fn transition(
+    before: Settings,
+    now: Settings,
+    opened: bool,
+    closed: bool,
+    key: bool,
+) -> Option<Tone> {
+    if !now.buzzer {
+        return None;
+    }
+    if opened {
+        return Some(Tone::Open);
+    }
+    if closed {
+        return Some(Tone::Closed);
+    }
+    if now.power != before.power {
+        Some(if now.power { Tone::Up } else { Tone::Down })
+    } else if now.child_lock != before.child_lock {
+        Some(Tone::Lock)
+    } else if key
+        || (now.mode, now.fan_level, now.favorite_level, now.brightness)
+            != (
+                before.mode,
+                before.fan_level,
+                before.favorite_level,
+                before.brightness,
+            )
+    {
+        Some(Tone::Key)
+    } else {
+        None
+    }
+}
+
+fn startup_feedback(settings: Settings) -> Option<Tone> {
+    settings
+        .buzzer
+        .then_some(if settings.power { Tone::Up } else { Tone::Down })
+}
+
+impl Appliance<Numeric> {
+    /// Select feedback after the polled pass. The snapshot follows EEPROM
+    /// restore so replaying a preference cannot resemble an operator action.
+    pub fn feedback(
+        &mut self,
+        before: Settings,
+        was_open: bool,
+        ready: bool,
+        first_settled: bool,
+        key: bool,
+    ) -> Option<Tone> {
+        let now = self.settings();
+        let cue = if first_settled {
+            startup_feedback(now)
+        } else if ready {
+            let open = self.contact_open();
+            transition(before, now, open && !was_open, !open && was_open, key)
+        } else {
+            (key && now.buzzer).then_some(Tone::Key)
+        };
+        // This loader contract refuses in-application update requests.
+        audible_feedback(cue, self.take_identify_chirp(), false)
+    }
+}
+
+/// Identify bypasses the key preference. An update hold suppresses both inputs.
+pub fn audible_feedback(cue: Option<Tone>, identify: bool, update: bool) -> Option<Tone> {
+    if update {
+        None
+    } else if identify {
+        Some(Tone::Key)
+    } else {
+        cue
+    }
+}
+
 impl Appliance {
+    /// Protocol-level refusal in addition to the independent hardware cutoff.
+    #[must_use]
+    pub fn refuses_power(&self, contacts: u8) -> bool {
+        contacts != 0
+            && matches!(
+                crate::product(self.io.model()).wire.open_contact_reply,
+                miio_device::profile::OpenContactReply::Refuse
+            )
+    }
+
     /// An open door or lid switches the unit off, once the link has seen it
     /// open while on. Closing it changes nothing.
     pub(super) fn contacts(&mut self, contacts: u8) {
-        // The 4 and 4 Pro refuse to switch on with a result of their own. The others
-        // accept it and stay off.
-        self.io.link.model_state.power_refused = contacts != 0 && self.io.ports().refuse_open;
+        if contacts != 0 && self.io.contacts == 0 {
+            self.invalidate_filter_tag();
+        } else if contacts == 0 && self.io.contacts != 0 {
+            self.io.rescan = true;
+        }
+        // Wire acknowledgement is independent of drive cancellation timing.
+        self.io.link.model_state.power_refused = self.refuses_power(contacts);
+        // A qualified opening is delivered separately by the motor supervisor.
+        // Every edge still invalidates the tag, even during qualification.
+        if !matches!(
+            crate::motor(self.io.model()).open,
+            purifier_profiles::motor::OpeningPolicy::StopOnEdge
+        ) {
+            return;
+        }
         // A short opening is latched by the IRQ. Complete its automatic
         // switch-off even if the contact has closed since the first report.
         let pending = core::mem::take(&mut self.io.shut);
@@ -21,66 +121,93 @@ impl Appliance {
                 self.io.shut = true;
             }
         }
-        if contacts == 0 && self.io.contacts != 0 {
-            self.io.filter.forget();
-            self.io.rescan = true;
-        }
     }
 
     /// The tone for what has changed since the last pass.
     pub(super) fn tone(&mut self, contacts: u8) -> Option<Tone> {
-        let speaker = Speaker::new(voice(self.io.model));
         let now = self.ctl.settings();
         let opened = contacts & !self.io.contacts != 0;
         let closed = contacts == 0 && self.io.contacts != 0;
         let update = self.io.link.update_hold();
-        let offered = update && !self.io.held_for_update;
-        self.io.held_for_update = update;
-        // Smartmi uses the key marker. Elite, 4 and 4 Pro follow setting changes.
         let key = core::mem::take(&mut self.io.key_pressed);
-        let Some(before) = self.io.before.replace(now) else {
-            return now
-                .buzzer
-                .then_some(if now.power { Tone::Up } else { Tone::Down });
-        };
-        if now.child_lock != before.child_lock && speaker.lock_is_loud() {
-            return Some(Tone::Lock);
+        // An early local press acknowledges input without treating the
+        // pending EEPROM read as a power transition.
+        if !self.io.settled {
+            return (key && now.buzzer && !update).then_some(Tone::Key);
         }
-        if !now.buzzer {
+        let before = self.io.before.replace(now);
+        if update {
             return None;
         }
-        let power = now.power != before.power;
-        if offered {
-            Some(Tone::Update)
-        } else if update {
-            None
-        } else if speaker.announces_opening() && opened {
-            Some(Tone::Open)
-        } else if power && speaker.follows_settings() {
-            match (now.power, speaker.announces_opening() && contacts != 0) {
-                (true, _) => Some(Tone::Up),
-                (false, true) => None,
-                (false, false) => Some(Tone::Down),
-            }
-        } else if opened && !now.power {
-            Some(Tone::Open)
-        } else if closed {
-            Some(Tone::Closed)
-        } else if !speaker.follows_settings() {
-            key.then_some(Tone::Key)
-        } else if now.child_lock != before.child_lock {
-            Some(Tone::Lock)
-        } else if (now.mode, now.fan_level, now.favorite_level, now.brightness)
-            != (
-                before.mode,
-                before.fan_level,
-                before.favorite_level,
-                before.brightness,
-            )
-        {
-            Some(Tone::Key)
-        } else {
-            None
+        let tone = match before {
+            Some(before) => transition(before, now, opened, closed, key),
+            None => startup_feedback(now),
+        };
+        // Open also acknowledges the scheduled shutdown. Count that OFF
+        // once in the feedback snapshot so Down cannot interrupt the chime.
+        // The next contact edge still generates its own Closed event.
+        if self.io.shut && tone == Some(Tone::Open) {
+            self.io.before = Some(Settings {
+                power: false,
+                ..now
+            });
         }
+        tone
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn identify_overrides_an_ordinary_cue_but_respects_update_hold() {
+        for cue in [None, Some(Tone::Open)] {
+            assert_eq!(audible_feedback(cue, true, false), Some(Tone::Key));
+            assert_eq!(audible_feedback(cue, false, false), cue);
+            assert_eq!(audible_feedback(cue, true, true), None);
+            assert_eq!(audible_feedback(cue, false, true), None);
+        }
+    }
+
+    #[test]
+    fn mute_suppresses_lock_contacts_and_key_acknowledgements() {
+        let start = Settings {
+            buzzer: false,
+            child_lock: false,
+            ..Settings::FACTORY
+        };
+        let locked = Settings {
+            child_lock: true,
+            ..start
+        };
+        assert_eq!(transition(start, locked, false, false, true), None);
+        assert_eq!(transition(start, start, true, false, true), None);
+        assert_eq!(transition(start, start, false, true, false), None);
+    }
+
+    #[test]
+    fn contacts_take_priority_over_confirmations() {
+        let start = Settings {
+            buzzer: true,
+            child_lock: false,
+            ..Settings::FACTORY
+        };
+        let locked = Settings {
+            child_lock: true,
+            ..start
+        };
+        assert_eq!(
+            transition(start, locked, true, false, true),
+            Some(Tone::Open)
+        );
+        assert_eq!(
+            transition(start, locked, false, false, true),
+            Some(Tone::Lock)
+        );
+        assert_eq!(
+            transition(start, start, false, false, true),
+            Some(Tone::Key)
+        );
+        assert_eq!(transition(start, start, false, false, false), None);
     }
 }

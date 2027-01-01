@@ -2,17 +2,17 @@
 //!
 //! The caller supplies the poll time and acquisition times. Before the ramp,
 //! Sources::apply in crates/external-air/src/control.rs compares local gas,
-//! particle and optional external demands in motor units. On 3H, `cycle.rs`
-//! passes the requested RPM back to `apps/purifier/src/runtime/control.rs`.
-//! Follow DEMAND_RPM into `apps/purifier/src/motor.rs` for the interlocks and
-//! `boards/purifier-boards/src/drivers/fan/gated_timer.rs` for the pulse output.
-//! Segment panels call this layer directly from `Appliance::clock_hz`.
+//! particle and optional external demands in motor units. Follow the RPM request
+//! through apps/purifier/src/runtime/control.rs for the interrupt executor
+//! or apps/purifier/src/motor/polled.rs for the foreground executor.
+//! Cycle::step resolves source expiry and interlocks before entering this layer.
 use crate::Inputs;
-use link_service::CurveOutput;
+
 use purifier_core::{
     Controller, Pm25Mean,
     curve::{CurveParams, CurveSet},
-    demand_ramp, mean,
+    demand_ramp::{self, CurveOutput},
+    mean,
     profile::{AirSample, Rpm},
 };
 
@@ -44,7 +44,7 @@ impl CurveRun {
     }
 
     /// Run one control pass. The caller supplies acquisition timestamps and fresh coarse data.
-    /// The 3H retains its whole-Hz ramp and 91:30 fields. Demand always leaves in RPM.
+    /// Interpolation, the dead band and the ramp all use RPM. The link encodes 91:30.
     pub fn step(
         &mut self,
         input: Inputs,
@@ -52,19 +52,19 @@ impl CurveRun {
         ctl: &mut Controller,
         update_hold: bool,
     ) -> (Option<Rpm>, CurveOutput) {
-        self.step_with_sources(input, air, ctl, update_hold, None)
+        self.step_with_sources::<{ external_air::CAPACITY }>(input, air, ctl, update_hold, None)
     }
 
     /// The local sample and one-minute mean stay independent of host
     /// observations. Cooperation can raise only the input to the existing
     /// Auto layer. The same ramp, calibration and stop rules still apply.
-    pub fn step_with_sources(
+    pub(super) fn step_with_sources<const N: usize>(
         &mut self,
         input: Inputs,
         air: AirSample,
         ctl: &mut Controller,
         update_hold: bool,
-        sources: Option<&mut external_air::Sources>,
+        sources: Option<&mut external_air::SourceSet<N>>,
     ) -> (Option<Rpm>, CurveOutput) {
         let now_ms = input.now_ms;
         self.update_mean(now_ms, input.pm.filter(|_| !input.pm_held));
@@ -78,7 +78,6 @@ impl CurveRun {
             Some(CurveSet::Sleep) if ctl.curve(CurveSet::Sleep).rev != 0 => pm25_avg_x10,
             _ => None,
         };
-        let resolution = ctl.rpm_per_curve_unit();
         let off = ctl.take_power_dip();
         let mut demand = demand_ramp::Inputs {
             now_ms,
@@ -87,17 +86,16 @@ impl CurveRun {
             update_hold,
             set,
             params: set.map_or(CurveParams::AUTO_DEFAULT, |set| ctl.curve(set).params),
-            active: set
-                .and_then(|set| ctl.curve_anchors(set))
-                .map(|y| demand_ramp::Active {
+            active: set.and_then(|set| {
+                Some(demand_ramp::Active {
+                    response: ctl.response(set),
                     x: ctl.anchor_x(),
-                    y,
-                }),
+                    y: ctl.curve_anchors(set)?,
+                })
+            }),
             pm25_x10,
-            fixed: ctl
-                .fixed_demand()
-                .map_or(0, |rpm| rpm.get().checked_div(resolution).unwrap_or(0)),
-            floor: ctl.coarse_floor(air).checked_div(resolution).unwrap_or(0),
+            fixed: ctl.fixed_demand().map_or(0, Rpm::get),
+            floor: ctl.coarse_floor(air),
         };
         let retired = sources.is_some_and(|sources| sources.apply(&mut demand, ctl));
         let out = self.layer.step_with_source_change(&demand, retired);
@@ -106,7 +104,7 @@ impl CurveRun {
             curve_target: out.curve_target,
             ramp_cmd: out.ramp_cmd,
         };
-        (Rpm::new(out.demand.saturating_mul(resolution)), telemetry)
+        (Rpm::new(out.demand), telemetry)
     }
 
     fn update_mean(&mut self, now_ms: u64, mut reading: Option<(u64, u16)>) {

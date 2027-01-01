@@ -10,7 +10,7 @@ use cortexsim_core::{
     f0::rcc::{CSR_IWDGRSTF, CSR_PINRSTF, CSR_PORRSTF},
     mcu::{Mcu, Stop},
 };
-use cortexsim_purifier::elf::Elf;
+use firmware_scenarios::elf::Elf;
 
 pub(super) const FLASH: u32 = 0x0800_0000;
 const APPLICATION: u32 = 0x0800_2000;

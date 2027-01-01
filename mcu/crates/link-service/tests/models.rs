@@ -10,7 +10,16 @@ mod property_reads;
 use common::{ctl, deliver_down, fw, pull};
 use link_service::{HostLink, Identity, LINE_OUT, Snapshot};
 use purifier_core::{Controller, Mode};
-use purifier_profiles::wire::{MB5, MEB1, Product, VB4, ZA1};
+use purifier_profiles::Model;
+use purifier_profiles::wire::Product;
+static MB5: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb5.expect_buffered());
+static MEB1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
+static VB4: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
+static ZA1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Za1.expect_buffered());
 
 fn link_of(p: &'static Product) -> (HostLink, Controller) {
     let mut link = HostLink::new(
@@ -21,7 +30,8 @@ fn link_of(p: &'static Product) -> (HostLink, Controller) {
         0,
         p.model,
     );
-    let mut ctl = Controller::for_profile(ctl().settings(), p.speeds).unwrap();
+    let mut ctl =
+        Controller::for_profile(ctl().settings(), p.speeds, purifier_core::BRIGHTNESS_MAX).unwrap();
     let lines: &[&[u8]] = match p.wire.model {
         "zhimi.airp.meb1" => &[
             b"echo off\r",
@@ -160,11 +170,12 @@ fn every_model_offers_service_91() {
         let (mut link, mut ctl) = link_of(p);
         assert!(!link.extended());
         link.on_bytes(1, b"down get_properties 91 1 2 1 2 2\r", &mut ctl);
-        assert!(link.extended());
+        assert!(!link.extended());
         assert_eq!(
             pull(&mut link, &ctl, 1),
             b"result 91 1 0 1 2 1 0 false 2 2 0 0\r"
         );
+        assert!(link.extended());
     }
 }
 

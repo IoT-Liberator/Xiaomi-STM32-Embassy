@@ -2,8 +2,9 @@
 //! so every issued byte has one author and a 9600 8N1 character time.
 //! Scripts decide separately whether the module hears TX, answers, and
 //! resumes measurements after Wake or a qualified pin pulse.
-use cortexsim_core::f4::PinEvent;
-use cortexsim_purifier::devices::{Device, Io, Pms, UartFeed};
+use cortexsim_core::soc::PinEvent;
+use cortexsim_devices::{Device, Io, UartPeer};
+use firmware_scenarios::assembly::ProductBoard;
 use std::{cell::RefCell, rc::Rc};
 
 type Shared<T> = Rc<RefCell<T>>;
@@ -42,52 +43,45 @@ pub fn checksum(frame: &mut [u8; 32]) {
 pub struct Peer(Shared<Port>);
 
 impl Peer {
-    pub fn replace(
-        devices: &mut Vec<Shared<dyn Device>>,
-        pms: &Shared<Pms>,
-        unassigned: &'static [(u8, u8)],
-    ) -> Self {
-        let old: Shared<dyn Device> = pms.clone();
-        let slot = devices
-            .iter_mut()
-            .find(|d| Rc::ptr_eq(d, &old))
-            .expect("PMS device");
-        let s = pms.borrow();
+    pub fn replace(board: &mut ProductBoard, unassigned: &'static [(u8, u8)]) -> Self {
+        let pms = board.pms.borrow();
         let port = Rc::new(RefCell::new(Port {
-            serial: UartFeed::new(s.uart, s.uart_base, 9600),
-            pin: s.set_pin,
+            serial: UartPeer::new(pms.uart, pms.uart_base, 9600),
+            pin: pms.set_pin,
             unassigned,
             edges: Vec::new(),
-            writes: Vec::new(),
+            last_tx_ps: None,
         }));
-        *slot = port.clone();
+        drop(pms);
+        board.replace_particle_device(port.clone());
         Self(port)
     }
     pub fn send(&self, now: u64, bytes: &[u8]) {
         self.0.borrow_mut().serial.send(now, bytes);
     }
     pub fn sent(&self) -> Vec<u8> {
-        self.0.borrow().writes.iter().map(|x| x.1).collect()
+        self.0.borrow().serial.received.clone()
     }
     pub fn last_tx_ps(&self) -> u64 {
-        self.0.borrow().writes.last().unwrap().0
+        self.0.borrow().last_tx_ps.expect("no particle TX")
     }
     pub fn transitions_ps(&self) -> Vec<(u64, bool)> {
         self.0.borrow().edges.clone()
     }
     pub fn clear(&self) {
         let mut p = self.0.borrow_mut();
-        p.writes.clear();
+        p.serial.received.clear();
+        p.last_tx_ps = None;
         p.edges.clear();
     }
 }
 
 struct Port {
-    serial: UartFeed,
+    serial: UartPeer,
     pin: (u8, u8),
     unassigned: &'static [(u8, u8)],
     edges: Vec<(u64, bool)>,
-    writes: Vec<(u64, u8)>,
+    last_tx_ps: Option<u64>,
 }
 impl Device for Port {
     fn pin(&mut self, io: &Io, e: &PinEvent) {
@@ -101,8 +95,9 @@ impl Device for Port {
     }
     fn uart(&mut self, io: &Io, index: usize, byte: u8, cycle: u64) {
         if index == self.serial.uart {
-            self.writes.push((io.ps(cycle), byte));
+            self.last_tx_ps = Some(io.ps(cycle));
         }
+        self.serial.uart(io, index, byte, cycle);
     }
     fn next_ps(&self) -> Option<u64> {
         self.serial.next_ps()

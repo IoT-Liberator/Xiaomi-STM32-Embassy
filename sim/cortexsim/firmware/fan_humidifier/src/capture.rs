@@ -3,7 +3,6 @@
 //! a healthy motor or a fault. Only the test peer can request capture.
 use crate::registers::{MAILBOX, RCC, alternate_function, read, update, write};
 use fan_boards::TimerChannel;
-use stm32f0_wiring::STOCK_SYSTEM_CLOCK_HZ;
 
 const ARM: u32 = MAILBOX + 0x78;
 const SAMPLES: u32 = MAILBOX + 0x7c;
@@ -17,16 +16,18 @@ const CC2OF: u32 = 1 << 10;
 pub struct Capture {
     channel: Option<TimerChannel>,
     active: bool,
+    prescaler: u16,
 }
 
 impl Capture {
-    pub fn new(channel: Option<TimerChannel>) -> Self {
+    pub fn new(channel: Option<TimerChannel>, prescaler: u16) -> Self {
         for word in [ARM, SAMPLES, STAMP, OVERRUNS] {
             write(word, 0);
         }
         Self {
             channel,
             active: false,
+            prescaler,
         }
     }
 
@@ -41,7 +42,7 @@ impl Capture {
                 assert!(input.timer == 15 && input.channel == 2);
                 alternate_function(input.pin, input.alternate_function);
                 update(RCC + 0x18, 0, 1 << 16);
-                write(TIM15 + 0x28, STOCK_SYSTEM_CLOCK_HZ / 1_000_000 - 1);
+                write(TIM15 + 0x28, u32::from(self.prescaler));
                 write(TIM15 + 0x14, 1); // load prescaler
                 write(SR, 0);
                 write(TIM15 + 0x18, 1 << 8); // CH2 takes TI2 directly

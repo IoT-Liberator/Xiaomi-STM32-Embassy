@@ -3,7 +3,7 @@
 //! The unselected device must leave SDA released.
 
 use crate::eeprom::Eeprom;
-use cortexsim_core::{f4::signals::HwEvent, system::System};
+use cortexsim_core::{st::signals::HwEvent, system::System};
 
 const PORT_B: u8 = 1;
 const SCL: u8 = 10;
@@ -41,7 +41,7 @@ pub(super) struct Peer {
 
 impl Peer {
     pub(super) fn new(sys: &System, frame: [u8; 6]) -> Self {
-        let hub = &sys.p.f4;
+        let hub = &sys.p.st;
         // An observer outside the peripheral map yields control at GPIO
         // changes, before the next instruction can sample the bus.
         let pin = HwEvent::Pin {
@@ -55,7 +55,7 @@ impl Peer {
         }
         Self {
             frame,
-            cursor: hub.pin_events.borrow().len(),
+            cursor: sys.p.soc.pin_events.borrow().len(),
             scl: true,
             ..Self::default()
         }
@@ -73,8 +73,8 @@ impl Peer {
     }
 
     pub(super) fn service(&mut self, sys: &System) {
-        let hub = &sys.p.f4;
-        let events = hub.pin_events.borrow();
+        let hub = &sys.p.st;
+        let events = sys.p.soc.pin_events.borrow();
         for edge in &events[self.cursor..] {
             if edge.port != PORT_B {
                 continue;

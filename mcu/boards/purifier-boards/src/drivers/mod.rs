@@ -2,12 +2,15 @@
 //! Hardware variants live next to the operation they implement.
 
 /// Timeout for a blocking I2C transaction, including recovery.
+#[cfg(feature = "hal")]
 pub const BUS_TIMEOUT_MS: u32 = 5;
 #[cfg(feature = "hal")]
 #[allow(unsafe_code)]
 pub mod critical;
 #[cfg(feature = "hal")]
 pub mod debug_halt;
+#[cfg(feature = "oled")]
+pub(crate) mod display;
 #[cfg(feature = "hal")]
 pub mod i2c;
 #[cfg(feature = "hal")]
@@ -16,7 +19,10 @@ mod oled;
 pub use oled::{Oled, TransferError};
 pub mod supervisor_timer;
 
-#[cfg(any(feature = "meb1", feature = "mb5", feature = "vb4"))]
+#[cfg(all(
+    feature = "hal",
+    any(wired = "ionizer", wired = "plasma", wired = "uv")
+))]
 pub(crate) mod air_treatment;
 #[cfg(feature = "hal")]
 pub mod buzzer;

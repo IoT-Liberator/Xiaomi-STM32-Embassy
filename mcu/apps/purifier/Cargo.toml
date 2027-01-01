@@ -7,6 +7,10 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+stm32f0-wiring = { workspace = true, optional = true }
+slot-image = { workspace = true, optional = true }
+drv-sht4x.workspace = true
+purifier-storage = { workspace = true, optional = true }
 external-air.workspace = true
 particle-diagnostics.workspace = true
 miot-session.workspace = true
@@ -18,7 +22,7 @@ embedded-hal-async = { workspace = true, optional = true }
 drv-ee24 = { workspace = true, optional = true }
 drv-clrc663 = { workspace = true, optional = true }
 purifier-sensors.workspace = true
-purifier-ui = { workspace = true, features = ["embassy"], optional = true }
+purifier-ui = { workspace = true, optional = true }
 cortex-m = { workspace = true, optional = true }
 cortex-m-rt = { workspace = true, optional = true }
 purifier-core.workspace = true
@@ -39,32 +43,34 @@ embassy-stm32.workspace = true
 embedded-io-async = "=0.7.0"
 embedded-hal.workspace = true
 drv-sht3x.workspace = true
-drv-sht4x.workspace = true
-drv-ssd1327.workspace = true
-purifier-storage.workspace = true
 
 [lints]
 workspace = true
 
-# One selector per product. Products can share the same purifier-boards feature.
-# xtask passes the selector as a feature. build.rs resolves Model::hardware
-# from ../../crates/purifier-models/src/lib.rs. src/model.rs binds the exact
-# product identity used by the running application.
+# xtask resolves hardware, startup and execution from the selected product.
+# build.rs resolves Target from ../../products/purifier/lib.rs.
+# Pin maps live in ../../boards/purifier/<assembly>.rs.
 [features]
-mb3 = ["board", "purifier-boards/mb3"]
-meb1 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/meb1"]
-mb5 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/mb5"]
-vb4 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/vb4"]
-za1 = ["board", "cortex-m-rt/set-sp", "cortex-m-rt/set-vtor", "purifier-boards/za1"]
-# What a board needs beside the logic that the host tests.
-board = ["dep:cortex-m", "dep:cortex-m-rt", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:purifier-ui", "dep:drv-ee24", "dep:drv-clrc663"]
+firmware = []
+segments = ["firmware", "dep:stm32f0-wiring", "dep:slot-image", "dep:purifier-storage"]
+# Direct-reset bootloaders require the runtime to replace SP and VTOR.
+direct-reset = ["cortex-m-rt/set-sp", "cortex-m-rt/set-vtor"]
+# Asynchronous transport dependencies.
+board = ["firmware", "miot-session/delegated", "dep:purifier-storage", "dep:cortex-m", "dep:cortex-m-rt", "dep:embassy-executor", "dep:embassy-time", "dep:defmt-rtt", "dep:embedded-hal-async", "dep:purifier-ui", "dep:drv-ee24", "dep:drv-clrc663"]
+
+[dev-dependencies]
+miot-session = { workspace = true, features = ["delegated"] }
+purifier-profiles.workspace = true
+purifier-storage.workspace = true
+purifier-ui.workspace = true
 
 [build-dependencies]
-purifier-models.workspace = true
+appliance.workspace = true
+purifier-profiles.workspace = true
 
 [[bin]]
 name = "purifier"
 path = "src/main.rs"
 test = false
 bench = false
-required-features = ["board"]
+required-features = ["firmware"]

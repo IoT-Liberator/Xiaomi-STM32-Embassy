@@ -1,17 +1,20 @@
 # Smartmi fan application
 
-Start with the [fan guide](../../../docs/FAN.md) for controls and UART examples.
+Choose a [product declaration](../../products/fan/mod.rs) in the table below.
+It selects the board, [gear presets](../../products/fan/wind.rs), panel actions,
+startup preferences and radio contract. The [fan guide](../../../docs/apps/fan/README.md)
+covers the controls and UART examples.
 
 The [fan](src/lib.rs) holds the requested state. The [property map](src/properties.rs)
 translates two radio dialects into that state. The [shared link](../../crates/smartmi-link/src/lib.rs)
-handles line framing, polling and revision-specific replies. The [board profiles](../../boards/fan-boards/src/lib.rs)
+handles line framing, polling and revision-specific replies. The [board profiles](../../boards/fan/lib.rs)
 describe observed pins and peripherals. No application request can drive an output.
 
-| Model ID | MCU revisions inspected | Property dialect |
+| Product and model ID | MCU revisions inspected | Property dialect |
 | --- | --- | --- |
-| `zhimi.fan.za3` | 0013 | Named MiIO |
-| `zhimi.fan.za4` | 0013, 0014 | Named MiIO |
-| `zhimi.fan.za5` | 0018, 0024 | Numeric MIoT |
+| [Standing Fan 2](../../products/fan/za3/mod.rs) · `zhimi.fan.za3` | 0013 | Named MiIO |
+| [Standing Fan 2S](../../products/fan/za4/mod.rs) · `zhimi.fan.za4` | 0013, 0014 | Named MiIO |
+| [Standing Fan 3](../../products/fan/za5/mod.rs) · `zhimi.fan.za5` | 0018, 0024 | Numeric MIoT |
 
 ## What the simulation models
 
@@ -55,7 +58,7 @@ The electrical signal, pulse scale and physical protection limits remain
 unknown. The profile only records the pin configuration.
 
 The [virtual panel](../../../sim/cortexsim/tests/fan_humidifier/panel.rs) supplies decoded
-gestures. The legacy profiles also sample a held stop. Unlocking while it
+gestures. The ZA3 and ZA4 panels also sample a held stop. Unlocking while it
 remains asserted cancels demand and the timer. Releasing it before unlock
 leaves the request unchanged. The stop is volatile. On ZA5, a short
 speed action starts at the retained setting or selects the
@@ -70,7 +73,9 @@ the transition to a long hold. The application consumes a decoded event
 and assigns no debounce interval, pin polarity or physical threshold.
 
 The [speed model](src/wind.rs) retains an exact percentage when one is requested.
-See [gear presets and percentage ranges](../../../docs/FAN.md#power-and-controls)
+The [declaration tests](src/product_tests.rs) substitute three presets and
+a different panel, then verify the radio, restart record and gestures.
+See [gear presets and percentage ranges](../../../docs/apps/fan/README.md#power-and-controls)
 for the transitions measured in both dialects.
 
 A valid gear request switches on any fan. ZA5 also accepts a percentage while

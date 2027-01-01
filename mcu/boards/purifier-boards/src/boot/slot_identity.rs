@@ -1,5 +1,5 @@
-//! Read the 3H running slot. The MSIG fields are decoded by crates/slot-image/src/lib.rs.
-//! crates/link-service/src/version.rs chooses what to report over MIIO 91:5.
+//! Installed slot length and CRC for 91:4. Read only the two OEM words.
+//! Package metadata beyond these words belongs to the ESP32 updater.
 use crate::flash_map;
 /// Decode plausible header fields without validating the image CRC.
 #[must_use]
@@ -10,10 +10,10 @@ pub fn slot_info(header: &[u8]) -> Option<(u32, u32)> {
     }
     Some((h.len, h.crc))
 }
-/// Read only the header bytes needed by the selected decoder.
+/// Read the CRC and length words retained by the loader.
 #[cfg(feature = "hal")]
-fn header<const N: usize>() -> [u8; N] {
-    // SAFETY: both slot_image header lengths fit in the primary flash slot.
+fn header() -> [u8; slot_image::HEADER_LEN] {
+    // SAFETY: both words fit in the primary flash slot.
     core::array::from_fn(|i| unsafe {
         core::ptr::read_volatile((flash_map::PRIMARY_SLOT.start as *const u8).add(i))
     })
@@ -22,12 +22,7 @@ fn header<const N: usize>() -> [u8; N] {
 /// Read the running slot header from flash.
 #[cfg(feature = "hal")]
 pub fn running_slot() -> Option<(u32, u32)> {
-    slot_info(&header::<{ slot_image::HEADER_LEN }>())
-}
-/// The version in the signature block of the running slot, when the image is signed.
-#[cfg(feature = "hal")]
-pub fn running_version() -> Option<(u16, u16, u16, u32)> {
-    slot_image::signed_version(&header::<{ slot_image::SIGNED_HEADER_LEN }>())
+    slot_info(&header())
 }
 #[cfg(test)]
 mod tests {

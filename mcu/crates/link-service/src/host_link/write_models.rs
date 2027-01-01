@@ -19,7 +19,7 @@ pub(super) fn mapped_code(ctl: &mut Controller, profile: &Profile, prop: Propert
         (Favorite, WrittenValue::Int(n)) => u8::try_from(n).ok().map(Request::SetFavoriteLevel),
         (Brightness, WrittenValue::Int(n)) => u8::try_from(n)
             .ok()
-            .filter(|&n| n <= 2)
+            .filter(|&n| n <= profile.controls.brightness_max)
             .map(|n| Request::SetBrightness(profile.brightness(n))),
         (Buzzer, WrittenValue::Bool(on)) => Some(Request::SetBuzzer(on)),
         (ChildLock, WrittenValue::Bool(on)) => Some(Request::SetChildLock(on)),

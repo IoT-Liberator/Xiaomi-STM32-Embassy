@@ -2,7 +2,7 @@
 
 The [CortexSim workspace](../cortexsim/Cargo.toml) defines the test targets.
 `stock` observes the same MIIO startup signals from original firmware on
-each supported controller. `bootloader` examines the 3H loader's slot
+all eight purifier profiles. `bootloader` examines the 3H loader's slot
 selection, transfer and recovery in detail. Both use the same simulator
 revision as the [Rust firmware scenarios](../cortexsim/README.md).
 
@@ -12,7 +12,8 @@ revision as the [Rust firmware scenarios](../cortexsim/README.md).
 time with a simulated host. It requires zero resets and checks that the
 expected `model` line, `mcu_version` with four decimal digits and a
 `get_down` poll occur in that order. The test checks the version format
-without requiring a particular revision.
+without requiring a particular revision. Earlier polls are allowed. The
+4 Lite, for example, polls before announcing its model.
 
 | Model | Private file variable | Starting point | Accesses permitted by `Profile::known_access` when the simulator reports an error |
 | --- | --- | --- | --- |
@@ -25,30 +26,35 @@ without requiring a particular revision.
 | 3C (mb4a) | `PEMU_MB4A_STOCK` | Transfer, payload vectors | Listed timer and I²C accesses |
 | 4 Lite | `PEMU_RMB1_STOCK` | Transfer, payload vectors | Listed timer, GPIO and I²C accesses |
 
-Use absolute paths to local images outside the repository. From `mcu/`
-run one case or all eight. A missing input fails its selected case.
+Use only authorized local images outside the repository on a trusted machine.
+Set the variables above to absolute paths. For startup alone, leave
+`PEMU_COMPARE` and `PEMU_UART_CANDIDATE` unset. From `mcu/` run one case
+or all eight. A missing input fails its selected case.
 
 ```sh
 cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored --exact mb3
-cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored --exact mb3 meb1 mb5 vb4 za1 mb4 mb4a rmb1
 ```
+
+Use exact test names for startup. An unfiltered `--ignored` also selects
+[component observations](../comparison/purifiers/observations.rs) that need
+verified reference pins and includes cases for the unpinned `mb5a` assembly.
 
 The tests are ignored unless selected. The harness checks the address
 and direction of each reported access before clearing CortexSim's bounded
 diagnostic buffer. A full buffer, an unknown access or a reset fails the
 experiment. The candidate must have **no** reported accesses. The original
-flash must still match the whole input on 3H, or the [transfer payload](../../docs/IMAGE_FORMAT.md)
+flash must still match the whole input on 3H, or the [transfer payload](../../docs/firmware/image-formats.md)
 on the other boards. The seven transfer files contain no original loader.
 Booting the payload alone provides no evidence of loader acceptance,
 installation or recovery.
 
 ## Compare a reference and a candidate
 
-Use only authorized local images on a trusted machine. Keep paths, files,
-UART transcripts and diagnostic traces private. The harness logs only
-test outcomes, numeric observations, firmware versions and digests.
-It has no network client. Never give an untrusted build access to the
-images or credentials.
+Keep paths, files, raw test output, UART transcripts and diagnostic traces
+private. Use the [trusted runner](../comparison/README.md#trusted-automation)
+for filtered reports. The Rust harness has no network client. Never give
+an untrusted build access to the images or credentials.
 
 The [input reader](../comparison/purifiers/source.rs) expects the variables below for each
 selected profile. Substitute its uppercase ID for `MB4`. Take the expected
@@ -59,18 +65,21 @@ model and announced version.
 | Variable | Value |
 | --- | --- |
 | `PEMU_MB4_STOCK` | Absolute path to the original input listed above |
-| `PEMU_MB4_ELF` | Simulation-only ELF for a segmented panel |
-| `PEMU_MB3_PACK` | Packed candidate file for an OLED board, substituting its uppercase profile in the name |
+| `PEMU_MB4_PACK` | Absolute path to the unsigned packed candidate. All eight profiles use `_PACK` |
 | `PEMU_MB4_SHA256` | SHA-256 of the entire original file, 64 lowercase hex characters |
 | `PEMU_MB4_VERSION` | Four digits announced by the original on MIIO |
 | `PEMU_MB4_REGION` | Source region from the manifest |
 | `PEMU_MB4_REVISION` | Board revision from the manifest |
 
-From `mcu/`, run the public registry tests and then the private comparison.
+From `mcu/`, run the public registry tests and pack the selected candidate.
+For the private comparison below, set the other five variables above and
+leave `PEMU_UART_CANDIDATE` unset. The [automated build](../comparison/build.sh)
+uses the same path for each selector.
 
 ```sh
 cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock
-PEMU_COMPARE=1 cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored --exact mb4 --nocapture
+cargo xtask pack --board mb4 --locked
+PEMU_MB4_PACK="$PWD/target/pack/mb4.bin" PEMU_COMPARE=1 cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored --exact mb4
 ```
 
 [One script](../comparison/purifiers/scenario.rs) drives both sides with an H44 particle
@@ -94,8 +103,12 @@ It does not establish how a real motor driver responds to 2 Hz.
 
 The two 3C revisions and 4 Lite run on CortexSim's STM32F030C8 model.
 Their exact silicon and electrical behaviour still require a bench check.
-Only the [simulator ELF](../cortexsim/lib.rs) receives the reserved SRAM
-marker. The original transfer receives no marker.
+For each transfer, CortexSim uses the stack pointer and reset address
+in the program’s vector table.
+[Motor comparisons](../comparison/purifiers/scenario/motor.rs) check Sleep
+on both networks. The offline sweep continues through Favorite, loss of
+feedback and a restart after a stall. No original loader is present in
+these three references.
 
 The [oracle](../comparison/purifiers/oracle.rs) evaluates each observation against the
 [measured expectations for the product](../comparison/purifiers/profiles.rs).
@@ -116,7 +129,7 @@ obsolete entry for review, including after a version change.
 
 ## 3H loader
 
-The [bootloader reference](../../docs/STOCK_BOOTLOADER.md) identifies the
+The [bootloader reference](../../docs/firmware/bootloaders.md) identifies the
 observations that apply to the original AC-M6-B01.
 
 ### Choose a starting point
@@ -135,7 +148,7 @@ to a device. Each power cut affects a private in-memory flash image.
 
 From `mcu/`, build the 3H slot and [the two stand-ins](../standin/README.md#local-build-and-tests)
 before running the complete public suite. Use the [firmware toolchain and
-linker](../../docs/LOCAL_VALIDATION.md). The stand-ins have their own
+linker](../../docs/validation/README.md). The stand-ins have their own
 Cargo target and linker configuration.
 
 ```sh
@@ -145,7 +158,7 @@ toolchain=$(rustup show active-toolchain | cut -d ' ' -f1)
 cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test bootloader
 ```
 
-[CI](../../docs/CI.md) runs the application group with the packed image
+[CI](../../docs/development/ci.md) runs the application group with the packed image
 and the other public tests with the stand-ins. Use `-- application::` or
 `-- --skip application::` respectively after the test target to run one group.
 

@@ -1,15 +1,21 @@
 //! Original settings (v17) that live in the EEPROM and are served on MIIO: per-mode motor speeds,
 //! filter lifetime, AQI "good" threshold, country, temperature unit and the statistics
-//! (`docs/MIIO_PARITY.md`). The application loads them from a recognised EEPROM
+//! (`docs/protocols/miio/properties.md`). The application loads them from a recognised EEPROM
 //! image, [`crate::HostLink`] changes them on a MIIO `set_properties`, and the application writes
 //! the changes back and applies the speeds.
 
-use purifier_profiles::whole_hz::STOCK_PM25_BANDS;
-pub use purifier_profiles::{MB3_CADR as CADR, MB3_FAVORITE_RPM as FAVORITE_RPM};
-/// Range a MIIO 10:x speed write accepts, as in v17, rpm.
-pub const SPEED_RPM: core::ops::RangeInclusive<i32> = 300..=2200;
-/// Range of MIIO 9:1, the filter lifetime in hours, as in v17.
-pub const FILTER_MAX_H: core::ops::RangeInclusive<i32> = 2000..=6000;
+pub use miio_device::profile::ranges::{FILTER_MAX_H, SPEED_RPM};
+
+// Keep the independent wire and storage codecs in agreement at the adapter.
+const _: () = {
+    use purifier_core::FilterAccount;
+    assert!(*FILTER_MAX_H.start() == FilterAccount::LIFE_MIN_HOURS as i32);
+    assert!(*FILTER_MAX_H.end() == FilterAccount::LIFE_MAX_HOURS as i32);
+};
+use purifier_core::profile::SpeedProfile;
+#[cfg(test)]
+use purifier_profiles::Model;
+use purifier_profiles::wire::Product;
 /// Position of [`EepromValues::speeds`] entries: 10:1 … 10:7.
 pub const SPEED_FAVORITE: usize = 6;
 
@@ -32,9 +38,9 @@ pub struct EepromValues {
     pub temp_unit: i32,
     /// MIIO 15:4: the two 16-byte cola fields.
     pub cola: [u8; 32],
-    /// MIIO 15:8 (EEPROM slot `0x57`).
+    /// MIIO 15:8, hardware version.
     pub hw_version: i32,
-    /// MIIO 15:9 (EEPROM slot `0x74`).
+    /// MIIO 15:9, climate I²C outages.
     pub i2c_errors: u32,
     /// MIIO 12:1, seconds.
     pub use_time_s: u32,
@@ -46,22 +52,33 @@ pub struct EepromValues {
     pub aqi_samples: u32,
 }
 
+/// A valid nominal speed in a v17 speed word, before motor limits.
+#[must_use]
+pub fn accepted_speed_rpm(raw: u32) -> Option<u16> {
+    let rpm = u16::try_from(raw).ok()?;
+    SPEED_RPM.contains(&i32::from(rpm)).then_some(rpm)
+}
+
 impl EepromValues {
+    /// Apply the wear counter's lifetime rule to the raw EEPROM cell. Both
+    /// the advertised maximum and writes in the current batch use this view.
+    pub(crate) fn filter_lifetime_hours(&self) -> u32 {
+        u32::from(purifier_core::FilterAccount::from_stored(0, self.filter_max_h).max_hours())
+    }
+
     /// Factory GET defaults for erased words in a recognized image. Apply to a
     /// copy only. Neither the speed controller nor persistence consumes it.
-    pub(crate) fn for_radio(mut self) -> Self {
+    pub(crate) fn for_radio(mut self, profile: &SpeedProfile) -> Self {
         let defaults = Self::speeds_from(
-            purifier_profiles::MB3.auto_rpm.map(u32::from),
-            FAVORITE_RPM[14],
+            profile.auto_rpm.map(u32::from),
+            profile.favorite_rpm.last().copied().unwrap_or(u32::MAX),
         );
         for (speed, default) in self.speeds.iter_mut().zip(defaults) {
             if *speed == u32::MAX {
                 *speed = default;
             }
         }
-        if self.filter_max_h == u32::MAX {
-            self.filter_max_h = u32::from(purifier_core::filter::FilterAccount::LIFE_DEFAULT_HOURS);
-        }
+        self.filter_max_h = self.filter_lifetime_hours();
         if self.temp_unit == -1 {
             self.temp_unit = 0;
         }
@@ -89,49 +106,22 @@ impl EepromValues {
         self.speeds[SPEED_FAVORITE]
     }
 
-    /// MIIO 10:10: the favorite speed's place in [`FAVORITE_RPM`], 15 when it is not there.
+    /// The active Favorite request is bounded by the drive envelope. The
+    /// v17 record retains the exact nominal RPM for GET and persistence.
     #[must_use]
-    pub fn favorite_index(&self) -> u8 {
-        favorite_index(self.favorite_rpm()).unwrap_or(15)
+    pub fn favorite_demand(&self, product: &Product) -> Option<purifier_core::profile::Rpm> {
+        product.bounded_favorite(accepted_speed_rpm(self.favorite_rpm())?)
     }
 
-    /// AQI band limits with this unit's "good" threshold.
+    /// The complete nominal RPM table, only when every entry is accepted.
     #[must_use]
-    pub fn bands(&self) -> [u16; 5] {
-        let [a, _, c, d, e] = STOCK_PM25_BANDS;
-        [a, u16::try_from(self.aqi_good).unwrap_or(u16::MAX), c, d, e]
+    pub fn calibration_level_rpm(levels: [u32; 6]) -> Option<[u16; 6]> {
+        let mut rpm = [0; 6];
+        for (dst, raw) in rpm.iter_mut().zip(levels) {
+            *dst = accepted_speed_rpm(raw)?;
+        }
+        Some(rpm)
     }
-
-    /// Whether `value` is a "good" threshold v17 accepts: strictly between the first and the
-    /// third band limit.
-    #[must_use]
-    pub fn aqi_good_ok(value: i32) -> bool {
-        let [low, _, high, ..] = STOCK_PM25_BANDS;
-        value > i32::from(low) && value < i32::from(high)
-    }
-
-    /// Estimate whole cubic metres, including speeds between favorite levels.
-    #[must_use]
-    pub fn volume_for(seconds: u32, rpm: u32) -> u32 {
-        u16::try_from(rpm).map_or(0, |rpm| purifier_profiles::MB3.volume_at(seconds, rpm))
-    }
-}
-
-/// Place of `rpm` in [`FAVORITE_RPM`].
-#[must_use]
-pub fn favorite_index(rpm: u32) -> Option<u8> {
-    FAVORITE_RPM
-        .iter()
-        .position(|&v| v == rpm)
-        .and_then(|i| u8::try_from(i).ok())
-}
-
-/// The AQI band of a PM2.5 reading: how many limits it is above (0–5), as v17 enters a band
-/// above its lower limit.
-#[must_use]
-pub fn aqi_band(pm25: u16, bands: [u16; 5]) -> u8 {
-    let above = bands.iter().filter(|&&limit| pm25 > limit).count();
-    u8::try_from(above).unwrap_or(5)
 }
 
 #[cfg(test)]
@@ -143,7 +133,7 @@ mod tests {
         let level = [390, 770, 1300, 1600, 1900, 2150];
         let speeds = EepromValues::speeds_from(level, 2150);
         assert_eq!(speeds, [2150, 1900, 1600, 1300, 770, 390, 2150]);
-        let values = EepromValues {
+        let mut values = EepromValues {
             speeds,
             filter_max_h: 3500,
             aqi_good: 75,
@@ -159,30 +149,43 @@ mod tests {
             aqi_samples: 0,
         };
         assert_eq!(values.level_speeds(), level);
-        assert_eq!(values.favorite_index(), 14);
-        assert_eq!(favorite_index(1000), None);
-    }
+        let product = purifier_profiles::wire::product(Model::Mb3.expect_buffered());
+        assert_eq!(
+            product.speeds.favorite_index(values.favorite_rpm()),
+            Some(14)
+        );
+        assert_eq!(product.speeds.favorite_index(1000), None);
 
-    #[test]
-    fn volume_includes_continuous_auto_speeds() {
-        assert_eq!(EepromValues::volume_for(300, 2150), 33);
-        // Between 770 RPM (108 m³/h) and 1200 RPM (185 m³/h).
-        assert_eq!(EepromValues::volume_for(300, 1000), 12);
-        // At PM2.5 = 60 the default target is 408 Hz, between 1600 and 1700 RPM.
-        assert_eq!(EepromValues::volume_for(300, 1632), 24);
-        assert_eq!(EepromValues::volume_for(300, 0), 0);
-    }
+        values.speeds = EepromValues::speeds_from([300, 771, 1301, 1600, 1900, 2200], 2151);
+        assert_eq!(
+            EepromValues::calibration_level_rpm(values.level_speeds()),
+            Some([300, 771, 1301, 1600, 1900, 2200])
+        );
+        assert_eq!(
+            values.favorite_demand(product).map(|rpm| rpm.get()),
+            Some(2151)
+        );
+        assert_eq!(values.favorite_rpm(), 2151);
+        values.speeds = EepromValues::speeds_from([299, 771, 1301, 1600, 1900, 2200], u32::MAX);
+        assert_eq!(
+            EepromValues::calibration_level_rpm(values.level_speeds()),
+            None
+        );
+        assert_eq!(values.favorite_demand(product), None);
+        assert_eq!(values.favorite_rpm(), u32::MAX);
 
-    #[test]
-    fn the_good_limit_lies_strictly_between_its_neighbours() {
-        assert!(EepromValues::aqi_good_ok(36) && EepromValues::aqi_good_ok(114));
-        assert!(!EepromValues::aqi_good_ok(35) && !EepromValues::aqi_good_ok(115));
-    }
-
-    #[test]
-    fn a_band_begins_above_its_lower_limit() {
-        assert_eq!(aqi_band(35, STOCK_PM25_BANDS), 0);
-        assert_eq!(aqi_band(36, STOCK_PM25_BANDS), 1);
-        assert_eq!(aqi_band(251, STOCK_PM25_BANDS), 5);
+        let other = purifier_profiles::wire::product(Model::Vb4.expect_buffered());
+        values.speeds.fill(u32::MAX);
+        assert_eq!(
+            values.for_radio(other.speeds).speeds,
+            [1650, 1360, 1050, 900, 860, 490, 1650]
+        );
+        assert_eq!(values.speeds, [u32::MAX; 7]);
+        values.speeds[SPEED_FAVORITE] = 2151;
+        assert_eq!(
+            values.favorite_demand(other).map(|rpm| rpm.get()),
+            Some(1650)
+        );
+        assert_eq!(values.favorite_rpm(), 2151);
     }
 }

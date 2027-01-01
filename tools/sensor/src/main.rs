@@ -5,7 +5,7 @@
 //! `mcu/crates/link-service/src/host_link/write_service91.rs` with radio origin.
 //! The monitor arbitrates access to the UART owned by
 //! `mcu/apps/purifier/src/sensors/particles.rs`.
-//! See `docs/PARTICLE_DIAGNOSTICS.md` for authorization, replay limits,
+//! See `docs/protocols/service-91/particle-diagnostics.md` for authorization, replay limits,
 //! companion manual priority, examples and JSONL export.
 
 mod capture;

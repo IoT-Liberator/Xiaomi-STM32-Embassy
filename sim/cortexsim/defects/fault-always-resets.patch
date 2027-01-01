@@ -2,16 +2,16 @@ Board: mb3
 Suite: fault_stop
 Fails: mb3::a_fault_with_a_damaged_record_halts: reset requested without a valid record
 
---- a/mcu/apps/purifier/src/boot/fault.rs
-+++ b/mcu/apps/purifier/src/boot/fault.rs
-@@ -18,9 +18,7 @@
-     stop();
-     purifier_boards::retained_state::note_stop(why);
-     let word = purifier_boards::retained_state::read();
--    if purifier_boards::retained_state::after_fault(word)
--        == purifier_boards::retained_state::AfterFault::Reset
--    {
-+    if word != 1 {
-         cortex_m::peripheral::SCB::sys_reset();
+Board: meb1 mb5 vb4 za1
+Suite: buzzer
+Fails: {board}::a_fault_silences_a_running_tone_without_a_reset: a reset could hide a running tone
+
+--- a/mcu/boards/purifier-boards/src/boot/retained_state/mod.rs
++++ b/mcu/boards/purifier-boards/src/boot/retained_state/mod.rs
+@@ -41,5 +41,5 @@
+     let record = read_record();
+     use purifier_core::boot::{AfterFault, after_fault};
+-    if after_fault(record) == AfterFault::Reset {
++    if true || after_fault(record) == AfterFault::Reset {
+         cortex_m::peripheral::SCB::sys_reset()
      }
-     stay_stopped()

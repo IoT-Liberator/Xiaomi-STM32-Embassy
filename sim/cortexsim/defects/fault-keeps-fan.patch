@@ -6,13 +6,15 @@ Fails: mb3::an_unexpected_interrupt_after_the_healthy_mark_stops_the_fan_and_req
 Fails: mb3::hardfault_entry_with_an_exhausted_stack_stops_the_clock: handler did not stop the timer
 Fails: mb3::a_supervisor_panic_after_the_healthy_mark_stops_the_fan_and_requests_a_reset: handler did not stop the timer
 
---- a/mcu/apps/purifier/src/boot/fault.rs
-+++ b/mcu/apps/purifier/src/boot/fault.rs
-@@ -9,7 +9,6 @@
- 
- #[inline(always)]
- fn stop() {
--    purifier_boards::emergency_stop();
-     purifier_boards::buzzer::emergency_silence();
- }
- 
+Board: meb1 mb5 vb4 za1
+Suite: fault_stop
+Fails: {board}::a_hard_fault_stops_the_running_motor_before_and_after_the_mark: no fan timer stop before reset
+
+--- a/mcu/boards/purifier-boards/src/boot/retained_state/mod.rs
++++ b/mcu/boards/purifier-boards/src/boot/retained_state/mod.rs
+@@ -28,5 +28,4 @@
+ pub(in crate::boot) fn stop_fan() {
+     if crate::board::wiring::fan_clocked() {
+-        crate::drivers::fan::emergency_stop();
+     }
+     crate::drivers::buzzer::silence();

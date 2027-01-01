@@ -1,0 +1,15 @@
+Board: mb3 meb1 mb5 vb4 za1
+Suite: particles
+Fails: cubic::{board}::calibration_and_replacement: incorrect calibration after Wake
+
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: particles::cubic_calibration::{board}: incorrect calibration after Wake
+
+--- a/mcu/crates/drivers/pms/src/cubic.rs
++++ b/mcu/crates/drivers/pms/src/cubic.rs
+@@ -240,3 +240,3 @@
+ /// Lowest valid calibration coefficient (0.70).
+-pub const CALIBRATION_MIN: u8 = 70;
++pub const CALIBRATION_MIN: u8 = 1;
+ /// Highest valid calibration coefficient (1.50).

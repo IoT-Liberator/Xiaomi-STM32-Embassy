@@ -1,10 +1,13 @@
 //! Elite receives XMODEM in the application and marks a complete file
 //! for its loader. These tests inspect the staged bytes and the marker.
 //! No original loader runs after the reset.
-use cortexsim_purifier::board::AfterReset;
-use cortexsim_purifier::cosim::cut_power;
-use crate::harness::{image::transfer_with_tag, sim::{MiioLink, TransferSim}};
 use crate::harness::{crc32, image};
+use crate::harness::{
+    image::transfer_with_tag,
+    sim::{MiioLink, Sim},
+};
+use firmware_scenarios::assembly::AfterReset;
+use firmware_scenarios::cosim::cut_power;
 
 const AREA: u32 = 0x0804_0000;
 const MARK: u32 = 0x0800_4000;
@@ -16,21 +19,27 @@ const NAK: u8 = 0x15;
 const CAN: u8 = 0x18;
 
 struct Unit {
-    sim: TransferSim,
+    sim: Sim,
     /// Bytes of the link that a scenario has seen.
     seen: usize,
 }
 
 fn crc16(data: &[u8]) -> u16 {
-    data.iter().fold(0, |crc, byte| (0..8).fold(crc ^ u16::from(*byte) << 8, |c, _| c << 1 ^ (c >> 15) * 0x1021))
+    data.iter().fold(0, |crc, byte| {
+        let word = crc ^ (u16::from(*byte) << 8);
+        (0..8).fold(word, |c, _| (c << 1) ^ ((c >> 15) * 0x1021))
+    })
 }
 
 /// A file with that much made-up code.
 fn file(code: usize) -> Vec<u8> {
-    let mut app: Vec<u8> = (0..code).map(|i| (i * 31 >> 3) as u8).collect();
+    let mut app: Vec<u8> = (0..code).map(|i| ((i * 31) >> 3) as u8).collect();
     app[..4].copy_from_slice(&0x2000_1000u32.to_le_bytes());
     app[4..8].copy_from_slice(&(OWN + 0x101).to_le_bytes());
-    let mut f = [crc32(&app), code as u32].iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+    let mut f = [crc32(&app), code as u32]
+        .iter()
+        .flat_map(|w| w.to_le_bytes())
+        .collect::<Vec<u8>>();
     f.extend(app);
     seal(f)
 }
@@ -51,7 +60,13 @@ fn block(number: usize, data: &[u8]) -> Vec<u8> {
 impl Unit {
     /// Running, with the fan on.
     fn new() -> Self {
-        let mut u = Unit { sim: transfer_with_tag("meb1", |o| o.after_reset = AfterReset::Boot), seen: 0 };
+        Self::start(Self::board())
+    }
+    fn board() -> Sim {
+        transfer_with_tag("meb1", |o| o.after_reset = AfterReset::Boot)
+    }
+    fn start(sim: Sim) -> Self {
+        let mut u = Unit { sim, seen: 0 };
         // Left there by an earlier update.
         for (i, word) in [0xAAAA_AAAAu32, 1, 2].into_iter().enumerate() {
             u.sim.b.mcu.load(&word.to_le_bytes(), MARK + 4 * i as u32);
@@ -60,7 +75,11 @@ impl Unit {
             u.sim.b.mcu.load(&OLD.to_le_bytes(), at);
         }
         u.run(8000);
-        u.sim.b.host.queue.push_back("down set_properties 2 1 true".into());
+        u.sim
+            .b
+            .host
+            .queue
+            .push_back("down set_properties 2 1 true".into());
         u.run(3000);
         assert!(u.clock() > 0, "the fan runs");
         u
@@ -75,7 +94,7 @@ impl Unit {
         self.sim.word(at)
     }
     fn send(&mut self, bytes: &[u8]) {
-        self.sim.b.mcu.sys.p.f4.uart_rx.borrow_mut()[1].extend(bytes);
+        self.sim.b.mcu.sys.p.st.uart_rx.borrow_mut()[1].extend(bytes);
     }
     /// What has come since the last call, waiting for the first byte.
     fn answer(&mut self, limit_ms: u64) -> Vec<u8> {
@@ -85,13 +104,20 @@ impl Unit {
             }
             self.run(1);
         }
-        let new = self.sim.b.serial[1][self.seen..].iter().map(|b| b.1).collect();
+        let new = self.sim.b.serial[1][self.seen..]
+            .iter()
+            .map(|b| b.1)
+            .collect();
         self.seen = self.sim.b.serial[1].len();
         new
     }
     /// Offer a file. The simulated host is out of it from then on.
     fn offer(&mut self) {
-        self.sim.b.host.queue.push_back("down update_fw auto".into());
+        self.sim
+            .b
+            .host
+            .queue
+            .push_back("down update_fw auto".into());
         while !self.sim.b.host.queue.is_empty() {
             self.run(20);
         }
@@ -100,7 +126,10 @@ impl Unit {
         self.seen = self.sim.b.serial[1].len();
         assert_eq!(self.clock(), 0, "the fan stops first");
         for pin in [(2, 11), (1, 3), (3, 2)] {
-            assert!(!self.sim.level(pin), "plasma, UV and the motor's supply are off");
+            assert!(
+                !self.sim.level(pin),
+                "plasma, UV and the motor's supply are off"
+            );
         }
     }
     /// Up to the request for the first block.
@@ -122,17 +151,31 @@ impl Unit {
     fn check(&self, f: &[u8], marked: bool, why: &str) {
         let at = |i: usize| (self.word(AREA + (i as u32 & !3)) >> (8 * (i % 4))) as u8;
         if marked {
-            assert!(f.iter().enumerate().all(|(i, b)| at(i) == *b), "{why}: the file in the flash");
-            assert_eq!([0, 4, 8].map(|o| self.word(MARK + o)), [0xAAAA_AAAA, u32::MAX, u32::MAX], "{why}: the mark");
+            assert!(
+                f.iter().enumerate().all(|(i, b)| at(i) == *b),
+                "{why}: the file in the flash"
+            );
+            assert_eq!(
+                [0, 4, 8].map(|o| self.word(MARK + o)),
+                [0xAAAA_AAAA, u32::MAX, u32::MAX],
+                "{why}: the mark"
+            );
         } else {
-            assert_eq!([0, 4, 8].map(|o| self.word(MARK + o)), [u32::MAX; 3], "{why}: no mark, not even an old one");
+            assert_eq!(
+                [0, 4, 8].map(|o| self.word(MARK + o)),
+                [u32::MAX; 3],
+                "{why}: no mark, not even an old one"
+            );
         }
     }
     /// The application runs again as before, by a wanted reset.
     fn runs_again(&mut self, own: &[u32], why: &str) {
         self.sim.b.opts.host_step_ms = 20;
         self.run(12_000);
-        assert!(self.clock() > 0, "{why}: the application starts again in its mode");
+        assert!(
+            self.clock() > 0,
+            "{why}: the application starts again in its mode"
+        );
         assert_eq!(self.own(), own, "{why}: our own area");
     }
     fn own(&self) -> Vec<u32> {
@@ -142,7 +185,10 @@ impl Unit {
 
 /// The whole of our own packed file, or a small one for a build that is not packed.
 pub fn takes_a_whole_file_and_marks_it() {
-    let mut u = Unit::new();
+    let sim = Unit::board();
+    let mut filter = super::filter::UsedFilter::fit(sim.id, sim.b.rfid.clone().unwrap());
+    let mut u = Unit::start(sim);
+    filter.check(&mut u.sim);
     let flash = firmware_scenarios::FlashSnapshot::capture(&u.sim.b.mcu);
     let writes = u.sim.b.ee.borrow().data_writes;
     let (f, own) = (image::file().unwrap_or_else(|| file(5000)), u.own());
@@ -156,8 +202,13 @@ pub fn takes_a_whole_file_and_marks_it() {
     assert_eq!(u.sim.resets(), ["SYSRESETREQ"]);
     u.check(&f, true, "a whole file");
     flash.check(&u.sim.b.mcu, &[MARK..OWN, AREA..0x0808_0000]);
-    assert_eq!(u.sim.b.ee.borrow().data_writes, writes, "EEPROM writes during update");
+    assert_eq!(
+        u.sim.b.ee.borrow().data_writes,
+        writes,
+        "EEPROM writes during update"
+    );
     u.runs_again(&own, "a whole file");
+    filter.check(&mut u.sim);
 }
 
 /// Each of these leaves no mark, and the unit runs on.
@@ -181,11 +232,14 @@ pub fn leaves_a_damaged_or_incomplete_file_unmarked() {
         ("wrong sum of the code", resealed(&|f| f[0] ^= 1)),
         ("wrong length", resealed(&|f| f[4] ^= 4)),
         ("impossible length", resealed(&|f| f[4..8].fill(0xFF))),
-        ("no stack", resealed(&|f| {
-            f[8..12].fill(0xFF);
-            let c = crc32(&f[8..]);
-            f[..4].copy_from_slice(&c.to_le_bytes());
-        })),
+        (
+            "no stack",
+            resealed(&|f| {
+                f[8..12].fill(0xFF);
+                let c = crc32(&f[8..]);
+                f[..4].copy_from_slice(&c.to_le_bytes());
+            }),
+        ),
         ("half a file", good[..1500].to_vec()),
         ("bytes behind it", longer),
         ("nothing", vec![]),
@@ -201,7 +255,10 @@ pub fn leaves_a_damaged_or_incomplete_file_unmarked() {
         assert_eq!(said[0], ACK, "{why}");
         u.run(400);
         said.extend(u.answer(1));
-        assert!(said.windows(9).any(|w| w == b"boot fail"), "{why}: it says so");
+        assert!(
+            said.windows(9).any(|w| w == b"boot fail"),
+            "{why}: it says so"
+        );
         u.run(1500);
         assert_eq!(u.sim.b.reset_log.len(), 1, "{why}");
         u.check(&f, false, why);
@@ -277,7 +334,13 @@ pub fn noise_cannot_keep_the_receiver_alive() {
 
 /// A host that goes silent, gives up or has too much. The application starts again.
 pub fn starts_again_after_a_silent_cancelled_or_too_long_transfer() {
-    for why in ["no ok", "silent", "silent in the middle", "cancelled", "too long"] {
+    for why in [
+        "no ok",
+        "silent",
+        "silent in the middle",
+        "cancelled",
+        "too long",
+    ] {
         let mut u = Unit::new();
         let own = u.own();
         u.offer();
@@ -362,7 +425,11 @@ pub fn survives_a_power_cut_at_any_moment_of_an_update() {
 
 /// While it erases the MCU does not listen. What the host sends then is not its answer.
 pub fn ignores_what_the_host_sends_during_the_erase() {
-    for (sent, at_ms) in [(&b"down none\r"[..], 300), (b"x", 1500), (b"down none\r", 2199)] {
+    for (sent, at_ms) in [
+        (&b"down none\r"[..], 300),
+        (b"x", 1500),
+        (b"down none\r", 2199),
+    ] {
         let mut u = Unit::new();
         u.offer();
         u.run(at_ms);

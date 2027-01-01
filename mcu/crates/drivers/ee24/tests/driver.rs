@@ -70,7 +70,7 @@ impl I2c for Bus {
     }
 }
 fn dev() -> Ee24 {
-    Ee24::new(0x50, 8192).unwrap()
+    Ee24::new(0x50, GEOMETRY, 8192).unwrap()
 }
 fn assert_only_reads(b: &Bus, original: &[u8]) {
     assert_eq!(b.mem, original);
@@ -97,11 +97,11 @@ fn a_read_beyond_the_end_is_refused_without_traffic() {
     assert!(b.ops.is_empty());
 }
 #[test]
-fn only_whole_chunks_up_to_64_kib_are_a_capacity() {
-    assert!(Ee24::new(0x50, 0).is_none());
-    assert!(Ee24::new(0x50, 65537).is_none());
-    assert!(Ee24::new(0x50, 17).is_none());
-    assert!(Ee24::new(0x50, 65536).is_some());
+fn only_whole_chunks_up_to_64_kib_are_a_read_window() {
+    assert!(Ee24::new(0x50, GEOMETRY, 0).is_none());
+    assert!(Ee24::new(0x50, GEOMETRY, 65537).is_none());
+    assert!(Ee24::new(0x50, GEOMETRY, 17).is_none());
+    assert!(Ee24::new(0x50, GEOMETRY, 65536).is_some());
 }
 #[test]
 fn a_load_needs_a_buffer_of_the_whole_size() {
@@ -234,4 +234,73 @@ proptest! {
             prop_assert!(b.ops.is_empty());
         }
     }
+}
+
+const GEOMETRY: drv_ee24::SerialMemory = drv_ee24::SerialMemory {
+    address_bytes: 2,
+    capacity: None,
+    page_bytes: Some(32),
+};
+
+#[test]
+fn the_window_and_the_physical_geometry_are_independent() {
+    let part = SerialMemory {
+        capacity: Some(8192),
+        page_bytes: Some(16),
+        ..GEOMETRY
+    };
+    assert!(Ee24::new(0x50, part, 8192 + CHUNK).is_none());
+    assert!(
+        Ee24::new(
+            0x50,
+            SerialMemory {
+                address_bytes: 1,
+                ..part
+            },
+            64
+        )
+        .is_none()
+    );
+    assert!(
+        Ee24::new(
+            0x50,
+            SerialMemory {
+                page_bytes: Some(0),
+                ..part
+            },
+            64
+        )
+        .is_none()
+    );
+    let device = Ee24::new(0x50, part, 368).unwrap();
+    let mut bus = Bus::new();
+    assert_eq!(
+        block_on(device.write_page(&mut bus, 13, &[0; 4])),
+        Err(Error::Range)
+    );
+    assert_eq!(
+        block_on(device.read(&mut bus, 368, &mut [0])),
+        Err(Error::Range)
+    );
+    assert!(bus.ops.is_empty());
+    assert_eq!(block_on(device.write_page(&mut bus, 13, &[0; 3])), Ok(()));
+    assert_eq!(block_on(device.write_page(&mut bus, 16, &[0])), Ok(()));
+}
+
+#[test]
+fn random_read_budget_includes_acknowledgements_and_both_slave_addresses() {
+    use bus_config::{I2cBus, I2cDevice, I2cRole};
+    const DEVICES: &[I2cDevice] = &[I2cDevice {
+        role: I2cRole::new("memory"),
+        name: "test",
+        address: 0x50,
+        memory: Some(GEOMETRY),
+        max_hz: 400_000,
+    }];
+    assert_eq!(read_time_us(100_000), 1800);
+    assert_eq!(read_time_us(400_000), 450);
+    let bus = I2cBus::standard(1, DEVICES);
+    assert!(Ee24::on_bus(bus, 0x50, 64, 5000).is_some());
+    assert!(Ee24::on_bus(bus, 0x50, 64, 1800).is_none());
+    assert!(Ee24::on_bus(bus, 0x51, 64, 5000).is_none());
 }

@@ -1,32 +1,38 @@
 //! One script for both images. Only normalized results may leave the harness.
-use super::harness::miio::{read_property, write_property};
-use super::{oracle::Observation, uart::Stimulus, Machine, Profile};
-use cortexsim_core::mcu::Stop;
+mod motor;
 
-pub struct Experiment<'a, B> {
+use super::harness::miio::{read_property, write_property};
+use super::{oracle::Observation, uart::Stimulus, ProductBoard, Profile};
+use cortexsim_core::{board::Board, mcu::Stop};
+
+pub struct Experiment<'a> {
     pub profile: &'a Profile,
-    pub board: &'a mut B,
+    pub board: &'a mut ProductBoard,
     pub original: bool,
     pub replies: usize,
+    pub first_drive: Option<(u64, u32)>,
 }
 
-impl<B: Machine> Experiment<'_, B> {
+impl Experiment<'_> {
     fn stimulus(&self, line: usize) -> Stimulus {
         Stimulus {
             line,
-            ms: self.board.mcu().ns() / 1_000_000,
+            ms: self.board.mcu.ns() / 1_000_000,
         }
     }
 
     fn run_for(&mut self, ms: u64) -> Result<(), &'static str> {
-        let end = self.board.mcu().ns() + ms * 1_000_000;
-        while self.board.mcu().ns() < end {
+        let end = self.board.mcu.ns() + ms * 1_000_000;
+        while self.board.mcu.ns() < end {
             // The original 4 Pro can exceed CortexSim's 4096-record limit in
             // one experiment. Inspect each slice before reusing the buffer.
-            let next = (self.board.mcu().ns() + 1_000_000).min(end);
-            let n = self.board.host().lines.len();
-            let sent = self.board.host().sent.len();
-            let stop = self.board.advance(next);
+            let next = (self.board.mcu.ns() + 1_000_000).min(end);
+            let n = self.board.host.lines.len();
+            let sent = self.board.host.sent.len();
+            let stop = self.board.run_until_ns(next);
+            if self.first_drive.is_none() && self.board.clock() > 0 {
+                self.first_drive = Some((self.board.mcu.ns() / 1_000_000, self.board.clock()));
+            }
             // Acknowledge the original's door event workaround on simulated USART1.
             if let Some(suffix) = self
                 .profile
@@ -34,17 +40,17 @@ impl<B: Machine> Experiment<'_, B> {
                 .original_door_ack_suffix
                 .filter(|_| self.original)
             {
-                if self.board.host().lines[n..]
+                if self.board.host.lines[n..]
                     .iter()
                     .any(|(_, v)| v.strip_prefix(super::harness::miio::EVENT) == Some(suffix))
-                    && self.board.host().sent.len() == sent
+                    && self.board.host.sent.len() == sent
                 {
-                    let sys = &self.board.mcu().sys;
-                    sys.p.f4.uart_rx.borrow_mut()[1].extend(b"ok\r");
-                    sys.p.rx_byte(sys, 0x4001_1000, 0);
+                    let sys = &self.board.mcu.sys;
+                    sys.uart_send(1, 0x4001_1000, b"ok\r")
+                        .map_err(|_| "door acknowledgement requires USART1")?;
                 }
             }
-            let mut events = self.board.mcu().sys.strict.errors.borrow_mut();
+            let mut events = self.board.mcu.sys.strict.errors.borrow_mut();
             if events.len() >= 4096 {
                 return Err("CortexSim access log saturated");
             }
@@ -65,13 +71,13 @@ impl<B: Machine> Experiment<'_, B> {
     /// Return the line offset immediately after delivery, not enqueue time.
     /// The radio answers get_down in the same simulated millisecond.
     fn request(&mut self, command: String) -> Result<(usize, String), &'static str> {
-        let host = self.board.host();
+        let host = &mut self.board.host;
         let n = host.lines.len();
         let sent = host.sent.len();
         host.queue.push_back(command.clone());
         for _ in 0..100 {
             self.run_for(20)?;
-            let host = self.board.host();
+            let host = &mut self.board.host;
             if let Some((index, reply)) =
                 delivered_reply(&host.lines[n..], &host.sent[sent..], &command)?
             {
@@ -98,21 +104,11 @@ impl<B: Machine> Experiment<'_, B> {
         }
     }
 
-    pub fn run(
-        &mut self,
-        door: fn(&mut B, bool),
-        episodes: fn(&B) -> u64,
-        compare: bool,
-    ) -> Result<Observation, &'static str> {
-        self.board.set_pm25(74);
+    pub fn run(&mut self, compare: bool) -> Result<Observation, &'static str> {
+        self.board.pms.borrow_mut().pm25 = 74;
         self.run_for(8000)?;
         let identity = format!("model {}", self.profile.model_line);
-        let mut messages = self
-            .board
-            .host()
-            .lines
-            .iter()
-            .map(|(_, text)| text.as_str());
+        let mut messages = self.board.host.lines.iter().map(|(_, text)| text.as_str());
         if messages.find(|line| line.starts_with("model ")) != Some(identity.as_str()) {
             return Err("wrong or missing model");
         }
@@ -133,7 +129,11 @@ impl<B: Machine> Experiment<'_, B> {
         }
 
         observation.startup_hz = self.board.clock();
-        observation.startup_starts = episodes(self.board)
+        observation.startup_starts = self
+            .board
+            .fan
+            .borrow()
+            .run_episodes
             .try_into()
             .map_err(|_| "invalid startup count")?;
         let (s, p) = self.profile.expectations.power;
@@ -147,6 +147,28 @@ impl<B: Machine> Experiment<'_, B> {
         }
         // Include the first complete automatic speed interval after sensor warm-up.
         self.run_for(18000)?;
+        if let Some(sweep) = &self.profile.expectations.motor_sweep {
+            let (at, hz) = self.first_drive.ok_or("no drive after ON")?;
+            let delivered = self.board.host.lines[start - 1].0;
+            let latency = at
+                .checked_sub(delivered)
+                .ok_or("drive preceded ON delivery")?;
+            // The common Auto curve always starts at its lowest anchor.
+            // One original starts directly at the selected Auto speed.
+            let expected = if self.original {
+                sweep.original_first_hz
+            } else {
+                sweep.sleep_hz
+            };
+            if hz != expected {
+                return Err("first Auto clock after ON");
+            }
+            let side = if self.original { "OEM" } else { "CANDIDATE" };
+            eprintln!(
+                "{} {side} FirstDrive network={} latency_ms={latency} hz={hz}",
+                self.profile.selector, self.profile.network
+            );
+        }
         observation.power = self.power()?;
         let value = self.read(self.profile.expectations.pm)?;
         // Elite encodes integers with six decimal places. Preserve exact values.
@@ -156,10 +178,10 @@ impl<B: Machine> Experiment<'_, B> {
             .parse()
             .map_err(|_| "invalid particle reading")?;
         observation.running = self.board.clock();
-        let starts_before_opening = episodes(self.board);
-        let open = self.board.host().lines.len();
+        let starts_before_opening = self.board.fan.borrow().run_episodes;
+        let open = self.board.host.lines.len();
         phases.open = self.stimulus(open);
-        door(self.board, true);
+        self.board.set_guard(true);
         let idle =
             super::oracle::idle_hz(self.profile.selector, &observation.version, self.original);
         // On 4 Lite cloud the first interval still runs at the previous
@@ -182,7 +204,7 @@ impl<B: Machine> Experiment<'_, B> {
             }
             if hz == 3
                 && elapsed == observation.initial_three_hz_ms + 1 + delay
-                && episodes(self.board) == starts_before_opening + 1
+                && self.board.fan.borrow().run_episodes == starts_before_opening + 1
             {
                 observation.initial_three_hz_ms += 1;
             }
@@ -198,19 +220,19 @@ impl<B: Machine> Experiment<'_, B> {
         }
         observation.open = self.board.clock();
         observation.off = !self.power()?;
-        let starts = episodes(self.board);
+        let starts = self.board.fan.borrow().run_episodes;
         observation.open_starts = starts
             .checked_sub(starts_before_opening)
             .and_then(|n| n.try_into().ok())
             .ok_or("invalid open-contact start count")?;
         observation.resumed_open |= self.board.clock() > idle;
-        let close = self.board.host().lines.len();
+        let close = self.board.host.lines.len();
         phases.close = self.stimulus(close);
-        door(self.board, false);
+        self.board.set_guard(false);
         self.run_for(2000)?;
         observation.closed = self.board.clock();
         observation.still_off = !self.power()?;
-        observation.restarts = (episodes(self.board) - starts)
+        observation.restarts = (self.board.fan.borrow().run_episodes - starts)
             .try_into()
             .map_err(|_| "invalid start count")?;
         // Confirm that a new request works and measure normal OFF independently
@@ -250,12 +272,13 @@ impl<B: Machine> Experiment<'_, B> {
             return Err("missing coasting feedback");
         }
         phases.replies = self.replies;
+        phases.end_ms = self.board.mcu.ns() / 1_000_000;
         super::uart::check(
             self.profile,
             self.original,
             &phases,
             self.board
-                .host()
+                .host
                 .lines
                 .iter()
                 .map(|(ms, text)| (*ms, text.as_str())),

@@ -9,19 +9,16 @@ use cortex_m::peripheral::SCB;
 use embassy_stm32::pac::FLASH;
 use purifier_core::boot::{encode, why};
 
-/// The last page below the application's vector table, on Smartmi the last one of the
-/// flash. The address of the 3H's mark, 0x0800_8000, is where this application has its
-/// vectors.
-const PAGE: u32 = if cfg!(feature = "za1") {
-    0x0807_f800
-} else {
-    0x0800_7800
-};
-/// The page is neither in our own image, whatever its size, nor in the vectors.
-const _: () = {
-    let own = crate::board::wiring::REFERENCE;
-    let end = own.base() + own.payload_limit() as u32;
-    assert!(PAGE + 0x800 <= own.base() || PAGE >= end);
+/// The loader owns one entire erase page. The selected PAC supplies
+/// its erase geometry. The loader declaration supplies its location.
+const PAGE: u32 = {
+    use embassy_stm32::flash::BANK1_REGION;
+    let page = crate::board::ACTIVE_TARGET
+        .loader()
+        .mark()
+        .expect("page-mark update requires a reserved erase page");
+    assert!(page.len == BANK1_REGION.erase_size && page.start.is_multiple_of(page.len));
+    page.start
 };
 const MARK: [u16; 2] = [0xff01, 0xffff];
 const WAIT: usize = 20_000_000;

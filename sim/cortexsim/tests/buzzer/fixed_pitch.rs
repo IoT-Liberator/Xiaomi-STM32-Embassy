@@ -4,13 +4,13 @@ use crate::harness::{
     image::{slot_with_clean_air, slot_with_host},
     peripherals::key_events_between,
     profile::hz,
-    sim::{MiioLink, SlotSim},
+    sim::{MiioLink, Sim},
 };
 
 const BOOT_EXTRA_MS: u64 = 4000;
 
 /// A 100 ms back press, sampled every 5 ms from the press.
-fn press_back_and_sample(s: &mut SlotSim) -> Vec<bool> {
+fn press_back_and_sample(s: &mut Sim) -> Vec<bool> {
     s.button(true);
     let mut v = s.sample_buzzer(100, 5);
     s.button(false);
@@ -18,7 +18,7 @@ fn press_back_and_sample(s: &mut SlotSim) -> Vec<bool> {
     v
 }
 
-fn silent(s: &mut SlotSim, ms: u64, step: u64, msg: &str) {
+fn silent(s: &mut Sim, ms: u64, step: u64, msg: &str) {
     let t0 = s.b.now_ps();
     let v = s.sample_buzzer(ms, step);
     if v.contains(&true) {
@@ -38,11 +38,19 @@ fn silent(s: &mut SlotSim, ms: u64, step: u64, msg: &str) {
 }
 
 #[test]
-fn the_buzzer_is_silent_at_startup_and_chirps_at_2445_hz() {
+fn the_buzzer_waits_for_settings_and_chirps_at_2445_hz() {
     let mut s = slot_with_host();
-    silent(&mut s, 1000, 10, "sounded at startup");
+    silent(&mut s, 1000, 10, "sounded before settings were read");
+    let start = s.b.now_ps();
+    s.run(3000);
+    let elapsed = s.b.buzzer.borrow().toggling_ps(start, s.b.now_ps()) / 1_000_000;
+    assert!(
+        (97_000..=103_000).contains(&elapsed),
+        "startup chirp lasted {elapsed} µs"
+    );
     let (psc, arr) = (s.read32(0x4001_0428), s.read32(0x4001_042C));
-    let hz = 56e6 / ((psc + 1) as f64 * (arr + 1) as f64);
+    let hz = f64::from(firmware_scenarios::clock_trial::selected().mhz) * 1e6
+        / ((psc + 1) as f64 * (arr + 1) as f64);
     assert!((2444.0..=2447.0).contains(&hz), "wrong frequency {hz}");
     // And on the pin: the first chirp's tone.
     s.button(true);
@@ -69,21 +77,15 @@ fn a_button_chirps_without_a_link_and_with_buzzer_enabled() {
     );
     s.establish();
     s.change(5, 1, "true");
+    let start = s.b.now_ps();
     let n = press_back_and_sample(&mut s).iter().filter(|&&b| b).count();
     assert!(
         (18..=22).contains(&n),
         "enabled chirp duration incorrect ({n})"
     );
-    // The chirp length on the pin, exactly.
-    let b = s.b.buzzer.borrow();
-    let last_on = b
-        .history
-        .iter()
-        .rev()
-        .find(|h| matches!(h.1, cortexsim_core::f4::Wave::Periodic { .. }))
-        .unwrap()
-        .0;
-    let duration_us = b.toggling_ps(last_on, u64::MAX) / 1_000_000;
+    // A continuous PWM waveform can publish multiple descriptor updates.
+    // Measure it within this press window.
+    let duration_us = s.b.buzzer.borrow().toggling_ps(start, s.b.now_ps()) / 1_000_000;
     assert!(
         (97_000..=103_000).contains(&duration_us),
         "chirp lasted {duration_us} µs"
@@ -104,16 +106,30 @@ fn buzzer_setting_suppresses_chirps_but_not_presses() {
         !key_events_between(before, s.key_counts()).is_empty(),
         "the press was not recognised"
     );
+
+    s.run(BOOT_EXTRA_MS);
+    assert_eq!(
+        s.get(5, 1),
+        "false",
+        "restoring settings lost the mute preference"
+    );
+    let before = s.key_counts();
+    assert!(
+        !press_back_and_sample(&mut s).contains(&true),
+        "chirp despite disabled setting after EEPROM restoration"
+    );
+    assert!(
+        !key_events_between(before, s.key_counts()).is_empty(),
+        "the press after EEPROM restoration was not recognised"
+    );
 }
 
 #[test]
 fn update_hold_silences_the_panel() {
     let mut s = slot_with_host();
     s.establish();
-    // The EEPROM read-out (blocking, at the 100 kHz bus rate, the first
-    // ~2 s) and the frames of the boot logo (blocking SPI, the first ~3.4 s)
-    // keep the control task from the line, past the first silent sample:
-    // start after both (CortexSim's docs/SCENARIO_TIMING.md).
+    // Exercise update hold from normal operation, after startup restoration
+    // and the boot presentation have finished.
     s.run(BOOT_EXTRA_MS);
     s.change(5, 1, "true");
     s.host_silent(true);
@@ -121,9 +137,8 @@ fn update_hold_silences_the_panel() {
     s.wait_line("get_down", 2000, now).unwrap();
     s.button(true);
     let mut sounding = false;
-    // The press is seen after the 30 ms debounce at a
-    // 10 ms poll, so the chirp starts 30-40 ms after the press plus the
-    // panel's reaction, 43 ms (CortexSim's docs/SCENARIO_TIMING.md).
+    // Allow time for key sampling and debounce, then send update_fw while
+    // the tone is active. The display has its own transport.
     for _ in 0..30 {
         s.run(2);
         sounding = s.buzzer_sounding();
@@ -133,10 +148,7 @@ fn update_hold_silences_the_panel() {
     }
     assert!(sounding, "the press did not chirp");
     s.host_write_raw("down update_fw");
-    // The press redraws the panel, a 6 KiB frame sent with
-    // blocking SPI at 7 MHz (SPI2 BR=/4 of 28 MHz), which holds the beep
-    // task for ~10 ms; the tone stops ~14.4 ms after the line
-    // (CortexSim's docs/SCENARIO_TIMING.md).
+    // Give control 20 ms to enter update hold before sampling for silence.
     s.run(20);
     silent(&mut s, 30, 2, "tone during update hold");
     s.button(false);

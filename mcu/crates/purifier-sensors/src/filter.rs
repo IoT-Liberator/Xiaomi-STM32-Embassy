@@ -1,9 +1,9 @@
 //! Running-time accounting and filter identity. The scheduler supplies a tick
 //! per second. The profile chooses the weight, tag policy and CADR conversion.
 use crate::rfid::TagRead;
-use purifier_core::{FilterAccount, FilterLife};
+use purifier_core::{FilterAccount, FilterLife, filter::Lifetime};
 
-/// A change to a readable tag. Both outcomes associate its UID with the account.
+/// A readable tag was associated with the account or advanced its counter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Decision {
     /// The use read from the tag, in whole weighted seconds.
@@ -40,34 +40,41 @@ pub struct Accounting<const EVERY: u32> {
 }
 
 impl<const EVERY: u32> Accounting<EVERY> {
-    /// Restore the persistent counters. The first tag after boot is always new.
+    /// Seed the counter with the profile lifetime before the first tag read.
     #[must_use]
-    pub const fn from_stored(used_s: u32, max_hours: u32) -> Self {
+    pub const fn new(used_s: u32, lifetime: Lifetime) -> Self {
         Self {
-            account: FilterAccount::from_stored(used_s, max_hours),
+            account: FilterAccount::new(used_s, lifetime),
             passes: 0,
             seeded_by: None,
         }
     }
 
-    /// The profile receives the UID comparison, tag use and current use.
-    /// Ignore repeat scans. An unreadable new tag cannot receive write-back.
+    /// Reconcile the current filter by retaining the greater use. The profile
+    /// supplies the policy for the first read or a replacement. A repeat scan
+    /// requests persistence only when it advances the account.
     pub fn reconcile(
         &mut self,
         tag: TagRead,
         known: Option<[u8; 7]>,
         accept: impl FnOnce(bool, u32, u32) -> bool,
     ) -> Option<Decision> {
-        if self.seeded_by == Some(tag.uid) {
+        let previous = self.seeded_by.or(known);
+        let repeated = self.seeded_by == Some(tag.uid);
+        if !repeated {
+            // A new UID cancels write-back even if its counter cannot be read.
+            self.seeded_by = None;
+        }
+        let tag_s = tag.use_s.filter(|&use_s| use_s != u32::MAX)?;
+        let stored_s = self.stored_use();
+        if repeated && tag_s <= stored_s {
             return None;
         }
-        // A new UID cancels write-back immediately. Only a complete read
-        // consumes that replacement, so a later valid sample can seed it.
-        self.seeded_by = None;
-        let tag_s = tag.use_s?;
-        let other_filter = known.is_some_and(|uid| uid != tag.uid);
-        let adopted = accept(other_filter, tag_s, self.stored_use());
-        if adopted {
+        let other_filter = previous.is_some_and(|uid| uid != tag.uid);
+        let adopted = repeated || accept(other_filter, tag_s, stored_s);
+        if adopted && (other_filter || tag_s != stored_s) {
+            // Equal whole seconds on the same tag still leave any local half
+            // second intact. On a replacement, that fraction belongs to the old tag.
             self.set_use(tag_s);
         }
         self.seeded_by = Some(tag.uid);
@@ -86,12 +93,23 @@ impl<const EVERY: u32> Accounting<EVERY> {
 
     /// Set whole weighted seconds while keeping the reporting cadence.
     pub fn set_use(&mut self, used_s: u32) {
-        self.account = FilterAccount::from_stored(used_s, u32::from(self.account.max_hours()));
+        self.account.set_use(used_s);
     }
 
-    /// Change lifetime, keeping the whole seconds that can be stored.
+    /// Apply a v17 lifetime value, preserving fractional wear.
     pub fn set_max_hours(&mut self, max_hours: u32) {
-        self.account = FilterAccount::from_stored(self.stored_use(), max_hours);
+        self.account.set_max_hours(max_hours);
+    }
+
+    /// Account one running second and report when a checkpoint is due.
+    pub fn charge(&mut self, weight: u32) -> bool {
+        self.account.weighted_second(weight);
+        self.passes = self.passes.saturating_add(1);
+        if self.passes < EVERY {
+            return false;
+        }
+        self.passes = 0;
+        true
     }
 
     /// One tick. Only applied fan drive produces a weight. The profile computes
@@ -100,18 +118,15 @@ impl<const EVERY: u32> Accounting<EVERY> {
         &mut self,
         weight: Option<u32>,
         pm25: Option<u16>,
-        requested_hz: u32,
-        volume: impl FnOnce(u32, u32) -> u32,
+        requested_rpm: u16,
+        volume: impl FnOnce(u32, u16) -> u32,
     ) -> Option<Statistics> {
-        self.account.weighted_second(weight?);
-        self.passes = self.passes.saturating_add(1);
-        if self.passes < EVERY {
+        if !self.charge(weight?) {
             return None;
         }
-        self.passes = 0;
         Some(Statistics {
             running_s: EVERY,
-            volume: volume(EVERY, requested_hz),
+            volume: volume(EVERY, requested_rpm),
             aqi: pm25.map_or(0, u32::from),
         })
     }
@@ -128,9 +143,21 @@ impl<const EVERY: u32> Accounting<EVERY> {
         self.account.stored_use()
     }
 
+    /// Active capacity and rounding for projections using different wire units.
+    #[must_use]
+    pub const fn lifetime(&self) -> Lifetime {
+        self.account.lifetime()
+    }
+
     /// Visible filter life.
     #[must_use]
     pub const fn life(&self) -> FilterLife {
         self.account.life()
+    }
+
+    /// Whole remaining days, independent of percentage rounding.
+    #[must_use]
+    pub const fn days_left(&self) -> u16 {
+        self.account.days_left()
     }
 }

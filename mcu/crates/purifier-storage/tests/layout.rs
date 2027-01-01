@@ -1,6 +1,13 @@
 //! Reads and writes of single fields leave every other byte as it was.
-use purifier_profiles::Model::*;
+use purifier_profiles::Model;
 use purifier_storage::{Codec, layout::*};
+
+#[test]
+fn sparse_products_have_no_image_layout() {
+    for model in [Model::Mb4, Model::Mb4a, Model::Rmb1] {
+        assert_eq!(Layout::for_model(model), None);
+    }
+}
 
 fn patterned() -> [u8; 0x300] {
     core::array::from_fn(|i| i as u8)
@@ -8,7 +15,7 @@ fn patterned() -> [u8; 0x300] {
 
 #[test]
 fn elite_settings_side_by_side_change_alone() {
-    let map = Layout::new(Meb1);
+    let map = Layout::for_model(Model::Meb1).unwrap();
     let mut image = patterned();
     let mut expected = image;
     assert_eq!(map.bytes(&image, 14), Some(&image[0x120..0x134]));
@@ -35,8 +42,8 @@ fn elite_settings_side_by_side_change_alone() {
 
 #[test]
 fn elite_and_smartmi_reject_foreign_markers_even_in_a_short_prefix() {
-    for model in [Meb1, Za1] {
-        let map = Layout::new(model);
+    for model in [Model::Meb1.expect_buffered(), Model::Za1.expect_buffered()] {
+        let map = Layout::for_model(model.model()).unwrap();
         let mut bytes = patterned();
         let image = &mut bytes[..map.prefix_len()];
         assert!(map.matches(image));
@@ -50,8 +57,8 @@ fn elite_and_smartmi_reject_foreign_markers_even_in_a_short_prefix() {
 
 #[test]
 fn the_4_and_4_pro_need_their_marker_and_keep_unknown_bytes() {
-    for model in [Mb5, Vb4] {
-        let map = Layout::new(model);
+    for model in [Model::Mb5.expect_buffered(), Model::Vb4.expect_buffered()] {
+        let map = Layout::for_model(model.model()).unwrap();
         let mut image = patterned();
         for marker in [*b"smartmi_air_ma4\0", *b"smartmi_air_va2X"] {
             image[0x20..0x30].copy_from_slice(&marker);
@@ -105,7 +112,7 @@ fn the_4_and_4_pro_store_the_manual_levels_in_reverse() {
 
 #[test]
 fn smartmi_writes_its_gesture_switch_and_gas_state_without_touching_the_rest() {
-    let map = Layout::new(Za1);
+    let map = Layout::for_model(Model::Za1).unwrap();
     let mut image = patterned();
     let mut expected = image;
     assert!(map.write(&mut image, GESTURE_ENABLE, 1));
@@ -118,7 +125,11 @@ fn smartmi_writes_its_gesture_switch_and_gas_state_without_touching_the_rest() {
     for (i, &slot) in GAS_SLOTS.iter().enumerate() {
         assert_eq!(map.bytes(&image, slot), Some(&state[4 * i..4 * i + 4]));
     }
-    assert!(!Layout::new(Meb1).write_gas_state(&mut image, &[0; 24]));
+    assert!(
+        !Layout::for_model(Model::Meb1)
+            .unwrap()
+            .write_gas_state(&mut image, &[0; 24])
+    );
     assert!(!map.write_gas_state(&mut image[..0x2f7], &[0; 24]));
     assert!(!map.write(&mut image, 0x77, 0));
     assert_eq!(expected, image);
@@ -137,7 +148,7 @@ fn stored_properties_use_the_documented_words_for_each_board() {
     ];
     for (model, expected) in [
         (
-            Mb3,
+            Model::Mb3.expect_buffered(),
             [
                 Some(0x248),
                 None,
@@ -147,11 +158,11 @@ fn stored_properties_use_the_documented_words_for_each_board() {
                 Some(0x2e0),
             ],
         ),
-        (Meb1, [None; 6]),
-        (Mb5, four),
-        (Vb4, four),
+        (Model::Meb1.expect_buffered(), [None; 6]),
+        (Model::Mb5.expect_buffered(), four),
+        (Model::Vb4.expect_buffered(), four),
         (
-            Za1,
+            Model::Za1.expect_buffered(),
             [
                 Some(0x248),
                 Some(0x24c),
@@ -162,7 +173,7 @@ fn stored_properties_use_the_documented_words_for_each_board() {
             ],
         ),
     ] {
-        let map = Layout::new(model);
+        let map = Layout::for_model(model.model()).unwrap();
         let properties = [
             CleanedAir,
             Pm25Sum,
@@ -181,4 +192,32 @@ fn stored_properties_use_the_documented_words_for_each_board() {
             assert_eq!(actual, address, "{model:?} {property:?}");
         }
     }
+}
+
+#[test]
+fn transfer_lengths_and_slot_ranges_include_sparse_and_read_only_fields() {
+    for (model, bytes, slots) in [
+        (Model::Mb3.expect_buffered(), 8192, 34),
+        (Model::Meb1.expect_buffered(), 368, 15),
+        (Model::Mb5.expect_buffered(), 256, 42),
+        (Model::Vb4.expect_buffered(), 256, 42),
+        (Model::Za1.expect_buffered(), 768, 64),
+    ] {
+        let map = Layout::for_model(model.model()).unwrap();
+        assert_eq!(map.read_len(), bytes, "{model:?}");
+        assert_eq!(map.slot_count(), slots, "{model:?}");
+        assert!(map.field(slots - 1).is_some());
+        assert!(map.field(slots).is_none());
+        for slot in 0..slots {
+            if let Some(field) = map.field(slot) {
+                assert!(usize::from(field.address) + usize::from(field.width) <= bytes);
+            }
+        }
+    }
+    let gas = Layout::for_model(Model::Za1).unwrap();
+    assert_eq!(gas.field(0x3f).unwrap().address, 0x1e0);
+    assert_eq!(
+        gas.record(0x38),
+        Some([0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x38].as_slice())
+    );
 }

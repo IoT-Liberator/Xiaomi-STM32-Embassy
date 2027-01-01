@@ -3,9 +3,13 @@ Suite: particles
 Fails: only_complete_frames_with_a_good_checksum_replace_the_reading: accepted a bad checksum
 Fails: mb3::corrupt_frames_are_ignored: clock changed on corrupt frames
 
---- a/mcu/crates/drivers/pms/src/lib.rs
-+++ b/mcu/crates/drivers/pms/src/lib.rs
-@@ -222,7 +222,7 @@
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: {board}: accepted a bad checksum
+
+--- a/mcu/crates/drivers/pms/src/parser.rs
++++ b/mcu/crates/drivers/pms/src/parser.rs
+@@ -16,7 +16,7 @@
          .iter()
          .take(30)
          .fold(0u16, |a, b| a.wrapping_add(u16::from(*b)));

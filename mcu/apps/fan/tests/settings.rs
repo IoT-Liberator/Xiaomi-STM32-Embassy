@@ -1,7 +1,7 @@
 //! Settings observed with a fresh simulated EEPROM. No motor feedback is modeled.
 
+use fan::products::{za3::PRODUCT as ZA3, za4::PRODUCT as ZA4, za5::PRODUCT as ZA5};
 use fan::{Demand, Fan, Mode, Oscillation, Speed};
-use fan_boards::{ZA3, ZA4, ZA5};
 use smartmi_link::{Properties, Value, code};
 
 #[test]

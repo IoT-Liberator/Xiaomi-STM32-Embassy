@@ -1,7 +1,7 @@
-//! Simulated panel gestures and the legacy stop input.
+//! Simulated panel gestures and the held stop input.
 
+use crate::products::Panel;
 use crate::{Fan, Speed, properties::Setting};
-use smartmi_link::{Dialect, Model};
 
 /// Decoded gestures observed in fan simulations. No pin assignment,
 /// electrical polarity or hold duration is implied.
@@ -11,7 +11,7 @@ pub enum PanelAction {
     Speed,
     /// Toggle oscillation while running.
     Swing,
-    /// Cancel the running request. Only ZA5 permits this while locked.
+    /// Cancel the running request. The panel determines whether lock inhibits stop.
     Stop,
 }
 
@@ -19,19 +19,20 @@ impl Fan {
     /// Handle one simulated panel event. Return the accepted settings mask
     /// for the journal, including zero for an accepted volatile action.
     pub fn panel(&mut self, action: PanelAction) -> Option<u8> {
-        // Legacy trials identify only a lockable stop. In ZA5 simulations
-        // a hold stopped a running fan even with the controls locked.
-        let za5 = self.model() == Model::Za5;
-        let supported = match action {
-            PanelAction::Speed | PanelAction::Swing => za5 && !self.child_lock,
-            PanelAction::Stop => za5 || !self.child_lock,
+        let supported = match (self.product.controls.panel, action) {
+            (Panel::LockableStop, PanelAction::Stop) => !self.child_lock,
+            (Panel::LockableStop, _) => false,
+            (Panel::SpeedSwingAndStop, PanelAction::Stop) => true,
+            (Panel::SpeedSwingAndStop, _) => !self.child_lock,
         };
         if !supported {
             return None;
         }
         let setting = match action {
             PanelAction::Speed if self.on => {
-                self.select_speed(Speed::Gear(self.wind.gear() % 4 + 1));
+                self.select_speed(Speed::Gear(
+                    self.wind.gear(self.product.gears) % self.product.gear_count() + 1,
+                ));
                 Setting::Gear
             }
             PanelAction::Speed => {
@@ -51,11 +52,11 @@ impl Fan {
         Some(self.settings_mask(Some(setting)))
     }
 
-    /// Sample the current legacy stop request on each pass through the
+    /// Sample the current held stop request on each pass through the
     /// control loop. Unlocking while it remains asserted cancels demand.
     /// A release has no effect, and a past request is never replayed.
-    pub fn sample_legacy_stop(&mut self, asserted: bool) -> Option<u8> {
-        if asserted && self.model().dialect() == Dialect::Legacy {
+    pub fn sample_held_stop(&mut self, asserted: bool) -> Option<u8> {
+        if asserted && self.product.controls.panel == Panel::LockableStop {
             self.panel(PanelAction::Stop)
         } else {
             None

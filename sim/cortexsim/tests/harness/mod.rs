@@ -3,8 +3,9 @@
 //! hardware for cases shared by several targets. Expected wiring and values
 //! come from profile.rs, independent of the application.
 //!
-//! The pinned CortexSim exposes two board types. Hardware tests can use
-//! their concrete peripherals. Shared tests use Unit and the same MIIO peer.
+//! Shared tests use Unit and the same MIIO peer. Hardware probes can
+//! inspect the assembled peripherals directly. I²C devices receive only
+//! the cycle, time and signal operations exposed by CortexSim's Context.
 #![allow(dead_code, unused_imports)]
 
 pub mod deadline_timer;
@@ -14,6 +15,7 @@ pub mod handoff;
 pub mod image;
 pub mod log;
 pub mod miio;
+pub mod panel;
 pub mod peripherals;
 pub mod profile;
 pub mod run_ends;
@@ -44,21 +46,14 @@ pub fn endless_loop(mem: &mut impl Memory) -> u32 {
     SPARE_RAM
 }
 
-/// CRC-32 as the packed files have it.
-pub fn crc32(data: &[u8]) -> u32 {
-    data.iter().fold(0, |crc, byte| {
-        (0..8).fold(crc ^ u32::from(*byte), |c, _| {
-            (c >> 1) ^ ((c & 1) * 0xEDB8_8320)
-        })
-    })
-}
+pub use firmware_scenarios::crc32;
 
 /// A picture of sim/golden/ui: its size and its gray values.
 pub fn golden(name: &str) -> ((usize, usize), Vec<u8>) {
     let path = format!("{}/../golden/ui/{name}.png", env!("CARGO_MANIFEST_DIR"));
     let data = std::fs::read(&path).unwrap_or_else(|e| panic!("golden {path}: {e}"));
-    let (w, h, px) = cortexsim_purifier::devices::ssd1327::read_png_gray8(&data)
-        .expect("golden: unexpected PNG encoding");
+    let (w, h, px) =
+        cortexsim_host::png::read_png_gray8(&data).expect("golden: unexpected PNG encoding");
     ((w, h), px)
 }
 

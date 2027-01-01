@@ -6,12 +6,15 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 [dependencies]
+appliance.workspace = true
+miio-device.workspace = true
+fan = { path = "../apps/fan" }
+humidifier = { path = "../apps/humidifier" }
 anyhow.workspace = true
 clap.workspace = true
 object.workspace = true
 serde_json.workspace = true
-purifier-boards.workspace = true
-purifier-models.workspace = true
+purifier-profiles.workspace = true
 slot-image.workspace = true
 [lints]
 workspace = true

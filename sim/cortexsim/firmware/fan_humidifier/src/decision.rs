@@ -6,12 +6,13 @@ use humidifier::{Decision, Humidifier};
 use smartmi_link::Properties;
 
 const INJECTED_FAULT: u32 = MAILBOX + 0x24;
-const LEGACY_STOP: u32 = MAILBOX + 0x88;
+const HELD_STOP: u32 = MAILBOX + 0x88;
 const PANEL: u32 = MAILBOX + 0x74;
 const DECISION: u32 = MAILBOX + 0x28;
 
 /// Codes are observation points for the simulator, never driver commands.
 pub trait Simulated: Properties {
+    const PANEL_INPUT: bool;
     fn decision_code(&self) -> u32;
     fn trip(&mut self, stall: bool);
     fn sample_stop(&mut self) {}
@@ -21,10 +22,11 @@ pub trait Simulated: Properties {
 }
 
 impl Simulated for Fan {
+    const PANEL_INPUT: bool = true;
     fn sample_stop(&mut self) {
         // The level is sampled again after each command, including an
         // unlock. Legacy power is volatile and never dirties the journal.
-        self.sample_legacy_stop(read(LEGACY_STOP) == 1);
+        self.sample_held_stop(read(HELD_STOP) == 1);
     }
 
     fn panel_action(&mut self, action: PanelAction) -> Option<u8> {
@@ -45,6 +47,7 @@ impl Simulated for Fan {
 }
 
 impl Simulated for Humidifier {
+    const PANEL_INPUT: bool = false;
     fn trip(&mut self, _: bool) {
         self.cancel_request();
     }
@@ -62,7 +65,7 @@ impl Simulated for Humidifier {
 }
 
 pub fn reset_panel() {
-    write(LEGACY_STOP, 0);
+    write(HELD_STOP, 0);
     write(PANEL, 0);
 }
 

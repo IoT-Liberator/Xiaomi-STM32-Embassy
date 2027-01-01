@@ -1,7 +1,10 @@
 //! The keys that reset, the pictures on the display and the lights of the panel.
 
-use crate::harness::{image::{transfer_with_manual_particles, transfer_with_tag}, sim::{MiioLink, TransferSim}};
 use crate::harness::golden;
+use crate::harness::{
+    image::{transfer_with_manual_particles, transfer_with_tag},
+    sim::{MiioLink, Sim},
+};
 
 /// Two keys held for eight seconds: our companion never gets `restore`, which it
 /// takes for a factory reset.
@@ -10,31 +13,23 @@ pub fn sends_our_companion_no_restore_when_two_keys_are_held() {
     let mut s = transfer_with_manual_particles(id);
     s.establish();
     assert_eq!(s.get(91, 1), "1");
-    let press = |s: &mut TransferSim, down: bool| {
-        if s.b.touch.is_some() {
-            s.b.set_touch(if down { 6 } else { 0 });
-        } else {
-            s.b.set_key(0, down);
-            s.b.set_key(1, down);
-        }
-    };
-    press(&mut s, true);
-    s.run(8000);
-    press(&mut s, false);
+    s.press_and_release(s.panel().pair, 8000);
     s.run(2000);
-    assert!(s.b.host.lines_since("restore", 0).is_empty(), "restore to our companion");
+    assert!(
+        s.b.host.lines_since("restore", 0).is_empty(),
+        "restore to our companion"
+    );
 }
 
 /// The brightness key held for 7 s: an original host is told to forget its
 /// network, ours is asked for a pairing window instead.
 pub fn resets_the_network_of_an_original_host() {
     let id = crate::harness::image::reference_board_id();
-    let hold = |s: &mut TransferSim, ms: u64| {
-        let t = s.b.now_ps();
-        s.b.keys[2].borrow_mut().press_for(t, ms);
-        s.run(ms + 1500);
+    let hold = |s: &mut Sim, ms: u64| {
+        s.press_and_release(s.panel().rear, ms);
+        s.run(1500);
     };
-    let restores = |s: &TransferSim| s.b.host.lines_since("restore", 0).len();
+    let restores = |s: &Sim| s.b.host.lines_since("restore", 0).len();
     let mut s = transfer_with_tag(id, |_| {});
     s.wait_line("get_down", 4000, 0).unwrap();
     s.run(5000);
@@ -51,7 +46,10 @@ pub fn resets_the_network_of_an_original_host() {
     s.establish();
     s.run(40_000);
     hold(&mut s, 7300);
-    assert_eq!((restores(&s), s.b.host.events_since(91, 1, 0).len()), (0, 1));
+    assert_eq!(
+        (restores(&s), s.b.host.events_since(91, 1, 0).len()),
+        (0, 1)
+    );
     // Quiet for a while, and back.
     s.b.host.silent = true;
     s.run(10_000);
@@ -76,9 +74,15 @@ pub fn shows_the_pictures_of_the_model() {
     s.set(2, 1, "true");
     // Past the boot logo and the filter.
     s.run(8000);
-    let shown = |s: &TransferSim, name: &str| {
+    let shown = |s: &Sim, name: &str| {
         let (_, golden) = golden(&format!("{model}_{name}"));
-        let diff = s.b.display.frame().iter().zip(&golden).filter(|(a, b)| a != b).count();
+        let diff =
+            s.b.display
+                .frame()
+                .iter()
+                .zip(&golden)
+                .filter(|(a, b)| a != b)
+                .count();
         assert_eq!(diff, 0, "{id}: {diff} pixels differ from {name}");
     };
     let door = if id == "meb1" { "cover" } else { "door" };
@@ -97,17 +101,34 @@ pub fn shows_the_pictures_of_the_model() {
 pub fn shows_the_air_in_two_lights() {
     let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
-    let duty = |s: &TransferSim| {
-        let d: Vec<u32> = s.b.indicators.iter().map(|i| (i.borrow().duty() * 100.0).round() as u32).collect();
+    let duty = |s: &Sim| {
+        let d: Vec<u32> =
+            s.b.indicators
+                .iter()
+                .map(|i| (i.borrow().duty() * 100.0).round() as u32)
+                .collect();
         // The 4 Pro's first one is not used.
-        if d.len() == 3 { if id == "vb4" { (d[1], d[2]) } else { (d[0], d[2]) } } else { panic!("{d:?}") }
+        if d.len() == 3 {
+            if id == "vb4" {
+                (d[1], d[2])
+            } else {
+                (d[0], d[2])
+            }
+        } else {
+            panic!("{d:?}")
+        }
     };
     s.establish();
     s.run(1000);
     assert_eq!(duty(&s), (0, 0));
     s.set(2, 1, "true");
     s.set(13, 2, "2");
-    for (pm, full, dim) in [(10, (4, 0), (3, 0)), (30, (6, 9), (2, 3)), (50, (1, 9), (1, 4)), (120, (0, 7), (0, 3))] {
+    for (pm, full, dim) in [
+        (10, (4, 0), (3, 0)),
+        (30, (6, 9), (2, 3)),
+        (50, (1, 9), (1, 4)),
+        (120, (0, 7), (0, 3)),
+    ] {
         s.b.pms.borrow_mut().pm25 = pm;
         s.run(2500);
         assert_eq!(duty(&s), full, "{pm}");
@@ -125,21 +146,48 @@ pub fn shows_the_air_in_two_lights() {
 pub fn shows_the_air_and_lights_its_keys() {
     let id = crate::harness::image::reference_board_id();
     let mut s = transfer_with_tag(id, |_| {});
-    let duty = |s: &TransferSim| -> Vec<u32> { s.b.indicators.iter().map(|i| (i.borrow().duty() * 100.0).round() as u32).collect() };
+    let duty = |s: &Sim| -> Vec<u32> {
+        s.b.indicators
+            .iter()
+            .map(|i| (i.borrow().duty() * 100.0).round() as u32)
+            .collect()
+    };
     let elite = id == "meb1";
     // Per PM2.5 the lights at full and at reduced brightness.
     let bands: [(u16, &[u32], &[u32]); 4] = if elite {
-        [(10, &[0, 0, 70, 100, 100], &[0, 0, 14, 10, 10]), (30, &[100, 50, 40, 100, 100], &[20, 10, 8, 10, 10]), (50, &[100, 15, 5, 100, 100], &[20, 3, 1, 10, 10]), (120, &[0, 100, 0, 100, 100], &[0, 20, 0, 10, 10])]
+        [
+            (10, &[0, 0, 70, 100, 100], &[0, 0, 14, 10, 10]),
+            (30, &[100, 50, 40, 100, 100], &[20, 10, 8, 10, 10]),
+            (50, &[100, 15, 5, 100, 100], &[20, 3, 1, 10, 10]),
+            (120, &[0, 100, 0, 100, 100], &[0, 20, 0, 10, 10]),
+        ]
     } else {
-        [(10, &[30, 0, 0, 70], &[15, 0, 0, 50]), (30, &[30, 0, 0, 70], &[15, 0, 0, 50]), (50, &[0, 30, 0, 70], &[0, 15, 0, 50]), (120, &[0, 0, 30, 70], &[0, 0, 15, 50])]
+        [
+            (10, &[30, 0, 0, 70], &[15, 0, 0, 50]),
+            (30, &[30, 0, 0, 70], &[15, 0, 0, 50]),
+            (50, &[0, 30, 0, 70], &[0, 15, 0, 50]),
+            (120, &[0, 0, 30, 70], &[0, 0, 15, 50]),
+        ]
     };
-    let (dark, off): (&[u32], &[u32]) = if elite { (&[0, 0, 0, 10, 10], &[0, 0, 0, 0, 10]) } else { (&[0, 0, 0, 10], &[0, 0, 0, 10]) };
+    let (dark, off): (&[u32], &[u32]) = if elite {
+        (&[0, 0, 0, 10, 10], &[0, 0, 0, 0, 10])
+    } else {
+        (&[0, 0, 0, 10], &[0, 0, 0, 10])
+    };
     // The Smartmi counts its brightness down.
-    let (brightness, [bright, dimmed, none]) = if elite { ((13, 2), ["2", "1", "0"]) } else { ((6, 1), ["0", "1", "2"]) };
+    let (brightness, [bright, dimmed, none]) = if elite {
+        ((13, 2), ["2", "1", "0"])
+    } else {
+        ((6, 1), ["0", "1", "2"])
+    };
     // Nothing flashes before the settings are known.
     for _ in 0..400 {
         s.run(5);
-        assert!(duty(&s)[..3] == [0; 3] && (duty(&s) == off || duty(&s).iter().all(|d| *d == 0)), "{:?}", duty(&s));
+        assert!(
+            duty(&s)[..3] == [0; 3] && (duty(&s) == off || duty(&s).iter().all(|d| *d == 0)),
+            "{:?}",
+            duty(&s)
+        );
     }
     s.establish();
     s.set(2, 1, "true");
@@ -180,7 +228,7 @@ pub fn shows_the_air_and_lights_its_keys() {
     s.run(3000);
     let line = if elite { (0, 0) } else { (0, 15) };
     assert!(!s.level(line), "the sensor runs on after the motor fault");
-    confirm_restart(id, &mut s);
+    confirm_restart(&mut s);
 }
 
 pub fn restarts_a_stalled_fan_only_from_the_panel() {
@@ -193,27 +241,47 @@ pub fn restarts_a_stalled_fan_only_from_the_panel() {
     let now = s.b.now_ps();
     s.b.fan.borrow_mut().set_stalled(now, true);
     s.run(60_000);
-    assert_ne!(s.get(91, 3).parse::<u32>().unwrap() & 2, 0, "missing motor fault");
-    confirm_restart(id, &mut s);
+    assert_ne!(
+        s.get(91, 3).parse::<u32>().unwrap() & 2,
+        0,
+        "missing motor fault"
+    );
+    confirm_restart(&mut s);
 }
 
-fn confirm_restart(id: &str, s: &mut TransferSim) {
-    let elite = id == "meb1";
+fn confirm_restart(s: &mut Sim) {
     s.b.fan.borrow_mut().stalled = false;
     s.set(2, 1, "false");
     s.set(2, 1, "true");
     s.run(1500);
     assert_eq!(s.clock(), 0, "a host power cycle cleared the motor fault");
-    let press = |s: &mut TransferSim, duration| {
-        let key = if id == "za1" { 0 } else { 1 };
-        if elite { s.b.set_touch(2); } else { s.b.set_key(key, true); }
-        s.run(duration);
-        if elite { s.b.set_touch(0); } else { s.b.set_key(key, false); }
+    let panel = s.panel();
+    let press = |s: &mut Sim, key, duration| {
+        s.press_and_release(key, duration);
         s.run(500);
     };
-    press(s, 3400);
+    let runs = s.b.fan.borrow().run_episodes;
+    press(s, panel.mode, 3400);
+    s.run(5100);
+    press(s, panel.mode, 200);
+    assert_eq!(
+        s.b.fan.borrow().run_episodes,
+        runs,
+        "expired restart prompt"
+    );
+
+    press(s, panel.mode, 3400);
+    press(s, panel.rear, 200);
+    press(s, panel.mode, 200);
+    assert_eq!(
+        s.b.fan.borrow().run_episodes,
+        runs,
+        "cancelled restart prompt"
+    );
+
+    press(s, panel.mode, 3400);
     assert_eq!(s.clock(), 0, "hold without confirmation restarted the fan");
-    press(s, 200);
+    press(s, panel.mode, 200);
     s.run(2500);
     assert!(s.clock() > 0, "panel confirmation did not restart the fan");
 }
@@ -229,20 +297,73 @@ pub fn a_local_power_cycle_clears_the_motor_latch() {
     let now = s.b.now_ps();
     s.b.fan.borrow_mut().set_stalled(now, true);
     s.run(60_000);
-    assert_ne!(s.get(91, 3).parse::<u32>().unwrap() & 2, 0, "missing motor fault");
+    assert_ne!(
+        s.get(91, 3).parse::<u32>().unwrap() & 2,
+        0,
+        "missing motor fault"
+    );
     s.b.fan.borrow_mut().stalled = false;
-    let press = |s: &mut TransferSim, duration| {
-        if id == "meb1" { s.b.set_touch(1); } else { s.b.set_key(0, true); }
-        s.run(duration);
-        if id == "meb1" { s.b.set_touch(0); } else { s.b.set_key(0, false); }
+    let power = |s: &mut Sim, duration| {
+        s.press_and_release(1, duration);
         s.run(500);
     };
-    press(&mut s, if id == "za1" { 2300 } else { 200 });
+    let off_ms = if s.panel().mode == 1 { 2300 } else { 200 };
+    power(&mut s, off_ms);
     assert_eq!(s.get(2, 1), "false");
     assert_eq!(s.clock(), 0);
-    press(&mut s, 200);
+    power(&mut s, 200);
     s.run(2500);
     assert_eq!(s.get(2, 1), "true");
-    assert_eq!(s.get(91, 3).parse::<u32>().unwrap() & 2, 0, "local power cycle did not clear the fault");
+    assert_eq!(
+        s.get(91, 3).parse::<u32>().unwrap() & 2,
+        0,
+        "local power cycle did not clear the fault"
+    );
     assert!(s.clock() > 0);
+}
+
+/// The 3H has one PWM lamp per band. Read the actual pin waveforms, using
+/// independent duty and timing expectations from the reference scenario.
+pub fn the_air_band_selects_one_pwm_lamp_and_follows_brightness() {
+    let mut s = crate::harness::image::slot_with_host();
+    {
+        let mut sensor = s.b.pms.borrow_mut();
+        sensor.header = 0x43;
+        sensor.pm25 = 10;
+    }
+    s.establish();
+
+    fn wait_lamps(s: &mut crate::harness::sim::Sim, expected: [u32; 3], timeout_ms: u64) {
+        let mut measured = [0; 3];
+        for _ in 0..timeout_ms / 100 {
+            s.run(100);
+            measured = std::array::from_fn(|index| {
+                (s.b.indicators[index].borrow().duty() * 100.0).round() as u32
+            });
+            if measured == expected {
+                return;
+            }
+        }
+        panic!("lamps at {measured:?} percent after {timeout_ms} ms, expected {expected:?}");
+    }
+
+    wait_lamps(&mut s, [10, 0, 0], 4000);
+    assert!(
+        s.b.indicators[0].borrow().toggling(),
+        "green is held at a level"
+    );
+    // The local lamps use the shared bands. On this curve orange includes
+    // 90 µg/m³, while the former 3H-specific band included 130 µg/m³.
+    s.b.pms.borrow_mut().pm25 = 90;
+    wait_lamps(&mut s, [0, 10, 0], 90_000);
+    s.b.pms.borrow_mut().pm25 = 300;
+    wait_lamps(&mut s, [0, 0, 10], 90_000);
+    s.change(6, 1, "1");
+    wait_lamps(&mut s, [0, 0, 3], 4000);
+    s.change(6, 1, "2");
+    wait_lamps(&mut s, [0, 0, 0], 4000);
+    s.change(6, 1, "0");
+    wait_lamps(&mut s, [0, 0, 10], 4000);
+    s.change(2, 2, "false");
+    wait_lamps(&mut s, [0, 0, 0], 4000);
 }

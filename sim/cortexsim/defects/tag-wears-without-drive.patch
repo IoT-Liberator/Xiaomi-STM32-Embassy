@@ -1,0 +1,15 @@
+Board: meb1 mb5 vb4
+Suite: filter
+Fails: {board}::does_not_wear_while_powered_off: {board} 4:3
+
+Board: za1
+Suite: filter
+Fails: {board}::does_not_wear_while_powered_off: {board} 4:5
+
+--- a/mcu/apps/purifier/src/filter/mod.rs
++++ b/mcu/apps/purifier/src/filter/mod.rs
+@@ -47,3 +47,3 @@
+             now_ms,
+-            speed.is_some(),
++            true,
+             local_air.band().unwrap_or_default(),

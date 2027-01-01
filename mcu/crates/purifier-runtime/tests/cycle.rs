@@ -1,25 +1,22 @@
 //! Replay ordering at the link task boundary.
 use link_service::{HostLink, Identity, LINE_OUT, Snapshot};
-use purifier_core::{Controller, Instant, MotorParams, Request, SpeedTable};
-use purifier_runtime::{Cycle, Inputs};
+use purifier_core::{Controller, Instant, Request};
+use purifier_profiles::Model;
+use purifier_runtime::{BufferedInputs, Inputs};
 
-fn setup() -> (Cycle, Controller, HostLink) {
-    let motor = MotorParams::new(purifier_boards::motor_params()).unwrap();
+fn setup() -> (BufferedInputs, Controller, HostLink) {
     let ctl = Controller::new(
         purifier_core::Settings {
             power: true,
-            ..purifier_boards::boot_settings()
+            ..purifier_core::Settings::FACTORY
         },
-        SpeedTable::new(purifier_boards::speed_table(), motor),
+        purifier_profiles::wire::product(Model::Mb3.expect_buffered())
+            .calibrated_speeds([390, 770, 1300, 1600, 1900, 2150]),
     );
     (
-        Cycle::new(
-            0,
-            purifier_core::freshness::PM_STALE_MS,
-            purifier_core::freshness::TH_STALE_MS,
-        ),
+        BufferedInputs::new(0, Model::Mb3.product().board),
         ctl,
-        HostLink::new(Identity::default(), 0, purifier_profiles::Model::Mb3),
+        HostLink::new(Identity::default(), 0, Model::Mb3.expect_buffered()),
     )
 }
 fn ready(now_ms: u64) -> Inputs {
@@ -134,18 +131,23 @@ fn an_update_request_stops_a_running_fan() {
 fn each_model_sleeps_at_its_own_speed_and_the_coarse_index_expires_alone() {
     use drv_pms::CoarseIndex;
     use purifier_core::{Mode, profile::Rpm};
-    use purifier_profiles::wire::{MB5, MEB1, VB4, ZA1};
+    const MB5: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Mb5.expect_buffered());
+    const MEB1: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
+    const VB4: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
+    const ZA1: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Za1.expect_buffered());
     for (product, sleep) in [(&MEB1, 470), (&MB5, 450), (&VB4, 490), (&ZA1, 420)] {
-        let mut initial = purifier_boards::boot_settings();
+        let mut initial = purifier_core::Settings::FACTORY;
         initial.mode = Mode::Sleep;
         initial.power = true;
         let mut link = HostLink::new(Identity::default(), 0, product.model);
-        let mut ctl = Controller::for_profile(initial, product.speeds).unwrap();
-        let mut cycle = Cycle::new(
-            0,
-            purifier_core::freshness::PM_STALE_MS,
-            purifier_core::freshness::TH_STALE_MS,
-        );
+        let mut ctl =
+            Controller::for_profile(initial, product.speeds, purifier_core::BRIGHTNESS_MAX)
+                .unwrap();
+        let mut cycle = BufferedInputs::new(0, product.model.product().board);
         assert!(
             cycle
                 .step(Inputs::default(), None, &mut ctl, &mut link)
@@ -169,11 +171,7 @@ fn each_model_sleeps_at_its_own_speed_and_the_coarse_index_expires_alone() {
 
 #[test]
 fn the_3h_calibration_and_profile_produce_the_same_timer_values() {
-    use purifier_core::{
-        Mode,
-        fan::{Divider, TimerCodec},
-        profile::Rpm,
-    };
+    use purifier_core::{Mode, fan::Divider, profile::Rpm};
     use purifier_runtime::CurveRun;
     let manual = [192, 400, 475]
         .into_iter()
@@ -185,9 +183,9 @@ fn the_3h_calibration_and_profile_produce_the_same_timer_values() {
     .into_iter()
     .enumerate()
     .map(|(level, hz)| (Mode::Favorite, level as u8, 0, hz));
-    let auto = [0, 20, 35, 55, 100, 150]
+    let auto = [0, 15, 20, 35, 55, 100, 150]
         .into_iter()
-        .zip([97, 251, 340, 376, 430, 537])
+        .zip([97, 212, 251, 340, 376, 430, 537])
         .map(|(pm, hz)| (Mode::Auto, 0, pm, hz));
     for (mode, level, pm, expected) in
         manual
@@ -196,8 +194,12 @@ fn the_3h_calibration_and_profile_produce_the_same_timer_values() {
             .chain([(Mode::Sleep, 0, 150, 97)])
     {
         let (mut cycle, mut calibrated, mut link) = setup();
-        let mut profile =
-            Controller::for_profile(calibrated.settings(), &purifier_profiles::MB3).unwrap();
+        let mut profile = Controller::for_profile(
+            calibrated.settings(),
+            purifier_profiles::catalogue::mb3::PRODUCT.motor,
+            purifier_core::BRIGHTNESS_MAX,
+        )
+        .unwrap();
         let mut curve = CurveRun::new(0);
         for ctl in [&mut calibrated, &mut profile] {
             ctl.apply(Request::SetMode(mode)).unwrap();
@@ -215,7 +217,7 @@ fn the_3h_calibration_and_profile_produce_the_same_timer_values() {
             };
             let out = cycle.step(input, None, &mut calibrated, &mut link);
             let reference = curve.step(input, out.air, &mut profile, false).0;
-            assert_eq!(out.rpm.map(Rpm::whole_hz), reference.map(Rpm::whole_hz));
+            assert_eq!(out.rpm, reference, "{mode:?} PM2.5={pm} t={now}");
             rpm = out.rpm;
         }
         assert_eq!(
@@ -240,12 +242,10 @@ fn the_3h_calibration_and_profile_produce_the_same_timer_values() {
 #[test]
 fn restored_fault_blocks_the_3h_motor_until_local_acknowledgement() {
     use purifier_core::{
-        Door, Drive, Inputs as MotorInputs, StallState,
-        motor::{RpmSupervisor, Safety},
-        profile::Rpm,
+        Door, Drive, Inputs as MotorInputs, StallState, motor::Safety, profile::Rpm,
     };
     let mut supervisor =
-        RpmSupervisor::from_clock(MotorParams::new(purifier_boards::motor_params()).ok());
+        purifier_profiles::motor::MB3.supervisor(purifier_profiles::catalogue::mb3::PRODUCT.motor);
     supervisor.latch();
     let closed = MotorInputs {
         door: Door::Closed,
@@ -265,23 +265,21 @@ fn restored_fault_blocks_the_3h_motor_until_local_acknowledgement() {
 #[test]
 fn auto_uses_fresh_pm_during_warmup_then_uses_the_mean_and_recovers_after_silence() {
     use purifier_core::{Mode, Settings};
-    use purifier_profiles::wire::MEB1;
+    const MEB1: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
 
     let mut ctl = Controller::for_profile(
         Settings {
             power: true,
             mode: Mode::Auto,
-            ..purifier_boards::boot_settings()
+            ..purifier_core::Settings::FACTORY
         },
         MEB1.speeds,
+        purifier_core::BRIGHTNESS_MAX,
     )
     .unwrap();
     let mut link = HostLink::new(Identity::default(), 0, MEB1.model);
-    let mut cycle = Cycle::new(
-        0,
-        purifier_core::freshness::PM_STALE_MS,
-        purifier_core::freshness::TH_STALE_MS,
-    );
+    let mut cycle = BufferedInputs::new(0, MEB1.model.product().board);
     let reading = |now, pm| Inputs {
         pm: Some((now, pm)),
         ..ready(now)
@@ -326,7 +324,7 @@ fn held_display_readings_do_not_keep_auto_above_its_silence_target() {
             .step(live, None, &mut ctl, &mut link)
             .curve_out
             .curve_target,
-        537
+        2150
     );
     let held = Inputs {
         pm: Some((5000, 170)),
@@ -335,7 +333,7 @@ fn held_display_readings_do_not_keep_auto_above_its_silence_target() {
     };
     let out = cycle.step(held, None, &mut ctl, &mut link);
     assert_eq!(out.air.pm25, Some(170));
-    assert_eq!(out.curve_out.curve_target, 97);
+    assert_eq!(out.curve_out.curve_target, 390);
     // Even a caller supplying the current time on a held report cannot
     // restart the tracker's five-second deadline.
     assert!(out.pm_fault);
@@ -348,23 +346,21 @@ fn held_display_readings_do_not_keep_auto_above_its_silence_target() {
 fn a_new_fine_only_frame_drops_the_coarse_floor_immediately() {
     use drv_pms::CoarseIndex;
     use purifier_core::{Mode, Settings};
-    use purifier_profiles::wire::VB4;
+    const VB4: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
 
     let mut ctl = Controller::for_profile(
         Settings {
             power: true,
             mode: Mode::Auto,
-            ..purifier_boards::boot_settings()
+            ..purifier_core::Settings::FACTORY
         },
         VB4.speeds,
+        purifier_core::BRIGHTNESS_MAX,
     )
     .unwrap();
     let mut link = HostLink::new(Identity::default(), 0, VB4.model);
-    let mut cycle = Cycle::new(
-        0,
-        purifier_core::freshness::PM_STALE_MS,
-        purifier_core::freshness::TH_STALE_MS,
-    );
+    let mut cycle = BufferedInputs::new(0, VB4.model.product().board);
     let reading = |now, pm| Inputs {
         pm: Some((now, pm)),
         ..ready(now)
@@ -391,11 +387,20 @@ fn a_new_fine_only_frame_drops_the_coarse_floor_immediately() {
 
 #[test]
 fn the_same_fine_measurement_has_the_same_indicator_on_every_oled_product() {
-    use purifier_profiles::wire::{MB3, MB5, MEB1, VB4, ZA1};
+    const MB3: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Mb3.expect_buffered());
+    const MB5: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Mb5.expect_buffered());
+    const MEB1: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
+    const VB4: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
+    const ZA1: purifier_profiles::wire::Product =
+        *purifier_profiles::wire::product(Model::Za1.expect_buffered());
 
     let settings = purifier_core::Settings {
         power: true,
-        ..purifier_boards::boot_settings()
+        ..purifier_core::Settings::FACTORY
     };
     for (pm, band, led) in [
         (0, 0, 0),
@@ -411,18 +416,22 @@ fn the_same_fine_measurement_has_the_same_indicator_on_every_oled_product() {
         (151, 5, 2),
     ] {
         for product in [&MB3, &MEB1, &MB5, &VB4, &ZA1] {
-            let mut ctl = Controller::for_profile(settings, product.speeds).unwrap();
-            let mut cycle = Cycle::new(
-                0,
-                purifier_core::freshness::PM_STALE_MS,
-                purifier_core::freshness::TH_STALE_MS,
-            );
+            let mut ctl =
+                Controller::for_profile(settings, product.speeds, purifier_core::BRIGHTNESS_MAX)
+                    .unwrap();
+            let mut cycle = BufferedInputs::new(0, product.model.product().board);
             let mut link = HostLink::new(Identity::default(), 0, product.model);
             let mut input = ready(1);
             input.pm = Some((1, pm));
             let out = cycle.step(input, None, &mut ctl, &mut link);
             assert_eq!(out.air_band, Some(band), "{:?} at {pm}", product.model);
-            assert_eq!(out.led, Some(led), "{:?} at {pm}", product.model);
+            assert!(!out.update_warning);
+            assert_eq!(
+                out.air_band.map(purifier_core::indicator::led),
+                Some(led),
+                "{:?} at {pm}",
+                product.model
+            );
         }
     }
 }

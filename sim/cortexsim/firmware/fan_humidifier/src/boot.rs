@@ -3,7 +3,11 @@
 
 use crate::registers::{MAILBOX, RCC, read, update, write};
 use core::arch::asm;
-use stm32f0_wiring::STOCK_APPLICATION_BASE;
+use stm32f0_wiring::independent_watchdog;
+
+// The simulation host installs the application vectors in the 256 bytes
+// preceding the probe text. No physical loader is assumed.
+const APPLICATION_VECTORS: u32 = 0x0800_2000;
 
 const SRAM: u32 = 0x2000_0000;
 const SYSCFG: u32 = 0x4001_0000;
@@ -26,7 +30,7 @@ pub extern "C" fn reset() -> ! {
     // IRQ delivery is masked by the synthetic loader. ARMv6-M fetches
     // exceptions from address zero, with no VTOR on this part.
     for index in 0..48 {
-        write(SRAM + index * 4, read(STOCK_APPLICATION_BASE + index * 4));
+        write(SRAM + index * 4, read(APPLICATION_VECTORS + index * 4));
     }
     update(RCC + 0x18, 0, 1); // SYSCFG clock
     update(SYSCFG, 3, 3); // map SRAM at zero
@@ -39,8 +43,9 @@ pub extern "C" fn reset() -> ! {
     // accommodates the longest complete radio frame at 115,200 baud.
     write(IWDG, 0xcccc);
     write(IWDG, 0x5555);
-    write(IWDG + 4, 0);
-    write(IWDG + 8, 1279);
+    let timing = independent_watchdog(128);
+    write(IWDG + 4, timing.pr);
+    write(IWDG + 8, timing.rlr);
     while read(IWDG + 0x0c) & 3 != 0 {}
     feed();
     crate::probe()

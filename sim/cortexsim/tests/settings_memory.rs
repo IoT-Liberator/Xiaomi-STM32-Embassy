@@ -7,17 +7,18 @@
 
 mod harness;
 use harness::{
-    image::{slot_with_host, POWER_WORD},
-    sim::{MiioLink, SlotSim},
+    image::{slot_with_host, store_word, POWER_WORD},
+    miio::reported_properties,
+    sim::{MiioLink, Sim},
 };
 
-fn nv_should_not_be_written(s: &SlotSim) {
+fn nv_should_not_be_written(s: &Sim) {
     assert_eq!(s.b.ee.borrow().data_writes, 0, "the EEPROM was written");
     assert_eq!(s.b.ee.borrow().write_cycles, 0, "a write cycle started");
 }
 
 /// Run until the log has `text`; the time it was found (ms).
-fn wait_log(s: &mut SlotSim, text: &str, limit: u64) -> Option<u64> {
+fn wait_log(s: &mut Sim, text: &str, limit: u64) -> Option<u64> {
     let t0 = s.now_ms();
     while s.now_ms() - t0 < limit {
         s.run(100);
@@ -28,8 +29,63 @@ fn wait_log(s: &mut SlotSim, text: &str, limit: u64) -> Option<u64> {
     None
 }
 
-fn digest(s: &SlotSim) -> String {
+fn digest(s: &Sim) -> String {
     format!("{:08x}", s.b.ee.borrow().digest())
+}
+
+#[test]
+fn v17_air_bands_default_only_on_the_wire_until_an_explicit_write() {
+    const GOOD: usize = 0x01f4;
+    for (stored, good, band) in [
+        (u32::MAX, 75, 2),
+        (35, 75, 2),
+        (36, 36, 2),
+        (75, 75, 2),
+        (114, 114, 1),
+        (115, 75, 2),
+    ] {
+        let mut s = slot_with_host();
+        store_word(&s.b, GOOD, stored);
+        {
+            let mut sensor = s.b.pms.borrow_mut();
+            sensor.header = 0x44;
+            sensor.pm25 = 100;
+        }
+        s.establish();
+        s.run(4_000);
+        assert!(s.log_contains("nv: recognised"));
+        let reply = s.ask("down get_properties 3 6 13 4 13 6 13 8");
+        assert_eq!(
+            reply,
+            format!(
+                "result 3 6 0 100 13 4 0 \"35,{good},115,150,250\" 13 6 0 {good} 13 8 0 {band}"
+            ),
+            "stored threshold {stored}"
+        );
+        let reports = reported_properties(&s.host().lines);
+        assert_eq!(
+            reports.iter().rev().find(|r| r.0 == (13, 6)).map(|r| &r.1),
+            Some(&good.to_string()),
+            "threshold after restore"
+        );
+        assert!(!reports.iter().any(|r| matches!(r.0, (13, 4 | 8))));
+        for (i, byte) in stored.to_le_bytes().into_iter().enumerate() {
+            assert_eq!(s.b.ee.borrow().peek(GOOD + i), byte);
+        }
+        if stored == u32::MAX {
+            assert_eq!(s.set(13, 6, "115"), -4005);
+            s.run(500);
+            nv_should_not_be_written(&s);
+            let start = s.host().lines.len();
+            s.change(13, 6, "114");
+            s.run(1_000);
+            assert_eq!(s.get(13, 8), "1");
+            assert_eq!(s.b.ee.borrow().write_log, vec![(GOOD, vec![114, 0, 0, 0])]);
+            let reports = reported_properties(&s.host().lines[start..]);
+            assert!(reports.contains(&((13, 6), "114".into())));
+            assert!(!reports.iter().any(|r| matches!(r.0, (13, 4 | 8))));
+        }
+    }
 }
 
 #[test]
@@ -133,7 +189,7 @@ fn an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_stay
     nv_should_not_be_written(&s);
 }
 
-fn slow_start_with_saved_off() -> SlotSim {
+fn slow_start_with_saved_off() -> Sim {
     let mut s = slot_with_host();
     {
         let mut e = s.b.ee.borrow_mut();
@@ -160,7 +216,8 @@ fn a_stored_off_never_runs_the_motor_even_with_a_slow_read_out() {
             0,
             "the motor ran before or despite the stored Off"
         );
-        if restored_at.is_none() && s.now_ms() % 200 == 0 && s.log_contains("power=false") {
+        if restored_at.is_none() && s.now_ms().is_multiple_of(200) && s.log_contains("power=false")
+        {
             restored_at = Some(s.now_ms());
         }
         if restored_at.is_some_and(|t| s.now_ms() >= t + 1000) {
@@ -215,7 +272,8 @@ fn an_early_on_command_starts_the_motor_only_after_read_out() {
 /// As the original firmware does: off, in Auto.
 #[test]
 fn a_unit_without_usable_settings_starts_off() {
-    let damage: [(&str, fn(&mut SlotSim)); 3] = [
+    type Damage = (&'static str, fn(&mut Sim));
+    let damage: [Damage; 3] = [
         ("erased", |s| s.b.ee.borrow_mut().blank()),
         ("no value for on or off", |s| {
             s.b.ee.borrow_mut().poke(POWER_WORD + 1, 0x5A)
@@ -270,9 +328,9 @@ fn a_unit_with_an_unreadable_settings_memory_can_be_switched_on() {
 fn a_fitted_filter_tag_is_recorded_in_the_eeprom() {
     let mut s = slot_with_host();
     let uid = [0x04, 0x31, 0x41, 0x59, 0x26, 0x53, 0x58];
-    s.b.rfid.borrow_mut().tag = Some(cortexsim_purifier::devices::Ntag::new(
+    s.b.rfid.as_ref().unwrap().borrow_mut().tag = Some(firmware_scenarios::devices::filter_tag(
         uid,
-        cortexsim_purifier::devices::Password::Any,
+        firmware_scenarios::devices::Password::Any,
     ));
     s.establish();
     s.run(4000);
@@ -337,4 +395,93 @@ fn the_four_family_marker_prevents_settings_writes_on_the_slot_board() {
     s.run(2000);
     nv_should_not_be_written(&s);
     assert_eq!(digest(&s), before);
+}
+
+#[test]
+fn raw_favorite_is_persisted_once_in_command_order() {
+    const FAVORITE_WORD: usize = 0x0218;
+    let mut s = slot_with_host();
+    store_word(&s.b, FAVORITE_WORD, u32::MAX);
+    s.establish();
+    s.run(4_000);
+    assert!(s.log_contains("nv: recognised"));
+    nv_should_not_be_written(&s);
+
+    // Preset zero explicitly replaces an erased word, even if its live
+    // level is already the default.
+    s.change(10, 10, "0");
+    s.run(500);
+    assert_eq!(s.get(10, 7), "390");
+
+    // The last command owns the same slot. A raw RPM below the motor's
+    // 388 RPM minimum remains 300 in the wire cache and EEPROM.
+    assert_eq!(
+        s.ask("down set_properties 10 10 3 10 7 300"),
+        "result 10 10 0 10 7 0"
+    );
+    s.run(500);
+    assert_eq!(s.get(10, 7), "300");
+    s.change(10, 7, "301");
+    s.run(500);
+    assert_eq!(s.get(10, 7), "301");
+    assert_eq!(
+        s.ask("down set_properties 10 7 302 10 10 3"),
+        "result 10 7 0 10 10 0"
+    );
+    s.run(500);
+    assert_eq!(s.get(10, 7), "1200");
+    assert_eq!(
+        s.b.ee.borrow().write_log,
+        [390u32, 300, 301, 1200].map(|rpm| (FAVORITE_WORD, rpm.to_le_bytes().to_vec()))
+    );
+}
+
+#[test]
+fn a_preset_accepted_during_boot_owns_the_raw_favorite_word() {
+    const MODE: usize = 0x0040;
+    const CHILD_LOCK: usize = 0x01E8;
+    const AQI_GOOD: usize = 0x01F4;
+    const FAVORITE_WORD: usize = 0x0218;
+    const UNKNOWN: usize = 0x0301;
+    let mut s = slot_with_host();
+    for (address, value) in [
+        (POWER_WORD, 0),
+        (MODE, 6), // Favorite
+        (CHILD_LOCK, 1),
+        (AQI_GOOD, 114),
+        (FAVORITE_WORD, 1001),
+    ] {
+        store_word(&s.b, address, value);
+    }
+    s.b.ee.borrow_mut().poke(UNKNOWN, 0x96);
+    let mut expected = s.b.ee.borrow().image();
+    expected[FAVORITE_WORD..FAVORITE_WORD + 4].copy_from_slice(&390u32.to_le_bytes());
+    s.b.ee.borrow_mut().glitch_on_read = 100;
+    s.establish();
+    s.change(10, 10, "0");
+    assert!(
+        !s.log_contains("nv: recognised"),
+        "request missed the boot read"
+    );
+    assert!(s.b.ee.borrow().write_log.is_empty());
+    s.run(5_000);
+    assert!(s.log_contains("nv: recognised"));
+    const QUERY: &str = "down get_properties 2 2 2 5 7 1 13 6 10 7";
+    const RESTORED: &str = "result 2 2 0 false 2 5 0 2 7 1 0 true 13 6 0 114 10 7 0 390";
+    assert_eq!(s.ask(QUERY), RESTORED);
+    assert_eq!(s.episodes(), 0);
+    assert_eq!(
+        s.b.ee.borrow().write_log,
+        vec![(FAVORITE_WORD, 390u32.to_le_bytes().to_vec())]
+    );
+    let saved = s.b.ee.borrow().image();
+    assert_eq!(saved, expected, "another EEPROM byte changed");
+
+    let mut reboot = slot_with_host();
+    reboot.b.ee.borrow_mut().load(&saved);
+    reboot.establish();
+    assert!(wait_log(&mut reboot, "nv: recognised", 6_000).is_some());
+    assert_eq!(reboot.ask(QUERY), RESTORED);
+    assert_eq!(reboot.episodes(), 0);
+    nv_should_not_be_written(&reboot);
 }

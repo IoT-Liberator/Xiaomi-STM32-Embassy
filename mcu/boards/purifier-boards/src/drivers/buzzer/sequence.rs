@@ -1,5 +1,5 @@
-//! Buzzer sequences for Elite, 4, 4 Pro and Smartmi. The timer interrupt counts
-//! the periods of a note, so drawing the display does not stretch it.
+//! The timer interrupt counts the periods of a note so display transfers
+//! cannot extend its duration.
 //!
 //! The Elite has a chime. Its tone line runs on, and a pulse on a second line
 //! strikes it, 6 ms long as in the original. The note begins as the pulse ends.
@@ -35,34 +35,36 @@ static PLAY: Mutex<Cell<Play>> = Mutex::new(Cell::new(Play {
 }));
 
 fn enabled() -> bool {
-    #[cfg(feature = "meb1")]
+    #[cfg(tone_timer = "14")]
     {
         pac::RCC.apb1enr().read().tim14en()
     }
-    #[cfg(not(feature = "meb1"))]
+    #[cfg(not(tone_timer = "14"))]
     {
         pac::RCC.apb2enr().read().tim8en()
     }
 }
 
-/// Set the timer up. The pin already carries it.
+/// Arm the interrupt while the silent timer is still disconnected from its pad.
 #[allow(unsafe_code)]
 pub(crate) fn init() {
     configure();
     // SAFETY: the handler below uses the timer, the chime's line and `PLAY` only.
     unsafe {
-        #[cfg(feature = "meb1")]
+        #[cfg(tone_timer = "14")]
         NVIC::unmask(interrupt::TIM8_TRG_COM_TIM14);
-        #[cfg(not(feature = "meb1"))]
+        #[cfg(all(not(stm32f4), not(tone_timer = "14")))]
         NVIC::unmask(interrupt::TIM8_UP);
+        #[cfg(stm32f4)]
+        NVIC::unmask(interrupt::TIM8_UP_TIM13);
     }
 }
 
 /// The chime's line. The other boards have none.
 fn strike(on: bool) {
-    #[cfg(feature = "meb1")]
+    #[cfg(wired = "strike")]
     crate::board::wiring::CHIME_STRIKE.set(on);
-    #[cfg(not(feature = "meb1"))]
+    #[cfg(not(wired = "strike"))]
     let _ = on;
 }
 
@@ -99,7 +101,7 @@ fn next(play: &Cell<Play>) {
         silence();
         return;
     };
-    if cfg!(feature = "meb1") && !now.striking {
+    if cfg!(wired = "strike") && !now.striking {
         // The tone of the note before runs on under the pulse. Ahead of the
         // first there is none.
         if now.left == 0 && now.pitch == PAUSE_HZ {
@@ -116,7 +118,7 @@ fn next(play: &Cell<Play>) {
     let pitch = if hz == 0 { PAUSE_HZ } else { hz };
     load(COUNTER_HZ / u32::from(pitch), hz != 0);
     strike(false);
-    let pulse = if cfg!(feature = "meb1") && !rest.is_empty() {
+    let pulse = if cfg!(wired = "strike") && !rest.is_empty() {
         STRIKE_MS
     } else {
         0
@@ -156,14 +158,23 @@ fn period_over() {
     });
 }
 
-#[cfg(feature = "meb1")]
+#[cfg(tone_timer = "14")]
 #[interrupt]
 fn TIM8_TRG_COM_TIM14() {
     period_over();
 }
 
-#[cfg(not(feature = "meb1"))]
+#[cfg(all(not(stm32f4), not(tone_timer = "14")))]
 #[interrupt]
 fn TIM8_UP() {
     period_over();
+}
+
+#[cfg(stm32f4)]
+#[interrupt]
+fn TIM8_UP_TIM13() {
+    // TIM13 supplies indicator PWM without interrupts.
+    if TIMER.dier().read().uie() && TIMER.sr().read().uif() {
+        period_over();
+    }
 }

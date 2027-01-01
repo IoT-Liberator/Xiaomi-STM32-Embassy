@@ -14,6 +14,10 @@ The reference bootloader was absent from the source corpus.
 
 ## Evidence and assumptions
 
+The table records the initial offline observations. The [current comparison](../../../comparison/smartmi/README.md)
+models the I²C own-address register and sub-second RTC alarms. The remaining
+fan diagnostics concern reserved timer words.
+
 | Reference | Revision | Observed in offline application startup | First strict stop in the reference run |
 | --- | --- | --- | --- |
 | CA4 | 0017 | 48 vectors copied, SRAM alias, 48 MHz | GPIOC mode register read with clock disabled |

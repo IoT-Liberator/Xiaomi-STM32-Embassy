@@ -1,0 +1,205 @@
+//! Motor calibration, contact and restart contracts, and observed waveforms.
+//! The board owns the physical interlocks and emergency stop. All interrupt-driven motors
+//! use the same request and feedback path in apps/purifier/src/motor/interrupt.rs.
+mod supply;
+use purifier_core::{
+    fan::RpmTimer,
+    motor::{RpmLimits, RpmSupervisor},
+    profile::{Rpm, SpeedProfile},
+};
+pub use supply::Supply;
+
+/// When an opening withdraws demand. Every opening inhibits drive immediately.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum OpeningPolicy {
+    /// Require a fresh command even after a short opening in stall backoff.
+    StopOnEdge,
+    /// Cancel only a run interrupted by a sustained opening.
+    ConfirmRunning {
+        /// Minimum continuous open interval before refusing a new power request.
+        after_ms: u16,
+    },
+}
+
+/// The panel gestures allowed to acknowledge a latched stall.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RestartPolicy {
+    /// Only an explicit restart confirmation on the fault screen.
+    Confirmation,
+    /// A locally initiated off-to-on transition also counts with closed covers.
+    ConfirmationOrPower,
+}
+
+/// Secondary outputs requested in the same control pass as the RPM.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct SwitchedOutputs {
+    /// Hold request for a board with a latched motor supply.
+    pub rail: bool,
+    /// Ionizer or plasma stage.
+    pub ionizer: bool,
+    /// UV lamp.
+    pub uv: bool,
+}
+
+/// An edge counted by the tachometer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Edge {
+    /// Count a low-to-high transition.
+    Rising,
+    /// Count a high-to-low transition.
+    Falling,
+}
+
+/// Fixed-frequency command format shared by the sampled and interrupt adapters.
+/// Timer width and prescaling belong to the selected timer peripheral.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct PulseDrive {
+    /// Permitted speed range and feedback deadlines.
+    pub limits: &'static RpmLimits,
+    /// Rising tachometer edges per revolution.
+    pub pulses_per_rev: u32,
+    /// Cancellation policy after the electrical cut-off.
+    pub open: OpeningPolicy,
+    /// Local acknowledgement of a stalled fan.
+    pub restart: RestartPolicy,
+}
+
+/// How the drive interprets an RPM request. The input clock comes from the
+/// board the drive is installed on, even for a replacement motor.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Period {
+    /// Divide in RPM, retaining fractional hertz.
+    Direct {
+        /// Required counter rate in hertz.
+        counter_hz: u32,
+    },
+    /// Discard fractional hertz before division. The observed half period
+    /// ends one count early.
+    WholeHz {
+        /// Nominal counter rate used to calculate the period.
+        nominal_hz: u32,
+        /// Physical tick length relative to that nominal rate.
+        tick: Tick,
+    },
+}
+
+/// Some drives require one extra input clock per count without changing
+/// the numerator used for the requested period.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tick {
+    /// Exact nominal period.
+    Nominal,
+    /// Nominal period plus one timer input clock.
+    ExtraClock,
+}
+
+/// Requirements of a prescaled drive, independent of the installed timer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct TimedDrive {
+    /// Command resolution and electrical timing.
+    pub period: Period,
+    /// Time to stay at minimum speed on startup.
+    pub minimum_start_ms: u16,
+    /// Feedback edges per shaft revolution.
+    pub pulses_per_rev: u32,
+    /// When to withdraw demand after an interlock opens.
+    pub open: OpeningPolicy,
+    /// Gestures accepted after a fault.
+    pub restart: RestartPolicy,
+}
+
+/// A waveform contract has no storage, radio, or presentation settings.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Drive {
+    /// Integer-Hz waveform with rising-edge feedback.
+    Pulse(PulseDrive),
+    /// Prescaled waveform with a calibrated period and duty convention.
+    Timer(TimedDrive),
+}
+
+impl Drive {
+    /// Counted feedback edges for one shaft revolution, independent of the waveform.
+    pub const fn pulses_per_rev(self) -> u32 {
+        match self {
+            Self::Pulse(pulse) => pulse.pulses_per_rev,
+            Self::Timer(timer) => timer.pulses_per_rev,
+        }
+    }
+}
+
+/// Physical drive configuration and its operating contract.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct MotorProfile {
+    /// Independent drive limits, when the speed table alone
+    /// does not describe the drive's allowed range.
+    pub limits: Option<RpmLimits>,
+    /// Initial interval at minimum speed after a new runnable request.
+    pub minimum_start_ms: u16,
+    /// Cancellation policy after the immediate hardware stop.
+    pub open: OpeningPolicy,
+    /// Accepted local acknowledgement of a fault.
+    pub restart: RestartPolicy,
+    /// Nominal RPM to register conversion.
+    pub codec: RpmTimer,
+    /// Counted edges per revolution.
+    pub pulses_per_rev: u32,
+}
+
+impl MotorProfile {
+    /// Drive envelope for the selected motor. When the hardware has no
+    /// separate limits, use its unmodified factory speed endpoints.
+    #[must_use]
+    pub fn limits_for(self, speeds: &SpeedProfile) -> Option<RpmLimits> {
+        let limits = self.limits.or_else(|| {
+            let minimum = Rpm::new(speeds.sleep_rpm)?;
+            let maximum = Rpm::new(*speeds.auto_rpm.last()?)?;
+            Some(RpmLimits::for_range(minimum, maximum))
+        })?;
+        limits.validate().ok()?;
+        Some(limits)
+    }
+
+    /// Build the same safety authority for host replay and the motor executor.
+    /// Missing or invalid limits inhibit drive.
+    #[must_use]
+    pub fn supervisor(self, speeds: &SpeedProfile) -> RpmSupervisor {
+        RpmSupervisor::for_timer(self.limits_for(speeds), self.codec)
+    }
+}
+
+// On both segment drives monitoring starts with the first output. The first
+// millisecond beyond six seconds without feedback latches, without a retry.
+pub(crate) const fn segment_limits(minimum: u16, maximum: u16) -> RpmLimits {
+    RpmLimits {
+        spinup_grace_ms: 0,
+        stall_window_ms: 6001,
+        max_retries: 0,
+        ..RpmLimits::for_range(Rpm::new(minimum).unwrap(), Rpm::new(maximum).unwrap())
+    }
+}
+
+/// Safe command envelope of the motor fitted to both 3C revisions.
+pub const MB4_LIMITS: RpmLimits = segment_limits(300, 2200);
+
+#[cfg(mb3)]
+pub use crate::catalogue::mb3::motor::LIMITS as MB3_LIMITS;
+
+#[cfg(mb3)]
+/// Electrical drive resolved by the selected product.
+pub const MB3: MotorProfile = crate::catalogue::mb3::PRODUCT.resolved_drive();
+
+#[cfg(meb1)]
+/// Electrical drive resolved by the selected product.
+pub const MEB1: MotorProfile = crate::catalogue::meb1::PRODUCT.resolved_drive();
+
+#[cfg(mb5)]
+/// Electrical drive resolved by the selected product.
+pub const MB5: MotorProfile = crate::catalogue::mb5::PRODUCT.resolved_drive();
+
+#[cfg(vb4)]
+/// Electrical drive resolved by the selected product.
+pub const VB4: MotorProfile = crate::catalogue::vb4::PRODUCT.resolved_drive();
+
+#[cfg(za1)]
+/// Electrical drive resolved by the selected product.
+pub const ZA1: MotorProfile = crate::catalogue::za1::PRODUCT.resolved_drive();

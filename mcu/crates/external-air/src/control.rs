@@ -1,15 +1,25 @@
-//! Auto compares demands in the receiving controller's units. Each external
+//! Auto compares demands in RPM. Each external
 //! channel uses a last-valid-sample filter bounded by its own sequence and
 //! remaining lifetime. No mean can carry a revoked room into the next sweep.
 //! The existing one-minute PM2.5 filter runs only on the local UART stream.
 //! Selection occurs before the common dead band, ramp and motor supervisor.
 
-use crate::{Channel, LOCAL, Sources, gas};
+use crate::{Channel, LOCAL, SourceSet, gas};
 use purifier_core::{
     Controller, CurveSet, curve,
     demand_ramp::{Inputs, Layer},
     profile::AirSample,
 };
+
+/// Air inputs after the caller applies any changes in source eligibility.
+pub struct AirControl<'a, const N: usize> {
+    /// A firmware update or other maintenance operation holds the motor stopped.
+    pub update_hold: bool,
+    /// Previously eligible observations were retired before this pass.
+    pub sources_retired: bool,
+    /// Independently timed local and optional external measurements.
+    pub sources: Option<&'a mut SourceSet<N>>,
+}
 
 /// Attribution of the largest eligible request, independent of which
 /// producer supplies the large PM2.5 digits.
@@ -27,7 +37,7 @@ pub struct Demand {
     pub from_index: bool,
 }
 
-impl Sources {
+impl<const N: usize> SourceSet<N> {
     /// Add eligible external demands to the existing control input. The
     /// caller passes the returned source-change flag to
     /// [`Layer::step_with_source_change`]. A retired source must not hold
@@ -45,7 +55,6 @@ impl Sources {
             return revoked;
         };
         let cap = curve::cap_speed(active.y, inputs.params.cap);
-        let unit = ctl.rpm_per_curve_unit();
         let now = inputs.now_ms;
         let index = self.index(now).filter(|_| self.gas_filter);
         let ppb = self.native_ppb(now).filter(|_| self.gas_filter);
@@ -55,7 +64,7 @@ impl Sources {
         self.remember_winners(now);
         let mut winner = None;
         let mut consider = |id: u16, channel: Channel, speed: u16, from_index: bool| {
-            let rpm = speed.min(cap).saturating_mul(unit);
+            let rpm = speed.min(cap);
             let same = previous
                 .is_some_and(|d| d.id == id && d.channel == channel && d.from_index == from_index);
             if winner.is_none_or(|d: Demand| d.rpm < rpm || (d.rpm == rpm && same)) {
@@ -63,7 +72,7 @@ impl Sources {
                     id,
                     channel,
                     rpm,
-                    ceiling_rpm: cap.saturating_mul(unit),
+                    ceiling_rpm: cap,
                     from_index,
                 });
             }
@@ -90,7 +99,7 @@ impl Sources {
                 consider(
                     id,
                     Channel::Pm25,
-                    curve::command(x, active.y, inputs.params, pm),
+                    active.response.rpm(x, active.y, inputs.params, pm),
                     false,
                 );
             }
@@ -99,11 +108,7 @@ impl Sources {
                     pm25: None,
                     coarse: Some(coarse),
                 };
-                let floor = ctl
-                    .coarse_floor(sample)
-                    .checked_div(unit)
-                    .unwrap_or(0)
-                    .min(cap);
+                let floor = ctl.coarse_floor(sample).min(cap);
                 inputs.floor = inputs.floor.max(floor);
                 consider(id, Channel::Coarse, floor, false);
             }

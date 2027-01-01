@@ -1,7 +1,6 @@
 //! Keeps panel and host requests, calibrated speeds and curve parameters.
 //! `CurveRun` in `purifier-runtime` converts air readings into Auto and Sleep demand.
 use crate::curve::CurveParams;
-use crate::hz_speed_table::SpeedTable;
 use crate::profile::{Rpm, SpeedProfile, UnitSpeeds};
 use crate::settings::{
     BRIGHTNESS_MAX, FAN_LEVEL_MAX, FAN_LEVEL_MIN, FAVORITE_LEVEL_MAX, FAVORITE_RPM, Mode, Reject,
@@ -16,25 +15,41 @@ pub const CAUSE_INTENT: u8 = 0;
 /// A mode change by a context switch (`91:32` without start).
 pub const CAUSE_CONTEXT: u8 = 1;
 
-/// The 3H stores per-unit clock frequencies. Other models use nominal RPM.
+/// Independent ownership of a preference during the boot read. Favorite
+/// level and RPM are two wire encodings of the same requested setting.
 #[derive(Clone, Copy)]
-enum SpeedSource {
-    CalibratedClock,
-    Nominal(&'static SpeedProfile),
+#[repr(u8)]
+pub enum Setting {
+    /// Requested power, subject to interlocks.
+    Power = 1,
+    /// Operating mode.
+    Mode = 2,
+    /// Selected level in Manual.
+    FanLevel = 4,
+    /// Selected Favorite speed or level.
+    Favorite = 8,
+    /// Child lock.
+    ChildLock = 16,
+    /// Key tones.
+    Buzzer = 32,
+    /// Display brightness.
+    Brightness = 64,
 }
 
-// Accepted commands win over the settings read asynchronously at boot,
-// including an idempotent command such as On while the unit reports On.
-const fn field(request: Request) -> u8 {
+const fn setting(request: Request) -> Setting {
     match request {
-        Request::SetPower(_) => 1,
-        Request::SetMode(_) => 2,
-        Request::SetFanLevel(_) => 4,
-        Request::SetFavoriteLevel(_) | Request::SetFavoriteRpm(_) => 8,
-        Request::SetChildLock(_) => 16,
-        Request::SetBuzzer(_) => 32,
-        Request::SetBrightness(_) => 64,
+        Request::SetPower(_) => Setting::Power,
+        Request::SetMode(_) => Setting::Mode,
+        Request::SetFanLevel(_) => Setting::FanLevel,
+        Request::SetFavoriteLevel(_) | Request::SetFavoriteRpm(_) => Setting::Favorite,
+        Request::SetChildLock(_) => Setting::ChildLock,
+        Request::SetBuzzer(_) => Setting::Buzzer,
+        Request::SetBrightness(_) => Setting::Brightness,
     }
+}
+
+const fn field(request: Request) -> u8 {
+    setting(request) as u8
 }
 
 /// Owns requested settings and a validated speed table.
@@ -43,12 +58,14 @@ pub struct Controller {
     settings: Settings,
     requested: u8,
     speeds: Option<UnitSpeeds>,
-    source: SpeedSource,
+    calibrated: bool,
+    brightness_max: u8,
     mode_gen: u16,
     last_mode_cause: u8,
     /// Power was off at some point since the flag was last taken.
     power_dip: bool,
     auto: CurveSlot,
+    auto_response: crate::curve::Response,
     sleep: CurveSlot,
     /// Favorite speed that overrides the current level.
     favorite_rpm: Option<Rpm>,
@@ -56,19 +73,14 @@ pub struct Controller {
 impl Controller {
     /// Clamp initial settings to device ranges.
     #[must_use]
-    pub fn new(initial: Settings, table: Option<SpeedTable>) -> Self {
-        Self::with_speeds(
-            initial,
-            table.map(UnitSpeeds::from_clock),
-            SpeedSource::CalibratedClock,
-            BRIGHTNESS_MAX,
-        )
+    pub fn new(initial: Settings, table: Option<UnitSpeeds>) -> Self {
+        Self::with_speeds(initial, table, true, BRIGHTNESS_MAX)
     }
 
     fn with_speeds(
         mut initial: Settings,
         speeds: Option<UnitSpeeds>,
-        source: SpeedSource,
+        calibrated: bool,
         brightness_max: u8,
     ) -> Self {
         initial.fan_level = initial.fan_level.clamp(FAN_LEVEL_MIN, FAN_LEVEL_MAX);
@@ -78,10 +90,12 @@ impl Controller {
             settings: initial,
             requested: 0,
             speeds,
-            source,
+            calibrated,
+            brightness_max,
             mode_gen: 0,
             last_mode_cause: CAUSE_INTENT,
             power_dip: !initial.power,
+            auto_response: crate::curve::Response::Anchored,
             auto: CurveSlot {
                 rev: 0,
                 params: CurveParams::AUTO_DEFAULT,
@@ -95,38 +109,20 @@ impl Controller {
     }
     /// Restore settings for a product without coercing unsupported levels or modes.
     #[must_use]
-    pub fn for_profile(initial: Settings, profile: &'static SpeedProfile) -> Option<Self> {
-        if !profile.accepts(initial) {
+    pub fn for_profile(
+        initial: Settings,
+        profile: &'static SpeedProfile,
+        brightness_max: u8,
+    ) -> Option<Self> {
+        if initial.brightness > brightness_max || !profile.accepts(initial) {
             return None;
         }
-        let source = if profile.calibrated_clock {
-            SpeedSource::CalibratedClock
-        } else {
-            SpeedSource::Nominal(profile)
-        };
         Some(Self::with_speeds(
             initial,
             Some(profile.speeds()?),
-            source,
-            profile.brightness_max,
+            profile.per_unit_calibration,
+            brightness_max,
         ))
-    }
-
-    /// Service 91 and the 3H curve use whole clock Hz. Demand and the
-    /// motor supervisor use RPM regardless of this wire resolution.
-    #[must_use]
-    pub const fn rpm_per_curve_unit(&self) -> u16 {
-        match self.source {
-            SpeedSource::CalibratedClock => Rpm::RPM_PER_HZ,
-            SpeedSource::Nominal(_) => 1,
-        }
-    }
-
-    fn brightness_max(&self) -> u8 {
-        match self.source {
-            SpeedSource::CalibratedClock => BRIGHTNESS_MAX,
-            SpeedSource::Nominal(profile) => profile.brightness_max,
-        }
     }
 
     /// Whether this controller supports the three-level Manual mode.
@@ -161,19 +157,25 @@ impl Controller {
         }
     }
 
-    /// Replace the 3H settings-memory calibration. None stops the fan.
-    pub fn set_table(&mut self, table: Option<SpeedTable>) {
-        if matches!(self.source, SpeedSource::CalibratedClock) {
-            self.speeds = table.map(UnitSpeeds::from_clock);
+    /// Replace the per-unit motor calibration. None stops the fan.
+    pub fn set_table(&mut self, table: Option<UnitSpeeds>) {
+        if self.calibrated {
+            self.speeds = table;
         }
     }
 
-    /// Restore the 3H favorite from its calibrated clock value.
-    pub fn set_favorite_hz(&mut self, hz: Option<u16>) {
-        self.favorite_rpm = hz
-            .and_then(|v| v.checked_mul(Rpm::RPM_PER_HZ))
-            .and_then(Rpm::new);
+    /// Restore the Favorite speed from the product's calibration.
+    pub fn set_calibrated_favorite(&mut self, rpm: Option<Rpm>) {
+        self.favorite_rpm = rpm;
     }
+    /// A valid command wins over the corresponding stored field, even when
+    /// the request repeated a default. GET, invalid input and other settings
+    /// cannot take ownership. Both display families use this rule.
+    #[must_use]
+    pub const fn untouched(&self, setting: Setting) -> bool {
+        self.requested & setting as u8 == 0
+    }
+
     /// Restore the decoded settings once, when the startup read finishes.
     /// Keep every field already set through an accepted command. Returns
     /// whether a local or host favorite superseded the stored calibration.
@@ -189,11 +191,14 @@ impl Controller {
             Request::SetBuzzer(saved.buzzer),
             Request::SetPower(saved.power),
         ] {
-            if requested & field(request) == 0 {
+            if self.untouched(setting(request)) {
                 let _ = self.apply(request);
             }
         }
-        requested & field(favorite) != 0
+        // The decoder uses the same validation as a live request. Loading
+        // a default must never claim ownership of an erased EEPROM word.
+        self.requested = requested;
+        !self.untouched(Setting::Favorite)
     }
 
     /// Apply an absolute, idempotent request.
@@ -236,7 +241,7 @@ impl Controller {
             }
             Request::SetChildLock(v) => next.child_lock = v,
             Request::SetBuzzer(v) => next.buzzer = v,
-            Request::SetBrightness(v) if v <= self.brightness_max() => next.brightness = v,
+            Request::SetBrightness(v) if v <= self.brightness_max => next.brightness = v,
             _ => return Err(Reject::OutOfRange),
         }
         self.requested |= field(r);

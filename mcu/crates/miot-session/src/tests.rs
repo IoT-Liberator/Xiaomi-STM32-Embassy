@@ -154,3 +154,84 @@ fn an_unacknowledged_return_to_the_baseline_still_needs_delivery() {
         assert_eq!(reply.as_bytes(), expected.as_bytes());
     }
 }
+
+#[test]
+fn half_duplex_reuses_the_line_without_consuming_a_stalled_byte() {
+    let mut link = Link::new(PROFILE);
+    let frame = super::wire::Line::from_line(&"a".repeat(miio_device::LINE_MAX)).unwrap();
+    link.queue_reply(&frame);
+    for &expected in frame.as_bytes() {
+        assert!(link.transmitting(|sent| {
+            assert_eq!(sent, expected);
+            false
+        }));
+        assert!(link.transmitting(|sent| {
+            assert_eq!(sent, expected);
+            true
+        }));
+    }
+    assert!(!link.transmitting(|_| true));
+    assert!(link.poll(0).unwrap().as_bytes().starts_with(b"model "));
+    let mut unit = Unit::default();
+    for &byte in b"ok" {
+        assert!(link.receive(byte, 1, &mut unit).is_none());
+    }
+    assert!(link.receive(b'\r', 1, &mut unit).is_some());
+}
+
+#[test]
+fn restoring_one_preference_preserves_live_and_unacknowledged_changes() {
+    let mut reports = Reports::new(&[false, false]);
+    let read =
+        |state: &[bool; 2], _, property: u16| Ok(Value::Bool(state[usize::from(property - 1)]));
+    let fields = &[(2, 1), (6, 2)];
+    let sent = reports
+        .numeric_changes(&[true, false], fields, read)
+        .unwrap();
+    assert_eq!(sent.as_bytes(), b"properties_changed 2 1 true\r");
+    // The operator powered off again, and the startup read has just supplied
+    // the second preference. Only power may be outstanding on the radio.
+    reports.restore_baseline(|state| state[1] = true);
+    let next = reports
+        .numeric_changes(&[false, true], fields, read)
+        .unwrap();
+    assert_eq!(next.as_bytes(), b"properties_changed 2 1 false\r");
+}
+
+#[test]
+fn timed_receiver_discards_corrupt_delayed_or_oversize_set_before_resynchronizing() {
+    let mut link = Link::new(PROFILE);
+    let mut unit = Unit::default();
+    let receive = |link: &mut Link, unit: &mut Unit, now, bytes: &[u8]| {
+        bytes.iter().find_map(|&byte| link.receive(byte, now, unit))
+    };
+    assert!(link.poll(0).is_some());
+    for _ in 0..3 {
+        assert!(receive(&mut link, &mut unit, 1, b"ok\r").is_some());
+    }
+    assert!(receive(&mut link, &mut unit, 2, b"cloud\r").is_none());
+    assert_eq!(link.poll(202).unwrap().as_bytes(), b"get_down\r");
+    const SET: &[u8] = b"down set_properties 2 1 true";
+    for tail in [b"\0\r".as_slice(), b"\n\r"] {
+        assert!(receive(&mut link, &mut unit, 204, SET).is_none());
+        assert!(receive(&mut link, &mut unit, 205, tail).is_none());
+        assert!(!unit.power);
+    }
+    let mut line = [b' '; 511];
+    line[..SET.len()].copy_from_slice(SET);
+    assert!(receive(&mut link, &mut unit, 300, &line).is_none());
+    assert!(receive(&mut link, &mut unit, 301, b" \r").is_none());
+    assert!(!unit.power);
+
+    assert!(receive(&mut link, &mut unit, 308, SET).is_none());
+    assert_eq!(link.poll(1202).unwrap().as_bytes(), b"get_down\r");
+    assert!(receive(&mut link, &mut unit, 1203, b"\r").is_none());
+    assert!(!unit.power);
+    // This dialect consumes LF while its receive buffer is empty.
+    assert!(receive(&mut link, &mut unit, 1204, b"\n\n").is_none());
+    assert!(receive(&mut link, &mut unit, 1204, &line).is_none());
+    assert!(!unit.power);
+    let reply = receive(&mut link, &mut unit, 1250, b"\r").unwrap();
+    assert_eq!(reply.as_bytes(), b"result 2 1 0\r");
+    assert!(unit.power);
+}

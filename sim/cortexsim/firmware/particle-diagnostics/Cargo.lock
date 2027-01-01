@@ -3,22 +3,35 @@
 version = 4
 
 [[package]]
-name = "drv-pms"
-version = "0.9.4"
+name = "appliance"
+version = "0.9.5"
 
 [[package]]
-name = "libm"
-version = "0.2.16"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
+name = "bus-config"
+version = "0.9.5"
+
+[[package]]
+name = "drv-pms"
+version = "0.9.5"
+
+[[package]]
+name = "drv-sensirion"
+version = "0.9.5"
+
+[[package]]
+name = "drv-sht4x"
+version = "0.9.5"
+dependencies = [
+ "drv-sensirion",
+]
 
 [[package]]
 name = "miio-device"
-version = "0.9.4"
+version = "0.9.5"
 
 [[package]]
 name = "particle-diagnostics"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "drv-pms",
 ]
@@ -30,15 +43,23 @@ dependencies = [
  "drv-pms",
  "particle-diagnostics",
  "purifier-boards",
- "purifier-models",
+ "purifier-profiles",
+]
+
+[[package]]
+name = "processors"
+version = "0.9.5"
+dependencies = [
+ "bus-config",
 ]
 
 [[package]]
 name = "purifier-boards"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
+ "bus-config",
+ "processors",
  "purifier-core",
- "purifier-models",
  "purifier-profiles",
  "slot-image",
  "stm32f0-wiring",
@@ -46,31 +67,32 @@ dependencies = [
 
 [[package]]
 name = "purifier-core"
-version = "0.9.4"
-dependencies = [
- "libm",
-]
-
-[[package]]
-name = "purifier-models"
-version = "0.9.4"
-dependencies = [
- "slot-image",
-]
+version = "0.9.5"
 
 [[package]]
 name = "purifier-profiles"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
+ "appliance",
+ "bus-config",
+ "drv-pms",
+ "drv-sht4x",
  "miio-device",
+ "particle-diagnostics",
+ "processors",
  "purifier-core",
- "purifier-models",
+ "slot-image",
+ "stm32f0-wiring",
 ]
 
 [[package]]
 name = "slot-image"
-version = "0.9.4"
+version = "0.9.5"
 
 [[package]]
 name = "stm32f0-wiring"
-version = "0.9.4"
+version = "0.9.5"
+dependencies = [
+ "bus-config",
+ "processors",
+]

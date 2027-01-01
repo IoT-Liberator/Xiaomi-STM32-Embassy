@@ -1,7 +1,7 @@
 //! The companion on the MIIO link of a board: it sends commands and looks at what the
 //! firmware answers and reports. The same for each kind of simulated board.
 
-use cortexsim_purifier::miio::{tokens, MiioHost};
+use firmware_scenarios::miio::{tokens, MiioHost};
 
 /// Verbs used by the simulated peer for ordinary MIIO traffic.
 pub const REPORT: &str = "properties_changed";

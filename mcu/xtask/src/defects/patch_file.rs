@@ -1,6 +1,6 @@
 //! The patches of sim/cortexsim/defects: what the header of each names, and which of them a
 //! run takes.
-use crate::board::Board;
+use crate::board::Target;
 use anyhow::{Context, Result, ensure};
 
 use std::{fs, path::Path};
@@ -9,7 +9,7 @@ use std::{fs, path::Path};
 #[derive(Debug, PartialEq, Eq)]
 pub struct Defect {
     pub name: String,
-    pub board: Board,
+    pub board: Target,
     /// The test file of sim/cortexsim.
     pub suite: String,
     /// Scenario and the start of its failure message.
@@ -22,69 +22,74 @@ impl Defect {
     }
 }
 
+// A single source change can have different observers on the two runtimes.
+// Each Board block names one suite and the failures expected for its targets.
 fn parse(name: &str, patch: &str) -> Result<Vec<Defect>> {
-    let mut boards = Vec::new();
-    let mut suite = "";
-    let mut fails = Vec::new();
+    let mut cases = Vec::new();
+    let mut start = 0;
     for line in patch.lines().take_while(|l| !l.starts_with("--- ")) {
         if let Some(ids) = line.strip_prefix("Board: ") {
+            start = cases.len();
             for id in ids.split_whitespace() {
-                let board: Board = id
+                let board: Target = id
                     .parse()
                     .map_err(|e| anyhow::anyhow!("{name}: board {id}: {e}"))?;
-                ensure!(!boards.contains(&board), "{name}: repeated board {id}");
-                boards.push(board);
+                ensure!(
+                    !cases.iter().any(|d: &Defect| d.board == board),
+                    "{name}: repeated board {id}"
+                );
+                cases.push(Defect {
+                    name: name.to_owned(),
+                    board,
+                    suite: String::new(),
+                    fails: vec![],
+                });
             }
-        } else if let Some(value) = line.strip_prefix("Suite: ") {
-            suite = value;
+            ensure!(cases.len() > start, "{name} names no board");
+        } else if let Some(suite) = line.strip_prefix("Suite: ") {
+            for case in &mut cases[start..] {
+                case.suite = suite.to_owned();
+            }
         } else if let Some(value) = line.strip_prefix("Fails: ") {
-            fails.push(
-                value.split_once(": ").with_context(|| {
-                    format!("{name}: expected `scenario: message`, not {value}")
-                })?,
+            let (test, message) = value
+                .split_once(": ")
+                .with_context(|| format!("{name}: expected scenario: message"))?;
+            ensure!(
+                !message.trim().is_empty(),
+                "{name}: missing failure description for {test}"
             );
+            let mut used = false;
+            for case in &mut cases[start..] {
+                let module = match case.board {
+                    Target::Buffered(model) if crate::sim::is_for(model, test) => model.id(),
+                    Target::Polled(_)
+                        if test
+                            .split("::")
+                            .any(|part| part == "{board}" || part == case.board.id()) =>
+                    {
+                        case.board.id()
+                    }
+                    _ => continue,
+                };
+                case.fails.push((
+                    test.replace("{board}", module),
+                    message.replace("{board}", module),
+                ));
+                used = true;
+            }
+            ensure!(used, "{name}: no board runs {test}");
         }
     }
-    ensure!(!boards.is_empty(), "{name} names no board");
-    ensure!(!suite.is_empty(), "{name} names no suite");
-    ensure!(!fails.is_empty(), "{name} names no scenario");
-    // Match the simulator's module selection. Keep the shared judge and
-    // any hardware-specific judges together on a single source patch.
-    for (test, _) in &fails {
+    ensure!(!cases.is_empty(), "{name} names no board");
+    for case in &cases {
+        ensure!(!case.suite.is_empty(), "{name} names no suite");
         ensure!(
-            boards.iter().any(|b| crate::sim::is_for(*b, test)),
-            "{name}: no board runs {test}"
-        );
-    }
-    for board in &boards {
-        ensure!(
-            fails
-                .iter()
-                .any(|(test, _)| crate::sim::is_for(*board, test)),
+            !case.fails.is_empty(),
             "{name}: no judge for {}",
-            board.id()
+            case.board.id()
         );
     }
-    Ok(boards
-        .into_iter()
-        .map(|board| Defect {
-            name: name.to_owned(),
-            board,
-            suite: suite.to_owned(),
-            fails: fails
-                .iter()
-                .filter(|(test, _)| crate::sim::is_for(board, test))
-                .map(|(test, message)| {
-                    // Scenarios are grouped by hardware even for products sharing a board.
-                    let module = board.hardware().reference().id();
-                    (
-                        test.replace("{board}", module),
-                        message.replace("{board}", module),
-                    )
-                })
-                .collect(),
-        })
-        .collect())
+    Ok(cases)
 }
 
 /// Those named, or one of several equal parts of all.
@@ -94,13 +99,15 @@ pub fn select<'a>(
     shard: Option<&str>,
 ) -> Result<Vec<&'a Defect>> {
     if let Some(names) = only {
-        let mut selected = Vec::new();
-        for name in names.split(',') {
-            let before = selected.len();
-            selected.extend(all.iter().filter(|d| d.name == name));
-            ensure!(selected.len() > before, "no patch for {name}");
+        // Preserve the loader's grouping by profile and suite.
+        let names: Vec<_> = names.split(',').collect();
+        for name in &names {
+            ensure!(all.iter().any(|d| d.name == *name), "no patch for {name}");
         }
-        return Ok(selected);
+        return Ok(all
+            .iter()
+            .filter(|d| names.contains(&d.name.as_str()))
+            .collect());
     }
     let Some(shard) = shard else {
         return Ok(all.iter().collect());
@@ -123,11 +130,14 @@ pub fn select<'a>(
 
 pub fn load(dir: &Path) -> Result<Vec<Defect>> {
     let mut all = Vec::new();
-    for entry in fs::read_dir(dir).with_context(|| format!("read {}", dir.display()))? {
-        let path = entry?.path();
-        if path.extension().is_some_and(|e| e == "patch") {
-            let name = path.file_stem().context("no name")?.to_string_lossy();
-            all.extend(parse(&name, &fs::read_to_string(&path)?)?);
+    for folder in [dir.to_owned(), dir.join("segmented")] {
+        for entry in fs::read_dir(&folder).with_context(|| format!("read {}", folder.display()))? {
+            let path = entry?.path();
+            if path.extension().is_some_and(|e| e == "patch") {
+                let relative = path.strip_prefix(dir)?.with_extension("");
+                let name = relative.to_string_lossy().replace('\\', "/");
+                all.extend(parse(&name, &fs::read_to_string(&path)?)?);
+            }
         }
     }
     // The defects of one suite follow each other.
@@ -144,13 +154,16 @@ mod tests {
     fn a_patch_names_its_board_suite_and_scenarios() {
         let d = parse(
             "x",
-            "Why.\n\nBoard: vb4\nSuite: four_pro\nFails: vb4::a_b: c: d\n--- a/f\nSuite: no\n",
+            "Why.\n\nBoard: vb4\nSuite: transfer_boot\nFails: vb4::a_b: c: d\n--- a/f\nSuite: no\n",
         )
         .unwrap();
         let d = &d[0];
-        assert_eq!((d.board, d.suite.as_str()), (Board::Vb4, "four_pro"));
+        assert_eq!(
+            (d.board, d.suite.as_str()),
+            ("vb4".parse::<Target>().unwrap(), "transfer_boot")
+        );
         assert_eq!(d.fails, [("vb4::a_b".to_owned(), "c: d".to_owned())]);
-        assert!(parse("x", "Suite: four_pro\n--- a/f\n").is_err());
+        assert!(parse("x", "Suite: transfer_boot\n--- a/f\n").is_err());
         assert!(parse("x", "Fails: a: b\n--- a/f\n").is_err());
     }
 
@@ -178,27 +191,36 @@ mod tests {
     }
 
     #[test]
+    fn one_patch_can_have_separate_judges_for_different_panel_interfaces() {
+        let header = "Board: mb3 mb5\nSuite: particles\nFails: common: bad checksum\nBoard: mb4 rmb1\nSuite: segmented\nFails: particles::{board}: bad sample";
+        let cases = parse("x", header).unwrap();
+        assert_eq!(cases.len(), 4);
+        assert_eq!(cases[0].fails, [("common".into(), "bad checksum".into())]);
+        assert_eq!(cases[2].suite, "segmented");
+        assert_eq!(
+            cases[2].fails,
+            [("particles::mb4".into(), "bad sample".into())]
+        );
+        assert!(parse("x", &format!("{header}\nBoard: mb3")).is_err());
+    }
+
+    #[test]
     fn the_parts_cover_every_patch_once() {
         let all = load(&cargo::root().unwrap().join("../sim/cortexsim/defects")).unwrap();
-        assert!(all.len() > 40);
-        let names = |shard: &str| -> Vec<&str> {
-            select(&all, None, Some(shard))
-                .unwrap()
-                .iter()
-                .map(|m| m.name.as_str())
-                .collect()
-        };
-        let parts: Vec<&str> = ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
-            .into_iter()
-            .flat_map(names)
-            .collect();
-        assert_eq!(
-            parts,
-            all.iter().map(|m| m.name.as_str()).collect::<Vec<_>>()
-        );
         for bad in ["0/2", "3/2", "2", "a/2", "1/999"] {
             assert!(select(&all, None, Some(bad)).is_err());
         }
         assert!(select(&all, Some("missing"), None).is_err());
+        let (oled, segments): (Vec<_>, Vec<_>) = all
+            .into_iter()
+            .partition(|case| matches!(case.board, Target::Buffered(_)));
+        for (family, parts) in [(oled, 8), (segments, 4)] {
+            let mut selected = Vec::new();
+            for part in 1..=parts {
+                let shard = format!("{part}/{parts}");
+                selected.extend(select(&family, None, Some(&shard)).unwrap());
+            }
+            assert!(selected.into_iter().eq(&family));
+        }
     }
 }

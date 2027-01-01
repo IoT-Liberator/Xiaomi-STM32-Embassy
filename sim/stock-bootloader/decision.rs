@@ -208,7 +208,7 @@ fn handoff(boot: &[u8], original: bool) {
 }
 fn pins(boot: &[u8], flag: u8, high: bool) {
     let mut m = Machine::new(boot, flag, &primary_slot(), &primary_slot(), Host::silent());
-    for port in &mut *m.mcu.sys.p.f4.ports.borrow_mut() {
+    for port in &mut *m.mcu.sys.p.st.ports.borrow_mut() {
         port.ext_mask = 0xffff;
         port.ext_level = if high { 0xffff } else { 0 };
     }

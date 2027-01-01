@@ -3,13 +3,14 @@
 
 use super::{boot, ca4_bus};
 use cortexsim_core::{
+    board::Board,
     chip::STM32F030C8,
     cpu::Memory,
     f0::rcc::CSR_PINRSTF,
-    f4::I2cRef,
     mcu::{Mcu, Stop},
+    soc::I2cRef,
 };
-use cortexsim_purifier::elf::Elf;
+use firmware_scenarios::elf::Elf;
 use std::{fs, path::Path, process::Command, sync::OnceLock};
 
 const MAILBOX: u32 = 0x2000_0100;
@@ -126,7 +127,7 @@ impl Machine {
     }
 
     pub fn attach_i2c2(&self, address: u8, target: I2cRef) {
-        self.mcu.sys.p.f4.i2c_devs.borrow_mut()[2].push((address, target));
+        self.mcu.sys.attach_i2c(2, address, target);
     }
 
     #[track_caller]
@@ -148,7 +149,7 @@ impl Machine {
             0,
             "sensor request still pending"
         );
-        assert!(self.mcu.sys.p.f4.uart_tx.borrow()[1].is_empty());
+        assert!(self.mcu.sys.p.st.uart_tx.borrow()[1].is_empty());
     }
 
     #[track_caller]
@@ -160,7 +161,8 @@ impl Machine {
 
     pub(super) fn receive(&mut self, input: &[u8]) {
         let m = &mut self.mcu;
-        m.sys.p.f4.uart_rx.borrow_mut()[1].extend(input);
+        // Check dispatch to the mapped peripheral. The exchange checks the reply.
+        m.sys.p.st.uart_rx.borrow_mut()[1].extend(input);
         assert!(m.sys.p.rx_byte(&m.sys, USART1, 0));
     }
 
@@ -175,7 +177,7 @@ impl Machine {
         let bytes = (input.len() + expected.len()) as u64;
         self.run_for(bytes * (FRAME_CYCLES + 1000) + 50_000);
         let m = &self.mcu;
-        let tx = std::mem::take(&mut m.sys.p.f4.uart_tx.borrow_mut()[1]);
+        let tx = std::mem::take(&mut m.sys.p.st.uart_tx.borrow_mut()[1]);
         for pair in tx.windows(2) {
             assert_eq!(
                 pair[1].cycle - pair[0].cycle,
@@ -218,7 +220,7 @@ impl Machine {
         });
         assert_eq!(stop, Stop::Reached, "PC={:#x}", m.cpu.regs.r[15]);
         assert_eq!(
-            m.sys.p.f4.f0.usart_interruptions[0].get(),
+            m.sys.p.f0.usart_interruptions[0].get(),
             0,
             "USART1 clock stopped mid-frame"
         );
@@ -247,7 +249,7 @@ impl Machine {
 // registers separately, including the reset state of every non-radio output.
 fn check_peripherals(m: &Mcu, route: Route, i2c2: bool, software_i2c: bool, capture: bool) {
     let reg = |addr| m.sys.p.read(&m.sys, addr, 4);
-    assert_eq!(m.sys.p.f4.clocks.borrow().current().hclk, 48_000_000);
+    assert_eq!(m.sys.p.soc.clocks.borrow().current().core_hz, 48_000_000);
     assert_eq!(reg(0x4001_0000) & 3, 3, "SRAM mapped at address zero");
     let gate = match route {
         Route::Pa9Pa10 => 1 << 17,
@@ -262,6 +264,7 @@ fn check_peripherals(m: &Mcu, route: Route, i2c2: bool, software_i2c: bool, capt
     if capture {
         let tim = 0x4001_4000;
         assert_eq!(reg(tim), 1, "TIM15 running");
+        assert_eq!(reg(tim + 0x28), 47, "48 MHz divided to a 1 MHz counter");
         assert_eq!(reg(tim + 0x0c), 0, "no interrupts or DMA");
         assert_eq!(reg(tim + 0x18), 1 << 8, "direct input on CH2");
         assert_eq!(reg(tim + 0x20), 1 << 4, "only input capture enabled");
@@ -275,6 +278,13 @@ fn check_peripherals(m: &Mcu, route: Route, i2c2: bool, software_i2c: bool, capt
     if i2c2 {
         let i2c = 0x4000_5800;
         assert_eq!(reg(i2c), 1, "I2C2 enabled without interrupts or DMA");
+        // At 48 MHz, four kernel clocks per tick and 59 + 60 ticks
+        // plus four synchronizer clocks produce the 100 kHz model bus.
+        let timing = reg(i2c + 0x10);
+        assert_eq!((timing >> 28) + 1, 4);
+        assert_eq!(((timing >> 8) & 0xff) + 1, 59);
+        assert_eq!((timing & 0xff) + 1, 60);
+        assert_eq!((timing >> 16) & 0xff, 0xe3, "SCL and SDA delays");
         assert_eq!(
             reg(i2c + 0x18),
             1,
@@ -290,9 +300,9 @@ fn check_peripherals(m: &Mcu, route: Route, i2c2: bool, software_i2c: bool, capt
         0x40,
         "TX complete, RX empty and no errors"
     );
-    assert!(m.sys.p.f4.uart_rx.borrow()[1].is_empty());
+    assert!(m.sys.p.st.uart_rx.borrow()[1].is_empty());
 
-    let ports = m.sys.p.f4.ports.borrow();
+    let ports = m.sys.p.st.ports.borrow();
     for index in [0, 1, 2, 3, 5] {
         if index == 1 && software_i2c {
             ca4_bus::check_released(&m.sys);

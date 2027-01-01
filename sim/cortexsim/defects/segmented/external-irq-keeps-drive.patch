@@ -1,0 +1,13 @@
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: protection::unexpected_external_irq::{board}: external IRQ did not stop drive
+
+--- a/mcu/apps/purifier/src/runtime/cooperative/mod.rs
++++ b/mcu/apps/purifier/src/runtime/cooperative/mod.rs
+@@ -194,3 +194,5 @@
+ pub(super) fn stop() -> ! {
+-    waveform(BOARD.resources.motor, 0);
++    if registers::read(0xe000_ed04) & 0x1ff < 16 { // ICSR.VECTACTIVE
++        waveform(BOARD.resources.motor, 0);
++    }
+     loop {

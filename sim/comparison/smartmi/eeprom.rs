@@ -1,7 +1,7 @@
 //! The fan hardware I²C endpoint and the humidifier GPIO peer share
 //! one memory model. Bus events are available only for private comparison.
 use crate::trace::EepromEvent;
-use cortexsim_core::{f4::I2cDevice, system::System};
+use cortexsim_core::soc::{Context, I2cDevice};
 
 // Exercise a 16-bit address pointer and immediate byte writes. This models
 // neither the physical capacity nor the device's page programming time.
@@ -33,9 +33,8 @@ impl Eeprom {
         }
     }
 
-    fn timestamp(&mut self, sys: &System) {
-        let now = sys.effective_instruction_count();
-        self.event_ns.push(sys.p.f4.clocks.borrow().ns(now));
+    fn timestamp(&mut self, ctx: &dyn Context) {
+        self.event_ns.push(ctx.now_ps() / 1000);
     }
 
     pub(super) fn begin(&mut self, read: bool) {
@@ -81,25 +80,25 @@ impl Eeprom {
 }
 
 impl I2cDevice for Eeprom {
-    fn start(&mut self, sys: &System, read: bool) -> bool {
-        self.timestamp(sys);
+    fn start(&mut self, ctx: &dyn Context, read: bool) -> bool {
+        self.timestamp(ctx);
         self.begin(read);
         true
     }
 
-    fn write(&mut self, sys: &System, byte: u8) -> bool {
-        self.timestamp(sys);
+    fn write(&mut self, ctx: &dyn Context, byte: u8) -> bool {
+        self.timestamp(ctx);
         self.put(byte);
         true
     }
 
-    fn read(&mut self, sys: &System) -> u8 {
-        self.timestamp(sys);
+    fn read(&mut self, ctx: &dyn Context) -> u8 {
+        self.timestamp(ctx);
         self.take()
     }
 
-    fn stop(&mut self, sys: &System) {
-        self.timestamp(sys);
+    fn stop(&mut self, ctx: &dyn Context) {
+        self.timestamp(ctx);
         self.end();
     }
 }

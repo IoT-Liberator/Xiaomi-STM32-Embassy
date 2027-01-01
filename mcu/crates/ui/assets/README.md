@@ -2,8 +2,11 @@
 
 [The host generator](src/main.rs) renders a 128 × 96 panel with 16 gray levels.
 It writes [glyphs and icons](../src/assets.rs) and [pictures by model](../src/art.rs).
-The firmware consumes those two checked-in files. This directory has its own
-Cargo workspace, so the font renderer and image decoder stay on the host.
+The firmware consumes those two checked-in files. The [UI build script](../build.rs)
+reads the selected product's artwork declaration and includes that enclosure and
+its treatment graphics in the ARM build. Host rendering and tests include every
+enclosure. This directory has its own Cargo workspace, so the font renderer and
+image decoder stay on the host.
 
 ## Reproduce the tables
 
@@ -43,14 +46,21 @@ cargo test --locked --manifest-path ../../../Cargo.toml -p purifier-ui
   each character set. Each glyph keeps its advance after blank borders are
   cropped. FreeType autohinting uses the Normal target at 11 px for the
   shared label face and Light at every other size. Both retain grayscale
-  antialiasing. The [text tests](../tests/text.rs) exercise character coverage.
+  antialiasing. Each font stores one byte-aligned stream of glyphs. The
+  generator checks that each Unicode scalar and byte offset fits in 16 bits.
+  Each glyph has an eight-byte descriptor. Two signed four-bit offsets give
+  its left edge relative to the pen and its lower edge relative to the
+  baseline. The font declaration rejects offsets outside −8 through +7.
+  Subtracting the ink height restores the top edge with no rounding.
+  Drawing stops at the glyph's width and height. The [text tests](../tests/text.rs)
+  exercise character coverage, including unsupported non-BMP characters.
 - [Icons](src/icons.rs) composes [source layers](icons/) with text,
   coverage masks, alert badges and diagonal strokes. Some layers supply
   just part of an icon. For example, the speaker drawings contain the
   sound waves, and the renderer supplies the cone and mute bar.
 - [Device drawings](devices/) are the projected views of each enclosure
-  before downsampling. Edit a view directly. Each folder uses the hardware
-  identifier from the [board maps](../../../boards/purifier-boards/src/board/).
+  before downsampling. Edit a view directly. Each folder uses the enclosure identifier from the
+  [product artwork declarations](../../../products/purifier/).
   [The catalogue](src/devices.rs) pairs the available views and treatment
   icons with their public names. Both fan sizes come from one drawing.
 - [The filter renderer](src/filter.rs) computes both filter sizes from a

@@ -13,17 +13,44 @@ env:
   CARGO_TERM_COLOR: always
   XTASK_LOCKED: '1'
 jobs:
+  catalogue:
+    name: Resolve CortexSim jobs
+    runs-on: ubuntu-24.04
+    outputs:
+      batches: ${{ steps.plan.outputs.batches }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+        working-directory: mcu
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: mcu
+          key: catalogue
+      - name: Schedule every firmware selector, independent probes and defect shards
+        id: plan
+        working-directory: mcu
+        shell: bash
+        run: |
+          products=$(cargo --locked xtask catalogue --comparison ../sim/comparison/purifiers.txt)
+          batches=$(jq -ce --argjson shards 8 '
+            (["fan_humidifier","particle_diagnostics"] | map({batch:., kind:.}))
+            + map({batch:.selector, kind:"purifier", candidate_uart})
+            + [range(1; $shards+1) | {batch:"defects-\(.)", kind:"defects", shard:"\(.)/\($shards)"}]
+          ' <<< "$products")
+          echo "batches=$batches" >> "$GITHUB_OUTPUT"
+
   # The simulator is pinned in sim/cortexsim/Cargo.toml.
   sim:
+    needs: catalogue
     name: CortexSim ${{ matrix.batch }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        # Each purifier also needs a build.sh case and a named stock_images! test.
-        # See mcu/crates/purifier-models/src/lib.rs for the pin and UART oracles.
-        batch: [fan_humidifier, particle_diagnostics, mb3, meb1, mb5, vb4, za1, defects-1, defects-2, defects-3, defects-4, defects-5, defects-6, defects-7, defects-8]
+        include: ${{ fromJSON(needs.catalogue.outputs.batches) }}
     defaults:
       run:
         working-directory: mcu
@@ -39,14 +66,14 @@ jobs:
             sim/cortexsim
             sim/cortexsim/firmware/fan_humidifier
           key: ${{ matrix.batch }}
-      - if: matrix.batch != 'fan_humidifier'
+      - if: matrix.kind != 'fan_humidifier'
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: flip-link@0.1.12
       - name: Run the scenarios
         shell: bash
         run: |
-          case "$BATCH" in
+          case "$KIND" in
             fan_humidifier)
               rustup target add thumbv6m-none-eabi
               cargo fmt --manifest-path ../sim/cortexsim/firmware/fan_humidifier/Cargo.toml --check
@@ -61,19 +88,35 @@ jobs:
             particle_diagnostics)
               bash ../sim/cortexsim/firmware/particle-diagnostics/test.sh
               ;;
-            defects-*) cargo xtask sim-defects --shard "${BATCH#defects-}/8" ;;
-            *)
-              cargo xtask sim --board "$BATCH"
-              ../sim/comparison/candidate.sh "$BATCH"
+            defects) cargo --locked xtask sim-defects --shard "$SHARD" ;;
+            purifier)
+              cargo --locked xtask sim --board "$BATCH"
+              case "$CANDIDATE_UART" in
+                true) ../sim/comparison/candidate.sh "$BATCH" ;;
+                false)
+                  # Distinguish an unpinned product from a lost comparison pin.
+                  cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock
+                  echo "$BATCH: no independent UART comparison registered"
+                  ;;
+                *) echo "$BATCH: missing comparison decision" >&2; exit 1 ;;
+              esac
               cargo run --manifest-path ../sim/cortexsim/Cargo.toml --locked --release --example check_elf -- "$BATCH"
               ;;
+            *) echo "Unknown simulation job $KIND" >&2; exit 1 ;;
           esac
         env:
           BATCH: ${{ matrix.batch }}
+          KIND: ${{ matrix.kind }}
+          CANDIDATE_UART: ${{ matrix.candidate_uart }}
+          SHARD: ${{ matrix.shard }}
 
   segmented:
-    name: CortexSim segment panels
+    name: CortexSim segment panel defects ${{ matrix.shard }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     defaults:
       run:
         working-directory: mcu
@@ -83,6 +126,4 @@ jobs:
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
       - run: rustup target add thumbv6m-none-eabi
-      - run: cargo fmt --manifest-path ../sim/cortexsim/firmware/segmented/Cargo.toml --check
-      - run: cargo xtask sim-defects --segmented
-      - run: ../sim/comparison/candidate.sh mb4 mb4a rmb1
+      - run: cargo --locked xtask sim-defects --segmented --shard "${{ matrix.shard }}/4"

@@ -2,14 +2,14 @@ Board: meb1 mb5 vb4 za1
 Suite: main_loop_timing
 Fails: closing_a_contact_cannot_restart_a_hung_unit: restarted within
 
---- a/mcu/apps/purifier/src/motor/outputs.rs
-+++ b/mcu/apps/purifier/src/motor/outputs.rs
-@@ -81,7 +81,7 @@
-     /// Latch an opening before reading the matching speed and supply command.
-     pub(super) fn sample(&mut self, bits: u8) {
-         if bits != 0 {
--            COMMAND.fetch_or(WAIT_FOR_STOP, Relaxed);
-+            COMMAND.fetch_or(0, Relaxed);
-         }
-         self.command = COMMAND.load(Relaxed);
-         OPENED.fetch_or(bits, Relaxed);
+--- a/mcu/crates/purifier-runtime/src/motor.rs
++++ b/mcu/crates/purifier-runtime/src/motor.rs
+@@ -215,7 +215,7 @@
+         match requests.open {
+             OpeningPolicy::StopOnEdge => {
+                 if bits != 0 {
+-                    requests.command.fetch_or(WAIT_FOR_STOP, Relaxed);
++                    requests.command.fetch_or(0, Relaxed);
+                     sample.cancelled = true;
+                 }
+             }

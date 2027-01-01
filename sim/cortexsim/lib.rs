@@ -2,15 +2,16 @@
 //! and loader tests in ../stock-bootloader/ share a pinned CortexSim revision.
 
 use cortexsim_core::cpu::Memory;
-
-/// Supply the STM32F0 simulator-only ELF's startup marker in reserved SRAM.
-/// A transfer containing the manufacturer's firmware must enter unmodified.
-pub fn seed_segment_panel_marker(mcu: &mut cortexsim_core::mcu::Mcu) {
-    use cortexsim_core::chip::Family;
-
-    assert_eq!(mcu.chip.family, Family::Stm32F0);
-    mcu.mem.write32(0x2000_0000, 0x5349_4d30);
-}
+pub mod assembly;
+pub mod clock_trial;
+/// Appliance models in components/ alongside the reusable CortexSim devices.
+#[path = "components/mod.rs"]
+pub mod devices;
+#[path = "hosts/miio.rs"]
+pub mod miio;
+pub mod runner;
+pub mod wiring_reference;
+pub use cortexsim_host::{cosim, defmt, elf};
 
 /// Inspect the first response to the pending command. The simulator's results
 /// collection omits errors, which must not be hidden by a later success.
@@ -22,7 +23,7 @@ pub fn command_reply(lines: &[(u64, String)]) -> Option<&str> {
 }
 
 /// Radio identities observed on the three segmented panels. Shared by the
-/// public ELF tests and the private comparisons, independent of board maps.
+/// public transfer tests and the private comparisons, independent of board maps.
 pub fn segmented_model(id: &str) -> Option<&'static str> {
     match id {
         "mb4" => Some("zhimi.airpurifier.mb4"),
@@ -59,4 +60,13 @@ impl FlashSnapshot {
             }
         }
     }
+}
+
+/// CRC-32 as the packed files have it.
+pub fn crc32(data: &[u8]) -> u32 {
+    data.iter().fold(0, |crc, byte| {
+        (0..8).fold(crc ^ u32::from(*byte), |c, _| {
+            (c >> 1) ^ ((c & 1) * 0xEDB8_8320)
+        })
+    })
 }

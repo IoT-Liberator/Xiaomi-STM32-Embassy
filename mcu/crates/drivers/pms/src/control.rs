@@ -7,6 +7,8 @@ use crate::{
     cubic::{self, Answer, Identity},
 };
 
+/// Deadline for writing a command through the final stop bit on either UART adapter.
+pub const WRITE_MS: u64 = 60;
 /// One wire transaction can wait for an answer for half a second.
 const ANSWER_MS: u64 = 500;
 /// Allow one nominal 1 Hz sample plus the 32-byte transfer and scheduling
@@ -126,6 +128,12 @@ impl Control {
 
     pub(crate) fn pulsing(&self) -> bool {
         matches!(self.phase, Phase::Pulsing(_))
+    }
+
+    pub(crate) fn control_fell(&mut self, at_ms: u64) {
+        if let (Phase::Pulsing(until), Some(duration)) = (&mut self.phase, self.pulse_ms) {
+            *until = (*until).max(at_ms.saturating_add(u64::from(duration)));
+        }
     }
 
     pub(crate) fn poll(&mut self, now: u64) -> Line {

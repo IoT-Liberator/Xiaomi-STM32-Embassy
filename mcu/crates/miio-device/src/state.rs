@@ -21,8 +21,10 @@ pub struct DeviceState {
     /// PM2.5 3:6, µg/m³.
     pub pm25: Option<u16>,
     /// 3:6 goes out up to 1000 instead of the stock 600: set while the host has probed service 91
-    /// (`MIIO_EXTENSIONS.md`), so a stock host keeps the stock range.
+    /// (`docs/protocols/service-91/README.md`), so a stock host keeps the stock range.
     pub pm25_wide: bool,
+    /// Limit of the capped H42 conversion when this profile uses it.
+    pub pm25_h42_limit: Option<u16>,
     /// Relative humidity 3:7, integer percent.
     pub humidity: Option<u8>,
     /// Temperature 3:8, in 0.1 °C.
@@ -46,7 +48,7 @@ pub struct DeviceState {
     /// Filter door 15:5, `true` when open. Read only; not reported.
     pub door_open: bool,
     /// The stock properties beyond the ESP32 map: EEPROM settings, statistics, tag strings.
-    pub values_3h: Values3h,
+    pub v17: V17Values,
     /// Service 91, our extension.
     pub service91: Service91,
 }
@@ -54,8 +56,10 @@ pub struct DeviceState {
 /// Stock v17 properties the ESP32 map does not read. `None` (or the default) where this unit
 /// has no value: a GET answers [`crate::code::FAILED`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Values3h {
-    /// Filter lifetime 9:1, hours (2000–6000).
+pub struct V17Values {
+    /// The host link can accept writes to the v17 settings record.
+    pub settings_loaded: bool,
+    /// Effective lifetime in hours (2000–6000), both GET 9:1 and the SET 9:2 limit.
     pub filter_max_h: Option<u32>,
     /// Filter use 9:2, whole hours, unclamped (4:5 is the same value capped).
     pub filter_use_h: Option<u32>,
@@ -70,7 +74,7 @@ pub struct Values3h {
     pub purify_volume: Option<u32>,
     /// Sum and count of the AQI samples: 13:2 is the mean, 13:3 the count.
     pub aqi_sum: Option<u32>,
-    /// See [`Values3h::aqi_sum`].
+    /// See [`V17Values::aqi_sum`].
     pub aqi_samples: Option<u32>,
     /// AQI band limits 13:4; the second is 13:6.
     pub aqi_bands: Option<[u16; 5]>,

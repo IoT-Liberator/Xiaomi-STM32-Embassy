@@ -7,12 +7,12 @@ use crate::{
     dialogue::{Appliance, Session},
     harness::{
         miio::reported_properties,
-        unit::{both, MiioLink, Unit},
+        unit::{MiioLink, Unit},
     },
     particle_uart::{checksum, measurement, Peer, Stack},
 };
 
-const VECTORS: &str = include_str!("../../../../docs/EXTERNAL_AIR_V1.tsv");
+const VECTORS: &str = include_str!("../../../../docs/protocols/service-91/external-air-v1.tsv");
 const SECOND_PS: u64 = 1_000_000_000_000;
 
 pub(super) struct Companion {
@@ -27,12 +27,13 @@ impl Companion {
     /// UART replies. A finite stream lets the local sensor fail during Auto.
     fn boot(seconds: u64) -> (Self, Stack) {
         let mut u = Unit::silent(Default::default());
-        let stack = both!(u, b => {
+        let stack = {
+            let b = &mut u.board.b;
             let start = b.elf.symbol("_stack_end").unwrap();
             let top = b.elf.symbol("_stack_start").unwrap();
             Stack::mark(&mut b.mcu, start, top)
-        });
-        let peer = both!(u, b => Peer::replace(&mut b.devices, &b.pms, &[]));
+        };
+        let peer = Peer::replace(&mut u.board.b, &[]);
         for second in 1..=seconds {
             peer.send(second * SECOND_PS, &measurement(0x43, 0x80, 12));
         }
@@ -142,7 +143,8 @@ impl Companion {
         let [lo, hi] = source.to_le_bytes();
         assert_eq!(
             self.read(55),
-            [&[channel, 1, lo, hi][..], &value.to_le_bytes()].concat()
+            [&[channel, 1, lo, hi][..], &value.to_le_bytes()].concat(),
+            "wrong effective reading"
         );
     }
 
@@ -150,19 +152,13 @@ impl Companion {
         self.demand(2, 6, 4);
     }
 
-    /// Check both the pre-ramp winner in RPM and the actual curve target
-    /// in the board's reporting units (whole clock Hz on the slot board).
+    /// At these steady anchors the winning demand and the curve target agree in RPM.
     #[track_caller]
     fn demand(&mut self, source: u16, channel: u8, anchor: usize) {
         let demand = self.read(56);
         let [lo, hi] = source.to_le_bytes();
         assert_eq!(demand[..4], [1, lo, hi, channel], "wrong Auto input");
-        let speed = self.board.anchors().1[anchor];
-        let rpm = if self.board.expected().speed_per_hz == 1 {
-            speed * 4
-        } else {
-            speed
-        };
+        let rpm = self.board.anchors().1[anchor];
         assert_eq!(i32::from(u16::from_le_bytes([demand[4], demand[5]])), rpm);
         assert_eq!(
             self.board
@@ -173,7 +169,7 @@ impl Companion {
                 .unwrap()
                 .parse::<i32>()
                 .unwrap(),
-            speed
+            rpm
         );
     }
 }
@@ -271,11 +267,14 @@ pub fn binding_tvoc_respects_filter_selection_and_expiry() {
     c.board.run(3000);
     assert!(c.board.clock() > before, "TVOC did not reach the motor");
     assert_ne!(c.board.get(91, 16), "2000", "exported a peer as local");
+    assert_eq!(c.board.get(91, 63), "1");
     c.set(57, &[2, 0]);
+    assert_eq!(c.board.get(91, 63), "0");
     c.winner(3, 3, 2000);
     c.demand(1, 0, 1);
     c.observe(3, 6, 6_000, 8, &[2000]);
     c.set(57, &[2, 1]);
+    assert_eq!(c.board.get(91, 63), "1");
     c.demand(3, 3, 5);
     c.board.run(6100);
     c.demand(1, 0, 1);
@@ -440,9 +439,9 @@ pub fn full_registry_under_capture_and_contact_load() {
     } else {
         0x4000_0824
     };
-    let sys = both!(c.board, b => b.mcu.sys.clone());
+    let sys = c.board.board.b.mcu.sys.clone();
     sys.watch_writes(Some((counter, counter + 4)));
-    let (start, cycles) = both!(c.board, b => (b.mcu.ns(), b.mcu.stats));
+    let (start, cycles) = (c.board.board.b.mcu.ns(), c.board.board.b.mcu.stats);
     for id in 1..=8 {
         c.register(id, 0x3f, "Birou cu senzor extern 1");
         c.observe(
@@ -473,13 +472,13 @@ pub fn full_registry_under_capture_and_contact_load() {
     let capture = bridge::status(&mut c.board, 1, 2);
     assert_eq!(bridge::word(&capture, 7), 0);
     assert!(bridge::word(&capture, 11) > 0);
-    let (end, after) = both!(c.board, b => (b.mcu.ns(), b.mcu.stats));
+    let (end, after) = (c.board.board.b.mcu.ns(), c.board.board.b.mcu.stats);
     crate::particle_uart::report_cycles(c.board.id, "cooperation", cycles, after);
     let mut feeds = vec![start];
     feeds.extend(
         sys.take_watched_writes()
             .iter()
-            .map(|w| sys.p.f4.clocks.borrow().ns(w.0)),
+            .map(|w| sys.p.soc.clocks.borrow().ns(w.0)),
     );
     feeds.push(end);
     sys.watch_writes(None);
@@ -501,7 +500,7 @@ pub fn full_registry_under_capture_and_contact_load() {
     eprintln!("Cooperative Auto {}: contact gate by 1 ms", c.board.id);
     assert_eq!(c.board.resets(), 0);
     let id = c.board.id;
-    both!(c.board, b => stack.report(id, &b.mcu));
+    stack.report(id, &c.board.board.b.mcu);
 }
 
 pub fn local_fault_and_update_override_cooperation() {
@@ -519,8 +518,23 @@ pub fn local_fault_and_update_override_cooperation() {
     c.board.host().queue.push_back("down update_fw".into());
     c.board.run(if c.board.id == "meb1" { 8000 } else { 3000 });
     assert_eq!(c.board.clock(), 0);
-    both!(c.board,b => {
+    {
+        let b = &mut c.board.board.b;
         assert_eq!(b.reset_log.len(), 1);
         assert_eq!(b.reset_log[0].1, "SYSRESETREQ");
-    });
+    };
+}
+
+pub fn carbon_policy_survives_session_replacement() {
+    let (mut link, _) = Companion::boot(90);
+    crate::auto_policy::carbon(|request| link.board.ask(request));
+}
+
+pub fn custom_uses_the_peer_measurement_and_local_motor_range() {
+    let mut link = Companion::connected();
+    link.observe(1, 1, 60_000, 1, &[35]);
+    link.set(57, &[1]);
+    let rpm = link.board.anchors().1;
+    crate::auto_policy::custom(rpm, |request| link.board.ask(request));
+    assert_eq!(link.board.resets(), 0);
 }

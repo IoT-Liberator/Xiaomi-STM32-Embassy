@@ -1,4 +1,4 @@
-//! Service 91 through [`HostLink`]. See `docs/MIIO_EXTENSIONS.md` for the
+//! Service 91 through [`HostLink`]. See `docs/protocols/service-91/README.md` for the
 //! installed version, pairing code, curve writes, fault mask and capabilities.
 #![allow(
     clippy::unwrap_used,
@@ -7,45 +7,28 @@
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects
 )]
+mod common;
+use purifier_core::demand_ramp::CurveOutput;
+
 use link_service::{
-    CurveOutput, FwVersion, HostLink, Identity, LINE_OUT, Particles, QrRequest, Snapshot,
-    curve_state,
+    FwVersion, HostLink, Identity, LINE_OUT, Particles, QrRequest, Snapshot, curve_state,
 };
 use miio_device::POLL_MS;
 use purifier_core::{Controller, Mode, Settings};
 
 const CODE: &str = "MT:Y.K9042C00KA0648G00";
 
-/// The fixture supplies the MSIG bytes read from flash on 3H. The production
-/// startup passes the same decoded fields to `FwVersion::running`.
-/// `Rig::ask` waits for `get_down`, feeds the CR-terminated GET through
-/// `HostLink::on_bytes`, then pulls the reply through `HostLink::poll_tx`.
-/// That exercises `line::parse`, `Device`'s pending GET and the formatting of
-/// the 91:5 version chosen from the `Service91` property state.
+/// Drive the compiled version through the parser, pending GET and serializer.
+/// The 91:4 image identity belongs to the transfer format and is independent.
 #[test]
-fn get_version_uses_the_slot_before_the_workspace_and_build() {
-    const GET: &str = "down get_properties 91 5";
-    let mut header = [0; slot_image::SIGNED_HEADER_LEN];
-    let length = 8192_u32.to_le_bytes();
-    header[4..8].copy_from_slice(&length);
-    header[8..12].copy_from_slice(b"MSIG");
-    header[12..16].copy_from_slice(&[1, 0, 1, 1]); // Format, kind and algorithm.
-    header[16..22].copy_from_slice(&[2, 0, 3, 0, 4, 0]); // 2.3.4
-    header[24..28].copy_from_slice(&0xabcd_u32.to_le_bytes());
-    header[28..32].copy_from_slice(&length);
-    let ask = |bytes: &[u8]| {
-        let version = FwVersion::running(slot_image::signed_version(bytes));
-        Rig::with_version(true, version).ask(GET)
-    };
-    assert_eq!(ask(&header), "result 91 5 0 \"2.3.4+0000abcd\"\r");
-
-    // A block for a different length cannot name the installed application.
-    header[28] = 1;
+fn the_running_application_and_transfer_have_separate_identities() {
     let build = u32::from_str_radix(option_env!("FIRMWARE_BUILD").unwrap_or(""), 16).unwrap_or(0);
     let version = env!("CARGO_PKG_VERSION");
-    let expected = format!("result 91 5 0 \"{version}+{build:08x}\"\r");
-    assert_eq!(ask(&header), expected);
-    assert_eq!(ask(&[]), expected);
+    let mut rig = Rig::with_version(true, FwVersion::running());
+    assert_eq!(
+        rig.ask("down get_properties 91 4 91 5"),
+        format!("result 91 4 0 \"1000,deadbeef\" 91 5 0 \"{version}+{build:08x}\"\r")
+    );
 }
 
 fn controller(active: bool) -> Controller {
@@ -59,7 +42,12 @@ fn controller(active: bool) -> Controller {
         brightness: 2,
     };
     if active {
-        Controller::for_profile(settings, &purifier_profiles::ZA1).unwrap()
+        Controller::for_profile(
+            settings,
+            purifier_profiles::catalogue::za1::PRODUCT.motor,
+            purifier_core::BRIGHTNESS_MAX,
+        )
+        .unwrap()
     } else {
         Controller::new(settings, None)
     }
@@ -95,7 +83,7 @@ impl Rig {
                     last_stop: None,
                 },
                 0,
-                purifier_profiles::Model::Mb3,
+                purifier_profiles::Model::Mb3.expect_buffered(),
             ),
             ctl: controller(active),
             now: 0,
@@ -114,7 +102,10 @@ impl Rig {
 
     fn snapshot(&self) -> Snapshot {
         Snapshot {
-            curve: Some(curve_state(&self.ctl, CurveOutput::default())),
+            curve: self
+                .snap
+                .curve
+                .or_else(|| Some(curve_state(&self.ctl, CurveOutput::default()))),
             ..self.snap
         }
     }
@@ -291,7 +282,8 @@ fn curve_writes_reach_the_controller_and_stale_ones_are_refused() {
     assert!(seen, "91:30 report missing");
     for (bad, code) in [
         ("0,0,120,5,4", -4005),
-        ("2,4,120,5,4", -4005),
+        ("2,4,120,5,6", -4005),
+        ("3,4,120,5,4", -4005),
         ("0,4,120,5", -4005),
         ("0,4,abc,5,4", -4005),
         ("0,4,120,200,4", -4005),
@@ -345,12 +337,34 @@ fn calibrated_curve_reports_boot_parameters_without_a_write() {
 }
 
 #[test]
+fn curve_fields_are_nominal_rpm_even_with_the_v17_radio() {
+    // The test radio uses the v17 dialect with an unrelated motor calibration.
+    let mut rig = Rig::new(true);
+    rig.snap.curve = Some(curve_state(
+        &rig.ctl,
+        CurveOutput {
+            pm25_avg_x10: Some(150),
+            curve_target: 851,
+            ramp_cmd: 403,
+        },
+    ));
+    for _ in 0..2 {
+        let reply = rig.ask("down get_properties 91 30");
+        assert!(reply.ends_with(",150,851,403\"\r"), "{reply}");
+        assert_eq!(
+            rig.snap.curve.unwrap().record.running,
+            (Some(150), 851, 403)
+        );
+    }
+}
+
+#[test]
 fn without_an_active_curve_the_curve_writes_are_unknown() {
     let mut rig = Rig::new(false);
     assert_eq!(rig.set(31, "0,3,120,5,4"), "result 91 31 -4003\r");
     assert_eq!(rig.set(32, "1,0,1,0,0"), "result 91 32 -4003\r");
     let line = rig.ask("down get_properties 91 2");
-    assert_eq!(line, "result 91 2 0 97\r");
+    assert_eq!(line, "result 91 2 0 609\r");
 }
 
 #[test]
@@ -379,7 +393,7 @@ fn faults_and_particles_reach_service_91() {
     };
     assert_eq!(
         rig.ask("down get_properties 91 2 91 3 91 10 91 11 91 12 91 13 91 14"),
-        "result 91 2 0 111 91 3 0 10 91 10 0 4 91 11 0 20 91 12 0 620 91 13 -4004 91 14 0 \"H42\"\r"
+        "result 91 2 0 2671 91 3 0 10 91 10 0 4 91 11 0 20 91 12 0 620 91 13 -4004 91 14 0 \"H42\"\r"
     );
 }
 
@@ -435,4 +449,163 @@ fn auto_policy_is_versioned_independently_of_the_air_transport() {
     assert_eq!(r.ask(get), "result 91 60 -4004\r");
     r.link.air = Some(external_air::Sources::new());
     assert_eq!(r.ask(get), "result 91 60 0 2\r");
+}
+
+#[test]
+fn v17_filter_hours_share_one_lifetime_for_get_domain_and_set() {
+    let mut rig = Rig::new(false);
+    rig.snap.filter_tag = Some(link_service::FilterTag {
+        uid: [1; 7],
+        use_readable: true,
+        pages: None,
+    });
+    let query = "down range_get 91 62 9 2 1";
+    assert_eq!(rig.ask(query), "result 91 62 -4004\r");
+    for (raw, hours) in [
+        (u32::MAX, 3500),
+        (0, 3500),
+        (1999, 3500),
+        (2000, 2000),
+        (4271, 4271),
+        (6000, 6000),
+        (6001, 3500),
+    ] {
+        let saved = link_service::EepromValues {
+            filter_max_h: raw,
+            ..common::eeprom_values()
+        };
+        rig.link.set_eeprom_values(Some(saved));
+        assert_eq!(
+            rig.ask("down get_properties 9 1"),
+            format!("result 9 1 0 {hours}\r")
+        );
+        assert_eq!(
+            rig.ask(query),
+            format!("result 91 62 0 \"1,9,2,1,0,{hours},1,0\"\r"),
+            "stored lifetime {raw}"
+        );
+        assert_eq!(
+            rig.ask(&format!("down set_properties 9 2 {hours}")),
+            "result 9 2 0\r"
+        );
+        assert_eq!(rig.link.take_filter_use(), Some(hours * 3600));
+        assert_eq!(
+            rig.ask(&format!(
+                "down set_properties 9 2 {} 9 2 2147483647",
+                hours + 1
+            )),
+            "result 9 2 -4005 9 2 -4005\r"
+        );
+        assert_eq!(rig.link.take_filter_use(), None);
+        assert_eq!(rig.link.eeprom_values(), Some(&saved));
+        assert!(!rig.link.take_eeprom_values_changed());
+    }
+}
+
+#[test]
+fn v17_erased_filter_lifetime_does_not_authorize_unbounded_hours() {
+    let mut rig = Rig::new(false);
+    rig.snap.filter_tag = Some(link_service::FilterTag {
+        uid: [1; 7],
+        use_readable: true,
+        pages: None,
+    });
+    rig.link.set_eeprom_values(Some(link_service::EepromValues {
+        filter_max_h: u32::MAX,
+        ..common::eeprom_values()
+    }));
+    assert_eq!(
+        rig.ask("down set_properties 9 2 3501"),
+        "result 9 2 -4005\r"
+    );
+    assert_eq!(rig.link.take_filter_use(), None);
+    // An explicit lifetime change takes effect in the same batch. A refused
+    // edit cannot replace the last accepted lifetime or pending adjustment.
+    assert_eq!(
+        rig.ask("down set_properties 9 1 4000 9 2 4000 9 1 1999 9 2 4001"),
+        "result 9 1 0 9 2 0 9 1 -4005 9 2 -4005\r"
+    );
+    assert_eq!(rig.link.take_filter_use(), Some(4000 * 3600));
+    assert!(rig.link.take_eeprom_values_changed());
+    assert_eq!(rig.ask("down get_properties 9 1"), "result 9 1 0 4000\r");
+    let query = "down range_get 91 62 9 2 1";
+    assert_eq!(rig.ask(query), "result 91 62 0 \"1,9,2,1,0,4000,1,0\"\r");
+    rig.snap.door_open = true;
+    assert_eq!(rig.ask(query), "result 91 62 -4004\r");
+    assert_eq!(rig.ask("down set_properties 9 2 0"), "result 9 2 -4002\r");
+    assert_eq!(rig.link.take_filter_use(), None);
+}
+
+#[test]
+fn companion_range_queries_track_the_active_sensor_without_writing() {
+    let mut rig = Rig::new(true);
+    let query = "down range_get 91 62 3 6 0";
+    let settings = rig.ctl.settings();
+    assert_eq!(rig.ask(query), "result 91 62 -4004\r");
+    for (header, maximum) in [(0x42, 999), (0x43, 1000), (0x44, 600)] {
+        rig.snap.particles.kind = Some(header);
+        rig.snap.pm25 = Some(maximum);
+        let reply = format!("result 91 62 0 \"1,3,6,0,0,{maximum},1,0\"\r");
+        assert_eq!(rig.ask(query), reply);
+        assert_eq!(
+            rig.ask("down range_get 91 62 3 6 1"),
+            "result 91 62 -4003\r"
+        );
+        assert_eq!(
+            rig.ask("down get_properties 3 6"),
+            format!("result 3 6 0 {maximum}\r")
+        );
+        assert_eq!(rig.ask(query), reply);
+    }
+    assert_eq!(rig.ctl.settings(), settings);
+}
+
+#[test]
+fn a_conditional_start_requires_closed_contacts_and_no_motor_latch() {
+    for (door, grille, latch) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let mut rig = Rig::new(true);
+        rig.snap.door_open = door;
+        rig.link.model_state.grille_open = grille;
+        rig.snap.latched = latch;
+        let g = rig.ctl.mode_gen();
+        assert_eq!(rig.set(33, &format!("{g},0,-")), "result 91 33 0\r");
+        assert_eq!(rig.set(31, "0,3,120,5,4"), "result 91 31 0\r");
+        let g = rig.ctl.mode_gen();
+        assert_eq!(rig.set(32, &format!("0,{g},0,3,1")), "result 91 32 -4006\r");
+        assert_eq!(rig.set(33, &format!("{g},1,-")), "result 91 33 -4006\r");
+        assert_eq!(rig.ctl.mode_gen(), g);
+        assert!(!rig.ctl.settings().power);
+        rig.snap.door_open = false;
+        rig.link.model_state.grille_open = false;
+        rig.snap.latched = false;
+        assert_eq!(rig.set(32, &format!("0,{g},0,3,1")), "result 91 32 0\r");
+        assert!(rig.ctl.settings().power);
+    }
+}
+
+#[test]
+fn a_uid_alone_cannot_authorize_a_filter_adjustment() {
+    let mut rig = Rig::new(false);
+    rig.link.set_eeprom_values(Some(common::eeprom_values()));
+    rig.snap.filter_tag = Some(link_service::FilterTag {
+        uid: [1; 7],
+        ..Default::default()
+    });
+    assert_eq!(
+        rig.ask("down get_properties 14 1"),
+        "result 14 1 0 \"1:1:1:1:1:1:1\"\r"
+    );
+    assert_eq!(
+        rig.ask("down range_get 91 62 9 2 1"),
+        "result 91 62 -4004\r"
+    );
+    assert_eq!(rig.ask("down set_properties 9 2 10"), "result 9 2 -4002\r");
+    assert_eq!(rig.link.take_filter_use(), None);
+    rig.snap.filter_tag.as_mut().unwrap().use_readable = true;
+    assert_eq!(rig.ask("down set_properties 9 2 10"), "result 9 2 0\r");
+    assert_eq!(rig.link.take_filter_use(), Some(36000));
 }

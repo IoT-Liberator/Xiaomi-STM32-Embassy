@@ -10,8 +10,10 @@ use capture::Capture;
 use drv_pms::{Driver, Sample, State};
 pub use wire::Origin;
 
-/// Largest UART command after the seven-byte request envelope.
-pub const MAX_TX: usize = 41;
+/// Maximum decoded 91:43 request. Encoding as hex takes two characters per byte.
+pub const REQUEST_BYTES: usize = 48;
+/// Largest UART command after the ID, operation and window.
+pub const MAX_TX: usize = REQUEST_BYTES - (4 + 1 + 2);
 
 /// One write on the particle port.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,6 +136,11 @@ impl Monitor {
     /// The current identity, measurements and recovery state.
     pub fn driver(&self) -> &Driver {
         &self.driver
+    }
+
+    /// Timestamp the falling edge after the board applies the requested level.
+    pub fn control_fell(&mut self, at_ms: u64) {
+        self.driver.control_fell(at_ms);
     }
 
     /// Drive deadlines even if neither UART produces data.

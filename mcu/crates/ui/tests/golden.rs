@@ -13,8 +13,11 @@
 mod binding;
 #[path = "binding/gallery.rs"]
 mod gallery;
+#[path = "../fixtures/online.rs"]
+mod online;
 mod png;
 mod product;
+use online::status as base;
 
 use std::path::PathBuf;
 
@@ -22,15 +25,22 @@ use drv_ssd1327::{Brightness, Framebuffer, HEIGHT, WIDTH};
 use external_air::{Channel, Sources};
 use link_service::Snapshot;
 use purifier_core::freshness::PM_STALE_MS;
-use purifier_profiles::{
-    Hardware,
-    wire::{MB3, MB5, MEB1, Product, VB4, ZA1},
-};
+use purifier_profiles::{Hardware, Model, wire::Product};
+const MB3: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb3.expect_buffered());
+const MEB1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Meb1.expect_buffered());
+const MB5: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb5.expect_buffered());
+const VB4: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Vb4.expect_buffered());
+const ZA1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Za1.expect_buffered());
 use purifier_ui::ring::STEPS;
 use purifier_ui::screens::{BrightnessView, Functions, ModeView, TempUnit};
 use purifier_ui::{
     ConfirmAction, Function, HoldAction, NetUi, Note, Overlay, Profile, SecondaryReading, Status,
-    Ui, art,
+    Ui,
 };
 
 /// Time of every scene: before the first burn-in shift, panel awake.
@@ -40,34 +50,13 @@ const T0: u64 = 20_000;
 pub const PAYLOAD: &str = "0000-000-0000";
 pub const MANUAL: &str = "00000000000";
 
-const FOUR: Profile = Profile::new(true, &art::FOUR);
-const FOUR_PRO: Profile = Profile::new(true, &art::FOUR_PRO);
-const ELITE: Profile = Profile::new(true, &art::ELITE);
-const SMARTMI: Profile = Profile::new(false, &art::SMARTMI);
-
-fn base() -> Status {
-    Status {
-        powered: true,
-        mode: ModeView::Auto,
-        pm25: Some(12),
-        temp: Some(22),
-        temp_unit: TempUnit::Celsius,
-        rh: Some(45),
-        net: NetUi::Online,
-        child_lock: false,
-        door_open: false,
-        cover_open: false,
-        functions: Functions::default(),
-        secondary: None,
-        fault: None,
-        update: None,
-        brightness: BrightnessView::Bright,
-        sound: true,
-        matter: true,
-        original: false,
-        air: Default::default(),
-    }
-}
+// The unprefixed reference images are the 3H gallery. Each named set
+// uses the same product profile as the corresponding firmware.
+const THREE_H: Profile = Profile::for_product(&MB3);
+const FOUR: Profile = Profile::for_product(&MB5);
+const FOUR_PRO: Profile = Profile::for_product(&VB4);
+const ELITE: Profile = Profile::for_product(&MEB1);
+const SMARTMI: Profile = Profile::for_product(&ZA1);
 
 /// What the picture shows beside the main screen.
 enum Shown {
@@ -104,11 +93,11 @@ impl Scenes {
     fn status(&mut self, name: &str, change: impl Fn(&mut Status)) {
         let mut s = base();
         change(&mut s);
-        self.on(name, Profile::THREE_H, s, Shown::None);
+        self.on(name, THREE_H, s, Shown::None);
     }
 
     fn show(&mut self, name: &str, overlay: Overlay) {
-        self.on(name, Profile::THREE_H, base(), Shown::Overlay(overlay));
+        self.on(name, THREE_H, base(), Shown::Overlay(overlay));
     }
 
     fn note(&mut self, name: &str, note: Note) {
@@ -129,8 +118,8 @@ impl Scenes {
 
 fn scenes() -> Vec<Scene> {
     let mut v = Scenes::default();
-    v.on("boot", Profile::THREE_H, base(), Shown::Boot(1_000));
-    v.on("boot_turning", Profile::THREE_H, base(), Shown::Boot(1_600));
+    v.on("boot", THREE_H, base(), Shown::Boot(1_000));
+    v.on("boot_turning", THREE_H, base(), Shown::Boot(1_600));
     main_screens(&mut v);
     settings(&mut v);
     holds(&mut v);
@@ -178,25 +167,15 @@ fn main_screens(v: &mut Scenes) {
         s.temp = Some(72);
         s.temp_unit = TempUnit::Fahrenheit;
     });
-    v.on("main_window", Profile::THREE_H, base(), Shown::Window(895));
-    v.on(
-        "main_window_300",
-        Profile::THREE_H,
-        base(),
-        Shown::Window(300),
-    );
+    v.on("main_window", THREE_H, base(), Shown::Window(895));
+    v.on("main_window_300", THREE_H, base(), Shown::Window(300));
     let bare = Status {
         child_lock: true,
         temp: None,
         rh: None,
         ..base()
     };
-    v.on(
-        "main_window_lock_bare",
-        Profile::THREE_H,
-        bare,
-        Shown::Window(42),
-    );
+    v.on("main_window_lock_bare", THREE_H, bare, Shown::Window(42));
     v.status("net_local", |s| s.net = NetUi::Local);
     v.status("net_unprovisioned", |s| s.net = NetUi::Unprovisioned);
     v.status("net_connecting", |s| s.net = NetUi::Connecting);
@@ -270,33 +249,23 @@ fn notes(v: &mut Scenes) {
     v.note("filter_unknown", Note::FilterUnknown);
     v.status("update", |s| s.update = Some(Some(42)));
     v.status("update_unknown", |s| s.net = NetUi::Updating);
-    v.on("identify", Profile::THREE_H, base(), Shown::Identify);
+    v.on("identify", THREE_H, base(), Shown::Identify);
 }
 
 /// The QR code and the manual code.
 fn pairing_pages(v: &mut Scenes) {
     let qr = |payload, manual, page| Shown::Qr(payload, manual, page);
-    v.on(
-        "qr_pairing",
-        Profile::THREE_H,
-        base(),
-        qr(PAYLOAD, MANUAL, false),
-    );
-    v.on(
-        "qr_code",
-        Profile::THREE_H,
-        base(),
-        qr(PAYLOAD, MANUAL, true),
-    );
+    v.on("qr_pairing", THREE_H, base(), qr(PAYLOAD, MANUAL, false));
+    v.on("qr_code", THREE_H, base(), qr(PAYLOAD, MANUAL, true));
     v.on(
         "qr_v2",
-        Profile::THREE_H,
+        THREE_H,
         base(),
         qr("0000-000-0000-000-0000-000-0000", MANUAL, false),
     );
     v.on(
         "qr_code21",
-        Profile::THREE_H,
+        THREE_H,
         base(),
         qr(PAYLOAD, "000000000000000000000", true),
     );
@@ -305,7 +274,7 @@ fn pairing_pages(v: &mut Scenes) {
 /// What differs between the models: function icons, the second reading and the pictures.
 fn models(v: &mut Scenes) {
     for (name, profile) in [
-        ("3h", Profile::THREE_H),
+        ("3h", THREE_H),
         ("4", FOUR),
         ("4pro", FOUR_PRO),
         ("elite", ELITE),
@@ -481,12 +450,12 @@ fn particle_scene(name: &str, board: &'static Product, readings: ParticleBar) ->
     link.model_state.gas = air.index(T0);
     link.air = Some(air);
     match board.model.hardware() {
-        Hardware::Mb5 | Hardware::Vb4 => link.model_state.ionizer = true,
-        Hardware::Meb1 => {
+        Hardware::Mb5Board | Hardware::AcM15ScB01 => link.model_state.ionizer = true,
+        Hardware::Meb1Board => {
             link.model_state.plasma.on = true;
             link.model_state.uv = true;
         }
-        Hardware::Mb3 | Hardware::Za1 => {}
+        Hardware::AcM6B01 | Hardware::Za1Board => {}
     }
     let snapshot = Snapshot {
         pm25: Some(20),

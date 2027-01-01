@@ -2,14 +2,16 @@ Board: mb3
 Suite: buzzer
 Fails: mb3::update_hold_silences_the_panel: tone during update hold
 
---- a/mcu/apps/purifier/src/ui/effects.rs
-+++ b/mcu/apps/purifier/src/ui/effects.rs
-@@ -7,7 +7,7 @@
-     mut effect_woke_with: Option<purifier_ui::keys::Effect>,
- ) {
-     let hold = app.link().update_hold();
--    if app.link_mut().take_update_silence() {
-+    if app.link_mut().take_update_silence() && false {
-         crate::ui::buzzer::request(crate::ui::buzzer::BeepRequest::Silence);
-     }
-     match app.link_mut().take_commissioning() {
+Board: meb1 mb5 vb4 za1
+Suite: buzzer
+Fails: {board}::an_update_silences_a_running_tone: buzzer still active after update stopped the fan
+
+--- a/mcu/apps/purifier/src/runtime/control.rs
++++ b/mcu/apps/purifier/src/runtime/control.rs
+@@ -189,5 +189,5 @@
+             // Silence the timer before publishing the stop request to the
+             // motor interrupt. An executor wakeup can land after the stop.
+-            self.ports.speaker.stop();
++            // Deliberately leave the active tone playing.
+         }
+         self.panel.consume(app, now_ms, contacts & 1 != 0);

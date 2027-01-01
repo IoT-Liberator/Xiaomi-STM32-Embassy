@@ -40,14 +40,18 @@ mod plasma {
     } }
 }
 
-use harness::unit::{both, MiioLink, Unit};
+use harness::unit::{MiioLink, Unit};
 
 #[test]
 fn the_motor_preempts_a_hung_main_task_until_the_watchdog_resets_the_unit() {
     let mut u = Unit::running();
     u.hang();
     u.run(200);
-    assert!(u.clock() > 0 && u.resets() == 0, "{}: motor did not preempt the hang", u.id);
+    assert!(
+        u.clock() > 0 && u.resets() == 0,
+        "{}: motor did not preempt the hang",
+        u.id
+    );
     u.run(3500);
     assert_eq!(u.resets(), 1, "{}: watchdog failed to reset", u.id);
 }
@@ -58,7 +62,7 @@ fn the_motor_executor_is_preempted_if_it_stalls() {
     let at = u.endless_loop();
     let level = 16 + u.expected().motor_irq;
     u.go_to_from(level, at);
-    assert_eq!(both!(u, b => b.mcu.cpu.ipsr) & 0x1ff, level);
+    assert_eq!(u.board.b.mcu.cpu.ipsr & 0x1ff, level);
     u.run(30);
     assert_eq!(u.resets(), 1, "deadline did not preempt the motor task");
     assert_eq!(u.clock(), 0);
@@ -67,8 +71,8 @@ fn the_motor_executor_is_preempted_if_it_stalls() {
 #[path = "safety/contact_and_stall.rs"]
 mod contact_and_stall;
 
-// These products withdraw the demand after an opening. The 3H resumes instead,
-// and has its own recovery checks in fan_interlock.
+// Receiver assemblies use the contact and status fixtures below. Both paths
+// cancel power on a sustained opening. Brief edges are covered separately.
 mod transfer {
     crate::scenarios! { [meb1, mb5, vb4, za1] {
         contact_and_stall::saved_power_cannot_start_the_fan_behind_an_open_contact,
@@ -76,5 +80,7 @@ mod transfer {
         contact_and_stall::a_transient_stall_recovers_after_the_backoff,
         contact_and_stall::a_persistent_stall_retries_twice_and_ignores_noise_when_latched,
         contact_and_stall::a_contact_opened_in_backoff_cancels_the_retry,
+        contact_and_stall::a_healthy_motor_reports_the_measured_speed_for_thirty_seconds,
+        contact_and_stall::a_stall_in_backoff_cannot_be_cancelled_by_a_new_speed,
     } }
 }

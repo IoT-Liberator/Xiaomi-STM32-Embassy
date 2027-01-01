@@ -2,7 +2,7 @@
 //! independently of the probe, then read the result over USART1.
 
 use super::{machine::Machine, request, ZA3, ZA4, ZA5, ZA5_V18};
-use cortexsim_core::{f4::I2cDevice, system::System};
+use cortexsim_core::soc::{Context, I2cDevice};
 use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
 const GET: &[u8] = b"down get_properties 7 7 7 1\r";
@@ -97,7 +97,7 @@ impl Target {
 }
 
 impl I2cDevice for Target {
-    fn start(&mut self, _: &System, read: bool) -> bool {
+    fn start(&mut self, _: &dyn Context, read: bool) -> bool {
         self.accept(if read {
             StartRead(self.address)
         } else {
@@ -105,18 +105,18 @@ impl I2cDevice for Target {
         })
     }
 
-    fn write(&mut self, _: &System, byte: u8) -> bool {
+    fn write(&mut self, _: &dyn Context, byte: u8) -> bool {
         self.accept(Write(byte))
     }
 
-    fn read(&mut self, _: &System) -> u8 {
+    fn read(&mut self, _: &dyn Context) -> u8 {
         match self.bus.0.borrow_mut().pop_front() {
             Some(Read(byte)) => byte,
             event => panic!("unexpected I2C read, expected {event:?}"),
         }
     }
 
-    fn stop(&mut self, _: &System) {
+    fn stop(&mut self, _: &dyn Context) {
         assert!(self.accept(Stop));
     }
 }

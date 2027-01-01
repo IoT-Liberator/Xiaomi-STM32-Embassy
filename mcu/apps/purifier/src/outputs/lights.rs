@@ -1,63 +1,108 @@
 //! Air quality and key indicators selected in `model.rs`.
-use crate::model::{Indicators, outputs};
-use product_inputs::Model;
+use crate::model::{AirLamps, Indicators, KeyLamps};
+use purifier_core::indicator;
 /// Channels of the lights of a board, at most.
 pub const LAMPS: usize = 5;
 
-/// Duty in percent of green and red on 4 and 4 Pro by air band, dim and bright.
-const FOUR_LIGHT: [[[u8; 2]; 6]; 2] = [
-    [[3, 0], [2, 3], [1, 4], [0, 3], [0, 3], [0, 3]],
-    [[4, 0], [6, 9], [1, 9], [0, 7], [0, 7], [0, 7]],
-];
-/// The three colours of the Elite by air band when bright. Dim is a fifth.
-const ELITE_LIGHT: [[u8; 3]; 6] = [
-    [0, 0, 70],
-    [100, 50, 40],
-    [100, 15, 5],
-    [0, 100, 0],
-    [0, 100, 0],
-    [0, 100, 0],
-];
-
-/// The lights beside the display: the colour of the air, and on Elite and Smartmi the
-/// keys. `on`: the unit runs and has no motor fault. `band`: the common air-quality band.
-pub(crate) fn lights(model: Model, on: bool, brightness: u8, band: Option<u8>) -> [u8; LAMPS] {
+/// A backwards ESP32 boot step uses the full warning colour of the air lamps,
+/// including in standby. It never changes key illumination or the saved level.
+pub(crate) fn lights(
+    layout: Indicators,
+    on: bool,
+    brightness: u8,
+    band: Option<u8>,
+    update_warning: bool,
+) -> [u8; LAMPS] {
     let level = brightness.min(2);
-    let band = band.filter(|_| on && level > 0).map(usize::from);
-    match outputs(model).indicators {
-        Indicators::SeparateTask => [0; LAMPS],
-        Indicators::TwoColour => {
-            let [green, red] = band
-                .and_then(|band| {
-                    let row = FOUR_LIGHT.get(usize::from(level.checked_sub(1)?))?;
-                    row.get(band).copied()
-                })
-                .unwrap_or_default();
-            [green, red, 0, 0, 0]
-        }
-        Indicators::ThreeColourWithKeys => {
-            let colour = band.and_then(|band| ELITE_LIGHT.get(band));
-            let [a, b, c] = colour
-                .copied()
-                .unwrap_or_default()
-                .map(|v| if level == 1 { v / 5 } else { v });
-            // Switched off, one key shows where the unit goes on.
-            let keys = if on && level == 2 { 100 } else { 10 };
-            [a, b, c, if on { keys } else { 0 }, keys]
-        }
-        Indicators::BandWithKeys => {
-            let duty = if level == 1 { 15 } else { 30 };
-            let mut lamps = [0; LAMPS];
-            if let Some(lamp) = band.and_then(|band| lamps.get_mut(band / 2)) {
-                *lamp = duty;
+    let [a, b, c] = match (update_warning, band) {
+        (true, _) => air_duty(layout.air, 5, 2),
+        (false, Some(band)) if on && level > 0 => air_duty(layout.air, band, level),
+        _ => [0; 3],
+    };
+    let [first, second] = layout.keys.map_or([0; 2], |keys| key_duty(keys, on, level));
+    [a, b, c, first, second]
+}
+
+fn air_duty(lamps: AirLamps, band: u8, level: u8) -> [u8; 3] {
+    let dimmed = level == 1;
+    match lamps {
+        AirLamps::OneOfThree { dim, bright } => {
+            let mut lamps = [0; 3];
+            if let Some(lamp) = lamps.get_mut(usize::from(indicator::led(band))) {
+                *lamp = if dimmed { dim } else { bright };
             }
-            let [a, b, c, ..] = lamps;
-            let keys = match level {
-                2 if on => 70,
-                1 if on => 50,
-                _ => 10,
-            };
-            [a, b, c, keys, 0]
+            lamps
+        }
+        AirLamps::TwoChannelMix(duty) => {
+            let [green, red] = duty[usize::from(!dimmed)]
+                .get(usize::from(band))
+                .copied()
+                .unwrap_or_default();
+            [green, red, 0]
+        }
+        AirLamps::ThreeChannelMix(duty) => duty[usize::from(!dimmed)]
+            .get(usize::from(band))
+            .copied()
+            .unwrap_or_default(),
+    }
+}
+
+fn key_duty(keys: KeyLamps, on: bool, level: u8) -> [u8; 2] {
+    match (on, level) {
+        (false, _) => keys.standby,
+        (true, 0) => keys.dark,
+        (true, 1) => keys.dim,
+        _ => keys.bright,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn air_and_key_duties_are_independently_configurable() {
+        let keys = KeyLamps {
+            standby: [1, 2],
+            dark: [3, 4],
+            dim: [5, 6],
+            bright: [7, 8],
+        };
+        let layout = Indicators {
+            air: AirLamps::OneOfThree {
+                dim: 12,
+                bright: 34,
+            },
+            keys: Some(keys),
+        };
+        let mixed = Indicators {
+            air: AirLamps::TwoChannelMix(&[[[3, 0]; 6], [[0, 7]; 6]]),
+            ..layout
+        };
+        let no_keys = Indicators {
+            keys: None,
+            ..layout
+        };
+        for (on, level, expected) in [
+            (false, 0, [1, 2]),
+            (true, 0, [3, 4]),
+            (true, 1, [5, 6]),
+            (true, 2, [7, 8]),
+        ] {
+            for warning in [false, true] {
+                let [a, b, c, k, l] = lights(layout, on, level, Some(0), warning);
+                let [x, y, z, j, h] = lights(mixed, on, level, Some(0), warning);
+                assert_eq!([k, l], expected);
+                assert_eq!([j, h], expected);
+                assert_eq!(
+                    lights(no_keys, on, level, Some(0), warning),
+                    [a, b, c, 0, 0]
+                );
+                if warning {
+                    assert_eq!([a, b, c], [0, 0, 34]);
+                    assert_eq!([x, y, z], [0, 7, 0]);
+                }
+            }
         }
     }
 }

@@ -1,7 +1,0 @@
---- a/sim/cortexsim/firmware/segmented/src/main.rs
-+++ b/sim/cortexsim/firmware/segmented/src/main.rs
-@@ -24,3 +24,3 @@
-     // Only the simulation peer seeds this word before execution.
--    if read(0x2000_0000) != 0x53494d30 {
-+    if false && read(0x2000_0000) != 0x53494d30 {
-         halt();

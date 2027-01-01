@@ -13,8 +13,5 @@ missing_docs = "warn"
 [lints.clippy]
 pedantic = "warn"
 
-[dependencies]
-libm = { workspace = true }
-
 [dev-dependencies]
 proptest = { workspace = true }

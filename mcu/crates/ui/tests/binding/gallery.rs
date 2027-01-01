@@ -1,14 +1,14 @@
 //! All reference images use the production control selection and renderer.
 //! The samples are synthetic. Each scene is projected at the gallery clock.
 use crate::binding::{IKEA, PURIFIER, T, observation, snapshot, sources, sources_at};
-use crate::{ELITE, FOUR_PRO, MB3, Profile, Scenes, Shown, base};
+use crate::{ELITE, FOUR_PRO, MB3, Scenes, Shown, THREE_H, base};
 use external_air::Show;
 use purifier_ui::panel::Presentation;
 
 pub(crate) fn frames(v: &mut Scenes) {
     let mut air = sources();
     let mut deck = Presentation::default();
-    let mut sample = |name, status| v.on(name, Profile::THREE_H, status, Shown::None);
+    let mut sample = |name, status| v.on(name, THREE_H, status, Shown::None);
 
     snapshot(&MB3, &mut air, &mut deck, T - 400, base());
     let bound = snapshot(&MB3, &mut air, &mut deck, T, base());

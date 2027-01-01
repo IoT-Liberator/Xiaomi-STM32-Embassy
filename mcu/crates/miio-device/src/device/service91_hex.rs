@@ -2,10 +2,13 @@
 //! pending reply. A SET must contain one complete quoted value.
 //! In link-service, `host_link/write_service91.rs` forwards decoded SET bytes
 //! with the radio origin. The monitor in `particle-diagnostics/src/wire.rs`
-//! checks the grant. See `docs/PARTICLE_DIAGNOSTICS.md` for the binary fields.
+//! checks the grant. See `docs/protocols/service-91/particle-diagnostics.md` for the binary fields.
 
 use super::{Device, DueReply};
-use crate::{EXTENSION_SERVICE, WrittenValue};
+use crate::{
+    EXTENSION_SERVICE, WrittenValue,
+    service91_access::{Property, property},
+};
 
 /// 120 hex digits and two quotes fit the companion's 127-byte lexical value.
 pub(super) const REPLY_MAX: usize = 60;
@@ -24,8 +27,10 @@ impl Device {
         match self.owe {
             DueReply::Get {
                 n: 1,
-                id: [(EXTENSION_SERVICE, p @ (50 | 54..=56 | 58)), ..],
-            } if p == 50 || self.air_request => Some(p),
+                id: [(EXTENSION_SERVICE, p), ..],
+            } if p == 50 || (self.air_request && matches!(property(p), Property::AirGet)) => {
+                Some(p)
+            }
             _ => None,
         }
     }
@@ -36,8 +41,8 @@ impl Device {
         match self.owe {
             DueReply::Get {
                 n: 1,
-                id: [(EXTENSION_SERVICE, piid @ (40..=42 | 44 | 46)), ..],
-            } => Some(piid),
+                id: [(EXTENSION_SERVICE, piid), ..],
+            } if matches!(property(piid), Property::DiagnosticGet) => Some(piid),
             _ => None,
         }
     }
@@ -75,24 +80,34 @@ impl Device {
         }
         let property = self.pending_write(0)?;
         if !matches!(
-            (property.siid, property.piid, property.value),
+            (
+                property.siid,
+                crate::service91_access::property(property.piid),
+                property.value
+            ),
             (
                 EXTENSION_SERVICE,
-                43 | 45 | 51..=53 | 57 | 59,
+                Property::DiagnosticSet | Property::AirSet,
                 WrittenValue::Text
             )
         ) {
             return None;
         }
-        let (pairs, rest) = self.pending_text().as_chunks::<2>();
-        if pairs.is_empty() || !rest.is_empty() {
-            return None;
-        }
-        for (byte, &[high, low]) in out.get_mut(..pairs.len())?.iter_mut().zip(pairs) {
-            *byte = (nibble(high)? << 4) | nibble(low)?;
-        }
-        Some(pairs.len())
+        decode_service91_hex(self.pending_text(), out)
     }
+}
+
+/// Decode the complete unquoted bytes of a single hex SET. No partial payloads.
+#[must_use]
+pub fn decode_service91_hex(text: &[u8], out: &mut [u8; 48]) -> Option<usize> {
+    let (pairs, rest) = text.as_chunks::<2>();
+    if pairs.is_empty() || !rest.is_empty() {
+        return None;
+    }
+    for (byte, &[high, low]) in out.get_mut(..pairs.len())?.iter_mut().zip(pairs) {
+        *byte = (nibble(high)? << 4) | nibble(low)?;
+    }
+    Some(pairs.len())
 }
 
 fn nibble(digit: u8) -> Option<u8> {

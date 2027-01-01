@@ -1,7 +1,7 @@
 # 3H bootloader and application stand-ins
 
 **Simulation only. Never flash or distribute these binaries as device firmware.**
-These two Rust programs let the [3H end-to-end simulation](../../docs/END_TO_END_SIMULATION.md)
+These two Rust programs let the [3H end-to-end simulation](../../docs/simulation/paired-controllers.md)
 exercise updates without manufacturer binaries. They model the AC-M6-B01
 only. The [original firmware startup tests](../stock-bootloader/README.md#original-firmware-startup)
 use the captured 3H loader and start the other seven applications directly.
@@ -14,7 +14,7 @@ use the captured 3H loader and start the other seven applications directly.
 The [shared code](src/lib.rs) supplies the minimal timer, UART and flash
 operations. The application has no fan, sensors or MIIO property map.
 The programs implement the behaviour described in the
-[3H bootloader reference](../../docs/STOCK_BOOTLOADER.md). They contain
+[3H bootloader reference](../../docs/firmware/bootloaders.md). They contain
 no original manufacturer code or data.
 
 ## Local build and tests
@@ -40,14 +40,18 @@ the application **in memory for simulation**. Unused flash reads as `0xFF`.
 After startup the bootloader checks the mode flag. With a clear flag it
 evaluates the primary and staging slots and can hand off to the application.
 With an update request it opens a window of up to 100 `get_down` polls.
-A completed transfer resets the machine. The subsequent boot evaluates
-the staged image.
+The receiver waits for USART1 transmission complete after the final EOT
+acknowledgement. Resetting earlier can discard the byte even with valid
+staging contents. A [regression test](../stock-bootloader/transfer.rs)
+advances the simulator in 10 µs steps to observe that boundary. The
+subsequent boot evaluates the staged image. This describes the substitute
+loader only.
 
 The application stand-in sends `get_down` every 200 ms. On an update offer
 it sends a `result` line, erases sector 2, sets the flag to `0x01`, waits
 200 ms and requests reset. The [stock application test](../stock-bootloader/transfer.rs)
 observes the flag operation in isolation. The polling interval, reply
-wording and reset delay are stand-in choices. The [Rust 3H application](../../docs/UPDATE_ENTRY.md)
+wording and reset delay are stand-in choices. The [Rust 3H application](../../docs/firmware/update-entry.md)
 instead stops the fan command and stays silent after accepting the offer.
 The sender offers the update again when the loader polls.
 
@@ -79,7 +83,7 @@ and replace `-- --skip application::` above with `-- --ignored compare::`.
 | Staging range | The length comparison extends beyond the physical staging region | Reads and writes stay within the 256 KiB staging region |
 
 Both models leave the application on the loader's stack at entry. The
-[handoff code](../../docs/HANDOFF.md) must initialise its own stack and
+[handoff code](../../docs/firmware/handoff.md) must initialise its own stack and
 restore the expected processor state. The comparisons establish observable
 behaviour for tested cases only. They cannot establish actual oscillator
 timing, physical flash behaviour during a power cut or operation of a

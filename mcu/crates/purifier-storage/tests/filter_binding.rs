@@ -9,7 +9,7 @@ use purifier_storage::{
     Storage,
     layout::{
         Layout,
-        mb3::{Cell, FilterId},
+        full_records::{Cell, FilterId},
     },
 };
 
@@ -89,8 +89,8 @@ impl DelayNs for Delay {
 
 fn storage() -> Storage<Layout, { Cell::COUNT }> {
     Storage::new(
-        Ee24::new(0x50, 8192).unwrap(),
-        Layout::new("mb3".parse().unwrap()),
+        Ee24::new(0x50, GEOMETRY, 8192).unwrap(),
+        Layout::for_model(purifier_profiles::Model::Mb3).unwrap(),
     )
 }
 
@@ -118,12 +118,27 @@ fn the_replacement_filter_id_is_never_valid_while_its_use_write_fails() {
         );
         assert_eq!(stored_use(&eeprom), OLD_USE);
         assert_eq!(storage.filter_id(), Some(FilterId::Interrupted));
-        // A bad use word does not prevent unrelated settings from being saved.
+        // Repairing the bus allows ordinary settings writes, but must never
+        // replay a wear update outside its ordered identity transaction.
+        eeprom.fail_use = false;
         storage.want(Cell::USE_TIME.index(), 12);
-        storage
-            .flush_mb3_settings(&mut eeprom, &mut Delay, |_, _| {})
-            .await;
+        storage.flush(&mut eeprom, &mut Delay, |_, _| {}).await;
         assert_eq!(&eeprom.bytes[0x0048..0x004c], &12u32.to_le_bytes());
+        assert_eq!(stored_use(&eeprom), OLD_USE);
+        assert_eq!(
+            storage
+                .flush_next(&mut (0..Cell::COUNT), &mut eeprom, &mut Delay)
+                .await,
+            None
+        );
+        assert_eq!(stored_use(&eeprom), OLD_USE);
+        assert!(
+            storage
+                .persist_filter_use(&mut eeprom, &mut Delay, Some(NEW_FILTER_ID), NEW_USE)
+                .await
+        );
+        assert_eq!(storage.filter_id(), Some(FilterId::Known(NEW_FILTER_ID)));
+        assert_eq!(stored_use(&eeprom), NEW_USE);
     });
 }
 
@@ -215,3 +230,52 @@ fn an_original_memory_without_a_filter_id_keeps_its_layout() {
         assert_eq!(eeprom.writes, [(USED, 4)]);
     });
 }
+
+#[test]
+fn only_the_layout_selects_the_ordered_filter_record() {
+    const MB3: purifier_profiles::BufferedModel = purifier_profiles::Model::Mb3.expect_buffered();
+    const MEB1: purifier_profiles::BufferedModel = purifier_profiles::Model::Meb1.expect_buffered();
+    block_on(async {
+        let mut bus = Eeprom::new();
+        // An extra unused slot must not disable the ordered transaction.
+        let padded: Storage<Layout, 35> = Storage::new(
+            Ee24::new(0x50, GEOMETRY, 8192).unwrap(),
+            Layout::for_model(MB3.model()).unwrap(),
+        );
+        assert_eq!(padded.load(&mut bus, &mut [0; 8192]).await, Ok(true));
+        assert_eq!(padded.filter_id(), Some(FilterId::Known(OLD_FILTER_ID)));
+        assert!(
+            padded
+                .persist_filter_use(&mut bus, &mut Delay, Some(NEW_FILTER_ID), NEW_USE)
+                .await
+        );
+        assert_eq!(padded.filter_id(), Some(FilterId::Known(NEW_FILTER_ID)));
+        assert_eq!(stored_use(&bus), NEW_USE);
+
+        // A 34-slot buffer on Elite does not give it a filter mirror.
+        // Its slot zero is power and must remain independently writable.
+        bus.writes.clear();
+        bus.bytes.fill(0xff);
+        let elite: Storage<Layout, 34> = Storage::new(
+            Ee24::new(0x50, GEOMETRY, 368).unwrap(),
+            Layout::for_model(MEB1.model()).unwrap(),
+        );
+        assert_eq!(elite.load(&mut bus, &mut [0; 368]).await, Ok(true));
+        assert_eq!(elite.filter_id(), None);
+        assert!(
+            !elite
+                .persist_filter_use(&mut bus, &mut Delay, None, OLD_USE)
+                .await
+        );
+        assert!(elite.want(0, 1));
+        elite.flush(&mut bus, &mut Delay, |_, _| {}).await;
+        assert_eq!(bus.writes, [(0, 1)]);
+        assert_eq!(bus.bytes[0], 1);
+    });
+}
+
+const GEOMETRY: drv_ee24::SerialMemory = drv_ee24::SerialMemory {
+    address_bytes: 2,
+    capacity: None,
+    page_bytes: Some(32),
+};

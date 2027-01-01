@@ -1,43 +1,15 @@
-//! The selected product for cross-hardware scenarios such as restart and
-//! the feature table. Slot and Transfer denote the two CortexSim image APIs.
-//! Both use the same Sim runner, register checks and host.
+//! Cross-board fixtures share one assembly and lifecycle.
 pub use super::miio::MiioLink;
 // profile.rs supplies the expected property IDs, buses and timer characteristics.
-use super::{
-    endless_loop, image,
-    sim::{SlotSim, TransferSim},
-};
+use super::{endless_loop, image, sim::Sim};
 use cortexsim_core::cpu::Memory;
-use cortexsim_purifier::board::AfterReset;
-use cortexsim_purifier::miio::MiioHost;
-use cortexsim_purifier::product::ProductBoard;
+use firmware_scenarios::assembly::{AfterReset, ProductBoard, ProductOptions};
+use firmware_scenarios::miio::MiioHost;
 
-pub enum Board {
-    Slot(Box<SlotSim>),
-    Transfer(Box<TransferSim>),
-}
-pub use Board::{Slot, Transfer};
-
-/// The same on both kinds of simulated board.
-macro_rules! both {
-    ($unit:expr, $b:ident => $e:expr) => {
-        match &mut $unit.board {
-            $crate::harness::unit::Board::Slot(s) => {
-                let $b = &mut s.b;
-                $e
-            }
-            $crate::harness::unit::Board::Transfer(s) => {
-                let $b = &mut s.b;
-                $e
-            }
-        }
-    };
-}
-pub(crate) use both;
-
+/// Access to the one simulated assembly, including for direct register probes.
 pub struct Unit {
     pub id: &'static str,
-    pub board: Board,
+    pub board: Sim,
 }
 
 /// Independent stimuli. Only the 4 and 4 Pro have a separate upper lid.
@@ -75,15 +47,13 @@ impl Unit {
     /// At power-on, with everything fitted. The host answers every so many ms, 0: never.
     fn start(after_reset: AfterReset, host_step_ms: u64, filter_tag: bool) -> Self {
         let id = image::reference_board_id();
-        let board = match super::profile::product(image::selected_model()).board {
-            purifier_models::Hardware::Mb3 => Slot(Box::new(image::slot_with(|o| {
-                (o.filter_tag, o.after_reset, o.host_step_ms) =
-                    (filter_tag, after_reset, host_step_ms);
-            }))),
-            _ => Transfer(Box::new(image::transfer_with(id, |o| {
-                (o.filter_tag, o.after_reset, o.host_step_ms) =
-                    (filter_tag, after_reset, host_step_ms);
-            }))),
+        let configure = |o: &mut ProductOptions| {
+            (o.filter_tag, o.after_reset, o.host_step_ms) = (filter_tag, after_reset, host_step_ms);
+        };
+        let board = if id == "mb3" {
+            image::slot_with(configure)
+        } else {
+            image::transfer_with(id, configure)
         };
         Unit { id, board }
     }
@@ -104,11 +74,12 @@ impl Unit {
     }
     pub fn silent(setup: Setup) -> Self {
         let mut u = Self::start(AfterReset::Halt, 20, true);
-        both!(u, b => {
+        {
+            let b = &mut u.board.b;
             let mut p = b.pms.borrow_mut();
             (p.header, p.pm1, p.pm25, p.pm10) = (setup.sensor.unwrap_or(0x44), 7, 60, 91);
             b.ee.borrow_mut().noisy = setup.noisy_storage;
-        });
+        };
         u
     }
 
@@ -134,13 +105,10 @@ impl Unit {
         Self::start(AfterReset::Boot, host_step_ms, true)
     }
 
-    /// GPIO and flash fixtures supplied by the transfer model.
+    /// Direct access to the board in transfer-image scenarios.
     #[track_caller]
     pub fn transfer(&mut self) -> &mut ProductBoard {
-        match &mut self.board {
-            Slot(_) => panic!("this scenario needs a transfer image"),
-            Transfer(s) => &mut s.b,
-        }
+        &mut self.board.b
     }
 
     /// Whether the unit takes this value.
@@ -162,39 +130,30 @@ impl Unit {
     }
     /// Send a frame through the UART at the current time, independent of the sensor schedule.
     pub fn send_particle_frame(&mut self) {
-        both!(self, b => {
+        {
+            let b = &mut self.board.b;
             let mut sensor = b.pms.borrow_mut();
             let frame = sensor.frame();
             sensor.send(b.now_ps(), &frame);
-        });
+        };
     }
     /// The entire visible display RAM in row order, including when the panel is off.
     pub fn frame(&self) -> Vec<u8> {
-        match &self.board {
-            Slot(s) => s.b.oled.borrow().ram_frame(96),
-            Transfer(s) => s.b.display.frame(),
-        }
+        self.board.b.display.frame()
     }
     pub fn panel_lit(&self) -> bool {
-        match &self.board {
-            Slot(s) => s.b.oled.borrow().on,
-            Transfer(s) => s.b.display.on(),
-        }
+        self.board.b.display.on()
     }
     /// Hold the pair of keys that resets, for `ms`. The lines sent since.
     pub fn hold_pair(&mut self, ms: u64) -> Vec<String> {
         let from = self.host().lines.len();
         for down in [true, false] {
-            match &mut self.board {
-                Slot(s) => {
-                    s.b.set_touch(down);
-                    s.b.set_button(down);
-                }
-                Transfer(s) if s.b.touch.is_some() => s.b.set_touch(if down { 6 } else { 0 }),
-                Transfer(s) => {
-                    s.b.set_key(0, down);
-                    s.b.set_key(1, down);
-                }
+            if self.board.b.dedicated_touch.is_some() {
+                self.board.b.set_dedicated_touch(down);
+                self.board.b.set_key(0, down);
+            } else {
+                self.board
+                    .press_mask(if down { self.board.panel().pair } else { 0 });
             }
             self.run(if down { ms } else { 1500 });
         }
@@ -205,33 +164,32 @@ impl Unit {
     }
 
     pub fn door(&mut self, open: bool) {
-        match &mut self.board {
-            Slot(s) => s.b.set_door(open),
-            Transfer(s) => s.b.set_guard(open),
-        }
+        self.board.b.set_guard(open);
     }
     pub fn clock(&mut self) -> u32 {
-        both!(self, b => b.fan.borrow().clock_hz())
+        self.board.clock()
     }
     pub fn resets(&mut self) -> usize {
-        both!(self, b => b.reset_log.len())
+        self.board.b.reset_log.len()
     }
     pub fn blocked(&mut self, bus: usize) -> bool {
-        let f = both!(self, b => b.mcu.sys.p.f4.i2c_faults.get())[bus];
+        let f = self.board.b.mcu.sys.p.soc.i2c_faults.get()[bus];
         f.stuck || f.held > 0
     }
     /// Failed starts so far, with a check. A healthy one leaves 0.
     pub fn failed_starts(&mut self) -> Option<u32> {
         let id = self.id;
-        let word = both!(self, b => {
+        let word = {
+            let b = &mut self.board.b;
             let read = |at| b.mcu.sys.p.probe_read(&b.mcu.sys, at, 4);
             match id {
                 "mb3" => b.mcu.mem.read32(0x2003_FFF0),
-                // Backup registers 8 and 9 of the F4 count from 0, 9 and 10 of the GD32 from 1.
-                "meb1" => read(0x4000_2870) << 16 | read(0x4000_2874),
-                _ => read(0x4000_6C24) << 16 | read(0x4000_6C28),
+                _ => {
+                    let [high, low] = super::profile::attempt_registers(id).map(read);
+                    high << 16 | low
+                }
             }
-        });
+        };
         let count = word >> 8 & 0xFF;
         (word >> 16 == 0xB07A && word & 0xFF == !count & 0xFF).then_some(count)
     }
@@ -244,9 +202,14 @@ impl Unit {
     }
     /// The same at the level of an exception.
     pub fn go_to_from(&mut self, level: u32, address: u32) -> u32 {
-        both!(self, b => {
+        {
+            let b = &mut self.board.b;
             for _ in 0..100_000 {
-                if b.mcu.cpu.ipsr & 0x1FF == level && b.mcu.cpu.regs.primask == 0 && b.mcu.cpu.regs.basepri == 0 && b.mcu.cpu.it_n == 0 {
+                if b.mcu.cpu.ipsr & 0x1FF == level
+                    && b.mcu.cpu.regs.primask == 0
+                    && b.mcu.cpu.regs.basepri == 0
+                    && b.mcu.cpu.it_n == 0
+                {
                     break;
                 }
                 let next = b.mcu.ns() + 500;
@@ -257,11 +220,11 @@ impl Unit {
             b.mcu.cpu.sleeping = false;
             b.mcu.sys.cpu_sleeping.set(false);
             left_at
-        })
+        }
     }
     /// An endless loop in RAM that nothing uses. Its address.
     pub fn endless_loop(&mut self) -> u32 {
-        both!(self, b => endless_loop(&mut b.mcu.mem))
+        endless_loop(&mut self.board.b.mcu.mem)
     }
     /// The main program goes on there.
     pub fn hang(&mut self) {
@@ -278,18 +241,12 @@ impl Unit {
 
 impl MiioLink for Unit {
     fn run(&mut self, ms: u64) {
-        match &mut self.board {
-            Slot(s) => s.run(ms),
-            Transfer(s) => s.run(ms),
-        }
+        self.board.run(ms);
     }
     fn host(&mut self) -> &mut MiioHost {
-        both!(self, b => &mut b.host)
+        &mut self.board.b.host
     }
     fn now_ms(&self) -> u64 {
-        match &self.board {
-            Slot(s) => s.now_ms(),
-            Transfer(s) => s.now_ms(),
-        }
+        self.board.now_ms()
     }
 }

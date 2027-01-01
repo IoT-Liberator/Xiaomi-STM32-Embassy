@@ -1,59 +1,57 @@
-//! One PWM output per buzzer. The 3H gates a fixed pitch from its task
-//! (fixed.rs). The other boards count timer periods for each note and pause
-//! (sequence.rs). The Elite also strikes a chime with a separate GPIO pulse.
+//! One PWM output per buzzer. The timer measures each note and pause
+//! independently of task scheduling. The Elite also strikes a chime
+//! with a separate GPIO pulse.
 //! The selected pin map supplies the tone route through `board/pinout.rs`.
 use super::pwm;
-use crate::board::wiring::{BUZZER_CHANNEL as CHANNEL, BUZZER_TIMER as TIMER};
-use embassy_stm32::pac;
+use crate::{
+    board::wiring::{BUZZER_CHANNEL as CHANNEL, BUZZER_TIMER as TIMER, BuzzerPin, BuzzerTimer},
+    clocks::CLOCKS,
+};
+use embassy_stm32::{Peri, rcc};
+use purifier_profiles::boards::Buzzer as Circuit;
 
-#[cfg(feature = "mb3")]
-mod fixed;
-#[cfg(feature = "mb3")]
-pub use fixed::{Buzzer, emergency_silence};
-
-#[cfg(feature = "polled-io")]
 mod sequence;
-#[cfg(feature = "polled-io")]
-pub(crate) use sequence::{init, play, silence};
+pub(crate) use sequence::silence;
 
-#[cfg(feature = "meb1")]
-const CLOCK: u32 = crate::clocks::CLOCKS.timer;
-#[cfg(all(feature = "polled-io", not(feature = "meb1")))]
-const CLOCK: u32 = crate::clocks::CLOCKS.sys;
-#[cfg(feature = "mb3")]
-const CLOCK: u32 = crate::clocks::APB2_TIMER_HZ;
+// The fixed gate uses the full timer clock. Sequenced pitches use whole microseconds.
+const COUNTER_HZ: u32 = match crate::board::ACTIVE_TARGET.product().board.buzzer {
+    Circuit::Gate => CLOCKS.timer,
+    Circuit::Sequenced | Circuit::Chime => 1_000_000,
+};
+const PERIOD: u32 = COUNTER_HZ / purifier_profiles::tone::KEY_CHIRP_HZ as u32;
+const _: () = assert!(PERIOD >= 2 && PERIOD <= 0x1_0000);
 
-// Keeping the full timer clock on the fixed tone reproduces its exact period.
-#[cfg(feature = "mb3")]
-const COUNTER_HZ: u32 = CLOCK;
-#[cfg(feature = "polled-io")]
-const COUNTER_HZ: u32 = 1_000_000;
+/// Buzzer output owning the timer and pin.
+pub struct Buzzer {
+    _timer: Peri<'static, BuzzerTimer>,
+    _pin: embassy_stm32::gpio::Flex<'static>,
+}
+
+impl Buzzer {
+    /// Configure the silent timer before routing the tone to the pad.
+    pub fn new(timer: Peri<'static, BuzzerTimer>, pin: Peri<'static, BuzzerPin>) -> Self {
+        sequence::init();
+        Self {
+            _timer: timer,
+            _pin: crate::board::idle::tone(pin),
+        }
+    }
+
+    /// Play through the timer while retaining ownership of the timer and its pin.
+    pub fn play(&mut self, notes: &'static [purifier_profiles::tone::Note]) {
+        sequence::play(notes);
+    }
+}
 
 fn configure() {
-    #[cfg(feature = "meb1")]
-    pac::RCC.apb1enr().modify(|w| w.set_tim14en(true));
-    #[cfg(not(feature = "meb1"))]
-    pac::RCC.apb2enr().modify(|w| w.set_tim8en(true));
-
-    #[cfg(feature = "mb3")]
-    {
-        TIMER.cr1().write(|_| {});
-        TIMER.dier().write(|_| {});
-    }
-    TIMER.psc().write_value((CLOCK / COUNTER_HZ - 1) as u16);
-
-    #[cfg(feature = "mb3")]
-    {
-        load(fixed::PERIOD, false);
-        pwm::channel!(TIMER, CHANNEL, write);
-        TIMER.bdtr().write(|w| w.set_moe(true));
-    }
-    #[cfg(feature = "polled-io")]
-    {
-        pwm::channel!(TIMER, CHANNEL, modify);
-        #[cfg(not(feature = "meb1"))]
-        TIMER.bdtr().modify(|w| w.set_moe(true));
-    }
+    // The timer is exclusively ours. Drop any inherited counter, interrupt,
+    // input capture and preload state before connecting the output.
+    rcc::enable_and_reset::<BuzzerTimer>();
+    TIMER.psc().write_value(CLOCKS.prescaler(COUNTER_HZ));
+    load(PERIOD, false);
+    pwm::channel!(TIMER, CHANNEL);
+    #[cfg(tone_timer = "8")]
+    TIMER.bdtr().write(|w| w.set_moe(true));
 }
 
 fn load(period: u32, sounds: bool) {

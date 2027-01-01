@@ -1,10 +1,14 @@
-//! Which rule gives the demand (`docs/AUTO_CURVE.md`, section 4), its dead band and its ramp.
+//! Which rule gives the demand (`docs/apps/purifier/auto-curve.md`, section 4), its dead band and its ramp.
 use super::{Y, params};
 use purifier_core::curve::{CurveParams, CurveSet, PM25_ANCHORS};
 use purifier_core::demand_ramp::{Active, Inputs, Layer, Row};
 
 fn active(y: [u16; 6]) -> Active {
-    Active { x: PM25_ANCHORS, y }
+    Active {
+        response: purifier_core::curve::Response::Anchored,
+        x: PM25_ANCHORS,
+        y,
+    }
 }
 
 fn inputs(now_ms: u64, pm25_x10: Option<u16>) -> Inputs {

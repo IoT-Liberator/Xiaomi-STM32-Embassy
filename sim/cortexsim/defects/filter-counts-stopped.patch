@@ -2,13 +2,10 @@ Board: mb3
 Suite: filter
 Fails: mb3::a_stopped_fan_does_not_wear_the_filter: the filter wore while the unit was off
 
---- a/mcu/apps/purifier/src/storage/filter.rs
-+++ b/mcu/apps/purifier/src/storage/filter.rs
-@@ -166,6 +166,6 @@
-         let running = crate::motor::APPLIED_HZ.load(Ordering::Relaxed) > 0;
-         let (pm25, band) = latest_air();
--        let wear = Wear::from_band(running, band);
-+        let wear = Wear::from_band(running, band).or(Some(Wear::Light));
-         let demand = u32::from(
-             crate::motor::DEMAND_RPM.load(Ordering::Relaxed) / purifier_boards::RPM_PER_HZ,
-         );
+--- a/mcu/apps/purifier/src/filter/account.rs
++++ b/mcu/apps/purifier/src/filter/account.rs
+@@ -196,3 +196,3 @@
+     ) {
+-        let Some(wear) = self.clock.charge(now, on, || Some(band)) else {
++        let Some(wear) = self.clock.charge(now, true, || Some(band)) else {
+             return;

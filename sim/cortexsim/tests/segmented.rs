@@ -1,39 +1,235 @@
 //! Exercise the actual ARMv6-M image. Expected levels come from independent
 //! input sweeps. No original image or host-side device model is required.
-//! ../lib.rs supplies the execution marker and reference identities.
+//! Packaged transfers start directly at their reset vector. Only the defect
+//! runner supplies an unsealed ELF from its isolated build tree.
 //! The MIoT parser in mcu/crates/miot-session/src/numeric.rs rejects update_fw.
-use cortexsim_core::mcu::Stop;
-use cortexsim_purifier::product::{Product, ProductBoard, ProductOptions};
+use cortexsim_core::{cpu::Memory, mcu::Stop};
+use firmware_scenarios::assembly::{Product, ProductBoard, ProductOptions};
+
+// 48 remapped vector words, 32 bytes of radio RX and one motor latch.
+const STACK_BASE: u32 = 0x2000_00e4;
+
+// Each scenario runs against all three transfers unless the physical
+// control, bus or protocol under test only exists on some of them.
+macro_rules! profile_tests {
+    ($scenario:ident) => {
+        profile_tests!($scenario, mb4, mb4a, rmb1);
+    };
+    ($scenario:ident, $($board:ident),+) => {
+        mod $scenario {
+            $(#[test]
+            fn $board() {
+                super::$scenario(stringify!($board));
+            })+
+        }
+    };
+}
+
+fn i2c_pad_registers(id: &str) {
+    let board = boot(id);
+    // Independent pin expectations. Read physical registers even though the
+    // emulated addressed devices use the controller-side bus model.
+    let pads: &[(u32, u32, Option<u32>)] = if id == "rmb1" {
+        &[
+            (0x4800_0400, 8, Some(1)),
+            (0x4800_0400, 9, Some(1)),
+            (0x4800_1400, 6, None),
+            (0x4800_1400, 7, None),
+        ]
+    } else {
+        &[(0x4800_0400, 10, Some(1)), (0x4800_0400, 11, Some(1))]
+    };
+    for &(port, pin, alternate) in pads {
+        let field = |register, bit, mask| (board.mcu.mem.read32(register) >> bit) & mask;
+        assert_eq!(field(port, 2 * pin, 3), 2, "{id} AF mode");
+        assert_eq!(field(port + 4, pin, 1), 1, "{id} open drain");
+        assert_eq!(field(port + 0x0c, 2 * pin, 3), 1, "{id} internal pull-up");
+        if let Some(af) = alternate {
+            assert_eq!(field(port + 0x20 + (pin / 8) * 4, (pin % 8) * 4, 15), af);
+        }
+    }
+}
+profile_tests!(i2c_pad_registers);
+
+#[path = "harness/lockstep.rs"]
+mod lockstep;
+fn radio_lockstep(id: &str) {
+    lockstep::exercise(
+        id,
+        firmware_scenarios::segmented_model(id).unwrap(),
+        start(id).elf,
+        (2, 1),
+        (3, 4),
+    );
+}
+profile_tests!(radio_lockstep);
+
+#[path = "segmented/air.rs"]
+mod air;
+#[path = "harness/auto_policy.rs"]
+mod auto_policy;
+#[path = "segmented/climate.rs"]
+mod climate;
+#[path = "segmented/curve.rs"]
+mod curve;
+#[path = "segmented/motor.rs"]
+mod motor;
+#[path = "segmented/operation.rs"]
+mod operation;
+#[path = "segmented/panel.rs"]
+mod panel;
+#[path = "segmented/particles.rs"]
+mod particles;
+#[path = "segmented/protection.rs"]
+mod protection;
+#[path = "segmented/radio.rs"]
+mod radio;
+#[path = "segmented/storage.rs"]
+mod storage;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Keys {
+    Combined,
+    ModeWithLock,
+    ModeWithWake,
+}
+
+// Independent wire and hardware observations. A key layout never
+// determines the protocol version, the property map or a motor speed.
+#[derive(Clone, Copy)]
+struct Reference {
+    keys: Keys,
+    indexed: bool,
+    version: &'static str,
+    ble: &'static str,
+    announcement_ms: u64,
+    country_query: bool,
+    sleep_hz: u32,
+    // Nominal targets at 0, 20, 35, 55, 100 and 150 µg/m³ (docs/apps/purifier/auto-curve.md).
+    auto_rpm: [i32; 6],
+    settled_hz: u32,
+}
+
+fn reference(id: &str) -> Reference {
+    const DIRECT: Reference = Reference {
+        keys: Keys::Combined,
+        indexed: false,
+        version: "0006",
+        ble: "2819 1234",
+        announcement_ms: 2270,
+        country_query: false,
+        sleep_hz: 97,
+        auto_rpm: [388, 952, 1279, 1410, 1607, 2000],
+        settled_hz: 373,
+    };
+    match id {
+        "mb4" => DIRECT,
+        "mb4a" => Reference {
+            keys: Keys::ModeWithLock,
+            version: "0012",
+            ble: "4692 1234",
+            announcement_ms: 2290,
+            country_query: true,
+            ..DIRECT
+        },
+        "rmb1" => Reference {
+            keys: Keys::ModeWithWake,
+            indexed: true,
+            version: "0058",
+            ble: "5251 0058",
+            announcement_ms: 2290,
+            country_query: true,
+            sleep_hz: 105,
+            auto_rpm: [420, 936, 1236, 1356, 1536, 1896],
+            settled_hz: 358,
+        },
+        _ => panic!("missing board fixture for {id}"),
+    }
+}
+
+fn keys(id: &str) -> Keys {
+    reference(id).keys
+}
+fn indexed(id: &str) -> bool {
+    reference(id).indexed
+}
+fn sleep_hz(id: &str) -> u32 {
+    reference(id).sleep_hz
+}
+fn settled_hz(id: &str) -> u32 {
+    reference(id).settled_hz
+}
+
+fn boot(id: &str) -> ProductBoard {
+    let mut b = start(id);
+    run(&mut b, 3000);
+    b
+}
+
+fn power_on(b: &mut ProductBoard) {
+    ask(b, "set_properties 2 1 true", "result 2 1 0");
+    run(b, 100);
+    assert!(b.fan.borrow().clock_hz() > 0);
+}
+
+fn press(b: &mut ProductBoard, key: usize, duration: u64) {
+    b.set_key(key, true);
+    run(b, duration);
+    b.set_key(key, false);
+    run(b, 100);
+}
 
 #[test]
 fn mb4() {
-    exercise("mb4", 373);
+    operation::exercise("mb4");
 }
 #[test]
 fn mb4a() {
-    exercise("mb4a", 373);
+    operation::exercise("mb4a");
 }
 #[test]
 fn rmb1() {
-    exercise("rmb1", 358);
+    operation::exercise("rmb1");
 }
 
-fn start(id: &str, permitted: bool) -> ProductBoard {
-    let name = format!("PEMU_{}_ELF", id.to_ascii_uppercase());
-    let elf = std::fs::read(std::env::var_os(&name).expect(&name)).expect("candidate ELF");
-    let mut board = ProductBoard::new(
-        Product::by_id(id).unwrap(),
-        &elf,
-        ProductOptions {
-            pms_control: true,
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    board.mcu.sys.strict.on.set(true);
-    if permitted {
-        firmware_scenarios::seed_segment_panel_marker(&mut board.mcu);
+/// A direct test invocation must make the same unambiguous choice as xtask.
+enum FirmwareInput {
+    Transfer(std::ffi::OsString),
+    Mutation(std::ffi::OsString),
+}
+
+fn firmware_input(id: &str) -> FirmwareInput {
+    let prefix = format!("PEMU_{}", id.to_ascii_uppercase());
+    match (
+        std::env::var_os(format!("{prefix}_PACK")),
+        std::env::var_os(format!("{prefix}_ELF")),
+        std::env::var_os("PEMU_DEFECT_TREE"),
+    ) {
+        (Some(path), None, None) => FirmwareInput::Transfer(path),
+        (None, Some(path), Some(marker)) if marker == "1" => FirmwareInput::Mutation(path),
+        _ => panic!("{id} needs either a native transfer alone or a marked defect ELF"),
     }
+}
+
+fn start(id: &str) -> ProductBoard {
+    let product = Product::by_id(id).unwrap();
+    let options = ProductOptions {
+        pms_control: true,
+        ..firmware_scenarios::assembly::reference_stimuli(product)
+    };
+    let board = match firmware_input(id) {
+        FirmwareInput::Mutation(path) => {
+            ProductBoard::new(product, &std::fs::read(path).unwrap(), options)
+        }
+        FirmwareInput::Transfer(path) => {
+            let transfer = std::fs::read(path).unwrap();
+            let target: purifier_profiles::Target = id.parse().unwrap();
+            assert_eq!(target.verify(&transfer).unwrap().len(), 56_316);
+            ProductBoard::from_transfer(product, &transfer, options)
+        }
+    }
+    .expect("controller startup");
+    board.mcu.sys.strict.on.set(true);
     board.pms.borrow_mut().pm25 = 74;
     board
 }
@@ -81,57 +277,9 @@ fn reply(b: &mut ProductBoard, cmd: &str) -> String {
     );
 }
 
-fn reject_updates(b: &mut ProductBoard, expected_hz: u32) {
-    // A simulation profile must reject every loader request and keep polling.
-    let flash = firmware_scenarios::FlashSnapshot::capture(&b.mcu);
-    let starts = b.fan.borrow().run_episodes;
-    for command in ["update_fw", "update_fw auto", "update_fw force"] {
-        ask(b, command, "error \"command error\" -5001");
-        assert_eq!(b.fan.borrow().clock_hz(), expected_hz);
-        assert_eq!(b.fan.borrow().run_episodes, starts);
-        flash.check(&b.mcu, &[]);
-        assert_eq!(b.ee.borrow().data_writes, 0);
-    }
-}
-
-/// An invalid frame must neither replace nor refresh the last good sample.
-fn particle_loss_and_recovery(b: &mut ProductBoard, idle_hz: u32, active_hz: u32) {
-    let before = {
-        let mut sensor = b.pms.borrow_mut();
-        sensor.corrupt_checksum = true;
-        sensor.pm25 = 200;
-        sensor.frames_sent
-    };
-    run(b, 2000);
-    assert!(b.pms.borrow().frames_sent > before);
-    assert_eq!(
-        b.fan.borrow().clock_hz(),
-        active_hz,
-        "accepted a bad checksum"
-    );
-    // A replacement reading can reach GET before the next ramp step.
-    // Only the injected value identifies this specific decoder defect.
-    let reading = reply(b, "get_properties 3 4");
-    assert_ne!(reading, "result 3 4 0 200", "accepted a bad checksum");
-    assert_eq!(reading, "result 3 4 0 74");
-    run(b, 3500);
-    ask(b, "get_properties 3 4", "result 3 4 -4004");
-    run(b, 37_000);
-    assert_eq!(b.fan.borrow().clock_hz(), idle_hz);
-    {
-        let mut sensor = b.pms.borrow_mut();
-        sensor.pm25 = 74;
-        sensor.corrupt_checksum = false;
-    }
-    run(b, 2000);
-    ask(b, "get_properties 3 4", "result 3 4 0 74");
-    run(b, 20_000);
-    assert_eq!(b.fan.borrow().clock_hz(), active_hz);
-}
-
 /// A release can acknowledge a fault only if the press began after it.
 fn interrupted_power_press(id: &str, stall: bool) {
-    let mut b = start(id, true);
+    let mut b = start(id);
     run(&mut b, 1500);
     ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
     run(&mut b, 2000);
@@ -170,9 +318,20 @@ fn interrupted_power_press(id: &str, stall: bool) {
     assert_eq!(b.fan.borrow().run_episodes, stops + 1);
 }
 
-/// No network status, acknowledgments or settings arrive from the radio.
-fn local_auto_without_radio_replies(id: &str, target_hz: u32) {
-    let mut b = start(id, true);
+profile_tests!(interrupted_by_stall);
+fn interrupted_by_stall(id: &str) {
+    interrupted_power_press(id, true);
+}
+profile_tests!(interrupted_by_contact);
+fn interrupted_by_contact(id: &str) {
+    interrupted_power_press(id, false);
+}
+
+// No network status, acknowledgments or settings arrive from the radio.
+profile_tests!(local_auto_without_radio_replies);
+fn local_auto_without_radio_replies(id: &str) {
+    let target_hz = settled_hz(id);
+    let mut b = start(id);
     b.host.silent = true;
     run(&mut b, 8000);
     assert_eq!(b.fan.borrow().clock_hz(), 0);
@@ -184,7 +343,7 @@ fn local_auto_without_radio_replies(id: &str, target_hz: u32) {
     // Hold calibrated PM2.5 at 74 throughout, including H42 raw 115.
     // H44 raises the floor in either layout. A difference of 60 yields
     // index 39 even when the direct word is 8. Also send 39 directly.
-    let floor = if id == "rmb1" { 384 } else { 401 };
+    let floor = if indexed(id) { 384 } else { 401 };
     // The pinned peripheral stops after any Cubic request. This passive
     // replacement has no TX wire and keeps sending one frame per second.
     let peer = sensor_peer(&mut b, id);
@@ -221,209 +380,56 @@ fn local_auto_without_radio_replies(id: &str, target_hz: u32) {
     assert!(b.host.sent.is_empty());
 }
 
-#[test]
-fn h42_range_and_length_follow_the_wire_contract() {
-    for id in ["mb4", "mb4a", "rmb1"] {
-        let mut b = start(id, true);
-        let peer = sensor_peer(&mut b, id);
-        run(&mut b, 3600);
-        ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
-        run(&mut b, 2000);
-        dialogue::Session {
-            board: &mut b,
-            peer,
-            pulse_ms: None,
-        }
-        .h42_wire_range(1, 999);
-    }
-}
-
-#[test]
-fn negotiated_particle_channels_follow_the_uart_sensor() {
-    for id in ["mb4", "mb4a", "rmb1"] {
-        let mut b = start(id, true);
-        let stack = particle_uart::Stack::mark(&mut b.mcu, 0x2000_0004, 0x2000_2000);
-        let peer = sensor_peer(&mut b, id);
-        run(&mut b, 3600);
-        ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
-        run(&mut b, 2000);
-        assert!(b.host.lines.iter().all(|(_, line)| !line.contains(" 91 ")));
-        ask(&mut b, "get_properties 91 1", "result 91 1 0 1");
-        for (header, expected) in [
-            (0x42, "result 91 11 0 80 91 15 -4004"),
-            (0x43, "result 91 11 -4004 91 15 -4004"),
-            (0x44, "result 91 11 0 80 91 15 0 39"),
-        ] {
-            let frame = {
-                let mut sensor = b.pms.borrow_mut();
-                sensor.header = header;
-                sensor.pm25 = 20;
-                sensor.pm10 = 80;
-                sensor.words[0] = 8;
-                sensor.words[9] = u16::from(header == 0x44);
-                sensor.frame()
-            };
-            peer.send(b.now_ps(), &frame);
-            run(&mut b, 150);
-            ask(&mut b, "get_properties 91 11 91 15", expected);
-        }
-        run(&mut b, 5000);
-        ask(
-            &mut b,
-            "get_properties 91 11 91 15",
-            "result 91 11 -4004 91 15 -4004",
-        );
-        stack.report(id, &b.mcu);
-    }
-}
-
-fn exercise(id: &str, target_hz: u32) {
-    let model = format!("model {}", firmware_scenarios::segmented_model(id).unwrap());
-    // Observe both images through the 3C announcement at 2.3 s and the
-    // unanswered MAC request's one-second timeout. A shorter negative
-    // observation would miss an image that ignored the simulation marker.
-    const STARTUP_MS: u64 = 3600;
-    let mut unmarked = start(id, false);
-    run(&mut unmarked, STARTUP_MS);
-    assert!(
-        unmarked.host.lines.is_empty(),
-        "unmarked image reached UART"
-    );
-    assert_eq!(unmarked.fan.borrow().run_episodes, 0);
-    assert_eq!(unmarked.fan.borrow().clock_hz(), 0);
-    assert_eq!(unmarked.ee.borrow().data_writes, 0);
-    let mut b = start(id, true);
-    run(&mut b, STARTUP_MS);
-    assert!(
-        b.host.lines.iter().any(|(_, line)| line == &model),
-        "pc={:x}, lines={:?}",
-        b.mcu.cpu.regs.r[15],
-        b.host.lines
-    );
-    assert_eq!(b.fan.borrow().clock_hz(), 0);
-    assert_eq!(b.fan.borrow().run_episodes, 0);
-    assert_eq!(b.host.lines[0].1 == "get_down", id == "rmb1");
-    assert_eq!(
-        b.host.lines.iter().any(|(_, line)| line == "mac"),
-        id != "rmb1"
-    );
-    assert_eq!(
-        b.host.lines.iter().any(|(_, line)| line == "country_code"),
-        id != "mb4"
-    );
-    assert!(!b
-        .host
-        .lines
-        .iter()
-        .any(|(_, line)| line.starts_with("set_mcu_auto_ota")));
-    reject_updates(&mut b, 0);
-    ask(
-        &mut b,
-        "get_properties 4 1 4 3 4 4 9 1",
-        if id == "rmb1" {
-            "result 4 1 0 0 4 3 0 1000 4 4 0 0 9 1 0 0"
-        } else {
-            "result 4 1 0 100 4 3 0 0 4 4 -4005 9 1 0 0"
-        },
-    );
+profile_tests!(h42_range_and_length_follow_the_wire_contract);
+fn h42_range_and_length_follow_the_wire_contract(id: &str) {
+    let mut b = start(id);
+    let peer = sensor_peer(&mut b, id);
+    run(&mut b, 3600);
     ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
     run(&mut b, 2000);
-    ask(&mut b, "get_properties 3 4", "result 3 4 0 74");
-    let idle_hz = if id == "rmb1" { 105 } else { 97 };
-    assert!(
-        b.fan.borrow().clock_hz() > idle_hz,
-        "Auto waited for the minute mean"
-    );
-    run(&mut b, 20_000);
-    let active_hz = b.fan.borrow().clock_hz();
-    // At 74 the common curve is 19/45 of the way from the 55 to the
-    // 100 µg/m³ anchor. The clock readout is in whole Hz.
-    assert_eq!(active_hz, target_hz, "{id} settled Auto clock");
-    assert_eq!(
-        b.fan.borrow().run_episodes,
-        1,
-        "{id} restarted during the ramp"
-    );
-    reject_updates(&mut b, active_hz);
-    particle_loss_and_recovery(&mut b, idle_hz, active_hz);
-    let cortexsim_purifier::product::Display::Digits(panel) = &b.display else {
-        panic!("expected a segment display")
-    };
-    {
-        let panel = panel.borrow();
-        assert!(panel.on && panel.data_bytes >= 14);
-        assert_eq!((panel.unknown_commands, panel.ignored_bytes), (0, 0));
-        let digits = if id == "rmb1" {
-            [panel.ram[12] & 127, panel.ram[10] & 127, panel.ram[8] & 127]
-        } else {
-            [0, 1, 2].map(|index| {
-                (0..7).fold(0, |mask, segment| {
-                    mask | (((panel.ram[segment * 2] >> index) & 1) << segment)
-                })
-            })
+    dialogue::Session {
+        board: &mut b,
+        peer,
+        pulse_ms: None,
+    }
+    .h42_wire_range(1, 999);
+}
+
+profile_tests!(negotiated_particle_channels_follow_the_uart_sensor);
+fn negotiated_particle_channels_follow_the_uart_sensor(id: &str) {
+    let mut b = start(id);
+    let stack = particle_uart::Stack::mark(&mut b.mcu, STACK_BASE, 0x2000_2000);
+    let peer = sensor_peer(&mut b, id);
+    run(&mut b, 3600);
+    ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
+    run(&mut b, 2000);
+    assert!(b.host.lines.iter().all(|(_, line)| !line.contains(" 91 ")));
+    ask(&mut b, "get_properties 91 1", "result 91 1 0 1");
+    for (header, expected) in [
+        (0x42, "result 91 11 0 80 91 15 -4004"),
+        (0x43, "result 91 11 -4004 91 15 -4004"),
+        (0x44, "result 91 11 0 80 91 15 0 39"),
+    ] {
+        let frame = {
+            let mut sensor = b.pms.borrow_mut();
+            sensor.header = header;
+            sensor.pm25 = 20;
+            sensor.pm10 = 80;
+            sensor.words[0] = 8;
+            sensor.words[9] = u16::from(header == 0x44);
+            sensor.frame()
         };
-        assert_eq!(digits, [0x3f, 7, 0x66], "074 on the display");
+        peer.send(b.now_ps(), &frame);
+        run(&mut b, 150);
+        ask(&mut b, "get_properties 91 11 91 15", expected);
     }
-    if id == "rmb1" {
-        assert!(b.sht4x.as_ref().unwrap().borrow().frames_read >= 2);
-        ask(&mut b, "get_properties 3 1 3 7", "result 3 1 0 47 3 7 0 22");
-        b.sht4x.as_ref().unwrap().borrow_mut().corrupt_crc = true;
-        run(&mut b, 1200);
-        ask(&mut b, "get_properties 3 1", "result 3 1 -4004");
-        b.sht4x.as_ref().unwrap().borrow_mut().corrupt_crc = false;
-        run(&mut b, 1200);
-        ask(&mut b, "get_properties 3 1 3 7", "result 3 1 0 47 3 7 0 22");
-    }
-    b.set_key(usize::from(id != "mb4"), true);
-    run(&mut b, 200);
-    b.set_key(usize::from(id != "mb4"), false);
-    run(&mut b, 50);
-    ask(&mut b, "get_properties 2 4", "result 2 4 0 1");
-    assert_eq!(b.fan.borrow().clock_hz(), idle_hz);
-    ask(&mut b, "set_properties 8 1 true", "result 8 1 0");
-    b.set_guard(true);
-    run(&mut b, 20);
-    assert_eq!(b.fan.borrow().clock_hz(), 0, "contact did not stop drive");
-    ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
-    let starts = b.fan.borrow().run_episodes;
-    b.set_guard(false);
-    run(&mut b, 250);
-    ask(&mut b, "get_properties 2 1", "result 2 1 0 false");
-    assert_eq!(b.fan.borrow().clock_hz(), 0);
-    assert_eq!(b.ee.borrow().data_writes, 0);
-    assert_eq!(b.fan.borrow().run_episodes, starts);
-    ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
-    run(&mut b, 200);
-    assert_eq!(b.fan.borrow().run_episodes, starts + 1);
-    assert_eq!(b.fan.borrow().clock_hz(), idle_hz);
-    let feedback = b.fan.borrow().fg_pulses;
-    run(&mut b, 1000);
-    assert!(b.fan.borrow().fg_pulses > feedback);
-    b.fan.borrow_mut().set_stalled(b.now_ps(), true);
-    run(&mut b, 6500);
-    assert_eq!(
-        b.fan.borrow().clock_hz(),
-        0,
-        "lost feedback did not stop drive"
+    run(&mut b, 5000);
+    ask(
+        &mut b,
+        "get_properties 91 11 91 15",
+        "result 91 11 -4004 91 15 -4004",
     );
-    ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
-    ask(&mut b, "get_properties 2 1", "result 2 1 0 false");
-    assert_eq!(b.fan.borrow().run_episodes, starts + 1);
-    assert_eq!(b.fan.borrow().clock_hz(), 0);
-    assert_eq!(b.ee.borrow().data_writes, 0);
-    ask(&mut b, "get_properties 9 1", "result 9 1 0 0");
-    if id == "rmb1" {
-        assert!(b.host.events.is_empty());
-        assert!(!b
-            .host
-            .lines
-            .iter()
-            .any(|(_, line)| line.starts_with("properties_changed")));
-    }
-    interrupted_power_press(id, false);
-    interrupted_power_press(id, true);
-    local_auto_without_radio_replies(id, target_hz);
-    cubic(id);
+    stack.report(id, &b.mcu);
 }
 
 #[path = "particles/dialogue.rs"]
@@ -466,41 +472,109 @@ impl dialogue::Appliance for ProductBoard {
 fn sensor_peer(b: &mut ProductBoard, id: &str) -> particle_uart::Peer {
     // The simulator has no PMS control pin on 4 Lite. Also observe the
     // unassigned outputs directly, including the possible shared supply.
-    let unassigned: &[(u8, u8)] = if id == "rmb1" {
+    let unassigned: &[(u8, u8)] = if indexed(id) {
         &[(0, 1), (0, 5), (0, 7), (1, 0)]
     } else {
         &[]
     };
-    particle_uart::Peer::replace(&mut b.devices, &b.pms, unassigned)
+    particle_uart::Peer::replace(b, unassigned)
 }
 
-fn cubic(id: &str) {
-    for active in [true, false] {
-        let mut b = start(id, true);
-        // The execution permit owns the first word. The linker rejects
-        // static data on this image, leaving the rest for the stack.
-        let stack = particle_uart::Stack::mark(&mut b.mcu, 0x2000_0004, 0x2000_2000);
-        let peer = sensor_peer(&mut b, id);
-        run(&mut b, 3600);
-        ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
-        run(&mut b, 2000);
-        assert!(b.fan.borrow().clock_hz() > 0);
-        assert!(peer.sent().is_empty());
-        peer.clear();
-        let mut session = dialogue::Session {
-            board: &mut b,
-            peer,
-            pulse_ms: None,
-        };
-        let cycles = session.board.mcu.stats;
-        if active {
-            session.calibration_and_replacement();
-        } else {
-            session.passive_and_silent();
-        }
-        assert_eq!(b.ee.borrow().data_writes, 0);
-        let activity = if active { "calibration" } else { "passive" };
-        particle_uart::report_cycles(id, activity, cycles, b.mcu.stats);
-        stack.report(id, &b.mcu);
-    }
+#[path = "harness/delayed_radio.rs"]
+mod delayed_radio;
+
+profile_tests!(cold_boot_repeats_uart_and_pin_trace);
+fn cold_boot_repeats_uart_and_pin_trace(id: &str) {
+    let prefix = format!("PEMU_{}", id.to_ascii_uppercase());
+    assert!(std::env::var_os(format!("{prefix}_ELF")).is_none());
+    let boot = || {
+        let board = boot(id);
+        let identity = firmware_scenarios::segmented_model(id).unwrap();
+        assert_eq!(
+            board.host.first("model ").unwrap().1,
+            format!("model {identity}")
+        );
+        assert!(board.host.polls > 0);
+        assert!(board.trace.events > 0);
+        (board.trace, board.host.lines)
+    };
+    assert_eq!(boot(), boot(), "fresh candidate boots diverged");
 }
+
+profile_tests!(physical_taps_are_applied_once_during_a_delayed_radio_reply);
+fn physical_taps_are_applied_once_during_a_delayed_radio_reply(id: &str) {
+    let mut board = boot(id);
+    power_on(&mut board);
+    let key = usize::from(keys(id) != Keys::Combined);
+    ask(&mut board, "get_properties 2 4", "result 2 4 0 0");
+    ask(&mut board, "get_properties 91 1", "result 91 1 0 1");
+    let generation = |board: &mut ProductBoard| {
+        let line = reply(board, "get_properties 91 30");
+        delayed_radio::generation(line.strip_prefix("result 91 30 0 ").unwrap())
+    };
+    let mut revision = generation(&mut board);
+    let request =
+        "down get_properties 2 1 2 4 91 1 91 2 91 3 91 4 91 5 91 10 91 11 91 12 91 13 91 14 91 15";
+    for (offset, mode) in [(0, 1), (17, 2)] {
+        let reply = delayed_radio::SlowReply::start(&mut board, request, true);
+        run(&mut board, offset);
+        board.set_key(key, true);
+        run(&mut board, 100);
+        reply.assert_pending(&board);
+        board.set_key(key, false);
+        run(&mut board, 100);
+        reply.restore(&mut board);
+        run(&mut board, 1800);
+        let expected = format!("result 2 4 0 {mode}");
+        ask(&mut board, "get_properties 2 4", &expected);
+        run(&mut board, 300);
+        ask(&mut board, "get_properties 2 4", &expected);
+        let next = generation(&mut board);
+        assert_eq!(
+            next,
+            revision.wrapping_add(1),
+            "press applied more or less than once"
+        );
+        revision = next;
+    }
+    assert_eq!(board.fan.borrow().run_episodes, 1);
+    let reply = delayed_radio::SlowReply::start(&mut board, request, true);
+    assert!(board.fan.borrow().clock_hz() > 0);
+    board.set_guard(true);
+    run(&mut board, 20);
+    assert_eq!(
+        board.fan.borrow().clock_hz(),
+        0,
+        "contact did not stop the motor within 20 ms"
+    );
+    reply.assert_pending(&board);
+    reply.restore(&mut board);
+    run(&mut board, 300);
+    assert_eq!(
+        board.fan.borrow().clock_hz(),
+        0,
+        "contact stop was lost after the reply"
+    );
+}
+
+profile_tests!(power_key_held_at_boot_requires_a_new_press);
+fn power_key_held_at_boot_requires_a_new_press(id: &str) {
+    let mut board = start(id);
+    board.set_key(0, true);
+    run(&mut board, 5000);
+    board.set_key(0, false);
+    run(&mut board, 500);
+    ask(&mut board, "get_properties 2 1", "result 2 1 0 false");
+    assert_eq!(
+        board.fan.borrow().run_episodes,
+        0,
+        "held key started the fan"
+    );
+
+    press(&mut board, 0, 150);
+    ask(&mut board, "get_properties 2 1", "result 2 1 0 true");
+    assert_eq!(board.fan.borrow().run_episodes, 1, "fresh press was lost");
+}
+
+#[path = "segmented/resource_registers.rs"]
+mod resource_registers;

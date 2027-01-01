@@ -83,6 +83,10 @@ enum Phase {
     AwaitDown {
         deadline: u64,
     },
+    #[cfg(feature = "delegated")]
+    AwaitDelegated {
+        deadline: u64,
+    },
     AwaitResult {
         deadline: u64,
     },
@@ -111,7 +115,8 @@ pub struct Session<P> {
     startup_poll_at_ms: u64,
     last_poll_at_ms: Option<u64>,
     queries: Queries,
-    rx: [u8; miio_device::LINE_MAX],
+    line: [u8; miio_device::LINE_BYTES],
+    tx: core::ops::Range<usize>,
     len: usize,
     discard_line: bool,
 }
@@ -134,10 +139,33 @@ impl<P: Handshake> Session<P> {
                 None => u64::MAX,
             },
             last_poll_at_ms: None,
-            rx: [0; miio_device::LINE_MAX],
+            line: [0; miio_device::LINE_BYTES],
+            tx: 0..0,
             len: 0,
             discard_line: false,
         }
+    }
+
+    /// Half-duplex adapters may store the next reply in the consumed
+    /// receive buffer. Finish transmitting before another poll or receive.
+    pub fn queue_reply(&mut self, frame: &Frame) {
+        debug_assert!(self.tx.is_empty());
+        debug_assert_eq!(self.len, 0);
+        let bytes = frame.as_bytes();
+        self.line[..bytes.len()].copy_from_slice(bytes);
+        self.tx = 0..bytes.len();
+    }
+
+    /// Offer one byte to the UART. Backpressure retains that byte. True
+    /// means this visit belongs to TX, even for the final carriage return.
+    pub fn transmitting(&mut self, send: impl FnOnce(u8) -> bool) -> bool {
+        if self.tx.is_empty() {
+            return false;
+        }
+        if send(self.line[self.tx.start]) {
+            self.tx.start += 1;
+        }
+        true
     }
 
     /// Advance the transmit side, including timeouts for an unanswered exchange.
@@ -155,6 +183,8 @@ impl<P: Handshake> Session<P> {
                 let query = self.queries.periodic(now_ms, P::NETWORK)?;
                 self.query(query, now_ms)
             }
+            #[cfg(feature = "delegated")]
+            Phase::AwaitDelegated { deadline } if now_ms >= deadline => self.next_query(now_ms),
             Phase::AwaitDown { deadline }
             | Phase::AwaitQuery { deadline, .. }
             | Phase::AwaitEvent { deadline }
@@ -168,6 +198,43 @@ impl<P: Handshake> Session<P> {
         }
     }
 
+    /// Whether a complete command can still be accepted in the current poll slot.
+    #[cfg(feature = "delegated")]
+    pub fn awaiting_downlink(&self, now_ms: u64) -> bool {
+        matches!(self.phase, Phase::AwaitDown { deadline } if now_ms < deadline)
+    }
+
+    /// The identified peer can receive an extension line while the same
+    /// scheduler is idle. Such a line owns the next ACK slot.
+    #[cfg(feature = "delegated")]
+    pub fn offer_delegated(
+        &mut self,
+        now_ms: u64,
+        offer: impl FnOnce() -> Option<Frame>,
+    ) -> Option<Frame> {
+        if !self.ready_for_report() {
+            return None;
+        }
+        let frame = offer()?;
+        self.phase = Phase::AwaitDelegated {
+            deadline: reply_deadline(now_ms),
+        };
+        Some(frame)
+    }
+
+    /// Whether input belongs to the delegated line's ACK slot.
+    #[cfg(feature = "delegated")]
+    pub fn awaiting_delegated(&self, now_ms: u64) -> bool {
+        matches!(self.phase, Phase::AwaitDelegated { deadline } if now_ms < deadline)
+    }
+
+    /// A lost character could turn a malformed SET into a different valid
+    /// command. Discard its entire line, including any prefix already received.
+    pub fn receive_error(&mut self) {
+        self.len = 0;
+        self.discard_line = true;
+    }
+
     /// Feed one radio UART byte. Only complete CR-terminated lines are interpreted.
     /// A handler for a different model cannot service this session.
     /// A returned response belongs to the current exchange and should be sent before polling.
@@ -175,12 +242,49 @@ impl<P: Handshake> Session<P> {
     where
         P: Endpoint<A>,
     {
+        self.receive_with(byte, now_ms, properties, P::respond)
+    }
+
+    #[inline(always)]
+    fn receive_with<A>(
+        &mut self,
+        byte: u8,
+        now_ms: u64,
+        properties: &mut A,
+        respond: impl FnOnce(P, &mut A, &str, &str) -> Option<Frame>,
+    ) -> Option<Frame>
+    where
+        P: Endpoint<A>,
+    {
+        let before = self.phase;
+        let reply = self.receive_byte(byte, now_ms, properties, respond);
+        if reply.is_none()
+            && matches!(before, Phase::AwaitDown { .. })
+            && matches!(self.phase, Phase::AwaitResult { .. })
+        {
+            self.phase = before;
+        }
+        reply
+    }
+
+    // Keep the frame returned by the endpoint in the caller's buffer.
+    // The caller rolls back AwaitResult if formatting failed.
+    #[inline(never)]
+    fn receive_byte<A>(
+        &mut self,
+        byte: u8,
+        now_ms: u64,
+        properties: &mut A,
+        respond: impl FnOnce(P, &mut A, &str, &str) -> Option<Frame>,
+    ) -> Option<Frame>
+    where
+        P: Endpoint<A>,
+    {
         if byte != b'\r' {
             if self.discard_line || (self.len == 0 && byte == b'\n') {
                 return None;
             }
-            if let Some(slot) = self
-                .rx
+            if let Some(slot) = self.line[..miio_device::LINE_MAX]
                 .get_mut(self.len)
                 .filter(|_| matches!(byte, b' '..=b'~'))
             {
@@ -195,7 +299,7 @@ impl<P: Handshake> Session<P> {
         if core::mem::take(&mut self.discard_line) {
             return None;
         }
-        let line = core::str::from_utf8(&self.rx[..len]).ok()?;
+        let line = core::str::from_utf8(&self.line[..len]).ok()?;
         match self.phase {
             Phase::AwaitIdentity { sent, deadline } if now_ms < deadline && line == "ok" => {
                 if sent + 1 < self.profile.announcements().len() {
@@ -242,6 +346,13 @@ impl<P: Handshake> Session<P> {
                 }
                 None
             }
+            #[cfg(feature = "delegated")]
+            Phase::AwaitDelegated { deadline }
+                if now_ms < deadline && (line == "ok" || line.starts_with("error")) =>
+            {
+                self.schedule_poll(now_ms);
+                None
+            }
             Phase::AwaitResult { deadline } if now_ms < deadline && line == "ok" => {
                 self.schedule_poll(now_ms);
                 None
@@ -265,11 +376,10 @@ impl<P: Handshake> Session<P> {
                         None
                     }
                     _ => {
-                        let frame = self.profile.respond(properties, line, command)?;
                         self.phase = Phase::AwaitResult {
                             deadline: reply_deadline(now_ms),
                         };
-                        Some(frame)
+                        respond(self.profile, properties, line, command)
                     }
                 }
             }

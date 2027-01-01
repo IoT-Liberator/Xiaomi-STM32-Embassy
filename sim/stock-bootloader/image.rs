@@ -1,6 +1,6 @@
 //! Flash inputs. Keep the synthetic vectors and reference CRC independent
 //! of the application packer. All offsets are physical flash addresses.
-use cortexsim_purifier::elf::Elf;
+use firmware_scenarios::elf::Elf;
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -81,11 +81,8 @@ pub fn input(key: &str, default: &str) -> PathBuf {
         .map_or_else(|| root().join(default), PathBuf::from)
 }
 pub fn packed() -> Vec<u8> {
-    fs::read(input(
-        "AP3H_PACKED_IMAGE",
-        "mcu/target/pack/mb3.bin",
-    ))
-    .expect("build the packed slot with cargo xtask pack")
+    fs::read(input("AP3H_PACKED_IMAGE", "mcu/target/pack/mb3.bin"))
+        .expect("build the packed slot with cargo xtask pack --board mb3")
 }
 /// The local flash image of a 3H that `AP3H_STOCK_FLASH` names.
 pub fn capture() -> &'static [u8] {

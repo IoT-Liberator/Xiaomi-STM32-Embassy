@@ -15,7 +15,7 @@ const AIRCR: u32 = 0xe000_ed0c;
 const RESET_REQUEST: u32 = 0x05fa_0004;
 const RAM_SIZE: u32 = 0x40000;
 
-// Independent encoding of the retained record described in BOOT_ATTEMPT.md.
+// Independent encoding of the retained record described in docs/firmware/boot-attempt.md.
 fn encoded(count: u8) -> u32 {
     0xb07a_0000 | u32::from(count) << 8 | u32::from(!count)
 }

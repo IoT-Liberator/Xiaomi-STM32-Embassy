@@ -1,5 +1,6 @@
 //! CA4 2:9 measures time with power requested, independently of the sensors.
 
+use humidifier::products::ca4::PRODUCT as CA4;
 use humidifier::{Decision, Humidifier, Observations};
 use smartmi_link::{Properties, Value};
 
@@ -14,7 +15,7 @@ fn expect_seconds(unit: &Humidifier, seconds: i32) {
 #[test]
 fn every_start_phase_keeps_the_same_whole_second_boundaries() {
     for phase in 0..1000 {
-        let mut unit = Humidifier::default();
+        let mut unit = Humidifier::new(&CA4);
         unit.elapse(phase);
         power(&mut unit, true);
         unit.elapse(999 - phase);
@@ -32,7 +33,7 @@ fn every_start_phase_keeps_the_same_whole_second_boundaries() {
 
 #[test]
 fn measurements_and_rejected_writes_never_replace_the_counter() {
-    let mut unit = Humidifier::default();
+    let mut unit = Humidifier::new(&CA4);
     power(&mut unit, true);
     unit.elapse(70_000_000);
     unit.observe(Observations {
@@ -56,12 +57,12 @@ fn measurements_and_rejected_writes_never_replace_the_counter() {
 
 #[test]
 fn a_late_checkpoint_adds_the_previous_total_only_once() {
-    let mut earlier = Humidifier::default();
+    let mut earlier = Humidifier::new(&CA4);
     power(&mut earlier, true);
     earlier.elapse(70_000_000);
     power(&mut earlier, false);
 
-    let mut unit = Humidifier::default();
+    let mut unit = Humidifier::new(&CA4);
     power(&mut unit, true);
     unit.elapse(3000);
     power(&mut unit, false);
@@ -73,7 +74,7 @@ fn a_late_checkpoint_adds_the_previous_total_only_once() {
         expect_seconds(&unit, 70_004);
     }
 
-    let mut restarted = Humidifier::default();
+    let mut restarted = Humidifier::new(&CA4);
     assert!(restarted.restore_settings(unit.settings()));
     expect_seconds(&restarted, 70_003);
     assert_eq!(restarted.decision(), Decision::Off);
@@ -81,7 +82,7 @@ fn a_late_checkpoint_adds_the_previous_total_only_once() {
 
 #[test]
 fn long_delays_cannot_wrap_to_a_negative_time_or_revive_power() {
-    let mut unit = Humidifier::default();
+    let mut unit = Humidifier::new(&CA4);
     power(&mut unit, true);
     unit.elapse(u64::MAX);
     unit.elapse(1000);

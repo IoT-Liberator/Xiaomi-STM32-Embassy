@@ -1,7 +1,0 @@
---- a/mcu/apps/purifier/src/polled_inputs.rs
-+++ b/mcu/apps/purifier/src/polled_inputs.rs
-@@ -50,3 +50,3 @@
-         } else if now_ms.saturating_sub(self.last_edge_ms) > 6000 {
--            app.stall();
-+            // Ignore lost feedback.
-         }

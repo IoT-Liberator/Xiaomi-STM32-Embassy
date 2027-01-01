@@ -1,14 +1,21 @@
 //! Workspace development commands. From mcu/, .cargo/config.toml expands
-//! `cargo xtask` to this binary. Task::Build calls `cargo::build` in cargo.rs.
-//! Every OLED selector builds apps/purifier/src/main.rs. On 3H the loader
+//! `cargo xtask` to this binary. Task::Build resolves a recipe in board.rs before calling Cargo.
+//! Every purifier selector builds apps/purifier/src/main.rs. On 3H the loader
 //! first enters apps/purifier/src/boot/slot_entry.rs, then the common startup.
+mod artifacts;
 mod board;
 mod cargo;
+mod catalogue;
 mod defects;
+mod elf;
 mod entry_code;
+mod inspect;
 mod pack;
-mod product;
+mod package;
+mod purifier;
+mod recipe;
 mod release;
+mod selection;
 mod signature;
 mod sim;
 mod size;
@@ -18,15 +25,17 @@ mod vectors;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use purifier_boards::flash_map::{self, Region};
-use std::{env, fs};
+use std::env;
+
+/// Family selectors managed by xtask. Host commands clear the whole list.
+const PRODUCT_SELECTORS: &[&str] = &[board::PRODUCT_SELECTOR];
 
 /// Build and inspect the MCU workspace.
 #[derive(Parser)]
 struct Args {
-    /// Select a board. Only mb3 produces the 3H stock slot.
-    #[arg(long, global = true, default_value = "mb3")]
-    board: board::Board,
+    /// Required for commands operating on a single firmware image.
+    #[arg(long, visible_alias = "product", global = true)]
+    board: Option<String>,
     /// Disable network access for cargo.
     #[arg(long, global = true)]
     offline: bool,
@@ -39,6 +48,19 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Task {
+    /// List native purifier builds in registry order, including development images.
+    Catalogue(catalogue::Options),
+    /// Describe a product. Supply the firmware ELF to measure linked resources.
+    Inspect {
+        /// Explain peripheral divisors, resource assignments and their constraints.
+        #[arg(long)]
+        explain: bool,
+        #[arg(long)]
+        elf: Option<std::path::PathBuf>,
+        /// Supplied by a matching simulator stack probe. Never a worst-case bound.
+        #[arg(long, requires = "elf")]
+        observed_stack_bytes: Option<u32>,
+    },
     /// Check HAL peripheral and timer types without linking or running firmware.
     CheckBoard,
     /// Build the firmware of the board. There is one build: the release image.
@@ -56,7 +78,13 @@ enum Task {
         #[arg(long)]
         out: Option<std::path::PathBuf>,
     },
-    /// Collect a release: signed copies of files that ran on a unit (docs/UNITS.md),
+    /// Build unsigned development applications for every purifier selector.
+    Artifacts {
+        /// Empty output directory.
+        #[arg(long)]
+        out: std::path::PathBuf,
+    },
+    /// Collect a release: signed copies of files that ran on a unit (docs/validation/units.md),
     /// the public key and the checksums. The files say for which board they are.
     Release {
         #[arg(required = true)]
@@ -70,6 +98,16 @@ enum Task {
     },
     /// Check file format without installing. The 4 and 4 Pro share a format.
     Verify { image: std::path::PathBuf },
+    /// Authenticate a distribution package and extract its complete native file before transport framing.
+    Extract {
+        image: std::path::PathBuf,
+        /// Trusted public key in PEM format for this verification.
+        #[arg(long)]
+        public_key: std::path::PathBuf,
+        /// New file to receive the native image.
+        #[arg(long)]
+        out: std::path::PathBuf,
+    },
     /// Check release fault handlers.
     Faults,
     /// Format the workspace.
@@ -95,8 +133,8 @@ enum Task {
     },
     /// Check that the scenarios reject every defect of sim/cortexsim/defects.
     SimDefects {
-        /// Check the simulation-only segment panels instead of the OLED images.
-        #[arg(long, conflicts_with_all = ["only", "shard"])]
+        /// Check the segment panels instead of the OLED images.
+        #[arg(long)]
         segmented: bool,
         /// Run only these, comma-separated.
         #[arg(long)]
@@ -113,39 +151,42 @@ fn main() -> Result<()> {
         offline: args.offline || env::var("XTASK_OFFLINE").is_ok_and(|v| v == "1"),
         locked: args.locked || env::var("XTASK_LOCKED").is_ok_and(|v| v == "1"),
     };
-    let board = args.board;
+    let product = || {
+        let id = args.board.as_deref().context(
+            "select the firmware with --board <selector> (see docs/development/build-targets.md)",
+        )?;
+        selection::Product::select(id)
+    };
+    let board = || product()?.native();
     match args.command {
-        Task::CheckBoard => board::check(board, opts)?,
-        Task::Build | Task::Size { .. } | Task::Faults => {
-            let elf = cargo::build(board, opts)?;
-            match board {
-                t if t.hardware().reference() != board::Board::Mb3 => {
-                    product::run(t, &elf, &args.command)?
-                }
-                _ => check_slot_elf(&elf, &args.command)?,
-            }
-            println!("{}", elf.display());
-        }
-        Task::Pack { out } => {
-            pack::pack(board, out, opts)?;
-        }
+        Task::Catalogue(options) => catalogue::run(options)?,
+        Task::Inspect {
+            explain,
+            elf,
+            observed_stack_bytes,
+        } => inspect::run(
+            args.board
+                .as_deref()
+                .context("choose --product <selector>")?,
+            elf.as_deref(),
+            observed_stack_bytes,
+            explain,
+        )?,
+        Task::CheckBoard => board::check(board()?, opts)?,
+        Task::Build | Task::Size { .. } | Task::Faults => product()?.build(&args.command, opts)?,
+        Task::Pack { out } => product()?.pack(out, opts)?,
+        Task::Artifacts { out } => artifacts::collect(&out, opts)?,
         Task::Release {
             files,
             public_key,
             out,
         } => release::release(&files, &public_key, &out)?,
-        Task::Verify { image } => match board {
-            t if t.hardware().reference() != board::Board::Mb3 => product::verify(t, &image)?,
-            _ => {
-                let header = slot_image::verify(&fs::read(image)?, &flash_map::SLOT_LAYOUT)?;
-                println!(
-                    "{} length={} CRC={:#010x}",
-                    board.id(),
-                    header.len,
-                    header.crc
-                );
-            }
-        },
+        Task::Verify { image } => product()?.verify(&image)?,
+        Task::Extract {
+            image,
+            public_key,
+            out,
+        } => package::extract(board()?, &image, &public_key, &out)?,
         Task::Fmt { check } => {
             let mut a = vec!["fmt", "--all"];
             if check {
@@ -166,7 +207,7 @@ fn main() -> Result<()> {
                 ],
                 opts,
             )?;
-            for board in board::Board::ALL {
+            for board in board::Target::all() {
                 board::lint(board, opts)?;
             }
         }
@@ -176,42 +217,12 @@ fn main() -> Result<()> {
             names,
             suite,
             options,
-        } => sim::run(board, suite.as_deref(), &names, &options, opts)?,
+        } => sim::run(board()?, suite.as_deref(), &names, &options, opts)?,
         Task::SimDefects {
-            segmented: true, ..
-        } => defects::segmented::run()?,
-        Task::SimDefects { only, shard, .. } => {
-            defects::run(only.as_deref(), shard.as_deref(), opts)?
-        }
-    }
-    Ok(())
-}
-
-/// Size and fault handlers of the 3H image.
-fn check_slot_elf(elf: &std::path::Path, command: &Task) -> Result<()> {
-    let bytes = fs::read(elf).with_context(|| format!("read {}", elf.display()))?;
-    match command {
-        Task::Size { budget_kib } => {
-            let region = Region {
-                start: flash_map::APP_BASE,
-                len: flash_map::PRIMARY_SLOT.end() - flash_map::APP_BASE,
-            };
-            let budget = u64::from(budget_kib.unwrap_or(flash_map::APP_SIZE_BUDGET / 1024)) * 1024;
-            let report = size::check(size::flash_usage(&bytes)?, Some(budget), &region)?;
-            println!("section                  address      bytes");
-            for section in report.sections {
-                println!(
-                    "{:<24} {:#010x} {:>8}",
-                    section.name, section.address, section.size
-                );
-            }
-            println!("{:<24}          {:>8}", "total", report.total);
-        }
-        Task::Faults => {
-            vectors::check(&bytes)?;
-            startup::check(&bytes)?;
-        }
-        _ => {}
+            segmented,
+            only,
+            shard,
+        } => defects::run(segmented, only.as_deref(), shard.as_deref(), opts)?,
     }
     Ok(())
 }

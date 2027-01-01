@@ -14,6 +14,21 @@ verified file for the complete [loader suite](../stock-bootloader/README.md#3h-l
 including interruption and recovery. The source region is recorded as
 local. The other seven purifier inputs are application transfers for the German channel.
 
+## Factory component observations
+
+The [reference-only tests](purifiers/observations.rs) run on the same
+verified input as the comparison. The four full-flash 3H tests cover
+loader startup, sensor DMA, watchdog and RTC, and filter access. Seven
+transfer profiles each exercise startup with attached devices, contacts
+and keys. The assemblies preserve the independent wiring expectations,
+known peripheral limitations and per-board stimulus timing. These checks
+describe factory behavior separately from the paired UART scenarios.
+
+The trusted runner prints one count per profile and discards private
+diagnostics. It requires the complete case count. Three further cases
+for the STM32F412 variant of the 4 (`mb5a`) are registered separately.
+They have no authorized input in the manifest and contribute no passes.
+
 ## Factory radio over UART
 
 [Public CI](../../.github/workflows/cortexsim.yml) builds each candidate and
@@ -35,14 +50,14 @@ does not determine which messages the real ESP32 forwards to a server.
 | meb1 | MAC, country | No | OFF then 9:4 | 9:10–11, Favorite |
 | mb5, vb4 | MAC | Yes | 9:3 then OFF | 9:2, 9:5, 9:11, 14:1 |
 | za1 | Country | No | 9:2 then OFF | Favorite, 13:5, 13:7, 15:8–9 |
-| mb4, mb4a | MAC, bare `time`, country on mb4a | Yes | OFF then 9:3 | Filter life and hours, RPM, countdown |
-| rmb1 | Country | No | 9:3 then OFF | Filter life, hours and days, RPM, country, countdown |
+| mb4, mb4a | MAC, bare `time`, country on mb4a | Yes | OFF then 9:3 | Filter life and hours, countdown, coasting RPM |
+| rmb1 | Country | No | 9:3 then OFF | Filter life, days used and days left, country, countdown, coasting RPM |
 
 The oracle checks identity order and BLE product, polling, successful SET
 and GET responses, PM notification, power transitions, contact events and
 offline silence where applicable. It rejects duplicate openings, early ON,
 unexpected commands and unsolicited service 91. A negotiated host keeps
-[its extensions](../../docs/MIIO_EXTENSIONS.md), including ESP32 update
+[its extensions](../../docs/protocols/service-91/README.md), including ESP32 update
 progress.
 
 ### Report grouping and cadence
@@ -57,17 +72,18 @@ split snapshot or reordered field fails even when every final GET is correct.
 | Product | Profile | Offline reports | Cloud reports | Quiet poll interval (ms) |
 | --- | --- | ---: | ---: | --- |
 | 3H | mb3 | 13 | 14 | 180 |
-| Elite | meb1 | 0 | 6 | 200 off, about 216 on |
+| Elite | meb1 | 0 | 6 | 200 off, 200–240 on with median 220 |
 | 4 | mb5 | 17 | 18 | 140 |
 | 4 Pro | vb4 | 27 | 31 | 140 |
 | Smartmi | za1 | 0 | 9 | 400 |
 | 3C | mb4 | 5 | 7 | 160 |
 | 3C | mb4a | 5 | 7 | 200 |
-| 4 Lite | rmb1 | 0 | 8 | 200–220 typical |
+| 4 Lite | rmb1 | 0 | 8 | 200–220 off, 200–280 on, both with median 220 |
 
 The [timing check](purifiers/uart/reports.rs) measures
-from boot for initialization and from the command response or contact edge
-for the other reports. The radio samples every 20 ms. A measured interval
+from boot for initialization and other boot-timed packets. For the other
+reports it measures from the command response or contact edge. The radio
+samples every 20 ms. A measured interval
 can shift by one sample when its endpoints round in opposite directions.
 The safety stop may publish earlier than the original. It must still meet
 the deadline and preserve packet order. Within a burst the check also
@@ -76,9 +92,54 @@ cannot collapse into one transmission. The motor interlock has its own
 stricter check.
 
 The [poll check](purifiers/uart/polls.rs) compares consecutive
-uninterrupted polls before and during operation. The total number of polls
+uninterrupted polls from 5 to 7.5 s after boot and from 5 to 17.5 s after
+the first ON. It also checks gaps at the window boundaries and accounts
+for intervening serial messages. The total number of polls
 also depends on initialization, command latency, competing UART traffic and
 the duration of the final readback. It is recorded separately.
+
+Each `POLLS` line accounts for one phase of the same exchange. Windows
+are half open, with boundaries at boot, ON acknowledgement, opening,
+closure, restart acknowledgement, OFF acknowledgement and the end of
+the final readback. The first delay is measured from the phase boundary.
+The two histograms count gaps in milliseconds between polls in that phase.
+A busy gap contains at least one other output line. Gaps that straddle a
+boundary belong to neither histogram. These summaries expose differences
+in traffic without exporting serial payloads or changing the cadence oracle.
+
+#### Command polls across the full exchange
+
+A command poll (`get_down`) asks the radio for work. A property report
+publishes measurements or state. The tables count these separately.
+In the [measured firmware](https://github.com/IoT-Liberator/Xiaomi-STM32-Embassy/commit/6fd4be96d8749ca448b0fef882e4239d08cc4276),
+all 16 comparisons matched the packet plans above. The total number of
+command polls differed in 15 of them.
+
+Each arrow goes from the factory result to the candidate. The first
+poll is measured from boot in the cloud run. The last six columns
+split the cloud poll count difference by phase, candidate minus factory.
+The phases use each image's own acknowledgements and may differ in length.
+
+| Profile | Offline polls | Cloud polls | First poll (ms) | Boot | On | Open | Closed | Restart | Off |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| mb3 | 203 → 215 | 189 → 215 | 1520 → 80 | +11 | +10 | +1 | 0 | +2 | +2 |
+| meb1 | 156 → 178 | 154 → 178 | 2540 → 180 | +13 | +4 | +7 | -1 | 0 | +1 |
+| mb5 | 256 → 263 | 257 → 263 | 1720 → 200 | +11 | -1 | -1 | -1 | -1 | -1 |
+| vb4 | 235 → 259 | 232 → 260 | 1860 → 200 | +17 | +8 | +1 | -1 | +4 | -1 |
+| za1 | 100 → 99 | 100 → 99 | 460 → 300 | +1 | -1 | 0 | -1 | 0 | 0 |
+| mb4 | 216 → 216 | 215 → 216 | 2360 → 2340 | +1 | +1 | -1 | 0 | 0 | 0 |
+| mb4a | 173 → 177 | 173 → 177 | 2380 → 2360 | +1 | +1 | 0 | 0 | +1 | +1 |
+| rmb1 | 157 → 167 | 163 → 165 | 60 → 60 | 0 | +1 | 0 | 0 | +2 | -1 |
+
+For 4 Pro online, 17 of the 28 additional polls occurred during startup.
+Another eight occurred in the ON window, where the first poll followed
+the acknowledgement by 220 ms on the candidate and 1,280 ms on the
+factory controller. The quiet interval was 140 ms on both. Both sent
+31 reports. For Elite offline the factory controller polled twice while
+the contact was open, 880 ms apart. The candidate polled eight times
+at 200 ms intervals. Delaying the first poll or blocking the link during
+a safety stop would delay commands. We keep the link responsive and
+record these differences separately from the report deadlines.
 
 #### What triggers repeated reports
 
@@ -133,18 +194,105 @@ without a restart. The differences in clock timing below are deliberate. They do
 | 4 | mb5 | Application | Packed image | [Page mark and reset](../cortexsim/tests/update/page_mark.rs) |
 | 4 Pro | vb4 | Application | Packed image, 0 Hz instead of 2 Hz at rest | [Page mark and reset](../cortexsim/tests/update/page_mark.rs) |
 | Smartmi | za1 | Application | Packed image, 0 Hz instead of 2 Hz at rest | [Page mark and reset](../cortexsim/tests/update/page_mark.rs) |
-| 3C | mb4 | Application | Simulation ELF | [Combined key and refusal of updates](../cortexsim/tests/segmented.rs) |
-| 3C | mb4a | Application | Simulation ELF | [Separate mode key and refusal of updates](../cortexsim/tests/segmented.rs) |
-| 4 Lite | rmb1 | Application | Simulation ELF | [Climate CRC, mode key and refusal of updates](../cortexsim/tests/segmented.rs) |
+| 3C | mb4 | Application | Packed application | [Combined key and refusal of updates](../cortexsim/tests/segmented.rs) |
+| 3C | mb4a | Application | Packed application | [Separate mode key and refusal of updates](../cortexsim/tests/segmented.rs) |
+| 4 Lite | rmb1 | Application | Packed application | [Climate CRC, mode key and refusal of updates](../cortexsim/tests/segmented.rs) |
 
 ### Auto target
 
 At 74 µg/m³ the original follows its own speed policy and the candidate
-uses [the default continuous curve](../../docs/AUTO_CURVE.md). The
+uses [the default continuous curve](../../docs/apps/purifier/auto-curve.md). The
 [profile expectations](purifiers/profiles.rs) pin both
 timer frequencies independently. The log identifies the intentional difference
 as `AutoClockHz`. A mismatch on either side fails comparison. The input,
 readback, observation time, UART schedule and interlock checks still apply.
+
+### Fan speed feedback on 3C and 4 Lite
+
+The [motor comparison](purifiers/scenario/motor.rs) checks Sleep on both
+network settings. The offline run continues through Favorite, loss of
+feedback and a restart request. The original accepts a remote restart after
+the stall. The candidate requires a fresh local press.
+
+MIoT GET `9:1` returns the last completed speed measurement. Three quantities
+matter when interpreting the [Favorite sweep](purifiers/scenario/motor.rs).
+The timer commands a frequency, the simulated rotor returns feedback (FG)
+pulses, and the controller counts those pulses in its own time window.
+The test's last second of FG counts can overlap two controller windows.
+
+The [polling motor adapter](../../mcu/apps/purifier/src/motor/polled.rs) counts rising
+edges. Its [speed meter](../../mcu/crates/purifier-core/src/rpm.rs) uses
+`floor(pulses × 60000 / (15 × elapsed_ms))` once at least 1,000 ms have
+elapsed. All three profiles use 15 pulses per revolution. Keep this common
+calculation even when an original reports a different speed.
+
+#### 4 Lite counts beyond one second
+
+On [rmb1](../../docs/boards/purifier/rmb1-board.md) 0058 each PA6 rising edge increments
+the count. The original reports four times the count, assuming one second.
+Two timing effects extend its window.
+
+1. At 48 MHz, TIM16 with PSC 48 and ARR 10,000 takes
+   `(48 + 1) × (10000 + 1) = 490049` cycles per update. The software
+   countdown of 100 updates therefore lasts about 1,020.94 ms.
+2. The main loop reloads the countdown and samples the counter after expiry.
+   Feedback interrupts continue while the loop drives the panel. The window
+   depends on the delay at both ends, so the error varies between readings.
+
+At Favorite level 14 both images commanded a 2,110 µs period. The last
+second of the test contained 474 pulses for each image. The original's
+window contained 499 pulses across 103 timer intervals and it returned
+1,996 RPM. The candidate returned 1,896 RPM. A separate replay sampled
+every 100 µs reproduced 499 edges and 499 interrupt acknowledgements in
+1,053.3 ms. Panel activity on PB7, PB10 and PB11 continued during the
+39.5 ms wait after expiry. Normalizing those 499 pulses by the measured
+duration gives about 1,895 RPM. A fixed 100 RPM correction would be wrong.
+
+#### 3C samples different parts of coast-down
+
+Both [mb4](../../docs/boards/purifier/mb4-board.md) 0006 and
+[mb4a](../../docs/boards/purifier/mb4a-board.md) 0012 count PA5 rising edges and multiply
+the count by four. They check elapsed SysTick milliseconds in the main loop.
+All 169 sampled windows with an active command on mb4 and 168 on mb4a
+lasted 1,000 ticks (1,000 ms at 1 ms resolution). Neither showed the long
+TIM16 windows seen on 4 Lite.
+
+The largest differences at the ten-second read occurred on the step down
+to 300 RPM. The rotor was still slowing. The candidate sampled earlier,
+when it was turning faster. Times below are relative to each image's
+transition to the 75 Hz command, sampled at 1 ms resolution.
+
+| Profile | Window end, original / candidate | Pulses in each controller window | GET 9:1, original / candidate |
+| --- | --- | --- | --- |
+| mb4 0006 | 10,063 / 9,497 ms | 85 / 88 | 340 / 352 RPM |
+| mb4a 0012 | 9,981 / 9,537 ms | 86 / 88 | 344 / 352 RPM |
+
+At the other eight ten-second reads, mb4 matched throughout. On mb4a
+the original reported one pulse less at requests of 1,279 and 2,000 RPM
+(1,272 vs 1,276 and 1,996 vs 2,000 RPM). The sweep compares rounded Hz.
+On each revision three periods matched exactly and six were 1 µs longer
+on the original. At 1,279 RPM both periods were 3,135 µs. At 2,000 RPM
+the original used 2,001 µs and the [candidate](../../mcu/apps/purifier/src/runtime/cooperative/registers.rs)
+used 2,000 µs. Window alignment and timer rounding matter at single-pulse
+resolution.
+
+#### Reproducing the measurement
+
+The [offline run](purifiers/scenario/motor.rs) checks the initial three-second
+sweep, stall and restart. It then selects Favorite, waits three seconds
+and repeats the [ordered levels](purifiers/profiles.rs). After each write
+it waits three seconds, reads `9:1`, waits six seconds, counts FG for one
+second and reads `9:1` again. The GET transactions also take time.
+
+The first step must show deceleration with residual inertia. At the other
+steps the final second allows one pulse of phase difference from the
+rounded command. Each original must reproduce its pinned ten-second
+readings. The candidate must settle within four RPM of the command, even
+on a reference with a stretched counting window. The separate timing
+investigation above recorded the command periods and controller window
+boundaries independently of GET. The automated comparison observes the
+timer, pulses and radio values. Simulated inertia and instruction timing
+limit what these results predict about a physical fan.
 
 ### Contact timing
 
@@ -185,7 +333,7 @@ faults, persistence and gestures on the candidate. Their results are separate
 from the paired observations. With application-only originals the actual loader,
 partition boundaries and recovery after flash loss remain unverified. For STM32F0,
 [unresolved hardware and persistence questions](../cortexsim/firmware/segmented/README.md#limits)
-preclude installation. Only [recorded unit runs](../../docs/UNITS.md) constitute
+preclude installation. Only [recorded unit runs](../../docs/validation/units.md) constitute
 physical evidence for the specific images listed there.
 
 ## Smartmi fans and humidifier

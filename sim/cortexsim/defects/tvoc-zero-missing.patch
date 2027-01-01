@@ -1,0 +1,11 @@
+Board: meb1 za1
+Suite: sensor_bus
+Fails: gas_sensor::{board}::native_tvoc_distinguishes_warmup_zero_and_a_failed_read: valid zero went missing
+
+--- a/mcu/crates/external-air/src/gas.rs
++++ b/mcu/crates/external-air/src/gas.rs
+@@ -40,3 +40,3 @@
+         let ttl = TH_STALE_MS.get();
+-        self.local(Channel::Tvoc, ppb.map(i32::from), acquired_ms, ttl);
++        self.local(Channel::Tvoc, ppb.filter(|v| *v != 0).map(i32::from), acquired_ms, ttl);
+         self.voc_index = index.filter(|&v| v <= 500).map_or(Sample::EMPTY, |v| {

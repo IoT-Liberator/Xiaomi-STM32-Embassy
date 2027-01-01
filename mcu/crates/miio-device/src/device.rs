@@ -1,10 +1,11 @@
 //! The device side of the link: what it is waiting for, what it owes the host and what it has
-//! reported. The caller feeds it bytes and asks it for lines; `docs/LINK_SERVICE.md` describes the
+//! reported. The caller feeds it bytes and asks it for lines; `docs/protocols/miio/README.md` describes the
 //! exchange.
 //! `device/service91_hex.rs` validates the single-property hex transport for
 //! particle diagnostics. The caller supplies origin and authorizes operations.
 
 mod commissioning;
+mod delegated;
 mod downlink;
 mod factory;
 mod receive;
@@ -14,6 +15,7 @@ mod service91_hex;
 mod settle;
 
 pub use commissioning::CommissioningAnswer;
+pub use service91_hex::decode_service91_hex;
 
 use crate::profile::{self, Profile, Startup};
 use crate::service91::Service91Report;
@@ -92,6 +94,7 @@ enum DueReply {
         n: u8,
         id: [(u16, u16); BATCH_MAX],
     },
+    Range(Result<crate::range::Query, i32>),
     /// One binary property, populated only for this GET.
     Hex {
         piid: u16,
@@ -131,14 +134,14 @@ pub struct Device {
     factory_poll_at: u64,
     extended_poll_at: u64,
     version: Option<[u8; 4]>,
-    /// The host read 91:1: service 91 is sent (`MIIO_EXTENSIONS.md` §2).
+    /// The host read 91:1: service 91 is sent (`docs/protocols/service-91/README.md` §2).
     extended: bool,
     /// The host has read 91:1 since this device was made.
     ever_armed: bool,
     /// Since when this host answers without a gap, and its last answer to a poll.
     ready_at: Option<u64>,
     heard_ms: u64,
-    /// The host stopped answering with the extension since [`Device::take_extension_lost`].
+    /// The peer expired since the last call to [`Self::take_extension_lost`].
     extension_lost: bool,
     /// Service 91 values the host acknowledged, and the ones on their way.
     service91_reported: Service91Report,
@@ -300,7 +303,9 @@ impl Device {
         self.extended
     }
 
-    /// Whether a host with the extension went silent since the previous call.
+    /// Consume peer loss once after three seconds without a poll reply.
+    /// Direct service 91 commands can request panel feedback before the
+    /// host arms unsolicited reports.
     pub fn take_extension_lost(&mut self) -> bool {
         core::mem::take(&mut self.extension_lost)
     }
@@ -322,11 +327,11 @@ impl Device {
             self.query = Query::Net;
             self.time_at = 0;
         }
+        self.extension_lost = true;
         if !self.extended {
             return;
         }
         self.extended = false;
-        self.extension_lost = true;
         self.service91_reported = Service91Report::default();
         self.service91_report_kind = None;
         self.service91_pending = None;

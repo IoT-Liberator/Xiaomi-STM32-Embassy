@@ -2,11 +2,9 @@
 //! its slot and forward its scheduling, reset and transfer callbacks.
 use super::{Machine, ReservedUart};
 use cortexsim_core::{
-    f4::{
-        dma::{FifoOp, Step},
-        signals::HwEvent,
-    },
     peripherals::Peripheral,
+    soc::dma::{FifoOp, Step},
+    st::signals::HwEvent,
     system::System,
 };
 use std::{cell::Cell, rc::Rc};
@@ -92,7 +90,7 @@ impl Peripheral for Observed {
         }
         let erase =
             matches!(self.access, Access::Flash(_)) && offset == 0x10 && value & (1 << 16) != 0;
-        let requests = || sys.p.f4.flash_erase_req.borrow().len();
+        let requests = || sys.p.st.flash_erase_req.borrow().len();
         let before = erase.then(requests);
         self.device.write_sized(sys, offset, size, value);
         if let Some(n) = before {

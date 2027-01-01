@@ -1,5 +1,4 @@
-//! Public hardware-independent renderer, including the 3H mailbox projection
-//! and the other OLED products' panel snapshot path. No frame uses real labels.
+//! Hardware-independent snapshots of all five OLED panels. All labels are synthetic.
 mod binding;
 mod product;
 mod scene;
@@ -7,16 +6,14 @@ mod scene;
 use binding::{IKEA, PURIFIER, T, demand, observation, snapshot, sources};
 use display_core::{Brightness, Framebuffer};
 use external_air::{Channel, Show, Value};
-use purifier_profiles::wire::{MB3, MB5, MEB1, Product, VB4, ZA1};
+use purifier_profiles::Model;
 use purifier_ui::{
-    Effect, Note, Overlay, SecondaryReading, Status, Ui,
-    keys::{Key, Panel},
+    Effect, Note, Overlay, Profile, SecondaryReading, Status, Ui,
+    keys::{Controls, Input, Key},
     panel::Presentation,
     screens::{BrightnessView, ModeView},
 };
 use scene::{frame, same, st};
-
-const BOARDS: [&Product; 5] = [&MB3, &MEB1, &MB5, &VB4, &ZA1];
 
 fn region(fb: &Framebuffer, x: u16, y: u16, right: u16, bottom: u16) -> Vec<u8> {
     (y..=bottom)
@@ -36,7 +33,7 @@ fn main(ui: &mut Ui, status: &Status, now: u64) -> Framebuffer {
 
 #[test]
 fn the_demand_source_names_the_footer_for_exactly_three_seconds() {
-    for board in BOARDS {
+    for board in scene::products() {
         let mut sources = sources();
         let mut deck = Presentation::default();
         let mut panel = product::panel(board);
@@ -96,7 +93,7 @@ fn the_demand_source_names_the_footer_for_exactly_three_seconds() {
 #[test]
 fn names_have_fixed_bounds_and_do_not_define_identity() {
     assert!(purifier_ui::assets::TITLE.covers("Știință ÎÂĂ șțâî…?"));
-    for board in BOARDS {
+    for board in scene::products() {
         let mut panel = product::panel(board);
         let ui = panel.ui();
         let mut sources = sources();
@@ -135,21 +132,21 @@ fn names_have_fixed_bounds_and_do_not_define_identity() {
 
 #[test]
 fn stale_local_radio_hold_does_not_replace_missing_digits() {
-    let mut sources = sources();
-    let mut deck = Presentation::default();
-    for board in BOARDS {
+    for board in scene::products() {
+        let mut sources = sources();
+        let mut deck = Presentation::default();
         let status = snapshot(board, &mut sources, &mut deck, T + 60_000, st());
         assert_eq!(status.pm25, None);
         let mut missing = st();
         missing.pm25 = None;
         assert!(same(
             &main(
-                &mut Ui::with_profile(purifier_ui::Profile::THREE_H),
+                &mut Ui::with_profile(Profile::for_product(board)),
                 &status,
                 T + 60_000
             ),
             &main(
-                &mut Ui::with_profile(purifier_ui::Profile::THREE_H),
+                &mut Ui::with_profile(Profile::for_product(board)),
                 &missing,
                 T + 60_000
             )
@@ -159,7 +156,7 @@ fn stale_local_radio_hold_does_not_replace_missing_digits() {
 
 #[test]
 fn one_pass_uses_only_comparable_pollutants_and_expires_each_cell() {
-    for board in BOARDS {
+    for board in scene::products() {
         let mut panel = product::panel(board);
         let ui = panel.ui();
         let mut deck = Presentation::default();
@@ -215,7 +212,7 @@ fn one_pass_uses_only_comparable_pollutants_and_expires_each_cell() {
 
 #[test]
 fn eight_sources_fill_three_pages_per_pollutant_and_return_once() {
-    for board in BOARDS {
+    for board in scene::products() {
         let mut sources = sources();
         for n in 3..=8 {
             sources.register(n, &format!("Room {n}"), 0x09).unwrap();
@@ -250,7 +247,7 @@ fn eight_sources_fill_three_pages_per_pollutant_and_return_once() {
 
 #[test]
 fn no_request_wakes_the_panel_or_competes_with_another_layer() {
-    for board in BOARDS {
+    for board in scene::products() {
         for case in 0..14 {
             let mut plain = product::panel(board);
             let mut shown = product::panel(board);
@@ -307,7 +304,7 @@ fn no_request_wakes_the_panel_or_competes_with_another_layer() {
 
 #[test]
 fn cancel_or_a_user_action_ends_the_pass_without_consuming_the_key() {
-    for board in BOARDS {
+    for board in scene::products() {
         let mut sources = sources();
         let mut deck = Presentation::default();
         let mut panel = product::panel(board);
@@ -329,23 +326,48 @@ fn cancel_or_a_user_action_ends_the_pass_without_consuming_the_key() {
         let done = snapshot(board, &mut sources, &mut deck, T + 6450, st());
         assert!(same(&main(ui, &done, T + 6450), &expected));
 
-        let mut keys = Panel::new();
+        // Exercise the real mode key on each panel. The touch key acknowledges
+        // on press, Smartmi on release, and the other panels on a settings change.
+        let mut keys = Controls::new(board);
         sources.pending_show = Some(Show::All);
         let page = snapshot(board, &mut sources, &mut deck, T + 6800, st());
-        let down = keys.key(Key::Touch, true, T + 6900, &page, ui);
-        assert_eq!(down.iter().collect::<Vec<_>>(), [Effect::Chirp]);
-        assert!(same(&main(ui, &page, T + 6900), &expected));
-        let up = keys.key(Key::Touch, false, T + 7000, &page, ui);
-        assert_eq!(up.iter().collect::<Vec<_>>(), [Effect::NextMode]);
+        let mode = |pressed| match board.model.model() {
+            Model::Mb3 => Input::Edge(Key::Touch, pressed),
+            Model::Za1 => Input::Mask(Some(u8::from(pressed))),
+            Model::Meb1 | Model::Mb5 | Model::Vb4 => Input::Mask(Some(if pressed { 2 } else { 0 })),
+            Model::Mb4 | Model::Mb4a | Model::Rmb1 => unreachable!(),
+        };
+        keys.sample(T + 6800, mode(false), &page, ui);
+        let down = keys.sample(T + 6900, mode(true), &page, ui);
+        if board.model == Model::Mb3.expect_buffered() {
+            assert_eq!(down.iter().collect::<Vec<_>>(), [Effect::Chirp]);
+            assert!(same(&main(ui, &page, T + 6900), &expected));
+        } else {
+            assert!(down.is_empty());
+        }
+        let up = keys.sample(T + 7000, mode(false), &page, ui);
+        let expected_actions: &[Effect] = if board.model == Model::Za1.expect_buffered() {
+            &[Effect::NextMode, Effect::Chirp]
+        } else {
+            &[Effect::NextMode]
+        };
+        assert_eq!(
+            up.iter().collect::<Vec<_>>(),
+            expected_actions,
+            "{}",
+            board.wire.model
+        );
+        // Once the mode preview ends the interrupted page must stay dismissed.
+        assert!(same(&main(ui, &page, T + 9000), &expected));
     }
 }
 
 #[test]
 fn source_details_refresh_invalid_and_null_values_without_resurrecting_them() {
-    for board in BOARDS {
+    for board in scene::products() {
         let mut sources = sources();
         let mut deck = Presentation::default();
-        let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
+        let mut ui = Ui::with_profile(Profile::for_product(board));
         sources.pending_show = Some(Show::Details);
         let local = snapshot(board, &mut sources, &mut deck, T, st());
         let first = main(&mut ui, &local, T);
@@ -390,7 +412,7 @@ fn source_details_refresh_invalid_and_null_values_without_resurrecting_them() {
 
 #[test]
 fn treatment_lock_and_countdown_never_collide_with_binding_or_the_bar() {
-    for board in BOARDS {
+    for board in scene::products() {
         let (mut link, _) = product::session(board, product::settings());
         let mut air = sources();
         demand(&mut air, board, T);
@@ -406,7 +428,7 @@ fn treatment_lock_and_countdown_never_collide_with_binding_or_the_bar() {
         let rendered = snapshot(board, link.air.as_mut().unwrap(), &mut view, T, input);
         let with_icons = main(panel.ui(), &rendered, T + 300);
         let normal = main(
-            &mut Ui::with_profile(purifier_ui::Profile::THREE_H),
+            &mut Ui::with_profile(Profile::for_product(board)),
             &st(),
             T + 300,
         );
@@ -435,7 +457,7 @@ fn treatment_lock_and_countdown_never_collide_with_binding_or_the_bar() {
 
 #[test]
 fn gas_controls_the_bar_while_pm1_and_standalone_pm10_are_telemetry() {
-    for board in BOARDS {
+    for board in scene::products() {
         let mut sources = sources();
         assert!(sources.remove(PURIFIER));
         let monitor = 79;

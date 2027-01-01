@@ -1,10 +1,6 @@
 //! The speeds of Favorite and Auto.
 
-use crate::harness::{
-    image::transfer_with_tag,
-    sim::MiioLink,
-    unit::{both, Unit},
-};
+use crate::harness::{image::transfer_with_tag, sim::MiioLink, unit::Unit};
 
 /// An EEPROM word that is no favorite speed stays as it is until a favorite is
 /// chosen.
@@ -104,11 +100,12 @@ pub fn runs_at_a_favorite_speed() {
 pub fn auto_uses_fresh_samples_then_the_minute_mean() {
     let mut unit = Unit::silent(Default::default());
     let (_, speeds) = unit.anchors();
-    both!(unit, board => {
+    {
+        let board = &mut unit.board.b;
         let mut particles = board.pms.borrow_mut();
         particles.pm25 = 20;
         particles.words[0] = 0;
-    });
+    };
     unit.run(3500);
     unit.on();
     let curve = |unit: &mut Unit| {
@@ -128,7 +125,7 @@ pub fn auto_uses_fresh_samples_then_the_minute_mean() {
 
     unit.run(30_000);
     assert_eq!(curve(&mut unit)[13], Some(200));
-    both!(unit, board => board.pms.borrow_mut().pm25 = 60);
+    unit.board.b.pms.borrow_mut().pm25 = 60;
     unit.run(3000);
     let response = curve(&mut unit);
     assert!((201..600).contains(&response[13].unwrap()), "{response:?}");
@@ -146,10 +143,116 @@ pub fn auto_uses_fresh_samples_then_the_minute_mean() {
         unit.id,
     );
     assert_eq!(settled[15], Some(reported), "the ramp did not finish");
-    let scale = unit.expected().speed_per_hz;
+    let scale = crate::harness::profile::RPM_PER_HZ;
     assert!(
         (unit.clock() * scale).abs_diff(reported as u32) <= scale,
         "{}: the default curve did not drive the motor at {reported}",
         unit.id,
     );
+}
+
+/// Once the minute mean has settled, a small change is ignored in either
+/// direction. A larger change still reaches the motor through the ramp.
+pub fn auto_holds_the_motor_inside_the_dead_band() {
+    use crate::harness::image::slot_with_host;
+
+    let mut slot = slot_with_host();
+    {
+        let mut sensor = slot.b.pms.borrow_mut();
+        sensor.header = 0x44;
+        sensor.pm25 = 60;
+        sensor.words[0] = 0;
+    }
+    slot.establish();
+    slot.run(65_000);
+    let at_sixty = slot.clock();
+    assert!(at_sixty > crate::harness::profile::hz::LOWEST);
+    assert_eq!(slot.get(3, 6), "60");
+
+    slot.b.pms.borrow_mut().pm25 = 61;
+    for _ in 0..65 {
+        slot.run(1000);
+        assert_eq!(slot.clock(), at_sixty, "small increase moved the fan");
+    }
+    assert_eq!(slot.get(3, 6), "61");
+
+    slot.b.pms.borrow_mut().pm25 = 75;
+    slot.run(65_000);
+    let at_seventy_five = slot.clock();
+    assert!(
+        at_seventy_five > at_sixty,
+        "larger increase did not reach the fan"
+    );
+    assert_eq!(slot.get(3, 6), "75");
+
+    slot.b.pms.borrow_mut().pm25 = 74;
+    for _ in 0..65 {
+        slot.run(1000);
+        assert_eq!(
+            slot.clock(),
+            at_seventy_five,
+            "small decrease moved the fan"
+        );
+    }
+    assert_eq!(slot.get(3, 6), "74");
+}
+
+/// Drive Auto through the deadband and back to clean air with H44 frames.
+pub fn auto_tracks_the_concentration_sequence() {
+    use crate::harness::image::slot_with_host;
+
+    let mut slot = slot_with_host();
+    {
+        let mut sensor = slot.b.pms.borrow_mut();
+        sensor.header = 0x44;
+        sensor.pm25 = 10;
+        sensor.words[0] = 0;
+    }
+    slot.establish();
+    slot.run(2500);
+
+    // Independent 3H curve anchors in nominal RPM at PM 0, 20, 35, 55,
+    // 100 and 150. A 132 reading would request 1996 RPM, inside the
+    // ~18 RPM band around the preceding accepted target of 1987 RPM.
+    let mut previous_clock = 0;
+    for (pm, demand) in [
+        (10, 698),
+        (61, 1535),
+        (131, 1987),
+        (132, 1987),
+        (300, 2150),
+        (0, 390),
+    ] {
+        slot.b.pms.borrow_mut().pm25 = pm;
+        slot.run(1100);
+        slot.wait_value(3, 6, &pm.to_string(), 1900, 100)
+            .expect("particle report missed its deadline");
+        // The fall from the final high sample crosses the motor's
+        // change interval while the slower downward ramp is active.
+        slot.run(if pm == 0 { 2200 } else { 600 });
+
+        let status = slot.get(91, 30);
+        let fields: Vec<_> = status.trim_matches('"').split(',').collect();
+        assert_eq!(fields[13], "-", "fixture left its fresh sample window");
+        assert_eq!(fields[14].parse::<u32>().unwrap(), demand, "PM {pm}");
+        let actual_clock = slot.clock();
+        assert!(
+            (1..=537).contains(&actual_clock),
+            "clock outside the calibrated range at PM {pm}: {actual_clock} Hz"
+        );
+        // The motor accepts ramp updates at its own rate limit. A single
+        // live clock sample need not match the previous UART snapshot.
+        match pm {
+            0 => assert!(
+                actual_clock < previous_clock,
+                "fan did not slow in clean air"
+            ),
+            61 | 131 | 300 => assert!(
+                actual_clock > previous_clock,
+                "fan did not accelerate at PM {pm}"
+            ),
+            _ => {}
+        }
+        previous_clock = actual_clock;
+    }
 }

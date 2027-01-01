@@ -1,10 +1,11 @@
-//! Firmware update after a MIIO request. The application decides who receives
-//! the bytes. The board owns flash access and reset in purifier-boards/src/boot.
+//! MIIO firmware updates. The receiver determines the handover and the
+//! corresponding scenario in `sim/cortexsim/tests/update/`. Its `main.rs`
+//! assigns those scenarios to boards. Flash access and reset live under
+//! `mcu/boards/purifier-boards/src/boot/`.
 //!
-//! `crates/link-service/src/host_link.rs` defines `HostLink::update_hold` and
-//! `HostLink::handover_due`. In this directory, control.rs calls slot_loader
-//! or start_receiver_if_ready after the last reply. Elite stops the motor
-//! in ../motor/outputs.rs before starting the in-application receiver.
+//! `mcu/crates/link-service/src/host_link.rs` defines `HostLink::update_hold`
+//! and `HostLink::handover_due`. Here `radio/queued.rs` calls handover after the
+//! last reply. Elite stops the motor in `../motor/outputs.rs` before receiving.
 //!
 //! | Hardware | Receiver | Board code | CortexSim test in sim/cortexsim/tests |
 //! | --- | --- | --- | --- |
@@ -13,13 +14,15 @@
 //! | 4, 4 Pro, Smartmi | Page-mark loader after reset | `loader.rs` | `update/page_mark.rs` |
 //!
 //! Run `cargo xtask sim --board <selector> --suite update` from mcu/.
-//! `sim/cortexsim/tests/update/main.rs` selects the scenarios for each board.
-//! `boot/handoff.rs` is the reverse path from the slot loader into 3H startup.
+//! For the reverse path from the slot loader to the 3H application, follow
+//! the board's `handoff.rs` and `mcu/apps/purifier/src/boot/slot_entry.rs`.
 use link_service::HostLink;
 
+/// Run exactly the receiver selected by Target::boot() in purifier-profiles.
+/// The slot loader must drain the UART before setting its request flag.
 /// Give the last 3H reply a bounded time to drain before changing the boot flag.
-#[cfg(hardware = "mb3")]
-pub(crate) async fn slot_loader(link: &mut HostLink, uart: &mut impl embedded_io_async::Write) {
+#[cfg(update_receiver = "slot_flag")]
+pub(super) async fn handover(link: &mut HostLink, uart: &mut impl embedded_io_async::Write) {
     use crate::motor::STANDSTILL;
     use core::sync::atomic::Ordering;
     use embassy_time::{Duration, Timer};
@@ -45,8 +48,8 @@ pub(crate) async fn slot_loader(link: &mut HostLink, uart: &mut impl embedded_io
 
 /// Elite must drop the motor supply before the receiver masks interrupts.
 /// Only a verified file earns the loader mark.
-#[cfg(hardware = "meb1")]
-pub(super) async fn start_receiver_if_ready(link: &HostLink, _: u64) {
+#[cfg(update_receiver = "application")]
+pub(super) async fn handover(link: &mut HostLink, _: &mut impl embedded_io_async::Write) {
     if link.update_hold() {
         crate::motor::stop_for_update().await;
         purifier_boards::receive::take_file();
@@ -54,8 +57,9 @@ pub(super) async fn start_receiver_if_ready(link: &HostLink, _: u64) {
 }
 
 /// The 4, 4 Pro and Smartmi let their loader receive the file after reset.
-#[cfg(not(any(hardware = "mb3", hardware = "meb1")))]
-pub(super) async fn start_receiver_if_ready(link: &HostLink, now: u64) {
+#[cfg(update_receiver = "page_mark")]
+pub(super) async fn handover(link: &mut HostLink, _: &mut impl embedded_io_async::Write) {
+    let now = embassy_time::Instant::now().as_millis();
     if link.handover_due(now) {
         purifier_boards::loader::enter();
     }

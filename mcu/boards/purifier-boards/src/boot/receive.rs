@@ -7,27 +7,32 @@
 //!
 //! Interrupts are masked and the fan stands. Nothing here returns.
 use super::retained_state;
-use crate::board::wiring::REFERENCE;
+use crate::board::ACTIVE_TARGET;
+use crate::board::wiring::{RADIO_UART, TIMEBASE};
 use cortex_m::peripheral::SCB;
-use embassy_stm32::pac::{FLASH, TIM5, USART1, flash::vals::Psize};
+use embassy_stm32::pac::{FLASH, flash::vals::Psize};
 use purifier_core::{
     boot::why,
     xmodem::{ACK, CAN, DATA, NAK, Received, Receiver, START},
 };
 
-/// Room for the file: sectors 6 and 7.
-const AREA: u32 = 0x0804_0000;
-const AREA_LEN: usize = 0x4_0000;
-const AREA_SECTORS: [u8; 2] = [6, 7];
+const LOADER: &purifier_profiles::boot::Loader = ACTIVE_TARGET.loader();
+/// Room for the file in sectors 6 and 7.
+const STAGING: purifier_profiles::memory::Region =
+    LOADER.staging().expect("missing update staging");
+const AREA: u32 = STAGING.start;
+const AREA_LEN: usize = STAGING.len as usize;
+const AREA_SECTORS: [u8; 2] = super::flash::sectors(STAGING);
 /// The mark, in a sector that is neither loader nor application.
-const MARK: u32 = 0x0800_4000;
-const MARK_SECTOR: u8 = 1;
+const FLAG: purifier_profiles::memory::Region = LOADER.mark().expect("missing update flag sector");
+const MARK: u32 = FLAG.start;
+const MARK_SECTOR: u8 = super::flash::sectors::<1>(FLAG)[0];
 const MARK_VALUE: u32 = 0xAAAA_AAAA;
 
 const _: () = {
-    let own = REFERENCE.base();
-    assert!(MARK + 0x4000 <= own && own + REFERENCE.payload_limit() as u32 <= AREA);
-    assert!(REFERENCE.payload_limit() + 12 <= AREA_LEN);
+    let own = ACTIVE_TARGET.base();
+    assert!(FLAG.end() <= own && own + ACTIVE_TARGET.payload_limit() as u32 <= AREA);
+    assert!(ACTIVE_TARGET.payload_limit() + 12 <= AREA_LEN);
     // It goes out a word at a time.
     assert!(DATA.is_multiple_of(4));
 };
@@ -165,7 +170,7 @@ fn right(received: usize) -> bool {
         .and_then(|code| (code as usize).checked_add(12))
         .filter(|len| received.checked_sub(*len).is_some_and(|rest| rest < DATA))
         .and_then(|len| area.get(..len))
-        .is_some_and(|file| REFERENCE.verify(file).is_ok());
+        .is_some_and(|file| ACTIVE_TARGET.verify(file).is_ok());
     if !whole {
         // The original says so until it is heard. Three times are enough to be read.
         for _ in 0..3 {
@@ -182,47 +187,49 @@ fn mark() -> bool {
     erase(MARK_SECTOR) && program(MARK, &MARK_VALUE.to_le_bytes())
 }
 
-/// Poll the free-running microsecond counter even while bytes arrive.
+const TICKS_PER_MS: u32 = (embassy_time::TICK_HZ / 1_000) as u32;
+
+/// Poll the free-running timebase counter even while bytes arrive.
 /// Elapsed time spans reads. Successful flash programming starts a new
 /// window, so the counter need only cover the interval between UART polls.
 struct Window {
     last: u16,
-    remaining_us: u32,
+    remaining_ticks: u32,
 }
 
 impl Window {
     fn new(ms: u32) -> Self {
         Self {
-            last: TIM5.cnt().read() as u16,
-            remaining_us: ms * 1000,
+            last: TIMEBASE.cnt().read() as u16,
+            remaining_ticks: ms * TICKS_PER_MS,
         }
     }
 
     fn expired(&self) -> bool {
-        self.remaining_us == 0
+        self.remaining_ticks == 0
     }
 
     fn byte(&mut self, quiet_ms: u32) -> Option<u8> {
-        let mut quiet_us = quiet_ms * 1000;
+        let mut quiet_ticks = quiet_ms * TICKS_PER_MS;
         loop {
-            let now = TIM5.cnt().read() as u16;
+            let now = TIMEBASE.cnt().read() as u16;
             let elapsed = u32::from(now.wrapping_sub(self.last));
             self.last = now;
-            self.remaining_us = self.remaining_us.saturating_sub(elapsed);
+            self.remaining_ticks = self.remaining_ticks.saturating_sub(elapsed);
             if self.expired() {
                 return None;
             }
-            let status = USART1.sr().read();
+            let status = RADIO_UART.sr().read();
             // The data read also clears an overrun from the erase.
             if status.rxne() || status.ore() {
-                let byte = USART1.dr().read().0 as u8;
+                let byte = RADIO_UART.dr().read().0 as u8;
                 if status.rxne() {
                     return Some(byte);
                 }
             }
-            retained_state::feed_watchdog();
-            quiet_us = quiet_us.saturating_sub(elapsed);
-            if quiet_us == 0 {
+            crate::drivers::watchdog::feed();
+            quiet_ticks = quiet_ticks.saturating_sub(elapsed);
+            if quiet_ticks == 0 {
                 return None;
             }
         }
@@ -231,10 +238,10 @@ impl Window {
 
 fn send(bytes: &[u8]) {
     for byte in bytes {
-        while !USART1.sr().read().txe() {}
-        USART1.dr().write(|w| w.0 = (*byte).into());
+        while !RADIO_UART.sr().read().txe() {}
+        RADIO_UART.dr().write(|w| w.0 = (*byte).into());
     }
-    while !USART1.sr().read().tc() {}
+    while !RADIO_UART.sr().read().tc() {}
 }
 
 fn unlock() {
@@ -264,7 +271,7 @@ fn erase(sector: u8) -> bool {
     FLASH.cr().modify(|w| w.set_strt(true));
     let erased = done();
     FLASH.cr().write(|_| {});
-    retained_state::feed_watchdog();
+    crate::drivers::watchdog::feed();
     erased
 }
 

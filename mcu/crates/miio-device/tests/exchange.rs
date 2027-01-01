@@ -18,6 +18,19 @@ use common::{device, identify, probe, pull, ready, view};
 use miio_device::{LINE_MAX, NetState, POLL_MS, REPLY_MS};
 
 #[test]
+fn a_pending_reply_does_not_require_a_second_transmission_in_the_same_pass() {
+    let mut device = device();
+    let mut view = view();
+    ready(&mut device, &view);
+    device.push(3, b"down get_properties 91 1\r");
+    assert_eq!(pull(&mut device, 3, &view), b"result 91 1 0 1\r");
+    view.power = true;
+    for elapsed in [0, 60, 70, REPLY_MS - 1] {
+        assert!(pull(&mut device, 3 + elapsed, &view).is_empty());
+    }
+}
+
+#[test]
 fn an_unknown_command_gets_the_original_error() {
     let mut device = device();
     let view = view();

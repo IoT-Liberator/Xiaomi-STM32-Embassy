@@ -1,7 +1,7 @@
 //! The part of the controller for the curve of Auto and Sleep: its anchors from the speed table,
 //! its two parameter sets, and the conditional commands of the host (`91:31` to `91:33`).
 use super::{CAUSE_CONTEXT, CAUSE_INTENT, Controller, field};
-use crate::curve::{ANCHORS, CurveParams, CurveSet, PM25_ANCHORS};
+use crate::curve::{ANCHORS, CurveParams, CurveSet, PM25_ANCHORS, Response};
 use crate::profile::{AirSample, coarse_band};
 use crate::settings::{Mode, Request};
 
@@ -41,7 +41,7 @@ impl Controller {
     pub const fn anchor_x(&self) -> [u16; ANCHORS] {
         PM25_ANCHORS
     }
-    /// The normalized Auto targets in the units of the wire curve.
+    /// The normalized Auto targets in nominal RPM.
     #[must_use]
     pub fn anchor_y(&self) -> Option<[u16; ANCHORS]> {
         self.curve_anchors(CurveSet::Auto)
@@ -60,8 +60,7 @@ impl Controller {
             let [first, ..] = &mut rpm;
             *first = table.sleep_rpm;
         }
-        let resolution = self.rpm_per_curve_unit();
-        Some(rpm.map(|v| v.checked_div(resolution).unwrap_or(0)))
+        Some(rpm)
     }
     /// Auto speed for the band of the coarse particles, 0 without them.
     #[must_use]
@@ -107,11 +106,33 @@ impl Controller {
         }
         let slot = CurveSlot { rev, params };
         match set {
-            CurveSet::Auto => self.auto = slot,
+            CurveSet::Auto => {
+                self.auto = slot;
+                self.auto_response = Response::Anchored;
+            }
             CurveSet::Sleep => self.sleep = slot,
         }
         Ok(())
     }
+    /// Custom replaces the same Auto slot as a preset, with a different PM response.
+    ///
+    /// # Errors
+    /// Same validation and calibration requirements as `set_curve`.
+    pub fn set_custom_auto(&mut self, rev: u16, params: CurveParams) -> Result<(), CurveReject> {
+        self.set_curve(CurveSet::Auto, rev, params)?;
+        self.auto_response = Response::Bezier;
+        Ok(())
+    }
+
+    /// Sleep always retains its independent anchored response.
+    #[must_use]
+    pub const fn response(&self, set: CurveSet) -> Response {
+        match set {
+            CurveSet::Auto => self.auto_response,
+            CurveSet::Sleep => Response::Anchored,
+        }
+    }
+
     /// `91:32`: a context switch (`start = false`) or a start from off
     /// (`start = true`), conditional on the mode generation and the revision of the set.
     ///

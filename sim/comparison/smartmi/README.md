@@ -31,14 +31,23 @@ address 0x44. A complete read requires
 all six bytes, the final NACK and STOP. The ZA5 peer uses I2C2 and a
 different sample from the startup placeholders. Both implementations
 receive the same synthetic frame for a given test. The candidate must
-also pass CRC and recovery tests on its own.
+also pass CRC and recovery tests on its own. The reference peer retains the
+exact precomputed six bytes, the single command `24 00` and the
+full-read-at-STOP barrier. CortexSim SHT3x generates its frame from
+rounded temperature and humidity inputs and models conversion timing.
+It serves the component, while the reference peer holds the independent
+input and completion rule of this comparison.
 
 The CA4 preference script instead selects a [memory peer](eeprom.rs) at
 0x50 with a two-byte, high-byte-first pointer. A uniform fill of 0x01
 induces initialization in the simulated reference. Only a STOP ending a
 data write makes the script ready. The candidate starts with no valid
 journal. Readbacks check the initial preferences and an explicit OFF
-without inferring the original record layout or physical page timing.
+without inferring the original record layout or physical page timing. The same memory peer serves
+the hardware I²C endpoint and CA4's GPIO transactions. Its full 16-bit
+pointer, immediate writes, linear wrap and STOP observation are fixture
+semantics. The CortexSim Ee24 commits page writes at STOP and models a
+programming interval. Substituting it would change these scenarios.
 
 The sustained ZA3/ZA4 script locks the panel, requests power, sets and
 reads 30 percentages, then checks the running state and shutdown. A synthetic
@@ -148,7 +157,7 @@ publish executables with embedded inputs.
 | Outcome | Meaning |
 | --- | --- |
 | PASS | The peer matched the fixed assertions before any strict fault or frame interruption. |
-| CANDIDATE_REGRESSION | The candidate radio reply failed the independent assertion in the public suite. |
+| CANDIDATE_FAIL | The [runner](../smartmi.sh) could not confirm one passing candidate test against the shared radio expectations. |
 | OEM_EXPECTED_FAIL | A confirmed exception matched the exact pinned reference, scenario and response signature. |
 | OEM_UNEXPECTED_FAIL | A new mismatch requires investigation. |
 | EMULATOR_UNCERTAIN | A strict fault or interrupted frame limits the inference. The summary distinguishes matching bytes from mismatches. |

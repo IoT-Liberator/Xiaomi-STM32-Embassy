@@ -1,53 +1,48 @@
 //! Allocate each physical port once. The control task handles the radio and
 //! consumes snapshots from independent workers. Only the motor interrupt can
-//! drive the fan. 3H must select its vectors before unmasking interrupts.
+//! drive the fan. Board boot code selects the runtime vectors before driver setup.
 use super::{control, shared_bus};
-use crate::{health, sensors::climate, storage};
+use crate::{health, storage};
 use embassy_executor::Spawner;
-#[cfg(not(hardware = "mb3"))]
-use embassy_time::Timer;
-
-#[cfg(not(hardware = "mb3"))]
-mod markers {
-    // Kept by build.rs for xtask. The 4 and 4 Pro envelopes alone cannot tell
-    // whether a binary was linked for the correct set of peripherals.
-    #[unsafe(no_mangle)]
-    static PURIFIER_MODEL: [u8; env!("PRODUCT").len()] =
-        *env!("PRODUCT").as_bytes().as_array().unwrap();
-
-    /// Marks an image that can be replaced without SWD, in the ELF and in the packed file:
-    /// it hands over to the original loader, on Elite after it has taken the file itself.
-    #[unsafe(no_mangle)]
-    static PURIFIER_HANDS_OVER: [u8; HANDS_OVER.len()] = *HANDS_OVER.as_bytes().as_array().unwrap();
-    const HANDS_OVER: &str = concat!(env!("PRODUCT"), " stock-loader");
-}
+use purifier_profiles::{
+    catalogue::{Controls, Inputs},
+    devices::{CKS05T, EEPROM, TOUCH},
+};
 
 pub(crate) async fn start(spawner: Spawner) {
-    #[cfg(hardware = "mb3")]
-    let cause = {
-        // SAFETY: slot_entry masks interrupts before RAM and peripheral setup.
-        unsafe { purifier_boards::handoff::select_runtime_vectors() };
-        purifier_boards::debug_halt::freeze_supervisor_timers_on_halt();
-        purifier_boards::take_reset_cause()
-    };
+    // SAFETY: pre-init left interrupts masked. RAM is ready and no driver exists.
+    let cause = unsafe { purifier_boards::prepare_runtime() };
     let mut ports = purifier_boards::init();
-    let motor = ports.take_motor();
-    #[cfg(not(hardware = "mb3"))]
-    let cause = {
-        crate::motor::start(motor);
-        purifier_boards::retained_state::unmask();
-        purifier_boards::take_reset_cause()
-    };
+    crate::motor::start(ports.take_motor());
+    // SAFETY: the board has selected its runtime vectors and installed the
+    // drivers, IRQ priorities and motor deadline handler. Storage can now await I/O.
+    unsafe { purifier_boards::critical::unmask() };
     health::step();
     let uart = ports.take_host();
     let rx = ports.take_particle_rx();
     let tx = ports.take_particle_tx();
-    let reset = ports.take_reader_reset();
-    let bus = shared_bus::share!(ports.take_storage());
-    #[cfg(any(hardware = "meb1", hardware = "za1"))]
-    let climate_bus = shared_bus::share!(ports.take_climate());
-    #[cfg(not(any(hardware = "meb1", hardware = "za1")))]
-    let climate_bus = bus;
+    let [first, second] = ports.take_i2c();
+    let buses = [
+        first.map(|(instance, bus)| (instance, shared_bus::share!(bus))),
+        second.map(|(instance, bus)| (instance, shared_bus::share!(bus))),
+    ];
+    // Resolve addresses and bus ownership at build time. Keep only the
+    // selected controller numbers in the task, never the full schematic.
+    const BOARD: &purifier_profiles::Board = crate::MODEL.product().board;
+    let controller = |instance| shared_bus::controller(&buses, instance);
+    let storage_bus = controller(const { BOARD.i2c_route(EEPROM).expect("EEPROM").instance });
+    let touch_bus = const {
+        match crate::MODEL.product().inputs {
+            Inputs::Panel(Controls::TouchAndRear) => BOARD.i2c_route(TOUCH),
+            Inputs::Panel(Controls::FourKeys) => BOARD.i2c_route(CKS05T),
+            _ => None,
+        }
+    }
+    .map(|route| controller(route.instance));
+    #[cfg(any(climate_sensor = "sht3x", climate_sensor = "sht4x"))]
+    let climate_bus = controller(const { crate::sensors::climate::ATTACHMENT.route().instance });
+    #[cfg(sgp30)]
+    let gas_bus = controller(const { crate::sensors::gas::ATTACHMENT.route.instance });
 
     let mut app = purifier::Appliance::stopped(
         crate::MODEL,
@@ -64,80 +59,25 @@ pub(crate) async fn start(spawner: Spawner) {
     );
     spawner.spawn(crate::sensors::particles::uart(rx, tx).expect("particle UART"));
 
-    #[cfg(hardware = "mb3")]
-    let nv_image = {
-        use crate::{
-            storage::filter,
-            ui::{button, buzzer, indicators, panel, touch},
-        };
-        use purifier_storage::layout::mb3::SIZE;
-        let oled = ports.take_oled();
-        spawner.spawn(buzzer::beep_task(ports.buzzer).expect("spawn beep task"));
-        spawner.spawn(indicators::aqi_led_task(ports.aqi_leds).expect("spawn AQI LED task"));
-        spawner
-            .spawn(panel::panel_task(oled, ports.oled_rst.into_task()).expect("spawn panel task"));
-        spawner.spawn(button::button_task(ports.button).expect("spawn button task"));
-        spawner
-            .spawn(touch::touch_task(ports.touch_i2c, ports.touch_irq).expect("spawn touch task"));
-        spawner.spawn(filter::filter_task().expect("spawn filter task"));
-
-        cortex_m::singleton!(: [u8; SIZE] = [0xFF; SIZE]).expect("EEPROM image buffer taken once")
-    };
-    #[cfg(not(hardware = "mb3"))]
-    let (mut store, mut panel) = {
-        use crate::ui::{display, keys};
-        ports.oled_reset(true);
-        Timer::after_millis(10).await;
-        ports.oled_reset(false);
-        Timer::after_millis(20).await;
-        let panel = display::panel();
-        spawner.spawn(display::display(ports.take_oled()).expect("display"));
-        let mut store = storage::PrefixSettings::new(bus);
-        health::step();
-        store.load(&mut app).await;
-        spawner.spawn(keys::sample(ports.take_keys(), climate_bus).expect("key sampler"));
-        (store, panel)
-    };
     health::step();
+    let mut store = storage::Settings::start(spawner, storage_bus, &mut app).await;
+    let mut panel = crate::ui::panel::Panel::start(spawner, &mut ports, touch_bus);
     spawner.spawn(health::healthy_task().expect("health"));
+    if let Some(reader) = const { crate::MODEL.product().board.rfid_reader() } {
+        let bus = shared_bus::controller(&buses, reader.route.instance);
+        let reset = ports.take_reader_reset().expect("routed RFID reset");
+        spawner.spawn(storage::tag_task::reader(bus, reset).expect("tag reader"));
+    }
+    #[cfg(any(climate_sensor = "sht3x", climate_sensor = "sht4x"))]
     spawner.spawn(
-        storage::eeprom::writer(
-            bus,
-            #[cfg(hardware = "mb3")]
-            nv_image,
-        )
-        .expect("settings writer"),
-    );
-    spawner.spawn(storage::tag_task::reader(bus, reset).expect("tag reader"));
-    spawner.spawn(
-        climate::climate_task(
+        crate::sensors::climate::climate_task(
             climate_bus,
-            #[cfg(hardware = "za1")]
-            crate::sensors::gas::GasSensor::new(store.gas()),
-            #[cfg(hardware = "meb1")]
-            crate::sensors::gas::GasSensor::new(product_inputs::Gas::new()),
+            #[cfg(sgp30)]
+            (gas_bus, crate::sensors::gas::GasSensor::new(store.gas())),
         )
         .expect("climate"),
     );
-    #[cfg(hardware = "mb3")]
-    {
-        crate::motor::start(motor);
-        // SAFETY: all task handles, interrupt priorities and the motor gate are ready.
-        unsafe { purifier_boards::critical::unmask() };
-    }
     // Continue in the Embassy main task. Borrow the restored application
     // and panel in place so spawning cannot copy either through the stack.
-    control::run(
-        uart,
-        &mut app,
-        #[cfg(hardware = "mb3")]
-        ports.sensor.into_task(),
-        #[cfg(not(hardware = "mb3"))]
-        ports,
-        #[cfg(not(hardware = "mb3"))]
-        &mut store,
-        #[cfg(not(hardware = "mb3"))]
-        &mut panel,
-    )
-    .await;
+    control::run(uart, &mut app, ports, &mut store, &mut panel).await;
 }

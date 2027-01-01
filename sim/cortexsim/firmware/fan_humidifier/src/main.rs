@@ -11,18 +11,30 @@ mod climate;
 mod decision;
 mod radio;
 mod registers;
-#[path = "../../stm32f030/mod.rs"]
+#[path = "../../../../../mcu/boards/stm32f0-wiring/peripherals/mod.rs"]
 mod stm32f030;
 mod storage;
 
 use fan::Fan;
-use fan_boards::{ZA3, ZA4, ZA5};
+use fan::products::{za3::PRODUCT as ZA3, za4::PRODUCT as ZA4, za5::PRODUCT as ZA5};
 use humidifier::Humidifier;
-use humidifier_boards::CA4;
+use humidifier::products::ca4::PRODUCT as CA4;
 use radio::Radio;
 use registers::MAILBOX;
-use smartmi_link::{Link, Reports, Revision};
-use stm32f0_wiring::UartPins;
+use smartmi_link::{Link, Reference, Reports};
+use stm32f0_wiring::{Clocks, UartPins, UartTiming};
+
+/// Resolve only the declared probe resources before the simulator selects a product.
+macro_rules! resources {
+    ($product:expr) => {
+        const {
+            match $product.resolve_resources() {
+                Ok(plan) => plan,
+                Err(_) => panic!("invalid probe resource plan"),
+            }
+        }
+    };
+}
 
 // Simulator-owned words above the RAM vectors. The host chooses the board
 // before reset and advances the application clock independently of UART time.
@@ -36,29 +48,31 @@ pub extern "C" fn probe() -> ! {
     // SAFETY: the runner reserves aligned words outside the stack in probe.x.
     match unsafe { SELECTOR.read_volatile() } {
         1 => {
-            let revision = Revision::Ca4V17;
+            let reference = CA4.protocol.reference("0017").unwrap();
             serve(
-                revision,
-                CA4.radio_uart,
+                reference,
+                &CA4.board.clocks,
+                (CA4.board.radio_uart, resources!(CA4).radio),
                 None,
-                Humidifier::for_revision(revision),
+                Humidifier::for_revision(&CA4, reference).unwrap(),
                 Humidifier::elapse,
                 ca4::sample,
             )
         }
         id @ (2..=4 | 8 | 9) => {
-            let (board, revision) = match id {
-                2 => (&ZA3, Revision::Za3V13),
-                3 => (&ZA4, Revision::Za4V14),
-                4 => (&ZA5, Revision::Za5V24),
-                8 => (&ZA4, Revision::Za4V13),
-                _ => (&ZA5, Revision::Za5V18),
+            let (product, version, plan) = match id {
+                2 => (&ZA3, "0013", resources!(ZA3)),
+                3 => (&ZA4, "0014", resources!(ZA4)),
+                4 => (&ZA5, "0024", resources!(ZA5)),
+                8 => (&ZA4, "0013", resources!(ZA4)),
+                _ => (&ZA5, "0018", resources!(ZA5)),
             };
             serve(
-                revision,
-                board.radio_uart,
-                Some(board.timer_capture),
-                Fan::new(board),
+                product.protocol.reference(version).unwrap(),
+                &product.board.clocks,
+                (product.board.radio_uart, plan.radio),
+                Some(plan.capture),
+                Fan::new(product),
                 Fan::elapse,
                 climate::sample,
             )
@@ -68,20 +82,21 @@ pub extern "C" fn probe() -> ! {
 }
 
 fn serve<A: decision::Simulated + storage::Settings>(
-    revision: Revision,
-    pins: UartPins,
+    reference: Reference,
+    clocks: &Clocks,
+    radio: (UartPins, UartTiming),
     channel: Option<fan_boards::TimerChannel>,
     mut appliance: A,
     advance: impl Fn(&mut A, u64),
     sample: impl Fn(&mut A),
 ) -> ! {
-    assert!(appliance.model() == revision.model());
-    let mut store = storage::Store::load(revision, &mut appliance);
-    let mut link = Link::simulate(revision);
+    assert!(appliance.protocol() == reference.protocol());
+    let mut store = storage::Store::load(reference, &mut appliance);
+    let mut link = Link::simulate(reference);
     let mut reports = Reports::new(&appliance);
-    stm32f030::clocks();
-    let mut uart = Radio::start(pins);
-    let mut capture = capture::Capture::new(channel);
+    stm32f030::clocks(*clocks);
+    let mut uart = Radio::start(radio.0, radio.1);
+    let mut capture = capture::Capture::new(channel, clocks.prescaler(1_000_000));
     let mut now = 0_u64;
     ca4_bus::reset();
     decision::reset_panel();
@@ -106,7 +121,7 @@ fn serve<A: decision::Simulated + storage::Settings>(
         }
         capture.poll();
         let local = decision::take_panel().and_then(|action| {
-            if revision == Revision::Ca4V17 {
+            if !A::PANEL_INPUT {
                 return None;
             }
             store.before_panel(&mut appliance);

@@ -30,9 +30,9 @@ pub const BOOT_MS: u64 = 3_400;
 pub const SHIFT_MS: u64 = 2 * 60_000;
 
 /// Longest identify, seconds (MIIO 91:21).
-pub const IDENTIFY_MAX_S: u32 = 600;
+pub const IDENTIFY_MAX_S: u32 = link_service::IDENTIFY_MAX_S as u32;
 /// Identify: the panel is lit for this long, then dark for as long.
-pub const IDENTIFY_BLINK_MS: u64 = 500;
+pub use link_service::IDENTIFY_BLINK_MS;
 
 /// Mass-concentration display band edges in µg/m³.
 pub const BAND_EDGES: [u16; 3] = purifier_core::indicator::DISPLAY_PM_EDGES;
@@ -60,7 +60,7 @@ pub struct Ui {
     pairing: Option<Pairing>,
     window_until: Option<u64>,
     /// Identify blinks the panel from `.0` until `.1`.
-    identify: Option<(u64, u64)>,
+    identify: link_service::Identify,
     boot: Option<u64>,
     awake_until: u64,
     last_input: u64,
@@ -92,7 +92,7 @@ impl Ui {
             overlay: None,
             pairing: None,
             window_until: None,
-            identify: None,
+            identify: link_service::Identify::OFF,
             boot: None,
             awake_until: 0,
             last_input: 0,
@@ -141,6 +141,16 @@ impl Ui {
         self.overlay = Some((overlay, from, from.saturating_add(overlay.duration_ms())));
     }
 
+    /// A tag may be read again while a reset result is on screen.
+    /// Keep the original display deadline when the account reconciles.
+    pub(crate) fn refresh_filter(&mut self, percent: Option<u8>) {
+        if let Some((Overlay::Note(note @ (Note::FilterLife(_) | Note::FilterUnknown)), ..)) =
+            &mut self.overlay
+        {
+            *note = percent.map_or(Note::FilterUnknown, Note::FilterLife);
+        }
+    }
+
     /// Remove the feedback.
     pub fn clear(&mut self) {
         self.overlay = None;
@@ -157,16 +167,13 @@ impl Ui {
     /// Blink the panel for `seconds` (at most [`IDENTIFY_MAX_S`]) so that it can be found; 0
     /// stops. A new request restarts the blinking.
     pub fn identify(&mut self, seconds: u32, now: u64) {
-        self.identify = (seconds > 0).then(|| {
-            let until = now.saturating_add(u64::from(seconds.min(IDENTIFY_MAX_S)) * 1000);
-            (now, until)
-        });
+        self.identify.start(now, seconds);
     }
 
     /// Whether identify is blinking the panel.
     #[must_use]
     pub fn identifying(&self, now: u64) -> bool {
-        self.identify.is_some_and(|(_, until)| now < until)
+        self.identify.phase(now).is_some()
     }
 
     fn awake(&self, now: u64) -> bool {
@@ -271,9 +278,23 @@ impl Ui {
 
     /// Draw the top layer into `fb` and decide the panel brightness.
     pub fn render(&mut self, now: u64, st: &Status, fb: &mut Framebuffer) -> Frame {
+        self.render_for_display(now, st, fb, false).0
+    }
+
+    /// The transport can keep the previous logo until the next animation
+    /// tick. Resolve every higher-priority layer first. Return true alongside
+    /// the frame only while the boot logo itself is visible.
+    pub(crate) fn render_for_display(
+        &mut self,
+        now: u64,
+        st: &Status,
+        fb: &mut Framebuffer,
+        defer_logo: bool,
+    ) -> (Frame, bool) {
         self.maintain(now, Some(st));
         let band = self.update_band(st.pm25);
         let updating = st.update.is_some() || st.net == NetUi::Updating;
+        let identify = self.identify.phase(now);
         let booting = self
             .boot
             .map(|from| now.saturating_sub(from))
@@ -300,6 +321,14 @@ impl Ui {
             }
             Layer::Qr
         } else if let Some(ms) = booting {
+            if defer_logo && identify.is_none() {
+                return (
+                    Frame {
+                        brightness: Brightness::Bright,
+                    },
+                    true,
+                );
+            }
             screens::boot(fb, u32::try_from(ms).unwrap_or(0));
             Layer::Boot
         } else if let Some(page) = &st.air.page
@@ -340,16 +369,12 @@ impl Ui {
             Layer::Main
         };
         let mut brightness = self.brightness(now, st, layer);
-        if !self.identifying(now) {
-            self.identify = None;
-        }
         // Identify has a screen of its own, blinking, over all but the ones that ask for
         // attention; it lights the panel even where the setting or Sleep keep it dark.
-        if let Some((from, _)) = self.identify
+        if let Some(on) = identify
             && matches!(layer, Layer::Main | Layer::Overlay | Layer::Boot)
         {
             screens::identify(fb);
-            let on = (now.saturating_sub(from) / IDENTIFY_BLINK_MS).is_multiple_of(2);
             brightness = if on {
                 Brightness::Bright
             } else {
@@ -361,7 +386,10 @@ impl Ui {
             let (dx, dy) = SHIFTS.get(i).copied().unwrap_or((0, 0));
             gfx::shift(fb, dx, dy);
         }
-        Frame { brightness }
+        (
+            Frame { brightness },
+            layer == Layer::Boot && identify.is_none(),
+        )
     }
 }
 

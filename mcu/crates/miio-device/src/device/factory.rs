@@ -187,7 +187,7 @@ impl Reports {
         if view.door_open {
             self.filter_current = false;
         }
-        if previous.power != view.power {
+        if style != ReportStyle::BoundChanges && previous.power != view.power {
             self.fan(style, now, view.power, view.door_open);
         }
         for (index, &(_, field)) in profile.reports().enumerate() {
@@ -199,7 +199,10 @@ impl Reports {
                 continue;
             }
             let bit = Self::bit(index);
-            if self.missing & bit != 0 || self.delta_due(style, field, now, previous, view) {
+            if style == ReportStyle::BoundChanges
+                || self.missing & bit != 0
+                || self.delta_due(style, field, now, previous, view)
+            {
                 self.changes |= bit;
             }
         }
@@ -226,7 +229,7 @@ impl Reports {
                 old.filter_life.is_some() && view.filter_life.is_some()
             }
             Extra(TagUid | TagProduct) | Field::Stored((14, 1)) => {
-                old.model_state.tag.is_some() || old.values_3h.tag_uid.is_some()
+                old.model_state.tag.is_some() || old.v17.tag_uid.is_some()
             }
             Field::Favorite | Field::Stored((15, 12)) if style == ReportStyle::PowerMode => {
                 self.boot.remaining.is_empty()
@@ -274,7 +277,7 @@ impl Device {
         let mut observed = *view;
         if let Some(previous) = &self.reported {
             observed.model_state.tag = view.model_state.tag.or(previous.model_state.tag);
-            observed.values_3h.tag_uid = view.values_3h.tag_uid.or(previous.values_3h.tag_uid);
+            observed.v17.tag_uid = view.v17.tag_uid.or(previous.v17.tag_uid);
         }
         self.reported = Some(observed);
         let online = self.net == Some(NetState::Cloud);
@@ -359,7 +362,7 @@ mod tests {
     fn filter_identity_keeps_its_last_slot_when_a_power_refresh_is_already_due() {
         let profile = Profile {
             reporting: ReportStyle::FilterDetails,
-            ..crate::profile::MB3
+            ..crate::fixtures::V17_FIXTURE
         };
         let mut reports = Reports::default();
         reports.network.start(0, packets::online(profile.reporting));

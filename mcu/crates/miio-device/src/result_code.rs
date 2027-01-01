@@ -1,7 +1,7 @@
 //! The result codes of a GET, a SET and an action. The code that answers a request and the caller
 //! that settles one take them from here.
 
-/// Stock result codes (v17, `docs/MIIO_PARITY.md`).
+/// Stock result codes (v17, `docs/protocols/miio/properties.md`).
 pub mod code {
     /// Accepted.
     pub const OK: i32 = 0;

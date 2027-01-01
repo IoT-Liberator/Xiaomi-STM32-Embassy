@@ -1,13 +1,13 @@
 //! 3H update entry. Clear the attempt record only after verifying the sector 2 flag.
-//! Read-only metadata for MIIO 91:4 and 91:5 lives in slot_identity.rs.
+//! slot_identity.rs reads length and CRC for 91:4. The application supplies 91:5.
 use crate::flash_map;
 /// Sector containing the mode flag.
-pub const FLAG_SECTOR: u8 = 2;
+#[cfg(feature = "hal")]
+pub const FLAG_SECTOR: u8 = super::flash::sectors::<1>(flash_map::MODE_FLAG)[0];
 /// Stock update request.
 pub const FLAG_VALUE: u8 = 0x01;
 /// Mode flag address.
 pub const FLAG_ADDR: u32 = flash_map::MODE_FLAG.start;
-const _: () = assert!(FLAG_ADDR == 0x0800_8000 && flash_map::MODE_FLAG.len == 0x4000);
 const _: () = assert!(FLAG_VALUE != 0);
 
 /// Mask interrupts with PRIMASK to prevent the deadline handler halting during erase,
@@ -22,12 +22,12 @@ pub fn enter() -> ! {
     crate::drivers::fan::emergency_stop();
     // However this ends, it is no stop that counts.
     #[cfg(target_os = "none")]
-    crate::retained_state::note_stop(crate::retained_state::why::HAND_OVER);
+    crate::retained_state::note_stop(purifier_core::boot::why::HAND_OVER);
     let written = {
         use embassy_stm32::pac::{FLASH, flash::vals::Psize};
         // Bounded wait: several seconds at the core clock (a few cycles per pass), well above
         // the erase time of a 16 KiB sector when the processor can execute.
-        const WAIT_ITERATIONS: u32 = crate::clocks::SYSCLK_HZ;
+        const WAIT_ITERATIONS: u32 = crate::clocks::CLOCKS.sys;
         let wait = || {
             for _ in 0..WAIT_ITERATIONS {
                 crate::drivers::watchdog::feed();
@@ -74,11 +74,11 @@ pub fn enter() -> ! {
         ok
     };
     // A requested hand-over is not a failed start; give the next image its full attempts
-    // (BOOT_ATTEMPT.md). If the flag did not take, the restart stays a counted attempt, so
+    // (docs/firmware/boot-attempt.md). If the flag did not take, the restart stays a counted attempt, so
     // repeated failures still reach the loader window.
     #[cfg(target_os = "none")]
     if written {
-        crate::retained_state::clear_attempts();
+        crate::retained_state::write_record(purifier_core::boot::encode(0));
     }
     #[cfg(not(target_os = "none"))]
     let _ = written;

@@ -1,6 +1,6 @@
-//! First instructions after the stock bootloader's hand-off (HANDOFF.md).
+//! First instructions after the stock bootloader's call (docs/firmware/handoff.md).
 //!
-//! The bootloader selects the vector table at the start of the slot image and calls its reset
+//! The bootloader uses the vector table at slot offset 0x200 and calls its reset
 //! entry with interrupts enabled, four interrupt lines enabled and its own stack. A request on
 //! one of those lines can therefore arrive before any instruction of ours has run. For that
 //! reason the slot's vector table is a start-up-only table:
@@ -13,11 +13,11 @@
 //!
 //! No run-time handler can run before RAM is initialised, whenever a request arrives.
 //!
-//! Boot recovery (docs/BOOT_ATTEMPT.md): the boot-attempt stage goes at the top of
+//! Boot recovery (docs/firmware/boot-attempt.md): the boot-attempt stage goes at the top of
 //! `__early_reset`, before the stack pointer is replaced; returning to the loader needs its
 //! stack, registers and link register intact, and until `__pre_init` they are.
 
-// The table. `.early_vectors` is placed at the start of the slot image by `memory.x`; the
+// The linker places `.early_vectors` immediately after the 512-byte native header. The
 // run-time `.vector_table` follows one 512-byte alignment unit later. Entry numbers are
 // exception numbers; all 97 external lines of the F412 are present so that the table has the
 // same shape as the run-time one.
@@ -40,10 +40,11 @@ core::arch::global_asm!(
     ".word 0",            // 13  reserved
     ".word __early_mask", // 14  PendSV
     ".word __early_mask", // 15  SysTick (still counting at the hand-off, interrupt off)
-    ".rept 97",
+    ".rept {irqs}",
     ".word __early_mask", // 16.. external interrupt lines 0-96
     ".endr",
     ".size __early_vector_table, . - __early_vector_table",
+    irqs = const purifier_boards::flash_map::EXTERNAL_IRQS,
 );
 
 core::arch::global_asm!(
@@ -117,11 +118,11 @@ core::arch::global_asm!(
     "b 1b",
     ".size __early_fault, . - __early_fault",
     ".ltorg",
-    record = const purifier_boards::retained_state::RECORD_ADDR,
-    limit = const purifier_boards::retained_state::LIMIT,
-    signature = const purifier_boards::retained_state::MAGIC << 16,
-    fresh = const purifier_boards::retained_state::encode(1),
-    zero = const purifier_boards::retained_state::encode(0),
+    record = const purifier_boards::call_record::RECORD_ADDR,
+    limit = const purifier_core::boot::LIMIT,
+    signature = const purifier_core::boot::MAGIC << 16,
+    fresh = const purifier_core::boot::encode(1),
+    zero = const purifier_core::boot::encode(0),
     loader = const purifier_boards::flash_map::BOOTLOADER.start,
 );
 
@@ -142,12 +143,12 @@ core::arch::global_asm!(
 );
 // `__pre_init` is called by the runtime's reset code as its first instruction, before RAM is
 // initialised and with interrupts masked since `__early_reset`. It replaces the loader's stack
-// pointer (the loader does not load ours, STOCK_BOOTLOADER.md §4.3) and tail-calls the
+// pointer (the loader does not load ours, docs/firmware/bootloaders.md §4.3) and tail-calls the
 // clean-up, which touches registers and its own stack only and returns with interrupts still
 // masked. If the clean-up cannot put the core on HSI the clock is unknown and the firmware
 // does not start: every peripheral is in reset, so nothing is driven, and the core resets.
 // The attempt counted by `__early_reset` is kept, so repeated failures reach the loader window
-// (BOOT_ATTEMPT.md).
+// (docs/firmware/boot-attempt.md).
 core::arch::global_asm!(
     ".section .text.__pre_init,\"ax\",%progbits",
     ".global __pre_init",
@@ -172,7 +173,7 @@ extern "C" fn handoff_sanitize() {
     if !on_hsi {
         cortex_m::peripheral::SCB::sys_reset();
     }
-    if !purifier_boards::retained_state::may_run() {
+    if !purifier_boards::retained_state::prepare_called_start() {
         // The third late stop. Nothing is driven: every peripheral is in reset.
         loop {
             purifier_boards::watchdog::feed();

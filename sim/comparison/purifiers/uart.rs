@@ -6,7 +6,7 @@ use super::{
     profiles::{Address, BleOrder, ClockRequest, ContactOrder, ExtraNotifications, Preamble},
     Profile,
 };
-use cortexsim_purifier::miio::tokens;
+use firmware_scenarios::miio::tokens;
 
 pub(super) mod polls;
 pub(super) mod reports;
@@ -14,7 +14,7 @@ pub(super) mod timing;
 
 type Check = Result<(), &'static str>;
 
-// Board and ProductBoard pump the simulated radio every 20 ms.
+// All assemblies pump the simulated radio every 20 ms.
 const RADIO_STEP_MS: u64 = 20;
 
 /// Serial line offset and virtual clock at each stimulus.
@@ -32,6 +32,7 @@ pub struct Phases {
     pub replies: usize,
     pub restart: Stimulus,
     pub stop: Stimulus,
+    pub end_ms: u64,
 }
 
 #[derive(Default)]
@@ -243,6 +244,7 @@ pub fn check<'a>(
     let packets = reports::check(p, original, phases, &traffic.reports);
     let cadence = polls::check(p, side, phases, &traffic.polls);
     packets.and(cadence)?;
+    polls::summarize(p, side, phases, &traffic.polls);
     eprintln!(
         "{} {side} UART PASS network={} polls={} reports={} queries={}",
         p.selector,
@@ -311,6 +313,7 @@ fn an_oem_update_request_cannot_become_a_candidate_requirement() {
         replies: 0,
         restart: at(9),
         stop: at(10),
+        end_ms: 0,
     };
     let lines = [
         "model zhimi.airp.mb5",

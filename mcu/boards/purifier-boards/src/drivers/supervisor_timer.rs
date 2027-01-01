@@ -1,17 +1,11 @@
 //! Independent one-pulse supervisor deadline timer. The interrupt in
 //! `drivers/deadline.rs` reads these events. Reload calculation and the
 //! rearming policy live in `crates/purifier-core/src/deadline.rs`.
-// TIM3 on the 4 Pro; TIM4 on the other four boards.
-#[cfg(feature = "vb4")]
-use embassy_stm32::{pac::TIM3 as TIMER, peripherals::TIM3 as TimerInstance};
-#[cfg(all(feature = "hal", not(feature = "vb4")))]
-use embassy_stm32::{pac::TIM4 as TIMER, peripherals::TIM4 as TimerInstance};
+#[cfg(feature = "hal")]
+use crate::board::wiring::{DEADLINE_TIMER as TIMER, DeadlineTimer};
 /// Supervisor timer kernel clock (APB1 timers).
 #[cfg(feature = "ports")]
 pub const SUP_TIMER_HZ: u32 = crate::clocks::CLOCKS.timer;
-/// Supervisor timer kernel clock (APB1 timers).
-#[cfg(not(feature = "ports"))]
-pub const SUP_TIMER_HZ: u32 = crate::clocks::APB1_TIMER_HZ;
 pub use purifier_core::deadline::*;
 #[cfg(feature = "hal")]
 struct TimerHw;
@@ -47,7 +41,7 @@ pub struct SupervisorTimer {
 #[cfg(feature = "hal")]
 impl SupervisorTimer {
     /// Configure the timer without arming it.
-    pub fn new(tim: embassy_stm32::Peri<'static, TimerInstance>) -> Self {
+    pub fn new(tim: embassy_stm32::Peri<'static, DeadlineTimer>) -> Self {
         let timer = embassy_stm32::timer::low_level::Timer::new(tim);
         core::mem::forget(timer);
         use embassy_stm32::pac::timer::vals::{Mms, Urs};

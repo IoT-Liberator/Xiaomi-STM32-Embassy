@@ -1,17 +1,7 @@
 //! How the motor supervisor tells the link about the door and the motor: one atomic word with the
 //! levels and what became asserted. The motor supervisor publishes it and the link task takes it.
 
-/// One flag per supervisor condition that is reported to the host: either the current levels,
-/// or the conditions that became asserted since the link task last looked.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SupervisorLevels {
-    /// The door is open.
-    pub door_open: bool,
-    /// A stall retry backoff is active.
-    pub stall_backoff: bool,
-    /// The motor fault is latched.
-    pub latched: bool,
-}
+use purifier_core::SupervisorLevels;
 
 /// The word through which the supervisor hands its levels to the link task.
 ///

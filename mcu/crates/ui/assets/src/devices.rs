@@ -13,7 +13,7 @@ const HEADER: &str =
 #![allow(clippy::unreadable_literal, missing_docs)]
 use crate::gfx::{Bitmap, Pixels};
 
-/// The pictures of one purifier. Only those a firmware names are linked into it.
+/// The pictures of one purifier. Embedded builds compile only the selected artwork.
 #[derive(Debug)]
 pub struct Art {
     /// Fan, for a blocked fan.
@@ -36,6 +36,7 @@ pub struct Art {
 struct Model {
     board: &'static str,
     name: &'static str,
+    artwork: &'static str,
     label: &'static str,
     door: bool,
     cover: bool,
@@ -48,6 +49,7 @@ const MODELS: &[Model] = &[
     Model {
         board: "mb3",
         name: "THREE_H",
+        artwork: "ThreeH",
         label: "Air Purifier 3H",
         door: true,
         cover: false,
@@ -58,6 +60,7 @@ const MODELS: &[Model] = &[
     Model {
         board: "mb5",
         name: "FOUR",
+        artwork: "Four",
         label: "Air Purifier 4",
         door: true,
         cover: true,
@@ -68,6 +71,7 @@ const MODELS: &[Model] = &[
     Model {
         board: "vb4",
         name: "FOUR_PRO",
+        artwork: "FourPro",
         label: "Air Purifier 4 Pro",
         door: true,
         cover: true,
@@ -78,6 +82,7 @@ const MODELS: &[Model] = &[
     Model {
         board: "meb1",
         name: "ELITE",
+        artwork: "Elite",
         label: "Air Purifier Elite",
         door: false,
         cover: true,
@@ -88,6 +93,7 @@ const MODELS: &[Model] = &[
     Model {
         board: "za1",
         name: "SMARTMI",
+        artwork: "Smartmi",
         label: "Smartmi",
         door: true,
         cover: false,
@@ -132,18 +138,23 @@ impl Model {
         let name = self.name;
         let fan = self.draw("fan")?;
         let small = thumbnail(&fan);
+        let guard = format!("#[cfg(artwork = {:?})]\n", self.artwork);
+        out.push_str(&guard);
         encode::bitmap(out, &format!("static {name}_FAN"), fan);
+        out.push_str(&guard);
         encode::bitmap(out, &format!("static {name}_FAN_SMALL"), small);
         let mut optional = |view: &str, enabled: bool| -> Result<String> {
             if !enabled {
                 return Ok("None".into());
             }
             let id = format!("{name}_{}", view.to_uppercase());
+            out.push_str(&guard);
             encode::bitmap(out, &format!("static {id}"), self.draw(view)?);
             Ok(format!("Some(&{id})"))
         };
         let door = optional("door", self.door)?;
         let cover = optional("cover", self.cover)?;
+        out.push_str(&guard);
         writeln!(out, "/// {}.", self.label)?;
         writeln!(
             out,
@@ -158,7 +169,22 @@ impl Model {
 
 pub fn render(fonts: &Fonts) -> Result<String> {
     let mut out = String::from(HEADER);
-    icons::treatment(&mut out, fonts)?;
+    icons::treatment(&mut out, fonts, |name| {
+        let artwork = MODELS
+            .iter()
+            .filter(|model| match name {
+                "ion" => model.ion,
+                "plasma" => model.plasma,
+                "uv" => model.uv,
+                _ => unreachable!("unknown treatment artwork"),
+            })
+            .map(|model| format!("artwork = {:?}", model.artwork))
+            .collect::<Vec<_>>();
+        match artwork.as_slice() {
+            [only] => format!("#[cfg({only})]\n"),
+            _ => format!("#[cfg(any({}))]\n", artwork.join(", ")),
+        }
+    })?;
     for model in MODELS {
         model.emit(&mut out)?;
     }

@@ -1,75 +1,78 @@
 # Panel service
 
-[Display wiring and commands](../../../docs/DRIVER_OLED.md) · [UI and fonts](../../../docs/UI_OLED.md) · [Panel actions](../../../docs/PANEL_INPUT.md)
+[Display wiring and commands](../../../docs/drivers/displays/oled.md) · [UI and fonts](../../../docs/apps/purifier/oled.md) · [Panel actions](../../../docs/apps/purifier/controls.md)
 
-This crate coordinates rendering, input and display transfers. Boards own
-the GPIOs, SPI configuration, reset timing and any DMA channel. The
-[renderer](src/ui.rs) and [QR encoder](../pairing-qr/) are shared across
-all five OLED products. The [common control task](../../apps/purifier/src/runtime/control.rs)
-uses the appropriate panel and input adapters.
+The control task owns [Panel](../../apps/purifier/src/ui/panel.rs).
+The input tasks supply timestamped samples and the display task receives
+replaceable pictures. The same [product declaration](../../../docs/products/purifier/README.md)
+selects the controller's speeds, key roles, pictures and link protocol for all
+five OLED boards.
 
-| Feature | Interfaces | Application |
-|---|---|---|
-| Always | `Screen`, `KeyInput`, `SerialGestures`, `Mailbox` | All five models |
-| Always | `Controls`, `ProductPanel`, `status` | Elite, 4, 4 Pro and Smartmi |
-| `embassy` | `BuzzerRequests`, `IndicatorRequests` | 3H tone and AQI indicator tasks |
+## From key to picture
+
+1. [Input tasks](../../apps/purifier/src/ui/keys.rs) obtain debounced edges,
+   masks or serial bytes. Each sample has an acquisition time. The FIFO
+   preserves order. [KeyInput](src/panel/input.rs) qualifies independent
+   lines. The [serial decoder](../product-inputs/src/lib.rs) supplies
+   validated IDs. Disabling gestures clears the gesture state.
+2. The [control task](../../apps/purifier/src/runtime/control.rs) calls
+   [ProductPanel::input](src/panel/product.rs) for each queued input.
+   [Controls::sample_with_display](src/keys/panel.rs) uses the [key map](src/keys/layout.rs)
+   for the allowed pair and the action of each key. The
+   [press clock](../purifier-core/src/panel/tracker.rs) measures holds
+   from sample times. The [segment key adapter](../../apps/purifier/src/segment_keys.rs)
+   uses the same press clock once per independent key.
+3. [Effect::apply](../purifier-core/src/panel/effect.rs) updates local
+   settings. [ProductPanel::feedback](src/panel/product.rs) handles host
+   requests and notices. The application handles
+   [device effects](../../apps/purifier/src/ui/effects.rs) such as fan
+   restart, filter reset and plasma. These steps run before the next
+   input, even during display recovery.
+4. `status_from_link` consumes pairing, Identify and commissioning requests,
+   applies the temperature unit and projects the sensor values. Host loss
+   cancels pairing and Identify. The [local bar](src/panel/product.rs)
+   uses a fresh H44 index first, then the gas index, H42 PM10 or PM2.5.
+   The [Auto view](src/panel/sources.rs) follows the winning external demand
+   or shows a gas demand bar when gas wins. Numeric PM10 remains separate.
+   Without a reading the bar disappears. `take_chirp` delivers each Identify
+   tone once to the [control pass](../../apps/purifier/src/runtime/control.rs).
+   It starts the [speaker timer](../../boards/purifier-boards/src/resources/control.rs)
+   directly. During an MCU update handoff the control task silences the
+   speaker before sending the stop request to the motor interrupt.
+5. `snapshot` copies the complete logical display to a signal. Only the
+   latest pending picture matters. The [display task](../../apps/purifier/src/ui/display.rs)
+   owns the framebuffer and transfer history. Key input and sound requests
+   use their own paths.
 
 ## Display contract
 
-Implement [display_core::Interface](../display-core/src/lib.rs) for the board
-transport. Keep the byte slice borrowed until the transfer completes.
-Supply `delay_ms` for the Elite and 4 family startup sequences. Release
-reset before initializing the controller.
+The [board binding](../../boards/purifier-boards/src/drivers/display.rs)
+selects a concrete `DisplayWiring` implementation from the hardware of the
+pin map. It owns reset timing and the startup sequence. The 3H uses
+[SSD1327](../drivers/ssd1327/), Elite and the 4 family use timed SSD1327
+variants, and Smartmi uses [SSD1320](../drivers/ssd1320/). The
+[transport](../../boards/purifier-boards/src/drivers/oled.rs) implements
+[display_core::Interface](../display-core/src/lib.rs), keeps the byte slice
+borrowed until DMA completes and supplies the controller delays.
 
-[Screen::tick](src/panel/screen.rs) owns one 6144-byte frame and twelve hashes of the
-last visible one, one for every eight rows. It processes input before attempting panel I/O when a
-status is available. It retries initialization after the caller's delay,
-keeps pairing expiry active, sends the full frame on wake or recovery and only
-the changed rows otherwise.
+[Screen::tick](src/panel/screen.rs) holds one 6144-byte frame and twelve
+hashes, one for each band of eight rows. It sends a full frame on wake or
+recovery. Otherwise it sends one window from the first changed band to the
+last. The one-second retry delay runs from the start of a failed
+initialization or from the end of a failed transfer. The control task
+continues to time holds and expire pairing during the pause.
+At the [configured SPI clocks](../../../docs/architecture/clock-tree.md#worked-example)
+the full-frame pixel payload alone takes about 6.55–14.04 ms. The 50 ms
+publication interval permits a later snapshot to replace a pending one.
 
-## 3H tasks
+## Adding an OLED board
 
-[3H panel task](../../apps/purifier/src/ui/panel.rs) supplies the [SSD1327](../drivers/ssd1327/)
-driver and `Ui::new()`, the 3H profile. Pass normalized samples to
-[KeyInput](src/panel/input.rs) and dispatch its timestamped edges to the
-[3H gesture engine](src/keys/mod.rs). The application logs the
-separate press result. The control task applies each resulting effect.
-
-[Mailbox](src/panel/mailbox.rs) coalesces status, pairing, identify, local input
-and notices. `apply` retains the last status and takes pending notifications
-once. It runs the pairing callback outside the lock. The [output services](src/panel/outputs.rs)
-take board callbacks for tones and indicator brightness.
-
-## Elite, 4, 4 Pro and Smartmi
-
-[control task](../../apps/purifier/src/runtime/control.rs) uses the same
-[product](../profiles/src/wire.rs) for the controller, link, `Controls`
-and `ProductPanel`. The panel profile supplies the availability of Manual
-mode and the [pictures](src/art.rs) of the unit. The live status selects
-the right-hand bar for every OLED panel. A fresh H44 index takes priority so
-the bar reflects the Auto floor. Next come TVOC and H42 PM10. The numeric
-PM10 compatibility field remains separate. Without a secondary reading, the bar follows PM2.5 and
-has no separate label. If neither reading is available, the bar disappears.
-
-1. Supply the actual initial active-high key mask to [Controls::sample](src/panel/controls.rs).
-   The service waits until it sees all keys released.
-   A held key at startup or an overlapping press is ignored until release.
-   For Smartmi, feed validated [serial IDs](../product-inputs/src/lib.rs)
-   separately through `gesture`. Disabling gestures clears pending repeats.
-2. Forward each returned effect once to [ProductPanel::feedback](src/panel/product.rs).
-   `Controls` has already applied the controller request. Elite's
-   `take_plasma_toggle` tells the application to switch the plasma stage. Pass `Controls::held`
-   to `ProductPanel::holding` in every pass for the ring of a held key.
-3. Before refresh, call `status_from_link` to consume pairing, identify
-   and commissioning state. Host loss cancels both pairing and identify.
-   Apply the selected temperature unit.
-   `take_chirp` tells when to play the identify tone, which the application
-   sends to the buzzer.
-4. Send `panel.snapshot(status)` to the display task. Its `PanelOutput`
-   keeps the framebuffer and transfer history. Call `output.tick(now_ms,
-   update, &mut oled)` there. Smartmi uses [SSD1320](../drivers/ssd1320/) with DMA.
-   Elite and the 4 family use timed SSD1327 variants with DMA.
-   A full frame takes about 22–52 ms on the wire depending on the clock.
+Use the [board guide](../../../docs/development/source-map.md) to register the
+hardware. Bind the physical keys and controller in the board adapter.
+Select key roles and enclosure artwork in the
+[product declaration](../../products/purifier/mb3/mod.rs).
+Reuse the control task, `ProductPanel` and `Screen`. A revision that
+shares the same hardware reuses its controller and keys.
 
 ## Host tests
 

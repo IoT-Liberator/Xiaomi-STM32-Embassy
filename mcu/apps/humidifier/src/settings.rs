@@ -10,8 +10,8 @@ const DRY: u8 = 1 << 2;
 const ALARM: u8 = 1 << 3;
 const POWER_TIME: u8 = 0xf0;
 
-// Previously the last four bytes had to be zero. Mark a nonzero checkpoint
-// explicitly so untagged garbage in a legacy record still fails validation.
+// The last word permits zero or an explicit nonzero checkpoint. Reject
+// untagged bytes even in an otherwise valid record.
 const CHECKPOINT: u32 = 1 << 31;
 
 impl Humidifier {
@@ -50,6 +50,9 @@ impl Humidifier {
     /// preferences explicitly set this session, even when equal to defaults.
     /// Power, manual operation, controls lock and sensor values stay live.
     pub fn restore_untouched(&mut self, saved: &Self, touched: u8) {
+        if saved.product.identity.id != self.product.identity.id {
+            return;
+        }
         // The current boot contributes its own ticks, including offline stops.
         self.power_time.previous = saved.power_time.checkpoint();
         if touched & TARGET == 0 {
@@ -71,8 +74,8 @@ impl Humidifier {
     /// Reject the whole record before changing any field if it is invalid.
     pub fn restore_settings(&mut self, data: [u8; 8]) -> bool {
         let [
-            target_humidity @ 30..=80,
-            brightness @ 0..=2,
+            target_humidity,
+            brightness,
             dry @ 0..=1,
             alarm @ 0..=1,
             time @ ..,
@@ -80,6 +83,12 @@ impl Humidifier {
         else {
             return false;
         };
+        let limits = self.product.limits;
+        if !(limits.min_humidity..=limits.max_humidity).contains(&target_humidity)
+            || brightness > limits.max_brightness
+        {
+            return false;
+        }
         let word = u32::from_le_bytes(time);
         if word != 0 && word <= CHECKPOINT {
             return false;
@@ -89,8 +98,8 @@ impl Humidifier {
             brightness,
             dry_enabled: dry == 1,
             alarm_enabled: alarm == 1,
-            revision: self.revision,
-            ..Self::default()
+            observed: self.observed,
+            ..Self::new(self.product)
         };
         self.power_time.previous = (word & !CHECKPOINT) as i32;
         true

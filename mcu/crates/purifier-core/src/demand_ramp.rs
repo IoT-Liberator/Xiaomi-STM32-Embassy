@@ -1,5 +1,5 @@
 //! Arbitration of fixed and continuous fan commands, with the dead band and
-//! the ramp of the curve (`docs/AUTO_CURVE.md`). The control cycles of `purifier-runtime` call it.
+//! the ramp of the curve (`docs/apps/purifier/auto-curve.md`). The control cycles of `purifier-runtime` call it.
 //!
 //! The demand handed to the supervisor is given by the first row that holds:
 //!
@@ -74,6 +74,8 @@ impl Row {
 /// Curve data while the curve is active.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Active {
+    /// Shape of the selected PM2.5 response.
+    pub response: curve::Response,
     /// Anchor PM2.5 before the offset.
     pub x: [u16; ANCHORS],
     /// Anchor speeds.
@@ -116,9 +118,23 @@ pub struct Output {
     pub ramp_cmd: u16,
 }
 
+/// What the curve layer produced in the latest control pass.
+///
+/// Speed values are nominal RPM, before conversion to a hardware timer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CurveOutput {
+    /// One-minute PM2.5 mean in 0.1 µg/m³.
+    pub pm25_avg_x10: Option<u16>,
+    /// Target after cap and dead band; 0 outside the curve rows.
+    pub curve_target: u16,
+    /// Command after the ramp; 0 outside the curve rows.
+    pub ramp_cmd: u16,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Key {
     row: Row,
+    response: curve::Response,
     set: CurveSet,
     params: CurveParams,
     y: [u16; ANCHORS],
@@ -222,12 +238,13 @@ impl Layer {
             Row::SleepNoReading => y0,
             _ => inputs
                 .pm25_x10
-                .map_or(y0, |m| curve::command(x, y, inputs.params, m))
+                .map_or(y0, |m| active.response.rpm(x, y, inputs.params, m))
                 .max(floor)
                 .min(cap),
         };
         let key = Key {
             row,
+            response: active.response,
             set,
             params: inputs.params,
             y,

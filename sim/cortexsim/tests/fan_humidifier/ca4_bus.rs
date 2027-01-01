@@ -2,7 +2,7 @@
 //! clock each data bit and ACK through GPIO before reporting it on USART1.
 
 use super::{machine::Machine, request, CA4};
-use cortexsim_core::{f4::signals::HwEvent, system::System};
+use cortexsim_core::{st::signals::HwEvent, system::System};
 use std::collections::VecDeque;
 
 const REQUEST: u32 = 0x70;
@@ -26,14 +26,15 @@ use Edge::*;
 pub(super) struct Peer {
     script: VecDeque<Edge>,
     cursor: usize,
+    last_clock_edge: Option<u64>,
 }
 
 impl Peer {
     fn new(sys: &System, frame: [u8; 6], nack: Option<usize>) -> Self {
-        let hub = &sys.p.f4;
+        let st = &sys.p.st;
         // A listener outside peripheral space ends the CPU slice on each
         // pin transition so the peer can set SDA before the next clock.
-        hub.sig.listen(
+        st.sig.listen(
             0xffff_0000,
             HwEvent::Pin {
                 port: 1,
@@ -43,11 +44,12 @@ impl Peer {
             .bit(),
         );
         for pin in [10, 11] {
-            hub.drive_pin(sys, 1, pin, Some(true)); // ideal pull-ups
+            st.drive_pin(sys, 1, pin, Some(true)); // ideal pull-ups
         }
         let mut peer = Self {
             script: VecDeque::new(),
-            cursor: hub.pin_events.borrow().len(),
+            cursor: sys.p.soc.pin_events.borrow().len(),
+            last_clock_edge: None,
         };
         peer.script.push_back(Start);
         for (index, byte) in [0x88, 0x2c, 0x06, 0x89].into_iter().enumerate() {
@@ -82,15 +84,22 @@ impl Peer {
     }
 
     pub(super) fn poll(&mut self, sys: &System) {
-        let hub = &sys.p.f4;
-        let events = hub.pin_events.borrow();
+        let st = &sys.p.st;
+        let events = sys.p.soc.pin_events.borrow();
         for edge in &events[self.cursor..] {
             assert_eq!(edge.port, 1, "unexpected GPIO edge");
-            let port = hub.ports.borrow()[1];
+            let port = st.ports.borrow()[1];
             assert_eq!(port.moder, (1 << 20) | (1 << 22));
             assert_eq!(port.otyper, (1 << 10) | (1 << 11));
+            // The synthetic 48 MHz peer must see at least 5 µs per half-cycle.
+            if edge.pin == 10 {
+                if let Some(previous) = self.last_clock_edge.replace(edge.cycle) {
+                    let cycles = edge.cycle - previous;
+                    assert!(cycles >= 240, "SCL changed after {cycles} CPU cycles");
+                }
+            }
             match (edge.pin, edge.level) {
-                (11, high) if hub.level(1, 10) => {
+                (11, high) if st.level(1, 10) => {
                     let event = if high { Stop } else { Start };
                     assert_eq!(self.script.pop_front(), Some(event));
                 }
@@ -98,10 +107,10 @@ impl Peer {
                 (10, false) => {
                     // Pull SDA low only during a sensor-driven zero.
                     let release = self.script.front() != Some(&Sensor(false));
-                    hub.drive_pin(sys, 1, 11, Some(release));
+                    st.drive_pin(sys, 1, 11, Some(release));
                 }
                 (10, true) => {
-                    let data = hub.level(1, 11);
+                    let data = st.level(1, 11);
                     match self.script.front() {
                         Some(Sensor(_)) => {
                             assert_ne!(port.odr & (1 << 11), 0, "master must release SDA");
@@ -118,14 +127,14 @@ impl Peer {
 }
 
 pub(super) fn check_released(sys: &System) {
-    let port = sys.p.f4.ports.borrow()[1];
+    let port = sys.p.st.ports.borrow()[1];
     let lines = (1 << 10) | (1 << 11);
     assert_eq!(port.moder, (1 << 20) | (1 << 22));
     assert_eq!(port.otyper, lines);
     assert_eq!(port.afr, [0; 2]);
     assert_eq!(port.pupdr, 0);
     assert_eq!(port.odr, lines);
-    assert!(sys.p.f4.level(1, 10) && sys.p.f4.level(1, 11));
+    assert!(sys.p.st.level(1, 10) && sys.p.st.level(1, 11));
 }
 
 pub(super) fn shared_sample(m: &mut Machine, frame: [u8; 6]) {

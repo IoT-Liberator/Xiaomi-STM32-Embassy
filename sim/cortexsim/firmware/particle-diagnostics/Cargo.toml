@@ -11,7 +11,7 @@ publish = false
 drv-pms = { path = "../../../../mcu/crates/drivers/pms" }
 particle-diagnostics = { path = "../../../../mcu/crates/particle-diagnostics" }
 purifier-boards = { path = "../../../../mcu/boards/purifier-boards" }
-purifier-models = { path = "../../../../mcu/crates/purifier-models" }
+purifier-profiles = { path = "../../../../mcu/products/purifier" }
 
 [profile.release]
 opt-level = "s"

@@ -8,20 +8,27 @@ publish.workspace = true
 
 [features]
 default = []
-meb1 = ["ports", "polled-io", "backup-registers", "embassy-stm32/stm32f412re"]
-mb5 = ["ports", "polled-io", "backup-registers", "embassy-stm32/stm32f103rc"]
-vb4 = ["ports", "polled-io", "backup-registers", "embassy-stm32/stm32f103rc"]
-za1 = ["ports", "polled-io", "backup-registers", "embassy-stm32/stm32f103re"]
-mb3 = ["ports", "embassy-stm32/stm32f412re", "embassy-stm32/time-driver-tim2"]
-ports = ["hal"]
-backup-registers = []
-polled-io = ["embassy-stm32/time-driver-tim5", "dep:embedded-io"]
-hal = ["dep:embassy-sync", "dep:embassy-executor", "dep:display-core", "dep:embassy-stm32", "dep:embassy-time", "dep:cortex-m", "dep:critical-section", "dep:drv-i2c-v1"]
+
+# xtask selects the PAC and the Embassy timer from the resolved schematic.
+map-stm32f412re = ["embassy-stm32/stm32f412re"]
+map-stm32f103rc = ["embassy-stm32/stm32f103rc"]
+map-stm32f103re = ["embassy-stm32/stm32f103re"]
+timebase-tim2 = ["embassy-stm32/time-driver-tim2"]
+timebase-tim5 = ["embassy-stm32/time-driver-tim5"]
+ports = ["hal", "oled", "dep:defmt"]
+oled = ["dep:display-core", "dep:drv-ssd1327", "dep:drv-ssd1320"]
+hal = ["dep:embedded-io", "dep:embassy-sync", "dep:embassy-executor", "dep:display-core", "dep:embassy-stm32", "dep:embassy-time", "dep:cortex-m", "dep:critical-section", "dep:drv-i2c-v1"]
+
+[build-dependencies]
+processors.workspace = true
+purifier-profiles.workspace = true
 
 [dependencies]
+processors.workspace = true
+bus-config.workspace = true
+defmt = { workspace = true, optional = true }
 stm32f0-wiring.workspace = true
 drv-i2c-v1 = { workspace = true, optional = true }
-purifier-models.workspace = true
 slot-image.workspace = true
 critical-section = { workspace = true, optional = true, features = ["restore-state-u8"] }
 embassy-sync = { workspace = true, optional = true }
@@ -29,6 +36,8 @@ embassy-executor = { workspace = true, optional = true }
 purifier-core.workspace = true
 purifier-profiles.workspace = true
 display-core = { workspace = true, optional = true }
+drv-ssd1327 = { workspace = true, optional = true }
+drv-ssd1320 = { workspace = true, optional = true }
 cortex-m = { workspace = true, optional = true }
 embassy-stm32 = { workspace = true, optional = true }
 embassy-time = { workspace = true, optional = true }

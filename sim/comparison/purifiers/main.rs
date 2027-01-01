@@ -1,9 +1,10 @@
 //! Same serial startup and safety scenarios for original firmware and candidate images.
-//! A full 3H capture starts at its loader. Transfers and ELFs start at the application.
+//! A full 3H capture starts at its loader. Transfers start at the application.
 //! See ../README.md for private inputs and the scope of each observation.
 mod exceptions;
 #[path = "../../cortexsim/tests/harness/mod.rs"]
 mod harness;
+mod observations;
 mod oracle;
 mod profiles;
 mod scenario;
@@ -11,18 +12,15 @@ mod source;
 mod uart;
 
 use cortexsim_core::cpu::Memory;
-use cortexsim_purifier::{
-    board::{Board, Options},
-    devices::fan::FanParams,
-    product::{Product, ProductBoard, ProductOptions},
-};
-use harness::sim::Machine;
+use firmware_scenarios::assembly::{Product, ProductBoard, ProductOptions};
 use oracle::Observation;
-use purifier_models::{Hardware, Model};
+use purifier_profiles::{BufferedModel, Hardware};
 use source::Source;
 
 struct Profile {
     selector: &'static str,
+    // The test fixture keeps its assembly when the radio name changes.
+    assembly: &'static Product,
     model_line: &'static str,
     oled_reference_board: Option<Hardware>,
     expectations: &'static profiles::Expectations,
@@ -36,13 +34,16 @@ impl Profile {
         {
             Some(model) => (model, None),
             None => {
-                let model = selector.parse::<Model>().expect("product selector");
+                let model = selector.parse::<BufferedModel>().expect("product selector");
                 let product = harness::profile::product(model);
                 (product.model_line, Some(product.board))
             }
         };
+        let assembly = Product::by_id(selector).expect("missing simulator profile");
+        firmware_scenarios::wiring_reference::assert_matches(selector, assembly);
         Self {
             selector,
+            assembly,
             model_line,
             oled_reference_board,
             expectations: profiles::for_selector(selector),
@@ -84,104 +85,57 @@ impl Profile {
         original: bool,
         compare: bool,
     ) -> Result<Observation, &'static str> {
-        if self.oled_reference_board == Some(Hardware::Mb3) {
-            let options = Options {
-                fan: FanParams::bench_3h(),
-                instant_log_uart: false,
-                filter_tag: true,
-                ..Default::default()
-            };
-            let mut board = if original {
-                if image.len() != 512 * 1024 {
-                    return Err("expected complete flash");
-                }
-                Board::from_flash_image(image, options)
-            } else {
-                use cortexsim_purifier::elf::{Elf, Segment};
-                use purifier_models::MB3_SLOT;
-                let slot = Elf {
-                    entry: 0,
-                    segments: vec![Segment {
-                        paddr: MB3_SLOT.slot_base,
-                        data: image.to_vec(),
-                    }],
-                    symbols: Vec::new(),
-                    markers: Vec::new(),
-                };
-                Board::from_image(slot, MB3_SLOT.slot_base + MB3_SLOT.vector_offset, options)
+        let product = self.assembly;
+        // Only the complete flash corpus contains the original loader.
+        // Preserve the initial sensor state of each independently recorded run.
+        let full_capture = self.oled_reference_board == Some(Hardware::AcM6B01);
+        let options = ProductOptions {
+            host_bare_country: firmware_scenarios::assembly::reference_stimuli(product)
+                .host_bare_country,
+            pms_control: true,
+            initially_asleep: !full_capture,
+            boot_alias: !full_capture,
+            filter_tag: true,
+            ..Default::default()
+        };
+        let (board, source) = if original && full_capture {
+            if image.len() != 512 * 1024 {
+                return Err("expected complete flash");
             }
-            .map_err(|_| "invalid 3H image")?;
-            board.mcu.stop_on_strict = false;
-            board.pms.borrow_mut().header = 0x44;
-            let source = original.then_some((board.mcu.chip.flash_base, image));
-            self.exercise(
-                &mut board,
-                Board::set_door,
-                |b| b.fan.borrow().run_episodes,
-                |b| b.reset_log.len(),
-                source,
-                compare,
+            (
+                ProductBoard::from_flash_image(product, image, options),
+                Some((product.chip.flash_base, image)),
             )
         } else {
-            // Compare this product's transfer and UART contract. A hardware
-            // reference used for register tests could select another revision.
-            let p = Product::by_id(self.selector).ok_or("missing simulator profile")?;
-            let options = ProductOptions {
-                pms_control: true,
-                filter_tag: true,
-                ..Default::default()
-            };
-            let mut board = if original || p.chip.family != cortexsim_core::chip::Family::Stm32F0 {
-                ProductBoard::from_transfer(p, image, options)
-            } else {
-                ProductBoard::new(p, image, options)
-            }
-            .map_err(|_| "invalid product image")?;
-            board.mcu.stop_on_strict = false;
-            if !original && p.chip.family == cortexsim_core::chip::Family::Stm32F0 {
-                firmware_scenarios::seed_segment_panel_marker(&mut board.mcu);
-            }
-            let source = if original {
-                Some((
-                    p.load,
-                    p.payload(image).map_err(|_| "invalid transfer payload")?,
-                ))
-            } else {
-                None
-            };
-            self.exercise(
-                &mut board,
-                ProductBoard::set_guard,
-                |b| b.fan.borrow().run_episodes,
-                |b| b.reset_log.len(),
-                source,
-                compare,
+            let payload = product
+                .payload(image)
+                .map_err(|_| "invalid transfer payload")?;
+            (
+                ProductBoard::from_payload(product, payload, options),
+                original.then_some((product.load, payload)),
             )
-        }
-    }
-
-    fn exercise<B: Machine>(
-        &self,
-        board: &mut B,
-        door: fn(&mut B, bool),
-        episodes: fn(&B) -> u64,
-        resets: fn(&B) -> usize,
-        source: Option<(u32, &[u8])>,
-        compare: bool,
-    ) -> Result<Observation, &'static str> {
-        board.mcu().sys.strict.on.set(true);
-        board.host().network = self.network.into();
-        board.host().country = Some("EU".into());
-        board.host().mac = Some("020000000001".into());
-        let sample = scenario::Experiment {
+        };
+        let mut board = board.map_err(|_| "invalid controller image")?;
+        board.mcu.stop_on_strict = false;
+        board.mcu.sys.strict.on.set(true);
+        board.host.network = self.network.into();
+        board.host.country = Some("EU".into());
+        board.host.mac = Some("020000000001".into());
+        let mut experiment = scenario::Experiment {
             profile: self,
-            board,
-            original: source.is_some(),
+            board: &mut board,
+            original,
             replies: 0,
+            first_drive: None,
+        };
+        let sample = experiment.run(compare);
+        if compare && sample.is_ok() {
+            if let Some(expected) = &self.expectations.motor_sweep {
+                experiment.check_motor_sweep(expected)?;
+            }
         }
-        .run(door, episodes, compare);
-        let mcu = board.mcu();
-        if resets(board) != 0 {
+        let mcu = &board.mcu;
+        if !board.reset_log.is_empty() {
             return Err("unexpected reset");
         }
         if let Some((start, bytes)) = source {
@@ -254,7 +208,7 @@ macro_rules! stock_images {
     };
 }
 // Register the exact selector from purifiers.txt and profiles.rs. For a
-// transfer image, the pinned CortexSim Product registry must contain that
+// transfer image, the virtual assembly registry must contain that
 // selector even when the packed-image scenarios reuse another board.
 stock_images! { mb3, meb1, mb5, vb4, za1, mb4, mb4a, rmb1 }
 
@@ -265,6 +219,7 @@ fn slot_loader_follows_the_board_when_the_radio_identity_changes() {
         model_line: "test.airpurifier.regional",
         ..Profile::new("mb3")
     };
+    assert_eq!(alias.assembly.id, "mb3");
     // Empty input distinguishes the slot loader's length check from a
     // product lookup without executing any firmware.
     assert!(matches!(
@@ -282,6 +237,6 @@ fn a_regional_variant_does_not_inherit_the_references_known_accesses() {
         selector: "regional-variant",
         ..reference
     };
-    assert_eq!(alias.oled_reference_board, Some(Hardware::Vb4));
+    assert_eq!(alias.oled_reference_board, Some(Hardware::AcM15ScB01));
     assert!(!alias.known_access(address, true));
 }

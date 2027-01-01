@@ -82,3 +82,6 @@ pub const FAVORITE_LEVEL_MAX: u8 = 14;
 pub const FAVORITE_RPM: core::ops::RangeInclusive<u16> = 200..=2300;
 /// Maximum display brightness.
 pub const BRIGHTNESS_MAX: u8 = 2;
+
+/// Highest level in the extended numeric brightness encoding.
+pub const EXTENDED_BRIGHTNESS_MAX: u8 = 8;

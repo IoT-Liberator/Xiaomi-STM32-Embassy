@@ -6,39 +6,25 @@
     missing_docs
 )]
 
-use purifier_ui::keys::{Effect, Key, Panel};
-use purifier_ui::screens::{BrightnessView, Functions, ModeView};
-use purifier_ui::{ConfirmAction, HoldAction, NetUi, Note, Overlay, Status, Ui};
+#[path = "../fixtures/online.rs"]
+mod online;
+use online::status as st;
+use purifier_profiles::Model;
+const MB3: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Mb3.expect_buffered());
+const ZA1: purifier_profiles::wire::Product =
+    *purifier_profiles::wire::product(Model::Za1.expect_buffered());
+use purifier_ui::keys::{Controls, Effect, Input, Key};
+use purifier_ui::screens::{BrightnessView, ModeView};
+use purifier_ui::{ConfirmAction, HoldAction, Note, Overlay, Profile, Status, Ui};
 
 /// Start of every scene: after the boot logo, panel awake.
 const T0: u64 = 20_000;
 
-fn st() -> Status {
-    Status {
-        powered: true,
-        mode: ModeView::Auto,
-        pm25: Some(12),
-        temp: Some(22),
-        temp_unit: purifier_ui::screens::TempUnit::Celsius,
-        rh: Some(45),
-        net: NetUi::Online,
-        child_lock: false,
-        door_open: false,
-        cover_open: false,
-        functions: Functions::default(),
-        secondary: None,
-        fault: None,
-        update: None,
-        brightness: BrightnessView::Bright,
-        sound: true,
-        matter: true,
-        original: false,
-        air: Default::default(),
-    }
-}
-
+/// These edge timings and Touch/Back chords belong to the 3H panel.
+/// The mask and serial input contracts are covered in product_keys.rs.
 struct Rig {
-    panel: Panel,
+    panel: Controls,
     ui: Ui,
     st: Status,
     now: u64,
@@ -47,10 +33,10 @@ struct Rig {
 
 impl Rig {
     fn new(st: Status) -> Self {
-        let mut ui = Ui::with_profile(purifier_ui::Profile::THREE_H);
+        let mut ui = Ui::with_profile(Profile::for_product(&MB3));
         ui.input(T0);
         Self {
-            panel: Panel::new(),
+            panel: Controls::new(&MB3),
             ui,
             st,
             now: T0,
@@ -59,7 +45,9 @@ impl Rig {
     }
 
     fn edge(&mut self, key: Key, down: bool) {
-        let out = self.panel.key(key, down, self.now, &self.st, &mut self.ui);
+        let out = self
+            .panel
+            .sample(self.now, Input::Edge(key, down), &self.st, &mut self.ui);
         self.effects.extend(out.iter());
     }
 
@@ -68,7 +56,9 @@ impl Rig {
         let end = self.now + ms;
         while self.now < end {
             self.now = (self.now + 100).min(end);
-            let out = self.panel.tick(self.now, &self.st, &mut self.ui);
+            let out = self
+                .panel
+                .sample(self.now, Input::Tick, &self.st, &mut self.ui);
             self.effects.extend(out.iter());
         }
     }
@@ -323,7 +313,7 @@ fn door_open_back_five_seconds_then_a_tap_resets_the_filter() {
     r.wait(2_000);
     r.hold(Key::Touch, 100);
     assert_eq!(r.actions(), [Effect::ResetFilter]);
-    assert_eq!(r.overlay(), Some(Overlay::Note(Note::FilterLife(100))));
+    assert_eq!(r.overlay(), None, "gesture alone cannot confirm a reset");
     assert!(!r.panel.busy());
 }
 
@@ -499,7 +489,8 @@ fn touch_power_cutoff_is_three_seconds_on_release() {
 fn next_mode_preview_uses_the_renderers_profile() {
     let mut rig = Rig::new(st());
     rig.st.mode = ModeView::Sleep;
-    rig.ui = Ui::with_profile(purifier_ui::Profile::new(false, &purifier_ui::art::SMARTMI));
+    // Keep the touch input but use artwork and a cycle without Manual levels.
+    rig.ui = Ui::with_profile(Profile::for_product(&ZA1));
     rig.ui.input(T0);
     rig.hold(Key::Touch, 100);
     assert_eq!(rig.actions(), [Effect::NextMode]);
@@ -510,7 +501,7 @@ fn next_mode_preview_uses_the_renderers_profile() {
 fn missing_transport_does_not_block_keys_or_duplicate_actions() {
     use drv_ssd1327::{Interface, Ssd1327};
     use embassy_futures::block_on;
-    use purifier_ui::Edge;
+    use purifier_ui::panel::ProductPanel;
     use purifier_ui::panel::Screen;
 
     struct Absent(usize);
@@ -525,11 +516,12 @@ fn missing_transport_does_not_block_keys_or_duplicate_actions() {
         }
     }
     let mut panel = Ssd1327::new(Absent(0));
-    let mut input = Panel::new();
-    let mut screen = Screen::new(Ui::with_profile(purifier_ui::Profile::THREE_H));
+    let mut input = Controls::new(&MB3);
+    let mut screen = Screen::new();
+    let mut state = ProductPanel::new(&MB3);
     let mut effects = Vec::new();
     let st = st();
-    screen.ui.input(T0);
+    state.ui().input(T0);
     // The failed transport observes only three init attempts. Press duration
     // comes from the source timestamps, including a queued release.
     for (delta, edges, failed) in [
@@ -540,20 +532,19 @@ fn missing_transport_does_not_block_keys_or_duplicate_actions() {
         (3300, vec![(3200, false)], true),
         (3500, vec![], false),
     ] {
-        let edges = edges.into_iter().map(|(at, down)| Edge {
-            at_ms: T0 + at,
-            key: Key::Touch,
-            down,
-        });
-        let result = block_on(screen.tick(
-            &mut panel,
-            Some(&st),
-            || T0 + delta,
-            1000,
-            |ui, st, now| {
-                input.dispatch(ui, st, edges, now, |e| effects.push(e));
-            },
-        ));
+        for (at, down) in edges {
+            effects.extend(
+                input
+                    .sample(T0 + at, Input::Edge(Key::Touch, down), &st, state.ui())
+                    .iter(),
+            );
+        }
+        effects.extend(
+            input
+                .sample(T0 + delta, Input::Tick, &st, state.ui())
+                .iter(),
+        );
+        let result = block_on(screen.tick(&mut panel, &mut state.snapshot(st), || T0 + delta));
         assert_eq!(result.is_err(), failed);
     }
     assert_eq!(panel.interface().0, 3);

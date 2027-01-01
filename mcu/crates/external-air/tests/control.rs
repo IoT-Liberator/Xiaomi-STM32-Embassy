@@ -7,7 +7,7 @@ use purifier_core::{
     demand_ramp::{Active, Inputs, Layer},
     profile::{AirSample, SpeedProfile},
 };
-use purifier_profiles::{MB3, MB4, MB5, MEB1, RMB1, VB4, ZA1};
+use purifier_profiles::catalogue;
 
 fn setup(profile: &'static SpeedProfile) -> (Controller, Sources) {
     let ctl = Controller::for_profile(
@@ -16,6 +16,7 @@ fn setup(profile: &'static SpeedProfile) -> (Controller, Sources) {
             ..Settings::FACTORY
         },
         profile,
+        purifier_core::BRIGHTNESS_MAX,
     )
     .unwrap();
     let mut sources = Sources::new();
@@ -34,8 +35,9 @@ fn step(ctl: &Controller, sources: &mut Sources, now_ms: u64) -> Inputs {
         off: false,
         update_hold: false,
         set: Some(CurveSet::Auto),
-        params: CurveParams::AUTO_DEFAULT,
+        params: ctl.curve(CurveSet::Auto).params,
         active: Some(Active {
+            response: ctl.response(CurveSet::Auto),
             x: ctl.anchor_x(),
             y: ctl.curve_anchors(CurveSet::Auto).unwrap(),
         }),
@@ -44,7 +46,7 @@ fn step(ctl: &Controller, sources: &mut Sources, now_ms: u64) -> Inputs {
         floor: ctl.coarse_floor(AirSample {
             pm25: local,
             coarse,
-        }) / ctl.rpm_per_curve_unit(),
+        }),
     };
     sources.apply(&mut inputs, ctl);
     inputs
@@ -69,10 +71,32 @@ fn read(s: &mut Sources, now: u64, id: u16, seq: u16, ttl: u32, pollutants: [Opt
 }
 
 #[test]
+fn external_pm_and_coarse_preserve_the_receivers_nominal_rpm() {
+    let (ctl, mut sources) = setup(catalogue::mb3::PRODUCT.motor);
+    read(&mut sources, 0, 1, 1, 3000, [Some(15), None, None, None]);
+    let first = step(&ctl, &mut sources, 0);
+    let mut ramp = Layer::new();
+    let initial = ramp.step(&first);
+    assert_eq!((initial.curve_target, initial.ramp_cmd), (851, 390));
+    assert_eq!(sources.dominant().unwrap().rpm, 851);
+    read(
+        &mut sources,
+        100,
+        2,
+        1,
+        1000,
+        [Some(20), None, Some(80), None],
+    );
+    let next = step(&ctl, &mut sources, 100);
+    let winner = sources.dominant().unwrap();
+    assert_eq!((winner.id, winner.channel, winner.rpm), (2, Coarse, 1721));
+    assert_eq!(ramp.step(&next).curve_target, 1721);
+}
+
+#[test]
 fn the_large_digits_and_auto_floor_can_have_different_producers_on_all_profiles() {
-    // Both 3C revisions use the MB4 speed table. Exercise the common
-    // calculation without binding it to an unsupported transport.
-    for profile in [&MB3, &MEB1, &MB5, &VB4, &ZA1, &MB4, &RMB1] {
+    for target in purifier_profiles::Target::all() {
+        let profile = target.product().motor;
         let (ctl, mut s) = setup(profile);
         s.local(Pm25, Some(12), 0, 5000);
         read(&mut s, 0, 1, 1, 3000, [Some(34), None, None, None]);
@@ -88,7 +112,7 @@ fn the_large_digits_and_auto_floor_can_have_different_producers_on_all_profiles(
         assert_eq!(active.floor, ctl.anchor_y().unwrap()[4]);
         let mut layer = Layer::new();
         let initial = layer.step(&active);
-        assert_eq!(demand.rpm, initial.curve_target * ctl.rpm_per_curve_unit());
+        assert_eq!(demand.rpm, initial.curve_target);
         assert!(initial.ramp_cmd < initial.curve_target);
         assert_eq!(s.dominant_at(999), Some(demand));
         assert_eq!(s.dominant_at(1000), None);
@@ -109,8 +133,8 @@ fn the_large_digits_and_auto_floor_can_have_different_producers_on_all_profiles(
 
 #[test]
 fn two_consumers_share_only_local_observations_and_ramp_on_different_motors() {
-    let (a, mut three) = setup(&MB3);
-    let (b, mut four) = setup(&VB4);
+    let (a, mut three) = setup(catalogue::mb3::PRODUCT.motor);
+    let (b, mut four) = setup(catalogue::vb4::PRODUCT.motor);
     three.local(Pm25, Some(12), 0, 5000);
     four.local(Pm25, Some(20), 0, 5000);
     four.register(2, "3H", 1).unwrap();
@@ -139,7 +163,7 @@ fn two_consumers_share_only_local_observations_and_ramp_on_different_motors() {
 #[test]
 fn telemetry_only_channels_cannot_request_speed() {
     for ch in [Pm1, Pm10] {
-        let (ctl, mut s) = setup(&MEB1);
+        let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
         s.local(Pm25, Some(5), 0, 1000);
         let mut values = [None; 4];
         values[ch as usize] = Some(65535);
@@ -152,7 +176,7 @@ fn telemetry_only_channels_cannot_request_speed() {
 
 #[test]
 fn voc_thresholds_are_continuous_capped_and_independent_of_rfid_and_radio() {
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     for (seq, (index, ppb, rpm)) in [
         (0, 0, 0),
         (150, 250, 0),
@@ -207,7 +231,7 @@ fn voc_thresholds_are_continuous_capped_and_independent_of_rfid_and_radio() {
 
 #[test]
 fn ppb_and_index_compete_as_demands_and_estimates_never_feed_back() {
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     s.local_gas(Some(350), Some(0), 100);
     assert_eq!(s.native_ppb(100), Some(0));
     assert_eq!(s.estimated_ppb(100), None);
@@ -240,7 +264,7 @@ fn ppb_and_index_compete_as_demands_and_estimates_never_feed_back() {
 
 #[test]
 fn local_index_stays_distinct_from_remote_mass_and_wins_if_larger() {
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     s.local(Pm25, Some(20), 0, 5000);
     s.local(Coarse, Some(8), 0, 5000);
     assert_eq!(step(&ctl, &mut s, 0).floor, 470);
@@ -261,7 +285,7 @@ fn local_index_stays_distinct_from_remote_mass_and_wins_if_larger() {
 
 #[test]
 fn mode_power_update_and_motor_guards_precede_cooperation() {
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     let local = step(&ctl, &mut s, 0);
     read(&mut s, 1, 2, 0, 2000, [Some(400), None, Some(855), None]);
     for mut blocked in [
@@ -304,7 +328,7 @@ fn mode_power_update_and_motor_guards_precede_cooperation() {
 
 #[test]
 fn equal_readings_preserve_the_valid_incumbent() {
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     s.local(Pm25, Some(12), 0, 5000);
     read(&mut s, 1, 2, 2, 50, [Some(20), None, None, None]);
     step(&ctl, &mut s, 1);
@@ -319,7 +343,7 @@ fn equal_readings_preserve_the_valid_incumbent() {
 
 #[test]
 fn equal_motor_requests_do_not_transfer_control_to_the_larger_number() {
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     s.local(Pm25, Some(150), 0, 1000);
     step(&ctl, &mut s, 0);
     read(&mut s, 1, 1, 0, 100, [Some(200), None, None, None]);
@@ -345,7 +369,7 @@ fn equal_motor_requests_do_not_transfer_control_to_the_larger_number() {
 
 #[test]
 fn equal_coarse_bands_keep_the_dominant_source_independently_of_the_maximum() {
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     s.local(Pm25, Some(12), 0, 1000);
     s.local(Coarse, Some(36), 0, 1000);
     step(&ctl, &mut s, 0);
@@ -357,7 +381,7 @@ fn equal_coarse_bands_keep_the_dominant_source_independently_of_the_maximum() {
 
 #[test]
 fn losing_the_radio_when_local_gas_expires_retires_even_a_small_floor() {
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     s.local(Pm25, Some(0), 0, 10000);
     s.local_gas(None, Some(255), 0);
     let initial = step(&ctl, &mut s, 0);
@@ -379,7 +403,7 @@ fn losing_the_radio_when_local_gas_expires_retires_even_a_small_floor() {
 
 #[test]
 fn equal_requests_prefer_the_incumbent_then_local_then_slot_order() {
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     s.local_gas(Some(200), None, 0);
     read(&mut s, 0, 2, 1, 1000, [None, None, None, Some(500)]);
     read(&mut s, 0, 1, 1, 1000, [Some(20), None, None, None]);
@@ -391,10 +415,48 @@ fn equal_requests_prefer_the_incumbent_then_local_then_slot_order() {
     s.local_gas(Some(200), None, 2);
     step(&ctl, &mut s, 2);
     assert_eq!(s.dominant().unwrap().id, 1);
-    let (ctl, mut s) = setup(&MEB1);
+    let (ctl, mut s) = setup(catalogue::meb1::PRODUCT.motor);
     read(&mut s, 0, 2, 1, 1000, [Some(300), None, None, None]);
     read(&mut s, 0, 1, 1, 1000, [Some(150), None, None, None]);
     step(&ctl, &mut s, 0);
     assert_eq!(s.effective(Pm25, 0).unwrap().id, 2);
     assert_eq!(s.dominant().unwrap().id, 1);
+}
+
+#[test]
+fn carbon_affects_gas_demand_only_and_survives_radio_session_loss() {
+    let (ctl, mut sources) = setup(catalogue::za1::PRODUCT.motor);
+    sources.local_gas(Some(400), Some(2000), 0);
+    assert!(sources.has_activated_carbon());
+    assert!(step(&ctl, &mut sources, 0).floor > 0);
+    sources.set_gas_filter(false);
+    sources.clear_external();
+    assert!(!sources.has_activated_carbon());
+    assert_eq!(step(&ctl, &mut sources, 1).floor, 0);
+    assert_eq!(sources.index(1), Some(400));
+    assert_eq!(sources.native_ppb(1), Some(2000));
+    sources.reset();
+    assert!(sources.has_activated_carbon());
+    assert_eq!(sources.native_ppb(2), None);
+}
+
+#[test]
+fn custom_projects_the_winning_measurement_once_and_leaves_sleep_anchored() {
+    use purifier_core::curve::Response;
+    let (mut ctl, mut sources) = setup(catalogue::meb1::PRODUCT.motor);
+    let params = CurveParams::AUTO_DEFAULT;
+    ctl.set_custom_auto(8, params).unwrap();
+    assert_eq!(ctl.response(CurveSet::Sleep), Response::Anchored);
+    read(&mut sources, 0, 1, 1, 500, [Some(35), None, None, None]);
+    let demand = step(&ctl, &mut sources, 0);
+    assert_eq!(sources.dominant().unwrap().rpm, 1040);
+    let mut ramp = Layer::new();
+    assert_eq!(ramp.step(&demand).curve_target, 1040);
+    assert!(ctl.set_custom_auto(0, params).is_err());
+    assert_eq!(ctl.curve(CurveSet::Auto).rev, 8);
+    assert_eq!(ctl.response(CurveSet::Auto), Response::Bezier);
+    ctl.set_curve(CurveSet::Auto, 9, params).unwrap();
+    let demand = step(&ctl, &mut sources, 1);
+    assert_eq!(sources.dominant().unwrap().rpm, 1150);
+    assert_eq!(ramp.step(&demand).curve_target, 1150);
 }

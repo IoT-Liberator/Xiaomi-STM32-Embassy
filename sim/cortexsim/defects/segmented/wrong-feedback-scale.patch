@@ -1,0 +1,11 @@
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: motor::feedback_window::{board}: incorrect tachometer scale
+
+--- a/mcu/apps/purifier/src/motor/polled.rs
++++ b/mcu/apps/purifier/src/motor/polled.rs
+@@ -106,3 +106,3 @@
+     let safety = RpmSupervisor::for_timer(Some(*board.motor_limits), WholeHzClock);
+-    MotorLoop::start(safety, board.pulses_per_rev, app.motor_latched())
++    MotorLoop::start(safety, 14, app.motor_latched())
+ }

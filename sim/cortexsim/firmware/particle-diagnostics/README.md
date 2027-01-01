@@ -22,6 +22,6 @@ completion events are explicit inputs. The assertions cover protocol state
 and requested line levels. They cannot establish GPIO timing, actual UART
 delivery, motor scheduling or LAN authentication.
 
-The [shipping radio link](../../../../docs/PARTICLE_DIAGNOSTICS.md) still
+The [shipping radio link](../../../../docs/protocols/service-91/particle-diagnostics.md) still
 carries no trusted local grant. No build of an installable image depends
 on this test package.

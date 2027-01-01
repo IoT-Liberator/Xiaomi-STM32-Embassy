@@ -1,7 +1,23 @@
-//! Motor safety supervisor for the five OLED images. See `docs/SUPERVISOR.md` for the
+//! Motor safety supervisor for all eight board profiles. See `docs/apps/purifier/motor-supervision.md` for the
 //! rules and tests. The shared motor loop uses [`crate::motor::RpmSupervisor`].
-use crate::{MotorParams, motor_params::SpeedLimits};
-use core::num::NonZeroU16;
+use crate::{
+    ParamsError,
+    fan::{RpmTimer, TimerResolution},
+    motor::RpmLimits,
+    profile::Rpm,
+};
+
+/// One flag per supervisor condition: either the current levels,
+/// or the conditions that became asserted since the consumer last sampled them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SupervisorLevels {
+    /// The door is open.
+    pub door_open: bool,
+    /// A stall retry backoff is active.
+    pub stall_backoff: bool,
+    /// The motor fault is latched.
+    pub latched: bool,
+}
 
 /// Monotonic milliseconds since boot.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -25,7 +41,7 @@ impl Instant {
 }
 /// Abstract board action.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Drive<S = NonZeroU16> {
+pub enum Drive<S> {
     /// Abstract safe stop: no clock, with board-defined stop action.
     Stop,
     /// Positive command in the controller’s native unit. The motor loop uses RPM.
@@ -107,7 +123,7 @@ pub struct Inputs {
 }
 /// Supervisor decision.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Output<S = NonZeroU16> {
+pub struct Output<S> {
     /// Board command.
     pub drive: Drive<S>,
     /// Active inhibits.
@@ -119,10 +135,11 @@ pub struct Output<S = NonZeroU16> {
 ///
 /// All requests pass through this supervisor; unknown parameters inhibit drive.
 /// The caller must apply each output and call `step` on door edges and periodically.
-pub struct Supervisor<S = NonZeroU16> {
-    params: Option<SpeedLimits<S>>,
-    request: Option<S>,
-    out: Output<S>,
+pub struct RpmSupervisor<T = RpmTimer> {
+    timer: Option<T>,
+    params: Option<RpmLimits>,
+    request: Option<Rpm>,
+    out: Output<Rpm>,
     fault: Fault,
     last_change: Option<Instant>,
     attempts: u8,
@@ -132,24 +149,28 @@ pub struct Supervisor<S = NonZeroU16> {
     pulseless_run_ms: u64,
     previous_step: Option<Instant>,
 }
-impl Supervisor {
-    /// Construct with validated parameters, or fail closed when absent.
+impl<T: TimerResolution> RpmSupervisor<T> {
+    /// Apply the timer's physical step while keeping the accepted target in
+    /// nominal RPM. Invalid or absent limits inhibit drive.
     #[must_use]
-    pub const fn new(params: Option<MotorParams>) -> Self {
-        Self::with_limits(match params {
-            Some(clock) => Some(clock.limits()),
-            None => None,
-        })
+    pub fn for_timer(params: Option<RpmLimits>, timer: T) -> Self {
+        let mut supervisor = Self::new(params).unwrap_or_else(|_| Self::with_limits(None));
+        supervisor.timer = Some(timer);
+        supervisor
     }
 
-    /// Store a requested frequency in Hz. Zero requests a stop.
-    pub fn request(&mut self, hz: u16) {
-        self.request_speed_in_unit(NonZeroU16::new(hz));
+    /// Construct a supervisor that distinguishes every nominal RPM.
+    ///
+    /// # Errors
+    /// The limits are unordered or a timing value is invalid.
+    pub fn new(params: Option<RpmLimits>) -> Result<Self, ParamsError> {
+        if let Some(limits) = params {
+            limits.validate()?;
+        }
+        Ok(Self::with_limits(params))
     }
-}
 
-impl<S: Copy + Ord> Supervisor<S> {
-    pub(crate) const fn with_limits(params: Option<SpeedLimits<S>>) -> Self {
+    const fn with_limits(params: Option<RpmLimits>) -> Self {
         let inhibit = if params.is_some() {
             Inhibit::DOOR
         } else {
@@ -157,6 +178,7 @@ impl<S: Copy + Ord> Supervisor<S> {
         };
         Self {
             params,
+            timer: None,
             request: None,
             out: Output {
                 drive: Drive::Stop,
@@ -173,7 +195,7 @@ impl<S: Copy + Ord> Supervisor<S> {
             previous_step: None,
         }
     }
-    pub(crate) fn request_speed_in_unit(&mut self, speed: Option<S>) {
+    pub(crate) fn request_rpm(&mut self, speed: Option<Rpm>) {
         self.request = self
             .params
             .and_then(|limits| speed.map(|value| value.clamp(limits.minimum, limits.maximum)));
@@ -183,12 +205,16 @@ impl<S: Copy + Ord> Supervisor<S> {
     pub fn latch(&mut self) {
         self.fault = Fault::Latched;
     }
+    /// The current latch includes a restored fault before the first output.
+    pub(crate) fn latched(&self) -> bool {
+        self.fault == Fault::Latched
+    }
     /// Clear a latch only in response to a deliberate local user action.
     /// Returns true and resets attempts and the pulse-less budget only if latched;
     /// in Healthy and Backoff states returns false without changing anything.
     /// The last output is unchanged until `step`; other inhibits remain effective.
     pub fn clear_fault(&mut self) -> bool {
-        if self.fault != Fault::Latched {
+        if !self.latched() {
             return false;
         }
         self.attempts = 0;
@@ -198,7 +224,7 @@ impl<S: Copy + Ord> Supervisor<S> {
     }
     /// Most recent output.
     #[must_use]
-    pub const fn output(&self) -> Output<S> {
+    pub const fn output(&self) -> Output<Rpm> {
         self.out
     }
     /// Number of stalls since the last reset.
@@ -210,7 +236,7 @@ impl<S: Copy + Ord> Supervisor<S> {
     /// Call on every door edge and periodically; apply the returned drive
     /// verbatim. Stops are immediate, while starts and changes are limited.
     /// Backwards time while running records a stall.
-    pub fn step(&mut self, now: Instant, inputs: Inputs) -> Output<S> {
+    pub fn step(&mut self, now: Instant, inputs: Inputs) -> Output<Rpm> {
         let went_backwards = self.previous_step.is_some_and(|previous| now < previous);
         // Every stored timestamp comes from this clamped clock, so a backwards
         // glitch can neither shorten a backoff nor bypass the rate limit.
@@ -248,12 +274,7 @@ impl<S: Copy + Ord> Supervisor<S> {
     }
 
     /// A backwards clock while running or an unsupervised monitored interval is a stall.
-    fn supervision_fault(
-        &mut self,
-        now: Instant,
-        went_backwards: bool,
-        params: SpeedLimits<S>,
-    ) -> bool {
+    fn supervision_fault(&mut self, now: Instant, went_backwards: bool, params: RpmLimits) -> bool {
         let Some(previous) = self.previous_step else {
             return false;
         };
@@ -269,7 +290,7 @@ impl<S: Copy + Ord> Supervisor<S> {
     }
 
     /// Accumulate monitored run time across stops, recording a stall at the budget.
-    fn pulse_less_budget(&mut self, now: Instant, pulses: u32, params: SpeedLimits<S>) {
+    fn pulse_less_budget(&mut self, now: Instant, pulses: u32, params: RpmLimits) {
         if self.armed_since.is_none() {
             return;
         }
@@ -300,7 +321,7 @@ impl<S: Copy + Ord> Supervisor<S> {
     }
 
     /// Keep retry timing independent of door state.
-    fn expire_backoff(&mut self, now: Instant, params: SpeedLimits<S>) {
+    fn expire_backoff(&mut self, now: Instant, params: RpmLimits) {
         if let Fault::Backoff { since } = self.fault
             && now.millis_since(since) >= u64::from(params.retry_backoff_ms)
         {
@@ -329,7 +350,7 @@ impl<S: Copy + Ord> Supervisor<S> {
     }
 
     /// Watch the currently applied command, including continuous threshold crossings.
-    fn monitor_stall(&mut self, now: Instant, pulses: u32, params: SpeedLimits<S>) {
+    fn monitor_stall(&mut self, now: Instant, pulses: u32, params: RpmLimits) {
         let Some(start) = self.armed_since else {
             return;
         };
@@ -362,7 +383,7 @@ impl<S: Copy + Ord> Supervisor<S> {
     }
 
     /// Count a stall and enter either retry backoff or the persistent latch.
-    fn record_stall(&mut self, now: Instant, params: SpeedLimits<S>) {
+    fn record_stall(&mut self, now: Instant, params: RpmLimits) {
         self.pulseless_run_ms = 0;
         self.attempts = self.attempts.saturating_add(1);
         self.fault = if self.attempts > params.max_retries {
@@ -373,7 +394,17 @@ impl<S: Copy + Ord> Supervisor<S> {
     }
 
     /// Stops bypass the limit; all other output changes observe the last change.
-    fn rate_limit(&mut self, now: Instant, target: Drive<S>, params: SpeedLimits<S>) -> Drive<S> {
+    fn rate_limit(&mut self, now: Instant, target: Drive<Rpm>, params: RpmLimits) -> Drive<Rpm> {
+        // Preserve the newest nominal request without moving the timestamp
+        // of a physical change. A stop still bypasses the interval.
+        if let (Drive::Run(current), Drive::Run(next)) = (self.out.drive, target)
+            && self
+                .timer
+                .as_ref()
+                .is_some_and(|timer| timer.equivalent(current, next))
+        {
+            return target;
+        }
         let allowed = self
             .last_change
             .is_none_or(|t| now.millis_since(t) >= u64::from(params.min_change_interval_ms));
@@ -389,7 +420,7 @@ impl<S: Copy + Ord> Supervisor<S> {
     }
 
     /// Reset grace and pulse history whenever monitoring starts or stops.
-    fn update_monitoring(&mut self, now: Instant, next: Drive<S>, params: SpeedLimits<S>) {
+    fn update_monitoring(&mut self, now: Instant, next: Drive<Rpm>, params: RpmLimits) {
         let monitored = matches!(next, Drive::Run(speed) if speed >= params.stall_threshold);
         if !monitored {
             self.drive_withheld();

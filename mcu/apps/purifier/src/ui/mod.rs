@@ -1,19 +1,12 @@
-//! On 3H, panel.rs dispatches gestures and drives the display. It forwards
-//! effects to runtime/control.rs even during OLED recovery. On the other boards
-//! keys.rs owns the key sampler and feeds timestamped input to control.
-#[cfg(hardware = "mb3")]
-pub(crate) mod button;
-#[cfg(hardware = "mb3")]
-pub(crate) mod buzzer;
-#[cfg(not(hardware = "mb3"))]
-pub(crate) mod display;
-#[cfg(hardware = "mb3")]
-pub(crate) mod effects;
-#[cfg(hardware = "mb3")]
-pub(crate) mod indicators;
-#[cfg(not(hardware = "mb3"))]
+//! Local controls and presentation. panel.rs consumes timestamped key
+//! samples, applies actions and publishes pictures when an OLED is fitted.
+//! The motor supervisor runs independently of the keys and display.
+//! From this directory, keys.rs acquires physical inputs and panel.rs calls
+//! crates/ui/src/panel/product.rs. Follow crates/ui/src/keys/panel.rs for
+//! gestures, crates/purifier-core/src/panel/effect.rs for controller requests,
+//! effects.rs for device actions and display.rs for the OLED transfer task.
+#[cfg(oled)]
+mod display;
+mod effects;
 pub(crate) mod keys;
-#[cfg(hardware = "mb3")]
 pub(crate) mod panel;
-#[cfg(hardware = "mb3")]
-pub(crate) mod touch;

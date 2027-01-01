@@ -6,8 +6,8 @@ Fails: mb3::masked_interrupts_close_the_hardware_gate: clock did not stop with i
 
 --- a/mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs
 +++ b/mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs
-@@ -52,10 +52,7 @@
-         .modify(|w| w.set_ccp(CHANNEL, MOTOR.active_low));
+@@ -50,10 +50,7 @@
+         .modify(|w| w.set_ccp(CHANNEL, crate::board::wiring::FAN_ACTIVE_LOW));
      // The trigger routes the deadline timer's running state to this counter.
      // Even masked interrupts cannot keep the output clock running past expiry.
 -    TIMER.smcr().write(|w| {

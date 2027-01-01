@@ -3,7 +3,7 @@
 //! available and every operation that can perturb the sensor is rejected.
 use crate::{
     dialogue::Appliance,
-    harness::unit::{both, MiioLink, Setup, Unit},
+    harness::unit::{MiioLink, Setup, Unit},
     oled,
     particle_uart::{checksum, measurement, reply, Stack, DIALOGUE, SERIAL_DATA, VERSION, WAKE},
 };
@@ -108,11 +108,12 @@ fn records(u: &mut Unit, id: u32, end: u32) -> [Vec<u8>; 3] {
 
 pub fn passive_capture_preserves_every_byte() {
     let mut u = Unit::silent(Setup::default());
-    let stack = both!(u, b => {
+    let stack = {
+        let b = &mut u.board.b;
         let start = b.elf.symbol("_stack_end").unwrap();
         let top = b.elf.symbol("_stack_start").unwrap();
         Stack::mark(&mut b.mcu, start, top)
-    });
+    };
     let mut s = oled::start(&mut u);
     let caps: u32 = s.board.get(91, 2).parse().unwrap();
     assert_eq!(caps & 128, 128);
@@ -189,7 +190,7 @@ pub fn passive_capture_preserves_every_byte() {
     assert!(s.peer.sent().is_empty());
     assert!(s.board.running());
     let id = s.board.id;
-    both!(s.board, b => stack.report(id, &b.mcu));
+    stack.report(id, &s.board.board.b.mcu);
 }
 
 pub fn radio_cannot_grant_transmit_authority() {

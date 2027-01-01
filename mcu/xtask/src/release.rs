@@ -1,10 +1,11 @@
 //! What a release carries: the signed copies of files that ran on a unit, the public
 //! key and the checksums. An updater on the ESP32 takes nothing else.
 use crate::{
-    board::Board,
-    signature::{P256, hex, public_key, sha256, verify},
+    board::BufferedModel,
+    signature::{hex, public_key, sha256},
 };
 use anyhow::{Context, Result, bail, ensure};
+use purifier_profiles::Model;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -12,18 +13,13 @@ use std::{
 
 /// SHA-256 of the DER form of the public key that releases are signed for.
 const KEY: &str = "c7aa9dd6aa8951b520307c19a02a3c88834f4e42988aeafef1a04c260e715487";
-/// The signature block in the header, the part of it that is signed, and the content.
-const BLOCK: std::ops::Range<usize> = 0x08..0x88;
-const MESSAGE: std::ops::Range<usize> = 0x08..0x48;
-const CONTENT: usize = 0x200;
-
 /// A row of the table of unit runs.
 struct Run {
     version: String,
     commit: String,
 }
 
-fn ran(table: &str, board: Board, digest: &str) -> Option<Run> {
+fn ran(table: &str, board: BufferedModel, digest: &str) -> Option<Run> {
     table.lines().find_map(|line| {
         let cells: Vec<&str> = line
             .split('|')
@@ -41,79 +37,35 @@ fn ran(table: &str, board: Board, digest: &str) -> Option<Run> {
     })
 }
 
-/// The file as the packer wrote it, from its signed copy.
-fn unsigned(signed: &[u8]) -> Result<(Board, Vec<u8>)> {
-    let kind = signed
-        .get(BLOCK)
-        .filter(|b| b.starts_with(b"MSIG\x01\x00"))
-        .map(|b| b[6]);
-    match kind {
-        Some(1) => {
-            // The 3H's own header has room for the block, and its CRC covers it.
-            let mut file = signed.to_vec();
-            file[BLOCK].fill(0xff);
-            slot_image::seal(&mut file, &purifier_boards::flash_map::SLOT_LAYOUT)
-                .context("not a 3H file")?;
-            Ok((Board::Mb3, file))
-        }
-        Some(4) => {
-            let file = signed.get(CONTENT..).context("too short")?.to_vec();
-            purifier_models::Model::Vb4
-                .verify(&file)
-                .context("not a 4 Pro file")?;
-            Ok((Board::Vb4, file))
-        }
-        Some(kind) => bail!("signed for an unknown kind of file: {kind}"),
-        None => bail!("not signed: an updater does not take it"),
-    }
-}
-
-/// Check a signed copy, as the updater does and against the table. Its name in the release.
-/// Updaters fetch `<board>.signed.bin` of a release. Its tag and the signature have the
-/// version.
+/// Unit evidence applies to one exact program, version and build.
 fn check(signed: &[u8], key: &[u8], table: &str) -> Result<String> {
-    let (board, file) = unsigned(signed)?;
-    let word = |at: usize| u32::from_le_bytes(signed[at..at + 4].try_into().expect("four bytes"));
-    let half = |at: usize| u16::from_le_bytes([signed[at], signed[at + 1]]);
+    let package = crate::package::authenticate(signed, key)?;
+    let board = package.board;
     ensure!(
-        signed[0x0f] == 1
-            && half(0x16) == 0
-            && signed[BLOCK.end..CONTENT].iter().all(|b| *b == 0xff),
-        "a header of another form"
+        matches!(board.model(), Model::Mb3 | Model::Vb4),
+        "no release qualification for {}",
+        board.id()
     );
-    ensure!(
-        word(0x04) as usize == signed.len() && word(0x1c) == word(0x04),
-        "the header names another length"
-    );
-    ensure!(
-        word(0) == slot_image::crc(&signed[8..]),
-        "the CRC of the header is wrong"
-    );
-    ensure!(
-        signed[0x28..0x48] == sha256(&signed[CONTENT..])?,
-        "the signature is for another content"
-    );
-    ensure!(
-        signed[0x20..0x28] == sha256(&key[P256.len()..])?[..8],
-        "signed with another key"
-    );
-    verify(&signed[MESSAGE], &signed[MESSAGE.end..BLOCK.end], key)?;
-
-    crate::pack::refuse_source_paths(&file)?;
-    let digest = hex(&sha256(&file)?);
+    crate::pack::refuse_source_paths(package.native)?;
+    let digest = package.bench_digest()?;
     let Some(run) = ran(table, board, &digest) else {
         bail!(
-            "{digest} did not run on a real {}: docs/UNITS.md has no such file",
+            "{digest} did not run on a real {}: docs/validation/units.md has no such file",
             board.id()
         );
     };
-    let version = format!("{}.{}.{}", half(0x10), half(0x12), half(0x14));
-    let build = format!("{:08x}", word(0x18));
+    let [major, minor, patch] = package.version;
+    let version = format!("{major}.{minor}.{patch}");
+    let build = format!("{:08x}", package.build);
     ensure!(
         version == run.version && run.commit.starts_with(&build),
-        "signed as {version}+{build}, docs/UNITS.md has {} of {}",
+        "signed as {version}+{build}, docs/validation/units.md has {} of {}",
         run.version,
         run.commit
+    );
+    ensure!(
+        package.format == if package.version >= [0, 9, 5] { 2 } else { 1 },
+        "wrong distribution channel for {version}"
     );
     Ok(format!("{}.signed.bin", board.id()))
 }
@@ -121,7 +73,7 @@ fn check(signed: &[u8], key: &[u8], table: &str) -> Result<String> {
 /// Fill the empty directory `out` with what a release carries. Nothing is written before
 /// every file has passed.
 pub fn release(files: &[PathBuf], key: &Path, out: &Path) -> Result<()> {
-    let table = fs::read_to_string(crate::cargo::root()?.join("../docs/UNITS.md"))
+    let table = fs::read_to_string(crate::cargo::root()?.join("../docs/validation/units.md"))
         .context("read the table of unit runs")?;
     let pem = fs::read(key).with_context(|| format!("read {}", key.display()))?;
     let key = public_key(&pem)?;
@@ -156,7 +108,8 @@ pub fn release(files: &[PathBuf], key: &Path, out: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::signature::{Scratch, openssl};
+    use crate::package::{BLOCK, CONTENT};
+    use crate::signature::{P256, Scratch, openssl};
 
     /// A key pair for one test, and its public half.
     struct Signer(Scratch, Vec<u8>);
@@ -179,10 +132,21 @@ mod tests {
             Self(dir, public)
         }
         /// The signed copy of a header with content, as the signing tool makes it.
-        fn sign(&self, mut image: Vec<u8>, kind: u8, version: [u16; 3], build: u32) -> Vec<u8> {
+        fn sign(&self, image: Vec<u8>, kind: u8, version: [u16; 3], build: u32) -> Vec<u8> {
+            self.distribution(1, image, kind, version, build)
+        }
+        fn distribution(
+            &self,
+            format: u16,
+            mut image: Vec<u8>,
+            kind: u8,
+            version: [u16; 3],
+            build: u32,
+        ) -> Vec<u8> {
             let len = u32::try_from(image.len()).unwrap();
             image[4..8].copy_from_slice(&len.to_le_bytes());
-            let mut m = b"MSIG\x01\x00".to_vec();
+            let mut m = b"MSIG".to_vec();
+            m.extend(format.to_le_bytes());
             m.extend([kind, 1]);
             m.extend(version.iter().chain(&[0]).flat_map(|v| v.to_le_bytes()));
             m.extend(build.to_le_bytes());
@@ -210,21 +174,24 @@ mod tests {
     }
 
     fn mb3() -> Vec<u8> {
-        use purifier_boards::flash_map::{APP_BASE, SLOT_LAYOUT};
+        const SLOT: purifier_profiles::Target =
+            purifier_profiles::Target::Buffered(Model::Mb3.expect_buffered());
+        const APP_BASE: u32 = SLOT.memory().program.start;
         let mut code = [0; 64];
         code[..4].copy_from_slice(&0x2004_0000_u32.to_le_bytes());
         code[4..8].copy_from_slice(&(APP_BASE + 9).to_le_bytes());
-        crate::pack::slot_from_segments(&[(APP_BASE, &code)], &SLOT_LAYOUT, APP_BASE).unwrap()
+        crate::purifier::native_image(SLOT, &[(APP_BASE, &code)]).unwrap()
     }
-    fn product(target: purifier_models::Model) -> Vec<u8> {
+    fn product(target: purifier_profiles::BufferedModel) -> Vec<u8> {
         let mut file = vec![0; target.transfer_len(64).unwrap()];
-        file[..4].copy_from_slice(&0x2000_c000_u32.to_le_bytes());
-        file[4..8].copy_from_slice(&(target.base() + 9).to_le_bytes());
+        let vectors = &mut file[target.vector_offset()..];
+        vectors[..4].copy_from_slice(&0x2000_c000_u32.to_le_bytes());
+        vectors[4..8].copy_from_slice(&(target.base() + 9).to_le_bytes());
         target.seal(&mut file, 64).unwrap();
         file
     }
     fn vb4() -> Vec<u8> {
-        product(purifier_models::Model::Vb4)
+        product(Model::Vb4.expect_buffered())
     }
     fn wrapped(file: &[u8]) -> Vec<u8> {
         [&[0xff; CONTENT], file].concat()
@@ -253,6 +220,78 @@ mod tests {
         }
         let signed = signer.sign(wrapped(&vb4()), 4, [0, 9, 4], BUILD);
         assert_eq!(check(&signed, &signer.1, &table).unwrap(), "vb4.signed.bin");
+    }
+
+    #[test]
+    fn distribution_metadata_never_reaches_a_native_slot() {
+        let signer = Signer::new();
+        let image = mb3();
+        let table = row("mb3", &image).replace("0.9.4", "0.9.5");
+        let v2 = signer.distribution(2, wrapped(&image), 1, [0, 9, 5], BUILD);
+        let package = crate::package::authenticate(&v2, &signer.1).unwrap();
+        assert_eq!(package.native, image);
+        assert!(package.native[8..512].iter().all(|&b| b == 0xff));
+        assert_eq!(check(&v2, &signer.1, &table).unwrap(), "mb3.signed.bin");
+        let v1 = signer.sign(image.clone(), 1, [0, 9, 4], BUILD);
+        let installed = crate::package::authenticate(&v1, &signer.1).unwrap();
+        assert_eq!(installed.native, v1);
+        assert_eq!(
+            installed.bench_digest().unwrap(),
+            package.bench_digest().unwrap()
+        );
+        for wrapped_slot in [v1, {
+            let mut reserved = image.clone();
+            reserved[511] = 0;
+            crc(&mut reserved);
+            reserved
+        }] {
+            let nested = signer.distribution(2, wrapped(&wrapped_slot), 1, [0, 9, 5], BUILD);
+            assert!(why(&nested, &signer.1, &table).contains("non-native slot header"));
+        }
+        let wrong_channel = signer.sign(image.clone(), 1, [0, 9, 5], BUILD);
+        assert!(why(&wrong_channel, &signer.1, &table).contains("wrong distribution channel"));
+        let unknown = signer.distribution(3, wrapped(&image), 1, [0, 9, 5], BUILD);
+        assert!(why(&unknown, &signer.1, &table).contains("unsupported MSIG"));
+        let mut bad_crc = image;
+        bad_crc[0] ^= 1;
+        let signed = signer.distribution(2, wrapped(&bad_crc), 1, [0, 9, 5], BUILD);
+        assert!(why(&signed, &signer.1, &table).contains("invalid native image"));
+    }
+
+    #[test]
+    fn conflicting_product_markers_are_rejected_after_authentication() {
+        let signer = Signer::new();
+        let mut image = vb4();
+        let marks = b"vb4 stock-loader mb5 stock-loader";
+        image[8..8 + marks.len()].copy_from_slice(marks);
+        Model::Vb4.expect_buffered().seal(&mut image, 64).unwrap();
+        let data = signer.distribution(2, wrapped(&image), 4, [0, 9, 5], BUILD);
+        assert!(crate::package::authenticate(&data, &signer.1).is_err());
+    }
+
+    #[test]
+    fn equal_slot_geometry_does_not_make_two_products_interchangeable() {
+        let signer = Signer::new();
+        for (board, kind) in [
+            (Model::Meb1.expect_buffered(), 2),
+            (Model::Mb5.expect_buffered(), 3),
+            (Model::Vb4.expect_buffered(), 4),
+            (Model::Za1.expect_buffered(), 5),
+        ] {
+            let mut image = product(board);
+            let pos = board.vector_offset() + 8;
+            let marker = format!("{} stock-loader", board.id());
+            image[pos..pos + marker.len()].copy_from_slice(marker.as_bytes());
+            board.seal(&mut image, 64).unwrap();
+            let signed = signer.distribution(2, wrapped(&image), kind, [0, 9, 5], BUILD);
+            let authenticated = crate::package::authenticate(&signed, &signer.1).unwrap();
+            assert_eq!(authenticated.native, image);
+            assert_eq!(authenticated.board, board);
+            if kind == 3 || kind == 4 {
+                let other = signer.distribution(2, wrapped(&image), 7 - kind, [0, 9, 5], BUILD);
+                assert!(why(&other, &signer.1, "").contains("wrong product marker"));
+            }
+        }
     }
 
     #[test]
@@ -322,9 +361,9 @@ mod tests {
     fn a_model_without_a_run_is_refused() {
         let signer = Signer::new();
         // The 4 has the envelope of the 4 Pro and can be signed as one.
-        let mut mb5 = product(purifier_models::Model::Mb5);
+        let mut mb5 = product(Model::Mb5.expect_buffered());
         mb5[40] = 5;
-        purifier_models::Model::Mb5.seal(&mut mb5, 64).unwrap();
+        Model::Mb5.expect_buffered().seal(&mut mb5, 64).unwrap();
         let signed = signer.sign(wrapped(&mb5), 4, [0, 9, 4], BUILD);
         let table = row("vb4", &vb4()) + &row("mb5", &mb5);
         assert!(why(&signed, &signer.1, &table).contains("did not run on a real vb4"));
@@ -334,14 +373,14 @@ mod tests {
 
     #[test]
     fn the_table_has_what_ran() {
-        let table = include_str!("../../../docs/UNITS.md");
+        let table = include_str!("../../../docs/validation/units.md");
         for (board, digest) in [
             (
-                Board::Mb3,
+                Model::Mb3.expect_buffered(),
                 "9214b4f354cc4a3c1b15117d3d492ee0b68bed3717159d4232e2ad394856df68",
             ),
             (
-                Board::Vb4,
+                Model::Vb4.expect_buffered(),
                 "d2514ff1e568a6d72bbdb317dc813a4683d6c3caa6609725413a99020ac7ea33",
             ),
         ] {
@@ -350,7 +389,7 @@ mod tests {
                 (run.version.as_str(), run.commit.as_str()),
                 ("0.9.4", COMMIT)
             );
-            assert!(ran(table, Board::Mb5, digest).is_none());
+            assert!(ran(table, Model::Mb5.expect_buffered(), digest).is_none());
             assert!(ran(table, board, &digest.replace('4', "5")).is_none());
         }
     }

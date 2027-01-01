@@ -8,7 +8,6 @@
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects
 )]
-pub mod beep;
 pub mod boot;
 pub mod button;
 pub mod curve;
@@ -33,10 +32,12 @@ pub use motor_params::*;
 pub use supervisor::*;
 
 pub mod controller;
-pub mod hz_speed_table;
 pub mod settings;
 pub use controller::*;
-pub use hz_speed_table::*;
+/// Number of calibrated Auto speeds.
+pub const AUTO_STEPS: usize = curve::ANCHORS;
+/// Number of Favorite levels, including level zero.
+pub const FAVORITE_LEVELS: usize = settings::FAVORITE_LEVEL_MAX as usize + 1;
 pub use settings::*;
 
 pub mod freshness;

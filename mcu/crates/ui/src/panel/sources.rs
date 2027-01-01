@@ -3,8 +3,7 @@
 //! The display task never borrows the register or writes to radio telemetry.
 //!
 //! Service 91 writes queue a page request in `Sources::pending_show`.
-//! Both `apps/purifier/src/ui/effects.rs::publish_panel` (3H mailbox) and
-//! `ProductPanel::status_from_link` in product.rs call [`Presentation::project_link`].
+//! `ProductPanel::status_from_link` in product.rs calls [`Presentation::project_link`].
 //! In ../ui.rs, `Ui::input` cancels on an ordinary key and `Ui::maintain`
 //! dismisses the page for a higher priority screen. Drawing lives in
 //! ../screens/sources.rs. Page clocks belong here.
@@ -35,7 +34,7 @@ impl Name {
         let mut name = Self::default();
         let label = sources
             .name(id)
-            .filter(|s| !s.trim().is_empty())
+            .filter(|s| s.chars().any(|c| !c.is_whitespace()))
             .unwrap_or("Sensor");
         if let Some(bytes) = name.0.get_mut(..label.len()) {
             bytes.copy_from_slice(label.as_bytes());

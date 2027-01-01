@@ -8,7 +8,7 @@ const OVERRUNS: u32 = 0x84;
 
 fn edge(m: &Machine, high: bool) {
     let sys = &m.mcu.sys;
-    sys.p.f4.drive_pin(sys, 0, 3, Some(high));
+    sys.p.st.drive_pin(sys, 0, 3, Some(high));
 }
 
 #[test]

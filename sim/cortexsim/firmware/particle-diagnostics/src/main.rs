@@ -9,7 +9,7 @@ mod mailbox;
 use core::ptr::{read_volatile, write_volatile};
 use mailbox::*;
 use particle_diagnostics::{Monitor, Origin};
-use purifier_models::Model;
+use purifier_profiles::BufferedModel;
 
 fn read(address: u32) -> u32 {
     // SAFETY: all callers use aligned word offsets in the reserved mailbox.
@@ -32,8 +32,8 @@ pub extern "C" fn reset() -> ! {
 }
 
 #[inline(never)]
-fn serve(model: Model) -> ! {
-    let board = model.hardware();
+fn serve(model: BufferedModel) -> ! {
+    let board = model.product().board;
     let mut monitor = Monitor::new(purifier_boards::particle_recovery_ms(board));
     write(ACTION, 0);
     loop {

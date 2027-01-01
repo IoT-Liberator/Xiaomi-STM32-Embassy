@@ -1,9 +1,13 @@
-//! The curve of Auto and Sleep (`docs/AUTO_CURVE.md`), from the PM2.5 readings to the demand, one
+//! The curve of Auto and Sleep (`docs/apps/purifier/auto-curve.md`), from the PM2.5 readings to the demand, one
 //! file for each step. Here is what more than one of them needs.
 use purifier_core::mean::{self, Pm25Mean};
-use purifier_core::{Mode, MotorParams, MotorParamsRaw, Settings, SpeedTable, SpeedTableRaw};
-use purifier_core::{curve::CurveParams, indicator::MB3_PM25_LIMITS};
+use purifier_core::{
+    Mode, Settings,
+    curve::CurveParams,
+    profile::{SpeedProfile, UnitSpeeds},
+};
 
+mod bezier;
 mod commands;
 mod demand_ramp;
 mod indicator;
@@ -33,29 +37,16 @@ fn filled(value: u16, entries: usize) -> (Pm25Mean, u64) {
 }
 
 /// A 3H with these Auto speeds.
-fn table(y: [u16; 6]) -> SpeedTable {
-    let motor = MotorParams::new(MotorParamsRaw {
-        min_run_hz: 200,
-        max_hz: 3200,
-        stall_threshold_hz: 200,
-        spinup_grace_ms: 1000,
-        stall_window_ms: 1000,
-        retry_backoff_ms: 2000,
-        max_retries: 2,
-        healthy_reset_ms: 10_000,
-        min_change_interval_ms: 500,
-    })
-    .unwrap();
-    SpeedTable::new(
-        SpeedTableRaw {
-            manual_hz: [600, 1000, 1600],
-            sleep_hz: y[0],
-            favorite_hz: [1000; 15],
-            auto_hz: y,
-            indicator_limits: MB3_PM25_LIMITS,
-        },
-        motor,
-    )
+fn table(y: [u16; 6]) -> UnitSpeeds {
+    SpeedProfile {
+        favorite_rpm: &[1000; 15],
+        cadr: None,
+        manual_rpm: Some([600, 1000, 1600]),
+        sleep_rpm: y[0],
+        auto_rpm: y,
+        per_unit_calibration: true,
+    }
+    .speeds()
     .unwrap()
 }
 

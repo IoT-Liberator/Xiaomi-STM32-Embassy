@@ -44,6 +44,8 @@ const BUZZER: usize = 1;
 const POWER: usize = 5;
 const CHILD_LOCK: usize = 7;
 const FAVORITE: usize = 15;
+const FILTER_USE: usize = 27;
+const SERIAL: usize = 37;
 const BRIGHTNESS: usize = 34;
 pub(super) const IONIZER: usize = 35;
 
@@ -64,23 +66,13 @@ pub(super) const SLOTS: Slots = Slots {
 
 pub(super) fn field(slot: usize) -> Option<Entry> {
     let address = *FOUR_ADDRESSES.get(slot)?;
-    let (name, width, writable) = match slot {
-        MODE => ("mode_and_level", 1, true),
-        BUZZER => ("beep", 4, true),
-        POWER => ("power", 4, true),
-        CHILD_LOCK => ("child_lock", 4, true),
-        FAVORITE => ("favorite_rpm", 4, true),
-        COUNTRY => ("country", 4, true),
-        27 => ("filter_use", 4, true),
-        CLEANED_AIR => ("cleaned_air", 4, true),
-        PM25_SUM => ("pm25_sum", 4, true),
-        PM25_SAMPLES => ("pm25_samples", 4, true),
-        BRIGHTNESS => ("brightness", 4, true),
-        IONIZER => ("anion", 4, true),
-        37 => ("serial", 20, false),
-        TEMP_UNIT => ("temperature_unit", 4, true),
-        4 | 6 | 9..=14 | 32 | 33 | 36 | 38 | 39 | 41 => ("setting", 4, false),
+    let (width, writable) = match slot {
+        MODE => (1, true),
+        BUZZER | POWER | CHILD_LOCK | FAVORITE | COUNTRY | FILTER_USE | CLEANED_AIR | PM25_SUM
+        | PM25_SAMPLES | BRIGHTNESS | IONIZER | TEMP_UNIT => (4, true),
+        SERIAL => (20, false),
+        4 | 6 | 9..=14 | 32 | 33 | 36 | 38 | 39 | 41 => (4, false),
         _ => return None,
     };
-    Some((name, address, width, writable))
+    Some((address, width, writable))
 }

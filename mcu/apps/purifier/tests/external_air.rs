@@ -3,9 +3,10 @@
 mod radio;
 use drv_pms::{Kind, Reading, encode};
 use external_air::{Channel, Sources, State};
-use product_inputs::Model::{Mb3, Vb4};
+const MB3: purifier_profiles::BufferedModel = purifier_profiles::Model::Mb3.expect_buffered();
+const VB4: purifier_profiles::BufferedModel = purifier_profiles::Model::Vb4.expect_buffered();
 use radio::{OLED, Radio};
-const TRACE: &str = include_str!("../../../../docs/EXTERNAL_AIR_V1.tsv");
+const TRACE: &str = include_str!("../../../../docs/protocols/service-91/external-air-v1.tsv");
 
 fn hex(bytes: &[u8]) -> String {
     use core::fmt::Write;
@@ -143,7 +144,7 @@ fn private_verb_and_negotiation_are_both_required() {
 
 #[test]
 fn full_name_and_atomic_observations_reject_stale_pages_and_partial_data() {
-    let mut r = Radio::new(Mb3);
+    let mut r = Radio::new(MB3);
     r.start();
     let mut source = vec![7, 0, 63];
     source.extend_from_slice("Țară".as_bytes());
@@ -195,7 +196,7 @@ fn full_name_and_atomic_observations_reject_stale_pages_and_partial_data() {
 
 #[test]
 fn the_two_purifiers_export_only_their_own_readings_when_the_third_source_leaves() {
-    let (mut h, mut pro) = (Radio::new(Mb3), Radio::new(Vb4));
+    let (mut h, mut pro) = (Radio::new(MB3), Radio::new(VB4));
     for r in [&mut h, &mut pro] {
         r.start();
         r.write(51, 2, &[1, 0, 1, b'P'], 0);
@@ -244,7 +245,7 @@ fn the_two_purifiers_export_only_their_own_readings_when_the_third_source_leaves
 
 #[test]
 fn eighth_source_is_available_and_an_extra_registration_never_replaces_one() {
-    let mut r = Radio::new(Vb4);
+    let mut r = Radio::new(VB4);
     r.start();
     for id in 1..=8u8 {
         r.write(51, u32::from(id) + 1, &[id, 0, 1, b'X'], 0);
@@ -283,7 +284,7 @@ fn reprobe_in_the_poll_that_loses_the_peer_cannot_revive_a_session() {
         assert_eq!(poll, Some(&b"get_down\r"[..]), "{profile:?}");
         r.now += miio_device::PEER_LOST_MS;
         r.app.receive(r.now, b"down get_properties 91 1\r");
-        assert!(r.app.link().extended());
+        assert!(!r.app.link().extended());
         assert!(!r.sources().enabled(), "{profile:?}");
         assert!(matches!(
             r.app.link_mut().take_qr(),
@@ -294,6 +295,8 @@ fn reprobe_in_the_poll_that_loses_the_peer_cannot_revive_a_session() {
             r.app.link_mut().poll_tx(r.now, settings, r.snap, &mut out),
             Some(&b"result 91 1 0 1\r"[..])
         );
+        assert!(r.app.link().extended());
+        assert!(!r.sources().enabled(), "{profile:?}");
         r.app.receive(r.now, b"ok\r");
         assert_eq!(r.read(58)[8..10], [0, 0]);
         r.write(53, 1, &[0], -4006);
@@ -327,10 +330,45 @@ fn panel_resets_discard_sources_before_the_radio_restarts() {
 
 #[test]
 fn private_write_errors_count_even_for_read_only_properties() {
-    let mut r = Radio::new(Mb3);
+    let mut r = Radio::new(MB3);
     r.start();
     r.write(54, 2, &[], -4002);
     let status = r.read(58);
     assert_eq!(status[12..16], 1u32.to_le_bytes());
     assert_eq!(status[16..20], (-4002i32).to_le_bytes());
+}
+
+#[test]
+fn h44_publication_preserves_acquisition_time_and_never_claims_pm10_mass() {
+    for profile in OLED {
+        let mut r = Radio::new(profile);
+        r.start();
+        for (selector, index, at, now, pm) in [(0, 8, 100, 800, 20), (1, 39, 1300, 1700, 20)] {
+            let mut words = [0; 13];
+            words[1..4].copy_from_slice(&[pm, 80, 8]);
+            words[12] = selector;
+            let frame = Reading::from_words(Kind::H44, words);
+            assert_eq!(frame.physical_pm10(), None);
+            assert_eq!(frame.compatibility_pm10(), Some(80));
+            r.app.particle_batch(at, &encode(frame));
+            r.now = now;
+            r.pass();
+
+            assert_eq!(r.snap.pm25, Some(pm));
+            assert_eq!(r.app.link().model_state.coarse, Some(index));
+            let sources = r.sources();
+            for (channel, value) in [
+                (Channel::Pm25, i32::from(pm)),
+                (Channel::Coarse, i32::from(index)),
+            ] {
+                let reading = sources.reading(0, channel, now);
+                assert_eq!(reading.valid(), Some(value));
+                assert_eq!(reading.age_ms, (now - at) as u32);
+                assert_eq!(sources.effective(channel, at + 4999).unwrap().value, value);
+                assert_eq!(sources.effective(channel, at + 5000), None);
+            }
+            assert_eq!(sources.reading(0, Channel::Pm10, now).valid(), None);
+            assert_eq!(sources.effective(Channel::Pm10, now), None);
+        }
+    }
 }

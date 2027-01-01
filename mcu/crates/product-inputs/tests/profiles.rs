@@ -1,6 +1,7 @@
 //! What each model reads from the frames of its sensors, its filter tag reader and its keys.
 use drv_pms::{Kind, Reading, encode};
-use product_inputs::{Model::*, *};
+use product_inputs::*;
+use purifier_profiles::Model;
 
 fn frame(kind: Kind, pm: u16, secondary: u16, flag: u8) -> [u8; 32] {
     let mut fields = [0; 13];
@@ -156,11 +157,26 @@ fn all_receivers_reject_a_nonzero_high_length_byte_then_recover() {
 }
 #[test]
 fn each_model_has_its_climate_sensor_delay_and_rounding() {
-    for (model, delay, rh) in [(Meb1, 20, 565), (Mb5, 10, 560), (Vb4, 10, 560)] {
-        let sensor = on_request_climate(model).unwrap();
+    use purifier_profiles::sensors::ClimateSensor;
+
+    for (model, delay, rh) in [
+        (Model::Meb1, 20, 565),
+        (Model::Mb5, 10, 560),
+        (Model::Vb4, 10, 560),
+        (Model::Rmb1, 10, 560),
+    ] {
+        let product = model.product();
+        let Some(ClimateSensor::Sht4x {
+            acquisition: sensor,
+            ..
+        }) = product.board.climate_sensor()
+        else {
+            panic!("expected an SHT4x on {model:?}");
+        };
         assert_eq!(sensor.delay_ms(), delay);
         let mut f = drv_sensirion::encode(32768, 32768);
-        let sample = sensor.decode(&f).unwrap();
+        let publication = product.sht4x_publication.unwrap();
+        let sample = publication.project(sensor.decode(&f).unwrap());
         assert_eq!((sample.temp_decic, sample.rh_permille), (425, rh));
         for idx in [2, 5] {
             f[idx] ^= 1;
@@ -168,25 +184,67 @@ fn each_model_has_its_climate_sensor_delay_and_rounding() {
             f[idx] ^= 1;
         }
     }
-    for model in [Mb3, Za1] {
-        assert_eq!(on_request_climate(model), None);
+    for model in [Model::Mb3, Model::Za1] {
+        assert!(matches!(
+            model.product().board.climate_sensor(),
+            Some(ClimateSensor::Sht3x(_))
+        ));
+    }
+    for model in [Model::Mb4, Model::Mb4a] {
+        assert_eq!(model.product().board.climate_sensor(), None);
     }
 }
 #[test]
-fn only_the_elite_may_have_the_alternate_reader() {
-    for model in [Meb1, Mb5, Vb4, Za1] {
-        for version in [0x18, 0x1a] {
-            assert_eq!(reader(model, None, Some(version)), Reader::Clrc663);
-        }
-        assert_eq!(reader(model, None, None), Reader::Unknown);
+fn rfid_probe_policy_follows_the_attachment_on_every_fitted_board() {
+    use purifier_profiles::{Target, sensors::RfidProbe};
+    for (model, instance, probe) in [
+        (Model::Mb3, 1, RfidProbe::Clrc663ResetHigh),
+        (
+            Model::Meb1,
+            1,
+            RfidProbe::AlternateResetLowThenClrc663ResetHigh,
+        ),
+        (Model::Mb5, 1, RfidProbe::Clrc663ResetHigh),
+        (Model::Vb4, 2, RfidProbe::Clrc663ResetHigh),
+        (Model::Za1, 1, RfidProbe::Clrc663ResetHigh),
+    ] {
+        let board = model.expect_buffered().product().board;
+        let binding = board.rfid_reader().expect("fitted reader");
         assert_eq!(
-            reader(model, Some(0xa1), None),
-            if model == Meb1 {
-                Reader::Alternate
-            } else {
-                Reader::Unknown
-            }
+            (binding.route.instance, binding.route.address),
+            (instance, 0x28)
         );
+        assert_eq!(binding.probe, probe);
+    }
+    for id in ["mb4", "mb4a", "rmb1"] {
+        assert!(
+            Target::selected(id)
+                .unwrap()
+                .product()
+                .board
+                .rfid_reader()
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn alternate_response_is_recognized_only_with_an_authorized_probe() {
+    use purifier_profiles::sensors::RfidProbe;
+    for policy in [
+        RfidProbe::Clrc663ResetHigh,
+        RfidProbe::AlternateResetLowThenClrc663ResetHigh,
+    ] {
+        for version in [0x18, 0x1a] {
+            assert_eq!(reader(policy, None, Some(version)), Reader::Clrc663);
+        }
+        assert_eq!(reader(policy, None, None), Reader::Unknown);
+        assert_eq!(reader(policy, Some(0xa0), None), Reader::Unknown);
+        let expected = match policy {
+            RfidProbe::Clrc663ResetHigh => Reader::Unknown,
+            RfidProbe::AlternateResetLowThenClrc663ResetHigh => Reader::Alternate,
+        };
+        assert_eq!(reader(policy, Some(0xa1), None), expected);
     }
 }
 
@@ -337,5 +395,53 @@ fn a_status_fault_cannot_replace_the_latest_sensor_or_start_identification() {
         }
         assert_eq!(rx.driver.kind(), Some(Kind::H44));
         assert_eq!(rx.line(100).send, None);
+    }
+}
+
+#[test]
+fn changing_publication_keeps_the_acquisition_and_crc_policy() {
+    use purifier_profiles::sensors::{ClimateSensor, Sht4xPublication};
+    let frame = drv_sensirion::encode(32768, 32768);
+    for model in [Model::Meb1, Model::Mb5, Model::Vb4, Model::Rmb1] {
+        let product = model.product();
+        let Some(ClimateSensor::Sht4x { acquisition, .. }) = product.board.climate_sensor() else {
+            panic!("missing single-shot client")
+        };
+        let pair = acquisition.decode(&frame).unwrap();
+        for (precision, expected) in [
+            (Sht4xPublication::WholePercent, 560),
+            (Sht4xPublication::MilliUnits, 565),
+        ] {
+            let candidate = purifier_profiles::Product {
+                sht4x_publication: Some(precision),
+                ..*product
+            };
+            assert_eq!(candidate.check_bindings(), Ok(()));
+            assert_eq!(
+                candidate.board.climate_sensor(),
+                product.board.climate_sensor()
+            );
+            assert_eq!(
+                candidate
+                    .sht4x_publication
+                    .unwrap()
+                    .project(pair)
+                    .rh_permille,
+                expected
+            );
+            for (t, h) in [(65535, 0), (0, 65535)] {
+                let full_scale = acquisition.decode(&drv_sensirion::encode(t, h));
+                if model == Model::Meb1 {
+                    assert!(full_scale.is_ok());
+                } else {
+                    assert_eq!(full_scale, Err(FrameError::Invalid));
+                }
+            }
+        }
+        let missing = purifier_profiles::Product {
+            sht4x_publication: None,
+            ..*product
+        };
+        assert!(missing.check_bindings().unwrap_err().contains("SHT4x"));
     }
 }

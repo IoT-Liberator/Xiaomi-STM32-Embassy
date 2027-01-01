@@ -12,6 +12,14 @@ use crate::{
 };
 
 impl Device {
+    /// A UART error can remove a byte anywhere in the current line. Even
+    /// with an empty prefix, a valid-looking suffix must be discarded through CR.
+    pub fn receive_error(&mut self) {
+        self.rx_len = 0;
+        self.discard = true;
+        self.after_cr = false;
+    }
+
     pub(super) fn ingest(&mut self, now_ms: u64, byte: u8) {
         // One LF immediately after CR is the terminator. A later LF is a foreign byte.
         if self.after_cr {
@@ -32,8 +40,7 @@ impl Device {
         // Printable ASCII only. Backspace, DEL, and any other control byte poison the
         // line through the next CR. They do not edit the buffer.
         if self.discard || !(32..=126).contains(&byte) || self.rx_len == LINE_MAX {
-            self.discard = true;
-            self.rx_len = 0;
+            self.receive_error();
             return;
         }
         if let Some(slot) = self.rx.get_mut(self.rx_len) {
@@ -43,7 +50,15 @@ impl Device {
     }
 
     fn finish_line(&mut self, now_ms: u64) {
-        let parsed = line::parse(self.rx.get(..self.rx_len).unwrap_or_default());
+        let bytes = self.rx.get(..self.rx_len).unwrap_or_default();
+        // A delayed ACK belongs to a previous exchange. Leave the poll
+        // open for its downlink without refreshing the host's deadline.
+        if matches!(self.phase, Phase::Await(Wait::Down { .. }))
+            && !bytes.trim_ascii_start().starts_with(b"down ")
+        {
+            return;
+        }
+        let parsed = line::parse(bytes);
         self.on_line(now_ms, &parsed);
     }
 
@@ -65,7 +80,7 @@ impl Device {
                     self.ready_at = Some(now_ms);
                 }
                 self.heard_ms = now_ms;
-                self.accept_down(parsed);
+                self.accept_down(parsed, None);
             }
             Phase::Await(Wait::SentLine {
                 kind: kind @ (SentLine::Net | SentLine::Time | SentLine::Mac | SentLine::Country),
@@ -124,7 +139,8 @@ impl Device {
                         (
                             _,
                             SentLine::Model | SentLine::Version,
-                            Startup::VersionFirst { ble: Some(_), .. },
+                            Startup::VersionFirst { ble: Some(_), .. }
+                            | Startup::VersionThenBleRevision(..),
                         ) => IdentityLine::BleConfig,
                         _ => IdentityLine::Ready,
                     };

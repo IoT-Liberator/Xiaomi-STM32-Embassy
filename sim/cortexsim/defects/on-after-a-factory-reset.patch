@@ -2,12 +2,16 @@ Board: mb3
 Suite: gestures
 Fails: both_keys_fifteen_seconds_restore_the_defaults: the unit is on after a factory reset
 
+Board: meb1 mb5 vb4 za1
+Suite: restart
+Fails: factory_reset::the_two_key_reset_survives_power_loss_after_the_write: the unit is on after a factory reset
+
 --- a/mcu/apps/purifier/src/lib.rs
 +++ b/mcu/apps/purifier/src/lib.rs
-@@ -328,5 +328,5 @@
-             self.ctl.settings().power
-         } else {
--            d.power
-+            true
-         };
-         for request in [
+@@ -333,5 +333,5 @@
+             Request::SetBuzzer(d.buzzer),
+             Request::SetBrightness(d.brightness),
+-            Request::SetPower(d.power),
++            Request::SetPower(true),
+         ] {
+             // Profiles without manual speeds reject the level request.

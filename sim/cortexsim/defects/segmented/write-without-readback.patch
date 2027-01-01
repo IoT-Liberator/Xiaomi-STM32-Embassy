@@ -1,0 +1,11 @@
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: storage::{board}: missing read-back
+
+--- a/mcu/crates/purifier-storage/src/sparse.rs
++++ b/mcu/crates/purifier-storage/src/sparse.rs
+@@ -305,3 +305,3 @@
+                     Poll::Pending => return false,
+-                    Poll::Ready(true) => Phase::Confirm(value),
++                    Poll::Ready(true) => { *saved = value; Phase::Track },
+                     Poll::Ready(false) => Phase::Held,

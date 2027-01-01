@@ -1,6 +1,6 @@
 //! Static check of the 3H's run-time vector table and of the way into its fault stop: every
 //! interrupt has a handler that was looked at, and HardFault loads a good stack first.
-//! `cargo xtask faults` runs it on the release ELF, together with `startup`.
+//! `cargo xtask faults --board mb3` runs it on the release ELF, together with `startup`.
 use anyhow::{Context, Result, bail};
 use object::{Object, ObjectSection, ObjectSymbol};
 
@@ -15,14 +15,14 @@ const RESERVED_IRQS: &[u16] = &[
 const BOUND_IRQS: &[(u16, &str)] = &[
     (6, "EXTI0"),
     (10, "EXTI4"),
-    // SPI2 TX: the DMA handler acknowledges one event and wakes the waiting task.
-    (15, "DMA1_STREAM4"),
     // Touch key IRQ on PC7: acknowledges the touch line and wakes the waiting task.
     (23, "EXTI9_5"),
     (28, "TIM2"),
     // Supervisor tick and deadline: returns after a flag read, or enters the fault stop on purpose.
     (30, "TIM4"),
     (37, "USART1"),
+    // Buzzer PWM: acknowledge one period and advance at most one note. TIM13 is PWM only.
+    (44, "TIM8_UP_TIM13"),
     // Forwards the supervisor tick below the critical-section mask (no SDIO on this board): one signal, returns.
     (49, "SDIO"),
     // PM sensor: same bounded buffered interrupt handler as USART1.
@@ -30,6 +30,39 @@ const BOUND_IRQS: &[(u16, &str)] = &[
     // Hosts the motor interrupt executor (no SPI4 on this board); same body the TIM4 vector had.
     (84, "SPI4"),
 ];
+
+// STM32F412 PAC vector numbers. Any selected OLED DMA stream uses the
+// same bounded handler (acknowledge the event and wake its waiting task).
+const DMA_IRQS: &[(&str, u16)] = &[
+    ("DMA1_STREAM0", 11),
+    ("DMA1_STREAM1", 12),
+    ("DMA1_STREAM2", 13),
+    ("DMA1_STREAM3", 14),
+    ("DMA1_STREAM4", 15),
+    ("DMA1_STREAM5", 16),
+    ("DMA1_STREAM6", 17),
+    ("DMA1_STREAM7", 47),
+    ("DMA2_STREAM0", 56),
+    ("DMA2_STREAM1", 57),
+    ("DMA2_STREAM2", 58),
+    ("DMA2_STREAM3", 59),
+    ("DMA2_STREAM4", 60),
+    ("DMA2_STREAM5", 68),
+    ("DMA2_STREAM6", 69),
+    ("DMA2_STREAM7", 70),
+];
+
+fn expected_irqs(display: Option<&str>) -> Result<Vec<(u16, &str)>> {
+    let mut bound = BOUND_IRQS.to_vec();
+    if let Some(name) = display {
+        let irq = DMA_IRQS
+            .iter()
+            .find_map(|&(handler, irq)| (handler == name).then_some(irq))
+            .with_context(|| format!("unrecognized OLED DMA interrupt {name}"))?;
+        bound.push((irq, name));
+    }
+    Ok(bound)
+}
 
 #[derive(Debug, PartialEq, Eq)]
 struct VectorCounts {
@@ -214,7 +247,7 @@ pub fn check_hardfault(elf: &object::File<'_>) -> Result<u64> {
     Ok(hard_addr)
 }
 
-pub fn check(bytes: &[u8]) -> Result<()> {
+pub fn check(bytes: &[u8], display_dma_irq: Option<&str>) -> Result<()> {
     let elf = object::File::parse(bytes).context("parse app ELF")?;
     let symbol = |name: &str| {
         elf.symbols()
@@ -244,7 +277,7 @@ pub fn check(bytes: &[u8]) -> Result<()> {
         .iter()
         .map(|b| u32::from_le_bytes(*b))
         .collect();
-    let bound: Vec<_> = BOUND_IRQS
+    let bound: Vec<_> = expected_irqs(display_dma_irq)?
         .iter()
         .map(|&(irq, name)| (irq, name, symbol(name).map(|s| s.address())))
         .collect();
@@ -276,7 +309,7 @@ mod tests {
     const HALT: u64 = 0x0801_5400;
 
     type TestBound = Vec<(u16, &'static str, Option<u64>)>;
-    fn test_vectors() -> (Vec<u32>, TestBound) {
+    fn test_vectors(display: Option<&'static str>) -> (Vec<u32>, TestBound) {
         let mut v = vec![0; VECTORS];
         for i in [2, 4, 5, 6, 11, 12, 14, 15] {
             v[i] = DEFAULT as u32 | 1;
@@ -289,7 +322,8 @@ mod tests {
         for &irq in RESERVED_IRQS {
             v[16 + usize::from(irq)] = 0;
         }
-        let bound: Vec<_> = BOUND_IRQS
+        let bound: Vec<_> = expected_irqs(display)
+            .unwrap()
             .iter()
             .enumerate()
             .map(|(i, &(irq, name))| {
@@ -305,12 +339,12 @@ mod tests {
     }
     #[test]
     fn validates_core_and_external_allowlist() {
-        let (v, b) = test_vectors();
+        let (v, b) = test_vectors(Some("DMA1_STREAM4"));
         assert_eq!(
             verify(&v, &b).unwrap(),
             VectorCounts {
-                default: 68,
-                bound: 10,
+                default: 67,
+                bound: 11,
                 zero: 19
             }
         );
@@ -349,6 +383,19 @@ mod tests {
         assert!(verify(&v, &missing).is_err());
         assert!(check_vectors(&v, RESET, DEFAULT, HARD, &b, [Some(DEFAULT), None]).is_err());
         assert!(check_vectors(&v, RESET, DEFAULT, HARD, &b, [None, Some(HARD)]).is_err());
+    }
+
+    #[test]
+    fn only_a_declared_display_binds_its_dma_vector() {
+        let (mut absent, no_display) = test_vectors(None);
+        assert_eq!(verify(&absent, &no_display).unwrap().bound, 10);
+        let (present, display) = test_vectors(Some("DMA2_STREAM0"));
+        assert_eq!(verify(&present, &display).unwrap().bound, 11);
+        assert!(verify(&absent, &display).is_err());
+        assert!(verify(&present, &no_display).is_err());
+        absent[16 + 15] = 0x701;
+        assert!(verify(&absent, &no_display).is_err());
+        assert!(expected_irqs(Some("EXTI0")).is_err());
     }
 
     fn stub(entry: u64) -> Vec<u8> {

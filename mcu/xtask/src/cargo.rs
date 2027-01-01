@@ -1,6 +1,5 @@
-//! Run Cargo for the selected firmware target. `run` exports FIRMWARE_BUILD
-//! for MIIO 91:5. `commit` takes the first eight hex digits of HEAD only
-//! when the index and tracked files are clean. Untracked files are ignored.
+//! Cargo execution for host commands and firmware recipes. Export a
+//! reproducible build identifier only for clean tracked source trees.
 use anyhow::{Context, Result, bail};
 use std::{
     env,
@@ -8,8 +7,6 @@ use std::{
     process::Command,
     sync::OnceLock,
 };
-
-pub const TARGET: &str = "thumbv7em-none-eabihf";
 
 #[derive(Clone, Copy)]
 pub struct CargoOpts {
@@ -24,9 +21,26 @@ pub fn root() -> Result<PathBuf> {
         .to_path_buf())
 }
 
+#[derive(Clone, Copy)]
+pub struct Selection<'a> {
+    pub variable: &'static str,
+    pub value: &'a str,
+}
+
 pub fn run(args: &[&str], opts: CargoOpts) -> Result<()> {
+    invoke(args, opts, None)
+}
+
+/// Clear inherited firmware selectors before applying this build's selection.
+pub fn invoke(args: &[&str], opts: CargoOpts, selection: Option<Selection<'_>>) -> Result<()> {
     let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| env!("CARGO").into()));
     cmd.current_dir(root()?).env("FIRMWARE_BUILD", commit());
+    for name in crate::PRODUCT_SELECTORS {
+        cmd.env_remove(name);
+    }
+    if let Some(selected) = selection {
+        cmd.env(selected.variable, selected.value);
+    }
     if opts.offline {
         cmd.arg("--offline");
     }
@@ -40,9 +54,9 @@ pub fn run(args: &[&str], opts: CargoOpts) -> Result<()> {
     Ok(())
 }
 
-/// The first eight digits of the commit, for `91:5`. Empty with uncommitted
+/// The first eight digits of the commit. Empty with uncommitted
 /// changes or without Git: such an image is not named after a commit.
-fn commit() -> &'static str {
+pub(super) fn commit() -> &'static str {
     static COMMIT: OnceLock<String> = OnceLock::new();
     COMMIT.get_or_init(|| {
         let git = |args: &[&str]| {
@@ -64,28 +78,47 @@ fn commit() -> &'static str {
     })
 }
 
-/// Build the firmware of a board: always the release image, there is no other.
-/// Returns the ELF.
-pub fn build(board: crate::board::Board, opts: CargoOpts) -> Result<PathBuf> {
-    let dir = format!("target/{}", board.id());
-    let package = crate::board::APP;
-    let args = [
-        "build",
-        "--release",
-        "-p",
-        package,
-        "--target",
-        TARGET,
-        "--target-dir",
-        &dir,
-        "--no-default-features",
-        "--features",
-        board.id(),
-    ];
-    run(&args, opts)?;
-    Ok(root()?
-        .join(&dir)
-        .join(TARGET)
-        .join("release")
-        .join(package))
+/// Inputs resolved by the application adapter before Cargo runs.
+pub struct Firmware<'a> {
+    pub package: &'a str,
+    pub selector: Selection<'a>,
+    pub target: &'a str,
+    pub features: &'a str,
+}
+
+impl Firmware<'_> {
+    fn build_dir(selector: &str) -> String {
+        format!("target/{selector}")
+    }
+
+    /// Workspace-relative path shared with the development artifact collector.
+    pub fn elf_path(selector: &str, target: &str, package: &str) -> String {
+        format!("{}/{target}/release/{package}", Self::build_dir(selector))
+    }
+
+    /// Build the same optimized image for simulation and installation.
+    pub fn build(&self, opts: CargoOpts) -> Result<PathBuf> {
+        invoke(
+            &[
+                "build",
+                "--release",
+                "-p",
+                self.package,
+                "--target",
+                self.target,
+                "--target-dir",
+                &Self::build_dir(self.selector.value),
+                "--no-default-features",
+                "--features",
+                self.features,
+            ],
+            opts,
+            Some(self.selector),
+        )?;
+        Ok(root()?.join(Self::elf_path(
+            self.selector.value,
+            self.target,
+            self.package,
+        )))
+    }
 }

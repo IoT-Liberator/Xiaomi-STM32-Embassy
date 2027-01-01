@@ -2,14 +2,16 @@
 //! this directory share it; not each of them uses all of it.
 #![allow(dead_code)]
 
-use miio_device::{Device, DeviceState};
+mod v17_fixture;
+
+use miio_device::{self, Device, DeviceState};
 
 pub fn device() -> Device {
     device_with_version(*b"0100")
 }
 
 pub fn device_with_version(version: [u8; 4]) -> Device {
-    Device::with_profile(0, version, &miio_device::profile::MB3)
+    Device::with_profile(0, version, &v17_fixture::V17_FIXTURE)
 }
 
 pub fn view() -> DeviceState {
@@ -20,6 +22,7 @@ pub fn view() -> DeviceState {
         favorite: 0,
         pm25: Some(12),
         pm25_wide: false,
+        pm25_h42_limit: None,
         humidity: Some(40),
         temp_deci: Some(215),
         fault: 0,
@@ -32,7 +35,7 @@ pub fn view() -> DeviceState {
         motor_set_rpm: Some(388),
         door_open: false,
         model_state: miio_device::profile::ModelState::default(),
-        values_3h: miio_device::Values3h::default(),
+        v17: miio_device::V17Values::default(),
         service91: miio_device::Service91::default(),
     }
 }

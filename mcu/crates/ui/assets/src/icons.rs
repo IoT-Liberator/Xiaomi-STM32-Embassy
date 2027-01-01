@@ -162,12 +162,13 @@ fn badge(f: &Fonts, unknown: bool) -> Result<Image> {
     Ok(image)
 }
 
-pub fn treatment(out: &mut String, f: &Fonts) -> Result<()> {
+pub fn treatment(out: &mut String, f: &Fonts, guard: impl Fn(&str) -> String) -> Result<()> {
     for (name, x, y, r) in [
         ("ion", 60., 46., 19.),
         ("plasma", 64., 48., 32.),
         ("uv", 64., 48., 34.),
     ] {
+        let guard = guard(name);
         for (state, level) in [("OFF", DIM), ("ON", 255)] {
             let mut image = artwork(&format!("{name}-big"), level)?;
             if name == "uv" {
@@ -176,6 +177,7 @@ pub fn treatment(out: &mut String, f: &Fonts) -> Result<()> {
             if level == DIM {
                 slash(&mut image, x, y, r)
             }
+            out.push_str(&guard);
             encode::bitmap(
                 out,
                 &format!("static {}_{state}", name.to_uppercase()),

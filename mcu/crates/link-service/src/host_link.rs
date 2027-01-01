@@ -1,4 +1,4 @@
-//! Original MIIO and service 91. A GET of 91:1 enables spontaneous extension reports.
+//! Original MIIO and service 91. Returning 91:1 enables spontaneous extension reports.
 //! The application feeds UART bytes to [`HostLink`] and asks it for lines.
 //! For reads see `property_state.rs` and `miio-device/src/service91.rs`. The
 //! `write_*` modules apply incoming SET requests.
@@ -7,26 +7,25 @@
 //! controller's last settings in place. The touch panel does not go through here.
 //! A GET received after `get_down` queues a reply. At the next `poll_tx`,
 //! `host_link/property_state.rs` supplies the current values to
-//! `miio-device/src/device/downlink.rs`. For 91:5, `version.rs` chooses the
-//! installed slot metadata on 3H when it matches, with a compiled fallback.
-//! `tests/service91.rs` exercises both sources over the serial exchange.
+//! `miio-device/src/device/downlink.rs`. For 91:5, `firmware_version.rs` supplies the
+//! version and build compiled into the running application on every board.
+//! `tests/service91.rs` checks it alongside the transfer length and CRC at 91:4.
 //! For firmware transfers, `on_bytes` records the request. The application
 //! selects the receiver in `mcu/apps/purifier/src/runtime/update.rs`.
 
 mod actions;
 mod external_air_session;
+pub use external_air_session::Session as AirSession;
 mod property_state;
-mod write_3h;
 mod write_models;
 mod write_property;
 mod write_service91;
-
-pub use write_service91::IDENTIFY_MAX_S;
+mod write_v17;
 
 use miio_device::{CommissioningAnswer, Device, DeviceState, LastStop};
 use purifier_core::{Controller, Settings};
 
-use crate::version::version_digits;
+use crate::firmware_version::version_digits;
 use crate::{EepromValues, FwVersion, QrRequest, Snapshot};
 
 /// Longest wait for a standstill between a MIIO `down update_fw` and the hand-over to the stock
@@ -36,7 +35,7 @@ use crate::{EepromValues, FwVersion, QrRequest, Snapshot};
 pub const MIIO_UPDATE_STOP_MAX_MS: u64 = 1000;
 
 /// Largest line the link writes, CR included.
-pub const LINE_OUT: usize = miio_device::LINE_MAX + 1;
+pub const LINE_OUT: usize = miio_device::LINE_BYTES;
 
 /// What service 91 says about this MCU and does not change while it runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -53,10 +52,11 @@ pub struct Identity {
 
 /// The one owner of the MCU UART.
 pub struct HostLink {
+    /// Factory speed defaults, motor limits and the original radio conventions.
+    product: &'static purifier_profiles::wire::Product,
     /// Model-specific telemetry and requested settings of the Elite, 4, 4 Pro and Smartmi.
     pub model_state: miio_device::profile::ModelState,
     miio: Device,
-    hardware: purifier_profiles::Hardware,
     /// The OLED application binds a single sensor session at startup.
     pub particles: Option<particle_diagnostics::Monitor>,
     /// Independent of the physical sensor properties published to the radio.
@@ -90,29 +90,49 @@ pub struct HostLink {
     aqi_heartbeat: i32,
     /// Brightness before MIIO 6:6 switched the display off, in settings units.
     saved_brightness: Option<u8>,
-    /// A filter tag was read (MIIO 9:2 needs one, as v17 reads the tag first).
-    tag_present: bool,
     /// Direct speed and the power/mode generation when MIIO 10:8 was accepted.
     motor_set: Option<(u32, u16)>,
     /// MIIO 15:6: why the MCU last started (0 hardware, 1 software, 3 watchdog).
     reboot_cause: u8,
     /// The board has a curve: 91:31 and 91:32 are taken (latest snapshot).
     curve_ready: bool,
+    start_interlock: crate::StartInterlock,
+}
+
+/// OEM properties interleaved with a Service 91 command on a delegated link.
+pub trait FactoryProperties {
+    /// Controller whose accepted changes the application publishes.
+    fn controller(&mut self) -> &mut Controller;
+    /// Read one ordinary OEM property.
+    fn read(&self, siid: u16, piid: u16) -> Result<miio_device::WireValue, i32>;
+    /// Apply one ordinary OEM write, after the complete reply has been bounded.
+    fn write(&mut self, item: miio_device::PropertyWrite, text: Option<&[u8]>) -> i32;
+    /// Report a domain belonging to the OEM dialect.
+    fn domain(&self, query: miio_device::range::Query) -> Result<miio_device::range::Domain, i32>;
 }
 
 impl HostLink {
     /// Use the wire profile of the same model selected for the board and loader.
     #[must_use]
-    pub fn new(identity: Identity, now_ms: u64, model: purifier_profiles::Model) -> Self {
-        let profile = &purifier_profiles::wire::product(model).wire;
+    pub fn new(identity: Identity, now_ms: u64, model: purifier_profiles::BufferedModel) -> Self {
+        Self::with_product(identity, now_ms, purifier_profiles::wire::product(model))
+    }
+
+    /// Use the same buffered UART for an independently composed product.
+    #[must_use]
+    pub fn with_product(
+        identity: Identity,
+        now_ms: u64,
+        product: &'static purifier_profiles::wire::Product,
+    ) -> Self {
         Self {
+            product,
             model_state: miio_device::profile::ModelState::default(),
             particles: None,
             air: None,
             air_session: external_air_session::Session::default(),
             received_ms: now_ms,
-            miio: Device::with_profile(now_ms, version_digits(identity.fw), profile),
-            hardware: model.hardware(),
+            miio: Device::with_profile(now_ms, version_digits(identity.fw), &product.wire),
             identity,
             qr: None,
             identify: None,
@@ -128,10 +148,37 @@ impl HostLink {
             filter_use_set: None,
             aqi_heartbeat: 0,
             saved_brightness: None,
-            tag_present: false,
             motor_set: None,
             reboot_cause: 0,
             curve_ready: false,
+            start_interlock: crate::StartInterlock {
+                contact_open: false,
+                latched: false,
+            },
+        }
+    }
+
+    /// Physical stages supported by the controller behind this link.
+    #[must_use]
+    pub const fn treatment(&self) -> purifier_profiles::wire::Treatment {
+        self.product.treatment
+    }
+
+    /// Requested stages shared by the panel and drive before power and contact inhibits.
+    #[must_use]
+    pub fn requested_treatment(
+        &self,
+        mode: purifier_core::Mode,
+    ) -> purifier_profiles::wire::Treatment {
+        let fitted = self.treatment();
+        purifier_profiles::wire::Treatment {
+            ionizer: fitted.ionizer && self.model_state.ionizer,
+            plasma: fitted.plasma
+                && self
+                    .model_state
+                    .plasma
+                    .runs(mode == purifier_core::Mode::Sleep),
+            uv: fitted.uv && self.model_state.uv,
         }
     }
 
@@ -173,13 +220,13 @@ impl HostLink {
         self.filter_use_set.take()
     }
 
-    /// Take the latest pairing-code request for the display. Disarming hides the code.
+    /// Take the pending pairing request. Host loss queues a hide request.
     pub fn take_qr(&mut self) -> Option<QrRequest> {
         self.qr.take()
     }
 
-    /// Take the latest identify request (91:21): seconds to identify, 0 to stop. Call after
-    /// [`Self::take_qr`], which stops identify when the host is gone.
+    /// Take the pending Identify duration in seconds. Zero stops the pattern.
+    /// Host loss queues zero independently of [`Self::take_qr`].
     pub fn take_identify(&mut self) -> Option<u16> {
         self.identify.take()
     }
@@ -204,12 +251,13 @@ impl HostLink {
 
     /// Report a key touched while the child lock is on.
     pub fn report_locked_touch(&mut self) {
-        let (s, e) = self.miio.profile().locked_key_event;
-        let _ = self.miio.push_event(s, e);
+        if let Some((s, e)) = self.miio.profile().locked_key_event {
+            let _ = self.miio.push_event(s, e);
+        }
     }
 
-    /// Whether the host speaks our extension (it read 91:1 and still answers): the pairing
-    /// code and the Matter steps of the panel exist only then.
+    /// Whether the host read 91:1 and still answers polls. This enables
+    /// extension reports and panel requests for commissioning.
     #[must_use]
     pub const fn extended(&self) -> bool {
         self.miio.extended()
@@ -260,14 +308,22 @@ impl HostLink {
         self.standstill = standstill;
     }
 
+    /// The motor may assert an inhibit between get_down and the reply.
+    pub fn observe_interlocks(&mut self, contact_open: bool, latched: bool) {
+        self.start_interlock = crate::StartInterlock {
+            contact_open,
+            latched,
+        };
+    }
+
     /// Refresh the precondition of a filter-use write. The reader can lose
     /// the tag between a poll and its reply, even with the door closed.
     pub fn observe_filter_tag(&mut self, door_open: bool, current: bool) {
-        self.tag_present = !door_open && current;
+        self.model_state.tag_writable = !door_open && current;
     }
 
-    // A reply to a pending get_down can probe 91:1 at the peer deadline.
-    // The extension is already armed again when push returns in that case.
+    // At the peer deadline a pending get_down can receive a new direct SET
+    // or a probe. Retire the old feedback before applying that command.
     fn check_host_session(&mut self) {
         let lost = self.miio.take_extension_lost();
         if lost {
@@ -277,6 +333,12 @@ impl HostLink {
         if lost || !self.extended() || self.update_hold() {
             self.close_air_session();
         }
+    }
+
+    /// Drop the damaged radio line through its terminator. Keep the pending
+    /// exchange and its original deadline, as for a non-ASCII byte.
+    pub fn receive_error(&mut self) {
+        self.miio.receive_error();
     }
 
     /// Consume UART bytes. Applies a `set_properties` or an action before returning, so the
@@ -300,10 +362,95 @@ impl HostLink {
         snap: Snapshot,
         out: &'a mut [u8; LINE_OUT],
     ) -> Option<&'a [u8]> {
-        self.observe_filter_tag(snap.door_open, snap.filter_tag.is_some());
+        self.observe_interlocks(snap.door_open || self.model_state.grille_open, snap.latched);
+        self.observe_filter_tag(
+            snap.door_open,
+            snap.filter_tag.is_some_and(|tag| tag.use_readable),
+        );
         self.curve_ready = snap.curve.is_some_and(|c| c.ready);
         let view = self.build_property_state(settings, snap, now_ms);
         self.miio_events(settings, &view, snap.latched);
+        self.fill_extension_reply(now_ms);
+        let n = self.miio.poll_tx(now_ms, &view, out);
+        self.check_host_session();
+        if n == 0 {
+            return None;
+        }
+        out.get(..n)
+    }
+
+    /// Observe the Factory link's accepted command poll without starting a second schedule.
+    pub fn factory_peer(&mut self, now_ms: u64, downlink: bool) {
+        self.miio.delegated_peer(now_ms, downlink);
+        self.check_host_session();
+    }
+
+    /// A complete solicited command from the Factory scheduler. Ordinary
+    /// Factory requests continue to use their existing endpoint and frame.
+    pub fn factory_extension(
+        &mut self,
+        now_ms: u64,
+        line: &[u8],
+        settings: Settings,
+        snap: Snapshot,
+        factory: &mut impl FactoryProperties,
+        out: &mut [u8; LINE_OUT],
+    ) -> Option<usize> {
+        self.factory_peer(now_ms, true);
+        if self.miio.delegated_command(line, out)?.is_err() {
+            let error = b"error \"command error\" -5001\r";
+            out.get_mut(..error.len())?.copy_from_slice(error);
+            return Some(error.len());
+        }
+        self.received_ms = now_ms;
+        self.curve_ready = snap.curve.is_some_and(|c| c.ready);
+        let mut codes = [miio_device::code::UNKNOWN; miio_device::BATCH_MAX];
+        for (index, status) in codes
+            .iter_mut()
+            .enumerate()
+            .take(self.miio.pending_set_len())
+        {
+            if let Some(item) = self.miio.pending_write(index) {
+                *status = if item.siid == miio_device::EXTENSION_SERVICE {
+                    self.write_service91_property(factory.controller(), index, item)
+                } else {
+                    let text = (self.miio.pending_text_index() == index
+                        && self.miio.pending_text_complete())
+                    .then(|| self.miio.pending_text());
+                    factory.write(item, text)
+                };
+            }
+        }
+        self.miio.answer_set(&codes);
+        self.fill_extension_reply(now_ms);
+        let view = self.build_property_state(settings, snap, now_ms);
+        self.miio.delegated_result(
+            now_ms,
+            &view,
+            out,
+            |s, p| factory.read(s, p),
+            |q| factory.domain(q),
+        )
+    }
+
+    /// A negotiated notification. Factory still owns the UART opportunity.
+    pub fn factory_notice(
+        &mut self,
+        now_ms: u64,
+        settings: Settings,
+        snap: Snapshot,
+        out: &mut [u8; LINE_OUT],
+    ) -> Option<usize> {
+        let view = self.build_property_state(settings, snap, now_ms);
+        self.miio.delegated_notice(now_ms, &view, out)
+    }
+
+    /// Pass bytes for an outstanding negotiated notice to the shared ACK parser.
+    pub fn factory_notice_input(&mut self, now_ms: u64, bytes: &[u8]) {
+        self.miio.push(now_ms, bytes);
+    }
+
+    fn fill_extension_reply(&mut self, now_ms: u64) {
         if let (Some(piid), Some(sensor)) = (self.miio.diagnostic_get(), &self.particles) {
             let mut out = [0; 60];
             let n = sensor.read(now_ms, piid, &mut out);
@@ -314,12 +461,6 @@ impl HostLink {
         if let Some(piid) = self.miio.air_get() {
             self.reply_air(now_ms, piid);
         }
-        let n = self.miio.poll_tx(now_ms, &view, out);
-        self.check_host_session();
-        if n == 0 {
-            return None;
-        }
-        out.get(..n)
     }
 
     /// Absolute time of the next useful [`Self::poll_tx`].
@@ -366,8 +507,10 @@ impl HostLink {
             }
             self.grille_was_open = view.model_state.grille_open;
         }
-        if spent && !self.filter_was_spent {
-            let (s, e) = profile.filter_spent_event;
+        if spent
+            && !self.filter_was_spent
+            && let Some((s, e)) = profile.filter_spent_event
+        {
             let _ = self.miio.push_event(s, e);
         }
         self.door_was_open = view.door_open;

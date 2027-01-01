@@ -1,4 +1,5 @@
-//! One display transport, with SPI2 pins and DMA channel assigned by the board.
+//! Display transport on the SPI peripheral and DMA channel assigned by the board.
+//! The board binding derives the divider and select timing from the attached display.
 use display_core::Interface;
 use embassy_stm32::{
     self as hal,
@@ -15,16 +16,21 @@ pub enum TransferError {
     Timeout,
 }
 
-/// SPI2 TX on DMA1, with explicit D/C and active-low chip select.
+/// SPI TX with DMA, explicit D/C and active-low chip select.
 pub struct Oled {
+    pub(crate) reset: Output<'static>,
     pub(crate) spi: spi::Spi<'static, hal::mode::Async, spi::mode::Master>,
     pub(crate) cs: Output<'static>,
     pub(crate) dc: Output<'static>,
+    pub(crate) registers: hal::pac::spi::Spi,
+    pub(crate) setup_cycles: u32,
+    pub(crate) hold_cycles: u32,
 }
 
-struct Selected<'a>(&'a mut Output<'static>);
+struct Selected<'a>(&'a mut Output<'static>, u32);
 impl Drop for Selected<'_> {
     fn drop(&mut self) {
+        cortex_m::asm::delay(self.1);
         self.0.set_high();
     }
 }
@@ -33,9 +39,10 @@ impl Oled {
     async fn transfer(&mut self, level: Level, bytes: &[u8]) -> Result<(), TransferError> {
         self.dc.set_level(level);
         self.cs.set_low();
+        cortex_m::asm::delay(self.setup_cycles);
         // Release CS even if the caller cancels an outstanding DMA transfer.
-        let _selected = Selected(&mut self.cs);
-        // A 6144-byte frame needs 53 ms at the slowest board's 937.5 kHz.
+        let _selected = Selected(&mut self.cs, self.hold_cycles);
+        // Bound a stalled DMA transfer independently of the selected SPI divider.
         // Leave room for the rest of the executor to run after the DMA interrupt.
         let result = embassy_time::with_timeout(
             embassy_time::Duration::from_millis(100),
@@ -45,9 +52,9 @@ impl Oled {
         match result {
             Ok(result) => result.map_err(TransferError::Spi),
             Err(_) => {
-                // Cancellation stops DMA. SPI2 still has the DMA request enabled.
-                hal::pac::SPI2.cr2().modify(|w| w.set_txdmaen(false));
-                hal::pac::SPI2.cr1().modify(|w| w.set_spe(false));
+                // Cancellation stops DMA. SPI still has the DMA request enabled.
+                self.registers.cr2().modify(|w| w.set_txdmaen(false));
+                self.registers.cr1().modify(|w| w.set_spe(false));
                 Err(TransferError::Timeout)
             }
         }

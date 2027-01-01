@@ -16,7 +16,6 @@ purifier-core.workspace = true
 pairing-qr.workspace = true
 
 [dev-dependencies]
-slot-image.workspace = true
 proptest.workspace = true
 
 [lints]

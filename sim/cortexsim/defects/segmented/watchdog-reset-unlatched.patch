@@ -1,0 +1,11 @@
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: protection::retention::{board}: key held across reset
+
+--- a/mcu/apps/purifier/src/runtime/cooperative/boot.rs
++++ b/mcu/apps/purifier/src/runtime/cooperative/boot.rs
+@@ -69,3 +69,3 @@
+     let flags = read(CSR);
+-    let latched = flags & INDEPENDENT_WATCHDOG != 0
++    let latched = false && flags & INDEPENDENT_WATCHDOG != 0
+         || (flags & POWER_ON == 0

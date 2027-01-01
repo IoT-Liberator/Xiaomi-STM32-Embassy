@@ -82,12 +82,12 @@ impl TempUnit {
     #[must_use]
     pub fn from_tenths_c(self, tenths: i16) -> i16 {
         let tenths = i32::from(tenths);
+        // Keep fiftieths of a degree until the final rounding, including below freezing.
         let scaled = match self {
-            Self::Celsius => tenths,
-            // °F × 10 = °C × 10 × 9 / 5 + 320; rounded once, at the end.
-            Self::Fahrenheit => tenths * 9 / 5 + 320,
+            Self::Celsius => tenths * 5,
+            Self::Fahrenheit => tenths * 9 + 32 * 50,
         };
-        let whole = (scaled + if scaled < 0 { -5 } else { 5 }) / 10;
+        let whole = (scaled + if scaled < 0 { -25 } else { 25 }) / 50;
         i16::try_from(whole).unwrap_or(if whole < 0 { i16::MIN } else { i16::MAX })
     }
     pub(super) const fn suffix(self) -> &'static str {

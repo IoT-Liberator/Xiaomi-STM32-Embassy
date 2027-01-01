@@ -1,0 +1,21 @@
+down get_properties 91 1	result 91 1 0 1
+down get_properties 91 63	result 91 63 0 1
+down set_properties 91 63 0	result 91 63 -4002
+down air_set 91 57 "01000000020000000200"	result 91 57 -4004
+down air_set 91 53 "010000000100000000"	result 91 53 0
+down air_set 91 57 "01000000020000000200"	result 91 57 0
+down get_properties 91 63	result 91 63 0 0
+down air_set 91 57 "01000000020000000200"	result 91 57 0
+down air_set 91 57 "01000000020000000201"	result 91 57 -4006
+down air_set 91 57 "01000000030000000202"	result 91 57 -4005
+down get_properties 91 60 91 63	result 91 60 0 2 91 63 0 0
+down air_set 91 57 "010000000300000001"	result 91 57 0
+down get_properties 91 63	result 91 63 0 0
+down air_set 91 57 "010000000400000000"	result 91 57 0
+down air_set 91 53 "010000000500000004"	result 91 53 0
+down air_set 91 53 "020000000100000000"	result 91 53 0
+down get_properties 91 63	result 91 63 0 0
+down air_set 91 57 "02000000020000000201"	result 91 57 0
+down get_properties 91 63	result 91 63 0 1
+down air_set 91 57 "01000000020000000200"	result 91 57 -4006
+down get_properties 91 63	result 91 63 0 1

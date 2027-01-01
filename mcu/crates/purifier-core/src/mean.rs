@@ -1,4 +1,4 @@
-//! One-minute mean of PM2.5 that feeds the Auto and Sleep curves (`docs/AUTO_CURVE.md`).
+//! One-minute mean of PM2.5 that feeds the Auto and Sleep curves (`docs/apps/purifier/auto-curve.md`).
 //!
 //! The control task ticks the ring once a second. Each tick adds one entry: the latest reading
 //! if it is younger than [`ENTRY_MAX_AGE_MS`], otherwise a gap. A reading above [`VALID_MAX`]
