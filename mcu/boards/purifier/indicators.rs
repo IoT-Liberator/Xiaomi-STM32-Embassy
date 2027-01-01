@@ -154,6 +154,8 @@ pub const fn resolve(
                 output.role,
                 port,
                 pin,
+                // Keep the declared counter and its channel group together.
+                // A second AF on the pad need not share this carrier or IRQ.
                 Selection::On(TimerChannel {
                     timer: bank.timer,
                     channel: output.channel,

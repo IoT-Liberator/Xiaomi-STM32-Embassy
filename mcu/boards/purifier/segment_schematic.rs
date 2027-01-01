@@ -45,7 +45,7 @@ macro_rules! segment_assembly {
             rtc: Disabled, reset: $reset:ident, retention: MotorLatch,
         }
         motor {
-            drive: $drive:ident on $timer:ident channel $channel:literal ActiveHigh slew Unchanged,
+            drive: $drive:ident on $timer:ident channel $channel:literal ActiveHigh idle Low slew Unchanged,
             feedback: $tach:ident Rising no_pull,
             cutoff: SysTick with IWDG,
         }
@@ -65,11 +65,11 @@ macro_rules! segment_assembly {
             door: $door:ident open $level:ident pull Up,
         }
         buttons {
-            primary: $primary:ident ActiveLow pull Up,
-            secondary: $secondary:ident ActiveLow pull Up,
+            primary: $primary:ident ActiveLow pull Up key $first:ident,
+            secondary: $secondary:ident ActiveLow pull Up key $second:ident,
         }
         buzzer {
-            output: $tone:ident on $tone_timer:ident channel $tone_channel:literal Gate initial Silent,
+            output: $tone:ident on $tone_timer:ident channel $tone_channel:literal Gate ActiveHigh idle Low initial Silent,
         }
         reserved {
             $(hold_low: $held:ident,)?
@@ -83,6 +83,8 @@ macro_rules! segment_assembly {
             use processors::$family::$chip as CHIP;
             use processors::resources::{i2c_instance, timer_instance, uart_instance};
 
+            const PRIMARY: (Pin, KeyLabel) = (Pin::named(stringify!($primary)), KeyLabel::$first);
+            const SECONDARY: (Pin, KeyLabel) = (Pin::named(stringify!($secondary)), KeyLabel::$second);
             const PINS: SegmentPins = SegmentPins {
                 motor: MotorConnection::rising_feedback_no_pull(
                     TimerOutput::active_high_idle_low(
@@ -109,7 +111,9 @@ macro_rules! segment_assembly {
                 )),+],
                 panel: segment_assembly!(@panel $($panel)?),
                 door: DoorContact::pulled_up(Pin::named(stringify!($door)), OpenLevel::$level),
-                keys: [Pin::named(stringify!($primary)), Pin::named(stringify!($secondary))],
+                keys: [PRIMARY.0, SECONDARY.0],
+                #[cfg(full_catalogue)]
+                key_labels: [PRIMARY.1, SECONDARY.1],
                 buzzer: TimerOutput::active_high_idle_low(
                     Pin::named(stringify!($tone)), timer_instance(stringify!($tone_timer)), $tone_channel,
                 ),
@@ -140,10 +144,21 @@ macro_rules! segment_assembly {
     (@measurement) => { None };
     (@measurement $mode:ident) => { Some(crate::sensors::Sht4xConversion::$mode) };
     (@panel) => { None };
-    (@panel { gpio msb_first { clock: $clock:ident, data: $data:ident } }) => {
+    // The shift driver supports exactly these two electrical sequences.
+    // Both prepare data with the clock low and never release the data pad.
+    (@panel { gpio msb_first {
+        clock: $clock:ident output initial High idle High sample Rising,
+        data: $data:ident output initial High idle High,
+        frame: data_falling_start data_rising_stop while_clock High,
+        ninth_clock: drive_data Low,
+    } }) => {
         Some(PanelBus::gpio_msb_first(Pin::named(stringify!($clock)), Pin::named(stringify!($data))))
     };
-    (@panel { gpio lsb_first { clock: $clock:ident, data: $data:ident, strobe: $strobe:ident active_low } }) => {
+    (@panel { gpio lsb_first {
+        clock: $clock:ident output initial High idle High sample Rising,
+        data: $data:ident output initial High idle LastBit,
+        strobe: $strobe:ident output initial Low active_low idle High,
+    } }) => {
         Some(PanelBus::gpio_lsb_first(
             Pin::named(stringify!($clock)), Pin::named(stringify!($data)), Pin::named(stringify!($strobe)),
         ))

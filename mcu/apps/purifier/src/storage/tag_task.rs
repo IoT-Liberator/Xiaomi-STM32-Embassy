@@ -144,7 +144,10 @@ pub(crate) fn submit(app: &mut purifier::Appliance, open: bool) {
 /// register map. Leave it in reset without issuing CLRC663 writes.
 async fn start<B: I2c>(bus: &mut B, reader: RfidReader, reset: &mut Output<'static>) {
     let address = reader.route.address;
-    let alternate = matches!(reader.probe, RfidProbe::AlternateThenClrc663);
+    let alternate = matches!(
+        reader.probe,
+        RfidProbe::AlternateResetLowThenClrc663ResetHigh
+    );
     if alternate {
         reset.set_low();
         Timer::after_millis(10).await;

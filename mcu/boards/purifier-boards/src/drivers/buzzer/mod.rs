@@ -3,53 +3,55 @@
 //! with a separate GPIO pulse.
 //! The selected pin map supplies the tone route through `board/pinout.rs`.
 use super::pwm;
-use crate::board::wiring::{BUZZER_CHANNEL as CHANNEL, BUZZER_TIMER as TIMER};
-use embassy_stm32::pac;
+use crate::{
+    board::wiring::{BUZZER_CHANNEL as CHANNEL, BUZZER_TIMER as TIMER, BuzzerPin, BuzzerTimer},
+    clocks::CLOCKS,
+};
+use embassy_stm32::{Peri, rcc};
+use purifier_profiles::boards::Buzzer as Circuit;
 
-#[cfg(fixed_buzzer_gate)]
-mod fixed;
-#[cfg(fixed_buzzer_gate)]
-pub use fixed::Buzzer;
 mod sequence;
 pub(crate) use sequence::silence;
-#[cfg(not(fixed_buzzer_gate))]
-pub(crate) use sequence::{init, play};
 
-// All routed PWM timers run at the board timer kernel rate.
-use crate::clocks::CLOCKS;
+// The fixed gate uses the full timer clock. Sequenced pitches use whole microseconds.
+const COUNTER_HZ: u32 = match crate::board::ACTIVE_TARGET.product().board.buzzer {
+    Circuit::Gate => CLOCKS.timer,
+    Circuit::Sequenced | Circuit::Chime => 1_000_000,
+};
+const PERIOD: u32 = COUNTER_HZ / purifier_profiles::tone::KEY_CHIRP_HZ as u32;
+const _: () = assert!(PERIOD >= 2 && PERIOD <= 0x1_0000);
 
-// Keeping the full timer clock on the fixed tone reproduces its exact period.
-#[cfg(fixed_buzzer_gate)]
-const COUNTER_HZ: u32 = CLOCKS.timer;
-#[cfg(not(fixed_buzzer_gate))]
-const COUNTER_HZ: u32 = 1_000_000;
+/// Buzzer output owning the timer and pin.
+pub struct Buzzer {
+    _timer: Peri<'static, BuzzerTimer>,
+    _pin: embassy_stm32::gpio::Flex<'static>,
+}
+
+impl Buzzer {
+    /// Configure the silent timer before routing the tone to the pad.
+    pub fn new(timer: Peri<'static, BuzzerTimer>, pin: Peri<'static, BuzzerPin>) -> Self {
+        sequence::init();
+        Self {
+            _timer: timer,
+            _pin: crate::board::idle::tone(pin),
+        }
+    }
+
+    /// Play through the timer while retaining ownership of the timer and its pin.
+    pub fn play(&mut self, notes: &'static [purifier_profiles::tone::Note]) {
+        sequence::play(notes);
+    }
+}
 
 fn configure() {
-    #[cfg(tone_timer = "14")]
-    pac::RCC.apb1enr().modify(|w| w.set_tim14en(true));
-    #[cfg(not(tone_timer = "14"))]
-    pac::RCC.apb2enr().modify(|w| w.set_tim8en(true));
-
-    #[cfg(fixed_buzzer_gate)]
-    {
-        TIMER.cr1().write(|_| {});
-        TIMER.dier().write(|_| {});
-    }
+    // The timer is exclusively ours. Drop any inherited counter, interrupt,
+    // input capture and preload state before connecting the output.
+    rcc::enable_and_reset::<BuzzerTimer>();
     TIMER.psc().write_value(CLOCKS.prescaler(COUNTER_HZ));
-
-    #[cfg(fixed_buzzer_gate)]
-    {
-        load(fixed::PERIOD, false);
-        pwm::channel!(TIMER, CHANNEL, write);
-        #[cfg(not(tone_timer = "14"))]
-        TIMER.bdtr().write(|w| w.set_moe(true));
-    }
-    #[cfg(not(fixed_buzzer_gate))]
-    {
-        pwm::channel!(TIMER, CHANNEL, modify);
-        #[cfg(not(tone_timer = "14"))]
-        TIMER.bdtr().modify(|w| w.set_moe(true));
-    }
+    load(PERIOD, false);
+    pwm::channel!(TIMER, CHANNEL);
+    #[cfg(tone_timer = "8")]
+    TIMER.bdtr().write(|w| w.set_moe(true));
 }
 
 fn load(period: u32, sounds: bool) {

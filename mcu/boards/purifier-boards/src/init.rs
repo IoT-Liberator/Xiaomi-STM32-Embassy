@@ -57,8 +57,8 @@ pub fn init() -> Ports {
     );
     // Latch the opening edge. The supervisor samples closure independently.
     let contact = Line::new_blocking(
-        p.contact,
-        p.contact_irq,
+        p.door,
+        p.door_irq,
         wiring::CONTACT_PULL,
         opening_edge(ACTIVE_CONTACTS.door),
     );
@@ -155,8 +155,6 @@ pub fn init() -> Ports {
         lid,
     });
 
-    #[cfg(not(fixed_buzzer_gate))]
-    buzzer::init();
     let (pm_tx, pm_rx) = pm.split();
     Ports {
         motor,
@@ -170,7 +168,6 @@ pub fn init() -> Ports {
         speaker: Speaker {
             #[cfg(wired = "buzzer_enable")]
             enable: buzzer_enable,
-            #[cfg(fixed_buzzer_gate)]
             gate: buzzer::Buzzer::new(p.buzzer_timer, p.buzzer),
         },
         i2c: [

@@ -19,15 +19,6 @@ fn main() {
     println!("cargo:rustc-check-cfg=cfg(tone_timer, values(\"8\", \"14\"))");
     let target = selection::select().and_then(purifier_profiles::Target::selected);
     println!("cargo:rustc-check-cfg=cfg(stm32f4)");
-    println!("cargo:rustc-check-cfg=cfg(fixed_buzzer_gate)");
-    if let Some(selected) = target
-        && matches!(
-            selected.product().board.buzzer,
-            purifier_profiles::boards::Buzzer::Gate
-        )
-    {
-        println!("cargo:rustc-cfg=fixed_buzzer_gate");
-    }
     boot::select(target.and_then(purifier_profiles::Target::boot));
     println!("cargo:rustc-check-cfg=cfg(retention, values(\"sram\", \"backup_registers\"))");
     if let Some(target) = target {

@@ -117,6 +117,8 @@ impl SpiPort {
     }
 
     /// The SPI prescaler can divide by powers of two from 2 through 256.
+    /// The board selects a pad preset from its processor module. Its limit
+    /// and the component timing in crates/drivers/timing.rs both apply.
     pub const fn resolve(self, clocks: Clocks) -> Spi {
         let (_, kernel) = self.source(clocks);
         let d = self.device;

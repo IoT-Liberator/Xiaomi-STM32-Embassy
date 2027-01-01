@@ -1,6 +1,8 @@
 //! One pending EEPROM write. A tag change replaces the entire (UID, use)
 //! request. A pending reset for the previous tag cannot follow the new UID.
 //! The ordered page transaction lives in purifier-storage/src/sync/filter_binding.rs.
+//! The bus owner is ../eeprom.rs. Its writer calls flush after the account
+//! in ../filter_mirror.rs submits a replacement or a wear checkpoint.
 use super::{Cell, FilterId, MIRROR, SAVE, SETTINGS, record_value};
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
 

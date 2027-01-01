@@ -2,6 +2,7 @@
 # Exercise every packed segment application through the ordinary scenario runner.
 set -eu
 cd "$(dirname "$0")/../../../../mcu"
-for board in mb4 mb4a rmb1; do
+selectors=$(cargo --locked xtask catalogue --selectors --adapter polled)
+while IFS= read -r board; do
   cargo xtask sim --board "$board"
-done
+done <<< "$selectors"

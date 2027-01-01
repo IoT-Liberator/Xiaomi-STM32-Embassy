@@ -13,8 +13,8 @@ macro_rules! connect {
         motor {
             drive: $drive:ident on $timer:ident channel $channel:tt $polarity:ident slew $speed:ident,
             feedback: $tach:ident $edge:ident no_pull,
-            $(rail: $rail:ident initial $start:ident,)?
-            $(release: $release:ident initial High,)?
+            $(rail: $rail:ident initial $start:ident run High $supply:ident,)?
+            $(release: $release:ident initial High run High interlock Low,)?
             cutoff: hardware_gate on $deadline:ident,
         }
         $(spi $spi:tt)?
@@ -66,7 +66,11 @@ macro_rules! connect {
             i2c $i2c
             indicators $leds
             buzzer: $tone_timer, $tone, $tone_channel, $circuit,
-            levels: $door_level $(, $lid_level)?; pull $pull, rail [$($start)?],
+            levels: $door_level $(, $lid_level)?; pull $pull, rail [$($start $supply)?],
+            initial {
+                $(($rail, $start),)? $(($release, High),)? $(($enable, Low),)?
+                $(($idle, High),)?
+            }
             key_line: [$($line, $keypull, $secondpull $(, $thirdpull)?)?],
             deadline: $deadline, timebase: $timebase,
             motor_executor: $executor, motor_tick: $tick,
@@ -83,7 +87,7 @@ macro_rules! connect {
                 pulled: [$($pulled)?], untouched: [$($($unconfigured),+)?]
             }
             inputs_and_outputs {
-                tach: $tach, contact: $door,
+                tach: $tach, door: $door,
                 $(lid: $cover,)? $(rail: $rail,)? $(release: $release,)?
                 $(key: $first, key2: $second, $(key3: $third,)?)?
                 $(rear_button: $rear,)? $(buzzer_enable: $enable,)? $(idle_high: $idle,)?

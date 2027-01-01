@@ -5,6 +5,7 @@
 mod artifacts;
 mod board;
 mod cargo;
+mod catalogue;
 mod defects;
 mod elf;
 mod entry_code;
@@ -47,6 +48,8 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Task {
+    /// List native purifier builds in registry order, including development images.
+    Catalogue(catalogue::Options),
     /// Describe a product. Supply the firmware ELF to measure linked resources.
     Inspect {
         /// Explain peripheral divisors, resource assignments and their constraints.
@@ -156,6 +159,7 @@ fn main() -> Result<()> {
     };
     let board = || product()?.native();
     match args.command {
+        Task::Catalogue(options) => catalogue::run(options)?,
         Task::Inspect {
             explain,
             elf,

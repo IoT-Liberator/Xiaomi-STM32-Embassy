@@ -188,7 +188,7 @@ pub(crate) use display_binding;
 
 macro_rules! bind_board {
     (
-     tach: $tach:ident = $fg_mask:literal, contact: $contact:ident = $contact_mask:literal,
+     tach: $tach:ident = $fg_mask:literal, door: $door:ident = $door_mask:literal,
      key: $key:ident = $key_mask:literal $(, lid: $lid:ident = $lid_mask:literal)?;
      display: [$($dma:ident, $dma_irq:ident)?];
      gate: $trigger:ident;
@@ -198,7 +198,7 @@ macro_rules! bind_board {
      $(
          spi {
              $spi:ident (sck: $sck:ident, mosi: $mosi:ident) pads $pads:ident;
-             display $panel:ident { cs: $cs:ident active_low, dc: $dc:ident command_low, reset: $display_reset:ident active_low, geometry: ($width:literal, $height:literal), sequence: $sequence:ident, reset_ms: ($reset_low:literal, $settle:literal) } $(pulls { cs: $pull_cs:ident, sck: $pull_sck:ident })?
+             display $panel:ident { cs: $cs:ident active_low initial High, dc: $dc:ident command_low initial Low, reset: $display_reset:ident active_low initial Low, geometry: ($width:literal, $height:literal), sequence: $sequence:ident, reset_ms: ($reset_low:literal, $settle:literal), } $(pulls { cs: $pull_cs:ident, sck: $pull_sck:ident })?
              transfer DmaTx
          }
      )?
@@ -207,7 +207,7 @@ macro_rules! bind_board {
          $uart:ident (tx: $radio_tx:ident, rx: $radio_rx:ident) radio pads $radio_pads:ident,
          $pm:ident (tx: $pm_tx:ident, rx: $pm_rx:ident) particle_sensor pads $pm_pads:ident {
              control: $sensor:ident initial $sensor_start:ident $sensor_order:ident $operation:ident $(minimum_low_ms $minimum:literal)?,
-             $(auxiliary: $sensor_aux:ident initial $aux_start:ident,)?
+             $(auxiliary: $sensor_aux:ident hold $aux_start:ident,)?
          },
          $($gestures:ident (tx: $gestures_tx:ident, rx: $gestures_rx:ident) $gesture_device:ident pads $gesture_pads:ident,)?
      }
@@ -226,7 +226,8 @@ macro_rules! bind_board {
             })+
         }
         buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal, $circuit:ident,
-        levels: $door_level:ident $(, $lid_level:ident)?; pull $pull:ident, rail [$($rail_level:ident)?],
+        levels: $door_level:ident $(, $lid_level:ident)?; pull $pull:ident, rail [$($rail_level:ident $supply:ident)?],
+        initial { $(($output:ident, $initial:ident),)* }
         key_line: [$($key_line:ident, $key_pull:ident, $secondpull:ident $(, $thirdpull:ident)?)?],
         deadline: $deadline:ident, timebase: $timebase:ident,
         motor_executor: $executor:ident, motor_tick: $tick:ident,
@@ -258,14 +259,12 @@ macro_rules! bind_board {
         pub(crate) const FEEDBACK: purifier_profiles::motor::Edge = super::ACTIVE_TARGET.product().board.schematic().unwrap().feedback;
         #[cfg(stm32f4)]
         pub(crate) const BUZZER_AF: u8 = super::RESOURCES.buffered().unwrap().buzzer.af;
-        #[cfg(fixed_buzzer_gate)]
         pub(crate) use peripherals::{$tone_pin as BuzzerPin, $tone_timer as BuzzerTimer};
         $(pub(crate) const $signal: super::idle::ActiveHigh =
             super::idle::ActiveHigh(processors::resources::gpio(stringify!($pad)));)*
         pub(crate) type Reserved = [embassy_stm32::gpio::Flex<'static>;
             <[&str]>::len(&[
                 $(stringify!($dtx), stringify!($drx),)?
-                #[cfg(not(fixed_buzzer_gate))] stringify!($tone_pin),
                 $(stringify!($pad),)* $(stringify!($handoff),)? $(stringify!($held),)* $(stringify!($pulled),)?
             ])];
         pub(crate) const KEY_LINE: crate::KeyLine = super::ACTIVE_TARGET.product().board.schematic().unwrap().key_line;
@@ -334,7 +333,7 @@ macro_rules! bind_board {
 
 
         pub(crate) const LINES: crate::drivers::contacts::Lines = crate::drivers::contacts::Lines {
-            fg: $fg_mask, door: $contact_mask,
+            fg: $fg_mask, door: $door_mask,
             key: $key_mask, lid: 0 $(| $lid_mask)?,
         };
         super::pinout::fan_route!($channel);
@@ -393,7 +392,7 @@ macro_rules! bind_board {
             pub(crate) indicators: IndicatorPins,
             pub(crate) fan_pwm: Peri<'static, FanPin>,
             pub(crate) tach_irq: Peri<'static, peripherals::$tach>,
-            pub(crate) contact_irq: Peri<'static, peripherals::$contact>,
+            pub(crate) door_irq: Peri<'static, peripherals::$door>,
             pub(crate) key_irq: Peri<'static, peripherals::$key>,
             $(pub(crate) lid_irq: Peri<'static, peripherals::$lid>,)?
             pub(crate) fan_timer: Peri<'static, FanTimer>,
@@ -402,9 +401,7 @@ macro_rules! bind_board {
             $(pub(crate) gestures: Peri<'static, peripherals::$gestures>,)?
             pub(crate) display: DisplayPins,
             pub(crate) miio: Peri<'static, peripherals::$uart>,
-            #[cfg(fixed_buzzer_gate)]
             pub(crate) buzzer_timer: Peri<'static, peripherals::$tone_timer>,
-            #[cfg(fixed_buzzer_gate)]
             pub(crate) buzzer: Peri<'static, peripherals::$tone_pin>,
             pub(crate) reserved: Reserved,
             pub(crate) i2c: I2cPins,
@@ -462,8 +459,6 @@ macro_rules! bind_board {
         }
 
         pub(crate) fn pins(p: embassy_stm32::Peripherals) -> Pins {
-            // A fixed gate connects its pad only after the timer is silent.
-            let tone = p.$tone_pin;
             $(
                 #[cfg(stm32f4)]
                 let (diagnostic_tx, diagnostic_rx) = super::idle::$idle::<peripherals::$diag>(p.$dtx, p.$drx);
@@ -472,14 +467,10 @@ macro_rules! bind_board {
             )?
             Pins {
                 indicators: ($($(( p.$led_timer, $(p.$led_pad,)+ ),)+)+),
-                #[cfg(fixed_buzzer_gate)]
                 buzzer_timer: p.$tone_timer,
-                #[cfg(fixed_buzzer_gate)]
-                buzzer: tone,
+                buzzer: p.$tone_pin,
                 reserved: [
                     $({ let _ = stringify!($diag); diagnostic_tx }, diagnostic_rx,)?
-                    #[cfg(not(fixed_buzzer_gate))]
-                    super::idle::tone(tone),
                     $(super::idle::latch(p.$handoff, embassy_stm32::gpio::Level::High),)?
                     $(super::idle::latch(p.$held, embassy_stm32::gpio::Level::High),)*
                     $(super::idle::latch_pulled_high(p.$pulled),)?
@@ -487,7 +478,7 @@ macro_rules! bind_board {
                 ],
                 fan_pwm: p.$pwm,
                 tach_irq: p.$tach,
-                contact_irq: p.$contact,
+                door_irq: p.$door,
                 key_irq: p.$key,
                 $(lid_irq: p.$lid,)?
                 fan_timer: p.$timer,

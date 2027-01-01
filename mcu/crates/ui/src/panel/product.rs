@@ -113,6 +113,9 @@ impl<P: crate::PanelProfile> ProductPanel<P> {
             )
             .iter()
         {
+            // purifier-core/src/panel/effect.rs converts power, mode, brightness,
+            // lock and sound changes to Controller::apply requests. The accepted
+            // list then reaches apps/purifier/src/ui/effects.rs for device I/O.
             if effect.apply(ctl).is_ok() {
                 self.feedback(now, effect, link);
                 accepted.push(effect);

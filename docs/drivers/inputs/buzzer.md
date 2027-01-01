@@ -1,7 +1,14 @@
 # Buzzer and identify feedback
 
-The [buzzer driver](../../../mcu/boards/purifier-boards/src/drivers/buzzer/mod.rs)
-configures a PWM channel and sets the period and duty on all five OLED boards.
+On all five OLED boards, the [buzzer driver](../../../mcu/boards/purifier-boards/src/drivers/buzzer/mod.rs)
+owns the timer and its output pin. It resets the timer, selects active-high PWM
+and sets zero duty before connecting the pin. The [indicator driver](../../../mcu/boards/purifier-boards/src/drivers/lights/mod.rs)
+does this once per timer bank, keeping unused channels disabled.
+The [startup tests](../../../sim/cortexsim/tests/startup/panel_pwm.rs) leave inverted
+channels with nonzero compare values in the simulator, then check register
+writes before each pin switches to the timer. These synthetic conditions
+exercise handoff independently of the loader's actual register state.
+
 The [control pass](../../../mcu/apps/purifier/src/runtime/control.rs)
 owns the [speaker](../../../mcu/boards/purifier-boards/src/resources/control.rs).
 It starts a sequence immediately. The timer interrupt advances notes
@@ -25,7 +32,7 @@ cycle is visual. Update hold suppresses Identify feedback.
 
 ## Physical outputs
 
-A 3H [fixed PWM gate](../../../mcu/boards/purifier-boards/src/drivers/buzzer/fixed.rs)
+The 3H [fixed PWM gate](../../../mcu/boards/purifier/ac_m6_b01.rs)
 renders each cue as a 100 ms pulse at 2445 Hz. Starting a new cue replaces the
 previous tone and restarts the pulse interval. The other four outputs support
 [sequences of notes](../../../mcu/products/purifier/tone.rs).
@@ -75,7 +82,7 @@ simulated timer activity. Acoustic output remains unmeasured.
 
 ## Electrical output and limits
 
-The 3H [fixed-tone output](../../../mcu/boards/purifier-boards/src/drivers/buzzer/fixed.rs) configures PC8 as AF3
+The 3H fixed-tone output configures PC8 as AF3
 push-pull and TIM8 channel 3 in PWM mode 1. The acknowledgement targets 2445 Hz
 and the duty cycle is 50%. The timer runs at the APB2 timer clock with a
 period of `floor(clock / 2445)` ticks. Compare preload is disabled. Writing

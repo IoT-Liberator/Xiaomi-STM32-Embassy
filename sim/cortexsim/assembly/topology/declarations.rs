@@ -287,7 +287,7 @@ const fn buffered(
         fan_clock: port_pad(routing.fan),
         fan_fg: pin(routing, "tach"),
         fan_brake: fixture_brake(wiring),
-        guard: pin(routing, "contact"),
+        guard: pin(routing, "door"),
         lid: optional_pin(routing, "lid"),
         keys: outputs.keys.split_at(outputs.key_count).0,
         particle_control: particle_control(particles),

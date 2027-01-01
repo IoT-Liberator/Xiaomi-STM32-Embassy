@@ -129,6 +129,9 @@ const fn waveform(
     clocks: Clocks,
 ) -> Result<Waveform, ResourceError> {
     let (port, pad) = route.pin.port_pad();
+    // Keep the observed channel even if the pad has another mux. Startup
+    // binds the motor cutoff to this timer, and each variable-period output
+    // owns its counter. A different route needs its own stop-timing evidence.
     let output = resolved!(resolver.timer_output(
         role,
         port,

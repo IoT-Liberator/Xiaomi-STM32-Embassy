@@ -87,9 +87,17 @@ pub struct Firmware<'a> {
 }
 
 impl Firmware<'_> {
+    fn build_dir(selector: &str) -> String {
+        format!("target/{selector}")
+    }
+
+    /// Workspace-relative path shared with the development artifact collector.
+    pub fn elf_path(selector: &str, target: &str, package: &str) -> String {
+        format!("{}/{target}/release/{package}", Self::build_dir(selector))
+    }
+
     /// Build the same optimized image for simulation and installation.
     pub fn build(&self, opts: CargoOpts) -> Result<PathBuf> {
-        let dir = format!("target/{}", self.selector.value);
         invoke(
             &[
                 "build",
@@ -99,7 +107,7 @@ impl Firmware<'_> {
                 "--target",
                 self.target,
                 "--target-dir",
-                &dir,
+                &Self::build_dir(self.selector.value),
                 "--no-default-features",
                 "--features",
                 self.features,
@@ -107,10 +115,10 @@ impl Firmware<'_> {
             opts,
             Some(self.selector),
         )?;
-        Ok(root()?
-            .join(dir)
-            .join(self.target)
-            .join("release")
-            .join(self.package))
+        Ok(root()?.join(Self::elf_path(
+            self.selector.value,
+            self.target,
+            self.package,
+        )))
     }
 }

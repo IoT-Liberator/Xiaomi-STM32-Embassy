@@ -129,13 +129,31 @@ checks the bindings before linking. Existing components need no Cargo
 manifest edits. From `mcu/` run `cargo xtask inspect --product <id> --explain`
 to see the [resolved resource plan](../architecture/resources.md).
 
+### Build and simulate every registered purifier
+
+Run `cargo xtask catalogue` from `mcu/` to see each selector, I/O adapter,
+Arm target and release ELF path. The [command](../../mcu/xtask/src/catalogue.rs)
+reads the same registry as the [build loop and ELF upload](../../.github/workflows/rust.yml),
+the [unsigned artifact collector](../../mcu/xtask/src/artifacts.rs) and the
+[CortexSim matrix](../../.github/workflows/cortexsim.yml). A new selector
+automatically gets its own build, debug ELF, packed scenarios and register
+probe. Supply independent [wiring](../../sim/cortexsim/wiring_reference.rs)
+and [register expectations](../../sim/cortexsim/examples/check_elf/) for the new selector.
+For local loops use `cargo xtask catalogue --selectors` or restrict the
+list to one adapter with `--adapter polled` or `--adapter buffered`.
+
+The simulator job adds `--comparison ../sim/comparison/purifiers.txt`.
+A selector without an authorized reference still runs its firmware tests.
+The job reports the missing UART comparison separately. The
+[comparison inventory test](../../sim/comparison/purifiers/source.rs) checks
+the pins against the independently registered cases.
+
 ### Independent checks and distribution
 
 | When | Files to review |
 | --- | --- |
 | Test a new selector | Set up the [expected assembly](../../sim/cortexsim/tests/harness/profile.rs) and [image](../../sim/cortexsim/tests/harness/image.rs) independently so a wrong wiring declaration can fail a test. Review [register expectations](../../sim/cortexsim/examples/check_elf.rs), the [function matrix](../../sim/cortexsim/tests/functions/model_expectations.md), [scenarios](../../mcu/xtask/src/sim.rs) and [fault injections](../../sim/cortexsim/defects/). |
 | Bind controls and outputs | Verify the [settings contract](../../mcu/apps/purifier/tests/miio.rs) and [output profile](../../mcu/products/purifier/outputs.rs) against the [runtime binding](../../mcu/apps/purifier/src/model.rs). An EEPROM layout owns the stored words. A speed calibration cannot grant access to a counter. |
-| Include the product in CI | Check the [CortexSim matrix](../../.github/workflows/cortexsim.yml), [build loop and ELF upload paths](../../.github/workflows/rust.yml). The [artifact collector](../../mcu/xtask/src/artifacts.rs) already visits each registered target. |
 | Add an authorized OEM reference | Verify the exact [transfer selector](../../sim/comparison/purifiers/main.rs), [reference digest](../../sim/comparison/purifiers.txt) and [independent expectations](../../sim/comparison/purifiers/profiles.rs). |
 | Qualify for installation | [Package kinds](../../mcu/xtask/src/package.rs), [physical runs](../validation/units.md) and [release eligibility](../../mcu/xtask/src/release.rs) require separate evidence and approval. Registration never enables distribution. |
 

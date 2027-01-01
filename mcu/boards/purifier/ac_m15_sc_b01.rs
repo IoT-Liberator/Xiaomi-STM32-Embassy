@@ -10,26 +10,32 @@ board! {
     motor {
         drive: PB8 on TIM4 channel 3 ActiveHigh slew Low,
         feedback: PB9 Falling no_pull,
-        rail: PB5 initial High,
+        // Observed motor control levels. External circuit unconfirmed.
+        rail: PB5 initial High run High latched,
         cutoff: hardware_gate on TIM3,
     }
     spi {
         SPI2 (sck: PB13, mosi: PB15) pads SPI_10MHZ;
-        display SSD1327 { cs: PB12 active_low, dc: PC6 command_low, reset: PC7 active_low, geometry: (128, 96), sequence: RemapThenOffset, reset_ms: (10, 20) }
+        display SSD1327 {
+            cs: PB12 active_low initial High,
+            dc: PC6 command_low initial Low,
+            reset: PC7 active_low initial Low,
+            geometry: (128, 96), sequence: RemapThenOffset, reset_ms: (10, 20),
+        }
         transfer DmaTx
     }
     serial {
         @reserved UART5 (tx: PC12, rx: PD2) diagnostic low_tx_floating_rx,
-        UART4 (tx: PC10, rx: PC11) radio pads Tx2MHz,
-        USART2 (tx: PA2, rx: PA3) particle_sensor pads Tx2MHz {
-            control: PA1 initial Low BeforeI2c scheduled minimum_low_ms 1100,
+        UART4 (tx: PC10, rx: PC11) radio pads Tx2MHzRxFloating,
+        USART2 (tx: PA2, rx: PA3) particle_sensor pads Tx2MHzRxFloating {
+            control: PA1 initial Low BeforeI2c scheduled_high minimum_low_ms 1100,
         },
     }
     i2c {
         I2C2 (scl: PB10, sda: PB11) standard slew Low internal_pullups false [
             EEPROM at 0x50,
             SHT4X at 0x44 { conversion: WholePercent },
-            RFID at 0x28 { reset: PB2 initial Low probe Clrc663 AfterDisplayPins },
+            RFID at 0x28 { reset: PB2 initial Low probe Clrc663ResetHigh AfterDisplayPins },
         ],
     }
     interlocks {
@@ -62,6 +68,7 @@ board! {
         // Dropping PC8 across loader handoff restarts the radio. Its exact
         // supply function is inferred. Reset the peripheral blocks around it.
         handoff: reset_peripherals_holding_high PC8,
+        // External loads on these held pins are unconfirmed.
         hold_high: [PA15, PB4],
     }
     execution {

@@ -1,3 +1,4 @@
+// The provisional wiring ID is the product suffix. The PCB marking is unknown.
 board! {
     /// Smartmi Air Purifier assembly and bus topology.
     pub const ZA1_BOARD;
@@ -14,20 +15,25 @@ board! {
     }
     spi {
         SPI2 (sck: PB13, mosi: PB15) pads SPI_10MHZ;
-        display SSD1320 { cs: PB12 active_low, dc: PB14 command_low, reset: PC6 active_low, geometry: (128, 96), sequence: Clear, reset_ms: (10, 20) }
+        display SSD1320 {
+            cs: PB12 active_low initial High,
+            dc: PB14 command_low initial Low,
+            reset: PC6 active_low initial Low,
+            geometry: (128, 96), sequence: Clear, reset_ms: (10, 20),
+        }
         transfer DmaTx
     }
     serial {
-        USART2 (tx: PA2, rx: PA3) radio pads Tx2MHz,
-        UART4 (tx: PC10, rx: PC11) particle_sensor pads Tx50MHz {
-            control: PA15 initial Low BeforeI2c scheduled,
+        USART2 (tx: PA2, rx: PA3) radio pads Tx2MHzRxFloating,
+        UART4 (tx: PC10, rx: PC11) particle_sensor pads Tx50MHzRxFloating {
+            control: PA15 initial Low BeforeI2c scheduled_high,
         },
-        USART1 (tx: PA9, rx: PA10) GESTURES pads Tx50MHz,
+        USART1 (tx: PA9, rx: PA10) GESTURES pads Tx50MHzRxFloating,
     }
     i2c {
         I2C1 (scl: PB6, sda: PB7) standard slew Low internal_pullups false [
             EEPROM at 0x50,
-            RFID at 0x28 { reset: PB8 initial Low probe Clrc663 AfterDisplayPins },
+            RFID at 0x28 { reset: PB8 initial Low probe Clrc663ResetHigh AfterDisplayPins },
         ],
         I2C2 (scl: PB10, sda: PB11) standard slew Low internal_pullups false [
             SHT3X at 0x44,
@@ -56,6 +62,7 @@ board! {
     }
     reserved {
         debug: { swdio: PA13, swclk: PA14 },
+        // External loads on these held pins are unconfirmed.
         hold_high: [PC2, PC12],
     }
     execution {

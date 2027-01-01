@@ -98,13 +98,13 @@ pub(crate) fn pin<P: hal::gpio::Pin>(
 #[allow(dead_code)]
 pub(crate) enum SerialPads {
     #[cfg(stm32f4)]
-    Standard,
+    TxMediumRxLowNoPull,
     #[cfg(stm32f4)]
-    VeryHighBoth,
+    VeryHighBothNoPull,
     #[cfg(not(stm32f4))]
-    Tx2MHz,
+    Tx2MHzRxFloating,
     #[cfg(not(stm32f4))]
-    Tx50MHz,
+    Tx50MHzRxFloating,
 }
 
 impl SerialPads {
@@ -114,7 +114,7 @@ impl SerialPads {
         _rx: (hal::pac::gpio::Gpio, usize),
     ) {
         #[cfg(stm32f4)]
-        if matches!(self, Self::VeryHighBoth) {
+        if matches!(self, Self::VeryHighBothNoPull) {
             for (port, n) in [tx, _rx] {
                 port.ospeedr().modify(|w| {
                     w.set_ospeedr(n, hal::pac::gpio::vals::Ospeedr::VERY_HIGH_SPEED);
@@ -126,8 +126,8 @@ impl SerialPads {
             use hal::pac::gpio::vals::Mode;
             let (port, n) = tx;
             let mode = match self {
-                Self::Tx2MHz => Mode::OUTPUT2MHZ,
-                Self::Tx50MHz => Mode::OUTPUT50MHZ,
+                Self::Tx2MHzRxFloating => Mode::OUTPUT2MHZ,
+                Self::Tx50MHzRxFloating => Mode::OUTPUT50MHZ,
             };
             port.cr(n / 8).modify(|w| w.set_mode(n % 8, mode));
         }

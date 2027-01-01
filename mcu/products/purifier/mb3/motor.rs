@@ -10,6 +10,10 @@ pub const CADR: [u32; 15] = [
 ];
 
 /// Factory speed and airflow tables of the Mi Air Purifier 3H.
+/// For per-unit overrides follow apps/purifier/src/storage/settings/calibration.rs
+/// to products/purifier/calibration.rs and crates/purifier-core/src/profile.rs.
+/// The selected FullRecords layout maps the calibration words in
+/// crates/purifier-storage/src/layout/full_records.rs.
 pub static SPEEDS: SpeedProfile = SpeedProfile {
     favorite_rpm: &FAVORITE_RPM,
     cadr: Some(&CADR),

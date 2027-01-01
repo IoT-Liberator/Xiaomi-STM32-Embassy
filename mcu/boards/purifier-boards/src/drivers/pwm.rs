@@ -23,17 +23,20 @@ impl Word for regs::Ccr1ch {
     }
 }
 
-// Dedicated outputs can start from cleared registers. Shared timers need a
-// read-modify-write to preserve the channels that have already been routed.
+// Set an active-high output without changing other channels on this timer.
+// With PWM mode 1, zero compare must drive low even after a loader handoff.
 macro_rules! channel {
-    ($timer:expr, $channel:expr, $access:ident) => {
-        $timer.ccmr_output($channel / 2).$access(|w| {
+    ($timer:expr, $channel:expr) => {
+        $timer.ccmr_output($channel / 2).modify(|w| {
             w.set_ocm(
                 $channel % 2,
                 embassy_stm32::pac::timer::vals::Ocm::PWM_MODE1,
             );
         });
-        $timer.ccer().$access(|w| w.set_cce($channel, true));
+        $timer.ccer().modify(|w| {
+            w.set_ccp($channel, false);
+            w.set_cce($channel, true);
+        });
     };
 }
 pub(crate) use channel;

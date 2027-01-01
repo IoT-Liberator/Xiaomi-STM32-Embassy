@@ -38,9 +38,9 @@ pub enum GasPort {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RfidProbe {
     /// Reset and identify a CLRC663-compatible reader.
-    Clrc663,
+    Clrc663ResetHigh,
     /// Probe the alternate reset polarity first, then CLRC663 if absent.
-    AlternateThenClrc663,
+    AlternateResetLowThenClrc663ResetHigh,
 }
 
 /// Reader bus address and the probe sequence declared with its reset line.

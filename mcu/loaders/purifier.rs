@@ -3,6 +3,12 @@
 //! limit constrains what may be packed. It does not qualify any flash erase.
 //! `mcu/xtask/src/purifier.rs` packs these native formats from ELF load
 //! data. `mcu/xtask/src/package.rs` verifies the separate distribution envelope.
+//!
+//! The installed slot origin includes its native header. Adding header_bytes()
+//! gives the native program origin, where a called reset enters via the early
+//! vectors. The runtime vectors follow that table for this startup contract.
+//! See products/purifier/memory.rs for resolved regions. The build size budget
+//! is a separate constraint and does not specify the physical end of the slot.
 use super::{Entry, Receiver, Transfer};
 use processors::memory::{Bank, Region};
 

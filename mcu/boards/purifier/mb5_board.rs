@@ -1,3 +1,4 @@
+// The provisional wiring ID is the product suffix. The PCB marking is unknown.
 board! {
     /// Xiaomi Smart Air Purifier 4 assembly and bus topology.
     pub const MB5_BOARD;
@@ -10,26 +11,32 @@ board! {
     motor {
         drive: PA1 on TIM2 channel 2 ActiveHigh slew Low,
         feedback: PA0 Falling no_pull,
-        rail: PC3 initial High,
+        // Observed motor control levels. External circuit unconfirmed.
+        rail: PC3 initial High run High latched,
         cutoff: hardware_gate on TIM4,
     }
     spi {
         SPI2 (sck: PB13, mosi: PB15) pads SPI_10MHZ;
-        display SSD1327 { cs: PB12 active_low, dc: PB14 command_low, reset: PC6 active_low, geometry: (128, 96), sequence: RemapThenOffset, reset_ms: (10, 20) }
+        display SSD1327 {
+            cs: PB12 active_low initial High,
+            dc: PB14 command_low initial Low,
+            reset: PC6 active_low initial Low,
+            geometry: (128, 96), sequence: RemapThenOffset, reset_ms: (10, 20),
+        }
         transfer DmaTx
     }
     serial {
         @reserved USART2 (tx: PA2, rx: PA3) diagnostic low_tx_floating_rx,
-        USART1 (tx: PA9, rx: PA10) radio pads Tx2MHz,
-        UART4 (tx: PC10, rx: PC11) particle_sensor pads Tx2MHz {
-            control: PA15 initial Low BeforeI2c scheduled minimum_low_ms 1100,
+        USART1 (tx: PA9, rx: PA10) radio pads Tx2MHzRxFloating,
+        UART4 (tx: PC10, rx: PC11) particle_sensor pads Tx2MHzRxFloating {
+            control: PA15 initial Low BeforeI2c scheduled_high minimum_low_ms 1100,
         },
     }
     i2c {
         I2C1 (scl: PB6, sda: PB7) standard slew Low internal_pullups false [
             EEPROM at 0x50,
             SHT4X at 0x44 { conversion: WholePercent },
-            RFID at 0x28 { reset: PB8 initial Low probe Clrc663 AfterDisplayPins },
+            RFID at 0x28 { reset: PB8 initial Low probe Clrc663ResetHigh AfterDisplayPins },
         ],
     }
     interlocks {
@@ -58,6 +65,7 @@ board! {
     }
     reserved {
         debug: { swdio: PA13, swclk: PA14 },
+        // External loads on these held pins are unconfirmed.
         hold_high: [PA5, PA11, PC7],
     }
     execution {

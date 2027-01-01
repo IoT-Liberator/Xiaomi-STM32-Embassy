@@ -11,13 +11,15 @@ export TMPDIR="$trial" CARGO_NET_OFFLINE=true XTASK_LOCKED=1
 unset CARGO_TARGET_DIR
 rsync -a --exclude=target --exclude='.evidence*' --exclude='*.pem' "$root/mcu" "$trial/"
 cd "$trial/mcu"
+# Enumerate the unmodified registry before adding the trial selector.
+selectors=$(cargo --locked --offline xtask catalogue --selectors)
 registry=products/purifier/registry.rs
 product=products/purifier/synth/mod.rs
 mkdir "$(dirname "$product")"
 awk '{ print } /\$consumer![[:space:]]*\{/ { print "            Synth => synth," }' "$registry" > "$trial/registry.rs"
 cp "$trial/registry.rs" "$registry"
 failed=0
-for id in mb5 mb4 meb1 vb4 za1 mb4a rmb1 mb3; do
+for id in $selectors; do
     # Keep the SKU's protocol intact. Its identity on the wire is independent
     # of the build selector under test. Reference the actual component files.
     awk -v id="$id" '
@@ -26,13 +28,19 @@ for id in mb5 mb4 meb1 vb4 za1 mb4a rmb1 mb3; do
             sub(/;$/, "", module)
             print "#[path = \"../" id "/" module ".rs\"]"
         }
-        { sub(/id: "[a-z0-9]+",/, "id: \"synth\","); print }
+        { sub("id: \"" id "\",", "id: \"synth\","); print }
     ' "products/purifier/$id/mod.rs" > "$product"
     if ! cargo xtask --offline --locked --product synth build > "$trial/$id.log" 2>&1; then
         printf 'FAIL %s\n' "$id"
         grep -E '^error|^warning' "$trial/$id.log" | head -8
         failed=1
         continue
+    fi
+    # The extra row must enter the CI inventory without displacing its donor.
+    registered=$(cargo --locked --offline xtask catalogue --selectors)
+    if [ "$registered" != "$(printf 'synth\n%s' "$selectors")" ]; then
+        echo "Unexpected catalogue after reusing $id components: $registered" >&2
+        exit 1
     fi
     # The final binary also depends on the host's catalogue via build.rs.
     # Inspect the target crate's own rustc depfile to exclude host inputs.

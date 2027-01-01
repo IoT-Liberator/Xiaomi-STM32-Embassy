@@ -195,7 +195,7 @@ fn describe_buffered(
     let primary_priority = if wiring.touch_irq { INPUT } else { DEFAULT };
     for (role, route, priority) in [
         ("tach", Some(r.feedback), DEFAULT),
-        ("contact", Some(r.door), DEFAULT),
+        ("door", Some(r.door), DEFAULT),
         ("key", Some(r.key), primary_priority),
         ("lid", r.lid, DEFAULT),
     ] {
@@ -210,7 +210,7 @@ fn describe_buffered(
     println!(
         "                door open {:?}, pull {}; lid open {:?}; key {:?}, pull {}",
         product.board.contacts.door,
-        wiring.contact_pull,
+        wiring.door_pull,
         product.board.contacts.lid,
         wiring.key_line,
         wiring.key_pull
@@ -304,6 +304,12 @@ fn describe_segment(pins: &SegmentPins, r: SegmentResources, p: &Product, explai
         pin_name(pins.keys[0]),
         pin_name(pins.keys[1])
     );
+    for (key, label) in pins.keys.iter().zip(pins.key_labels) {
+        println!(
+            "                {} {label:?} input, pull Up",
+            pin_name(*key)
+        );
+    }
     if let Some(pin) = pins.held_low {
         println!(
             "  Held output   {} low, electrical role unconfirmed",

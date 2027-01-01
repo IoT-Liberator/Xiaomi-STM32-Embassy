@@ -196,11 +196,15 @@ fn each_model_has_its_climate_sensor_delay_and_rounding() {
 fn rfid_probe_policy_follows_the_attachment_on_every_fitted_board() {
     use purifier_profiles::{Target, sensors::RfidProbe};
     for (model, instance, probe) in [
-        (Model::Mb3, 1, RfidProbe::Clrc663),
-        (Model::Meb1, 1, RfidProbe::AlternateThenClrc663),
-        (Model::Mb5, 1, RfidProbe::Clrc663),
-        (Model::Vb4, 2, RfidProbe::Clrc663),
-        (Model::Za1, 1, RfidProbe::Clrc663),
+        (Model::Mb3, 1, RfidProbe::Clrc663ResetHigh),
+        (
+            Model::Meb1,
+            1,
+            RfidProbe::AlternateResetLowThenClrc663ResetHigh,
+        ),
+        (Model::Mb5, 1, RfidProbe::Clrc663ResetHigh),
+        (Model::Vb4, 2, RfidProbe::Clrc663ResetHigh),
+        (Model::Za1, 1, RfidProbe::Clrc663ResetHigh),
     ] {
         let board = model.expect_buffered().product().board;
         let binding = board.rfid_reader().expect("fitted reader");
@@ -225,15 +229,18 @@ fn rfid_probe_policy_follows_the_attachment_on_every_fitted_board() {
 #[test]
 fn alternate_response_is_recognized_only_with_an_authorized_probe() {
     use purifier_profiles::sensors::RfidProbe;
-    for policy in [RfidProbe::Clrc663, RfidProbe::AlternateThenClrc663] {
+    for policy in [
+        RfidProbe::Clrc663ResetHigh,
+        RfidProbe::AlternateResetLowThenClrc663ResetHigh,
+    ] {
         for version in [0x18, 0x1a] {
             assert_eq!(reader(policy, None, Some(version)), Reader::Clrc663);
         }
         assert_eq!(reader(policy, None, None), Reader::Unknown);
         assert_eq!(reader(policy, Some(0xa0), None), Reader::Unknown);
         let expected = match policy {
-            RfidProbe::Clrc663 => Reader::Unknown,
-            RfidProbe::AlternateThenClrc663 => Reader::Alternate,
+            RfidProbe::Clrc663ResetHigh => Reader::Unknown,
+            RfidProbe::AlternateResetLowThenClrc663ResetHigh => Reader::Alternate,
         };
         assert_eq!(reader(policy, Some(0xa1), None), expected);
     }

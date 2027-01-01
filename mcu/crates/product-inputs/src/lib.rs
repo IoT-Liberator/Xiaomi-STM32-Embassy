@@ -73,7 +73,9 @@ pub const fn reader(
     reg7f: Option<u8>,
 ) -> Reader {
     use purifier_profiles::sensors::RfidProbe;
-    if matches!(probe, RfidProbe::AlternateThenClrc663) && matches!(reg37, Some(0xa1)) {
+    if matches!(probe, RfidProbe::AlternateResetLowThenClrc663ResetHigh)
+        && matches!(reg37, Some(0xa1))
+    {
         Reader::Alternate
     } else if matches!(reg7f, Some(0x18 | 0x1a)) {
         Reader::Clrc663

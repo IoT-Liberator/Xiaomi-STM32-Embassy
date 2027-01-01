@@ -81,6 +81,23 @@ impl Probe {
         let (fg, door, lid, key) = p.lines;
         let mask = (1 << fg) | (1 << door) | (1 << key) | lid.map_or(0, |i| 1 << i);
         assert_eq!(self.rd(p.exti()) & mask, mask, "masked input");
+        self.trigger(key, p.key_rising, "key");
+        for name in p.polled_keys {
+            let (_, line) = p.pin(name);
+            for (offset, register) in [(0, "IMR"), (8, "RTSR"), (12, "FTSR")] {
+                assert_eq!(
+                    self.rd(p.exti() + offset) & (1 << line),
+                    0,
+                    "polled key {name} has EXTI {register} enabled"
+                );
+            }
+        }
+    }
+
+    fn trigger(&self, line: u32, rising: bool, role: &str) {
+        let triggered = |offset| self.rd(self.profile.exti() + offset) & (1 << line) != 0;
+        assert_eq!(triggered(8), rising, "{role} rising on EXTI{line}");
+        assert_eq!(triggered(12), !rising, "{role} falling on EXTI{line}");
     }
 
     fn vector(&self, irq: u32, symbol: &str) {
@@ -122,12 +139,14 @@ impl Probe {
         assert_ne!(self.rd(p.timebase) & 1, 0, "timebase stopped");
         assert_eq!(self.rd(0x40003800), p.spi2, "SPI2");
 
-        if p.early_vectors.is_some() {
-            // TIM13, TIM14 and TIM3 feed the three indicator channels.
-            for timer in [0x4000_1c00, 0x4000_2000, T3] {
-                let divisor = (self.rd(timer + 40) + 1) * (self.rd(timer + 44) + 1);
-                assert_eq!(divisor * 10_000, p.timer_mhz * 1_000_000, "10 kHz PWM");
-            }
+        for &(timer, hz) in p.indicator_hz {
+            let divisor = (self.rd(timer + 40) + 1) * (self.rd(timer + 44) + 1);
+            assert_eq!(self.rd(timer) & 1, 1, "indicator timer {timer:#x} stopped");
+            assert_eq!(
+                divisor * hz,
+                p.timer_mhz * 1_000_000,
+                "{hz} Hz indicator PWM at {timer:#x}"
+            );
         }
         // The slow RC watchdog stays independent of PLL changes.
         assert_eq!(self.rd(0x4000_3004), 3, "watchdog prescaler");
@@ -219,13 +238,7 @@ impl Probe {
     pub fn motor(&mut self) {
         let p = self.profile;
         let (fg, door, lid, key) = p.lines;
-        let rising = p.fan.rising_feedback;
-        assert_eq!(self.rd(p.exti() + 8) & (1 << fg) != 0, rising, "FG rising");
-        assert_eq!(
-            self.rd(p.exti() + 12) & (1 << fg) != 0,
-            !rising,
-            "FG falling"
-        );
+        self.trigger(fg, p.fan.rising_feedback, "FG");
         self.check_stopped(true);
         self.call(FEED, self.motor, 0);
         assert_eq!(
@@ -255,7 +268,7 @@ impl Probe {
         self.check_stopped(false);
         for line in [Some(door), lid].into_iter().flatten() {
             self.isolated(|probe| {
-                assert_ne!(probe.rd(p.exti() + 8) & (1 << line), 0, "contact rising");
+                probe.trigger(line, true, "contact");
                 probe.edge(line, 0);
                 probe.check_stopped(true);
                 assert_eq!(

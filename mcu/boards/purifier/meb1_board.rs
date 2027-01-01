@@ -1,3 +1,4 @@
+// The provisional wiring ID is the product suffix. The PCB marking is unknown.
 board! {
     /// Xiaomi Smart Air Purifier Elite assembly and bus topology.
     pub const MEB1_BOARD;
@@ -10,26 +11,32 @@ board! {
     motor {
         drive: PB5 on TIM3 channel 2 ActiveLow slew Low,
         feedback: PB4 Falling no_pull,
-        rail: PD2 initial Low,
-        release: PC0 initial High,
+        // Observed motor control levels. External circuit unconfirmed.
+        rail: PD2 initial Low run High sequenced,
+        release: PC0 initial High run High interlock Low,
         cutoff: hardware_gate on TIM4,
     }
     spi {
         SPI2 (sck: PB13, mosi: PB15) pads SPI_HIGH;
-        display SSD1327 { cs: PB12 active_low, dc: PC6 command_low, reset: PB14 active_low, geometry: (128, 96), sequence: OffsetThenRemap, reset_ms: (10, 20) } pulls { cs: PULL_UP, sck: FLOATING }
+        display SSD1327 {
+            cs: PB12 active_low initial High,
+            dc: PC6 command_low initial Low,
+            reset: PB14 active_low initial Low,
+            geometry: (128, 96), sequence: OffsetThenRemap, reset_ms: (10, 20),
+        } pulls { cs: PULL_UP, sck: FLOATING }
         transfer DmaTx
     }
     serial {
         @reserved USART6 (tx: PA11, rx: PA12) diagnostic very_high_af8,
-        USART1 (tx: PB6, rx: PB7) radio pads VeryHighBoth,
-        USART2 (tx: PA2, rx: PA3) particle_sensor pads VeryHighBoth {
-            control: PA0 initial Low BeforeI2c scheduled,
+        USART1 (tx: PB6, rx: PB7) radio pads VeryHighBothNoPull,
+        USART2 (tx: PA2, rx: PA3) particle_sensor pads VeryHighBothNoPull {
+            control: PA0 initial Low BeforeI2c scheduled_high,
         },
     }
     i2c {
         I2C1 (scl: PB8, sda: PB9) fast slew Low internal_pullups true [
             EEPROM at 0x50,
-            RFID at 0x28 { reset: PC12 initial Low probe AlternateThenClrc663 AfterDisplayPins },
+            RFID at 0x28 { reset: PC12 initial Low probe AlternateResetLowThenClrc663ResetHigh AfterDisplayPins },
         ],
         // The gas address is probed. A fitted sensor is optional.
         I2C3 (scl: PA8, sda: PC9) standard slew Low internal_pullups true [
@@ -66,6 +73,7 @@ board! {
     }
     reserved {
         debug: { swdio: PA13, swclk: PA14 },
+        // External loads on these held pins are unconfirmed.
         hold_high: [PB1, PC10, PC13],
         pull_and_hold_high: PC14,
     }

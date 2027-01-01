@@ -53,8 +53,7 @@ pub(super) fn rx(pin: Peri<'static, impl Pin>) -> Flex<'static> {
     pin
 }
 
-/// Bind the speaker output using the selected GPIO controller. A fixed
-/// gate takes this step only after the timer is running with zero duty.
+/// Route the timer to the speaker only after configuring zero duty.
 pub(crate) fn tone(pin: Peri<'static, impl Pin>) -> Flex<'static> {
     #[cfg(stm32f4)]
     return af(pin, super::wiring::BUZZER_AF);

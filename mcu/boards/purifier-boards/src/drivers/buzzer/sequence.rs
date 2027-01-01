@@ -45,7 +45,7 @@ fn enabled() -> bool {
     }
 }
 
-/// Set the timer up. The pin already carries it.
+/// Arm the interrupt while the silent timer is still disconnected from its pad.
 #[allow(unsafe_code)]
 pub(crate) fn init() {
     configure();

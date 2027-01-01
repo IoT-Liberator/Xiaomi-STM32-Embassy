@@ -9,18 +9,22 @@ manual dispatch. For developer commands and dependencies, see
 | --- | --- | --- |
 | [Rust MCU workspace](../../.github/workflows/rust.yml) | Pull requests and pushes to `main` | Format, Clippy for the workspace and eight purifier profiles, host and [particle diagnostics client](../../tools/sensor/Cargo.toml) tests, [artwork generator](../../mcu/crates/ui/assets/README.md) tests, Arm build, size, packaging, fault-vector and image checks for all eight purifier profiles, 3H boot harness, dependency policies and advisories |
 | [Stock bootloader emulation](../../.github/workflows/stockboot.yml) | Changes under `sim/stock-bootloader/`, `sim/comparison/`, `sim/cortexsim/`, `sim/standin/` or to the workflow in a PR or a push to `main`, plus changes to [the bootloader reference](../firmware/bootloaders.md) in a PR | 3H reset and transfer scenarios with the [stand-ins](../../sim/standin/README.md). Tests inventory and comparison rules on synthetic data. |
-| [CortexSim simulation](../../.github/workflows/cortexsim.yml) | Pull requests and pushes to `main` | Packed application scenarios, OLED ELF register checks, deliberate defects, fan and humidifier tests, particle diagnostics and candidate UART checks |
+| [CortexSim simulation](../../.github/workflows/cortexsim.yml) | Pull requests and pushes to `main` | Packed application scenarios, ELF register checks for all eight profiles, deliberate defects, fan and humidifier tests, particle diagnostics and candidate UART checks |
 | [Private OEM comparison](../../.github/workflows/oem-comparison.yml) | Manual dispatch on protected `main` only | [Eight purifier profiles](../../sim/comparison/README.md) and [six Smartmi references](../../sim/comparison/smartmi/README.md) on an isolated runner. No firmware uploads. |
 
 ## Simulation coverage
 
-The [CortexSim workflow](../../.github/workflows/cortexsim.yml) runs 22 jobs on every
-pull request and every push to `main`. The matrix covers eight board
-profiles, twelve groups of deliberate defects and two separate simulations.
+The [CortexSim workflow](../../.github/workflows/cortexsim.yml) uses the
+[firmware catalogue](../../mcu/products/purifier/registry.rs) for routine
+membership on every pull request and push to `main`. A setup job runs
+`cargo xtask catalogue`. The resulting 22 simulation jobs cover eight
+board profiles, twelve groups of deliberate defects and two separate
+simulations. The [wiring references](../../sim/cortexsim/wiring_reference.rs)
+and distribution allowlist are maintained independently.
 
 One job per purifier profile runs `cargo xtask sim --board <board>`. It packs the image,
 prints its SHA-256 and runs the [scenarios](../../sim/cortexsim/README.md) on that
-file. OLED jobs also run the [register probe](../../mcu/boards/purifier-boards/PORTS.md)
+file. All eight jobs also run the [register probe](../../mcu/boards/purifier-boards/PORTS.md)
 on that board's release ELF. Eight OLED jobs and four segment panel jobs split the
 [deliberate defects](../../sim/cortexsim/README.md#deliberate-defects) by profile and scenario suite.
 Both families use the same runner. Each named scenario must pass on the unmodified ELF

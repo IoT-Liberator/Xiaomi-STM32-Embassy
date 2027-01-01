@@ -28,12 +28,12 @@ macro_rules! particle_control {
             minimum_low_ms: $ms,
         }
     };
-    (scheduled minimum_low_ms $ms:literal) => {
+    (scheduled_high minimum_low_ms $ms:literal) => {
         ParticleControl::Scheduled {
             minimum_low_ms: Some($ms),
         }
     };
-    (scheduled) => {
+    (scheduled_high) => {
         ParticleControl::Scheduled {
             minimum_low_ms: None,
         }
@@ -53,7 +53,7 @@ macro_rules! bind_schematic {
         $(
             spi {
                 $spi:ident (sck: $sck:ident, mosi: $mosi:ident) pads $pads:ident;
-                display $panel:ident { cs: $cs:ident active_low, dc: $dc:ident command_low, reset: $display_reset:ident active_low, geometry: ($width:literal, $height:literal), sequence: $sequence:ident, reset_ms: ($reset_low:literal, $settle:literal) } $(pulls { cs: $pull_cs:ident, sck: $pull_sck:ident })?
+                display $panel:ident { cs: $cs:ident active_low initial High, dc: $dc:ident command_low initial Low, reset: $display_reset:ident active_low initial Low, geometry: ($width:literal, $height:literal), sequence: $sequence:ident, reset_ms: ($reset_low:literal, $settle:literal), } $(pulls { cs: $pull_cs:ident, sck: $pull_sck:ident })?
                 transfer DmaTx
             }
         )?
@@ -62,7 +62,7 @@ macro_rules! bind_schematic {
             $uart:ident (tx: $radio_tx:ident, rx: $radio_rx:ident) radio pads $radio_pads:ident,
             $pm:ident (tx: $pm_tx:ident, rx: $pm_rx:ident) particle_sensor pads $pm_pads:ident {
                 control: $sensor:ident initial $sensor_start:ident $sensor_order:ident $operation:ident $(minimum_low_ms $minimum:literal)?,
-                $(auxiliary: $sensor_aux:ident initial $aux_start:ident,)?
+                $(auxiliary: $sensor_aux:ident hold $aux_start:ident,)?
             },
             $($gestures:ident (tx: $gestures_tx:ident, rx: $gestures_rx:ident) $gesture_device:ident pads $gesture_pads:ident,)?
         }
@@ -81,7 +81,8 @@ macro_rules! bind_schematic {
             })+
         }
         buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal, $circuit:ident,
-        levels: $door_level:ident $(, $lid_level:ident)?; pull $pull:ident, rail [$($rail_level:ident)?],
+        levels: $door_level:ident $(, $lid_level:ident)?; pull $pull:ident, rail [$($rail_level:ident $supply:ident)?],
+        initial { $(($output:ident, $initial:ident),)* }
         key_line: [$($key_line:ident, $key_pull:ident, $secondpull:ident $(, $thirdpull:ident)?)?],
         deadline: $deadline:ident, timebase: $timebase:ident,
         motor_executor: $executor:ident, motor_tick: $tick:ident,
@@ -124,6 +125,9 @@ macro_rules! bind_schematic {
                 components: HAL,
                 definition: file!(),
                 initial_levels: &[
+                    $((stringify!($output), stringify!($initial)),)*
+                    $((stringify!($pad), "Low"),)*
+                    $((stringify!($cs), "High"), (stringify!($dc), "Low"), (stringify!($display_reset), "Low"),)?
                     (stringify!($sensor), stringify!($sensor_start)),
                     $((stringify!($sensor_aux), stringify!($aux_start)),)?
                     $($($($((stringify!($rfid_reset), stringify!($rfid_start)),)?)?)+)+
@@ -204,7 +208,7 @@ macro_rules! bind_schematic {
                 dispatch: super::super::vector(stringify!($tick)),
                 executor: super::super::vector(stringify!($executor)),
                 tone: processors::resources::TimerChannel {timer: timer_instance(stringify!($tone_timer)), channel: $tone_channel},
-                contact_pull: stringify!($pull),
+                door_pull: stringify!($pull),
                 auxiliary_pulls: &[$(stringify!($secondpull), $(stringify!($thirdpull),)?)?],
                 key_pull: match &[$(stringify!($key_pull))?] as &[&str] { [pull] => pull, _ => "None" },
                 handoff_high: <[&str]>::first(&[$(stringify!($handoff))?]).copied(),
@@ -340,13 +344,18 @@ macro_rules! bind_schematic {
                 _ => panic!("one RFID reset can be claimed"),
             };
 
-            const MOTOR_RAIL: bool = has_role(&[$(stringify!($name)),+], b"rail");
-            const MOTOR_RELEASE: bool = has_role(&[$(stringify!($name)),+], b"release");
-            const _: () = assert!(!MOTOR_RELEASE || MOTOR_RAIL, "motor release requires a supply rail");
-            const _: () = assert!(
-                !MOTOR_RAIL || MOTOR_RELEASE || LID_PIN,
-                "latched motor supply requires a grille contact",
-            );
+            const MOTOR_SUPPLY: super::super::MotorSupply = {
+                use super::super::MotorSupply::*;
+                let release = has_role(&[$(stringify!($name)),+], b"release");
+                match (&[$(stringify!($supply).as_bytes())?] as &[&[u8]], release) {
+                    ([], false) => Unswitched,
+                    ([b"sequenced"], true) => Sequenced,
+                    ([b"latched"], false) if LID_PIN => Latched,
+                    ([b"latched"], false) => panic!("latched motor supply requires a grille contact"),
+                    ([], true) => panic!("motor release requires a supply rail"),
+                    _ => panic!("sequenced motor supply requires rail and release outputs"),
+                }
+            };
 
             pub const HAL: super::super::HalRoutes = super::super::HalRoutes {
                 measurement: <[crate::sensors::Sht4xConversion]>::first(&[
@@ -356,13 +365,7 @@ macro_rules! bind_schematic {
                         crate::sensors::Sht4xConversion::$conversion
                     },)?)?)+)+
                 ]).copied(),
-                motor_supply: if MOTOR_RELEASE {
-                    super::super::MotorSupply::Sequenced
-                } else if MOTOR_RAIL {
-                    super::super::MotorSupply::Latched
-                } else {
-                    super::super::MotorSupply::Unswitched
-                },
+                motor_supply: MOTOR_SUPPLY,
                 reader_probe: <[crate::sensors::RfidProbe]>::first(&[
                     $($($($(crate::sensors::RfidProbe::$rfid_probe,)?)?)+)+
                 ]).copied(),

@@ -251,72 +251,11 @@ fn motor_pad_cutoff_and_executor_registers(id: &str, sys: &System) {
     }
 }
 
-/// Timer base, prescaler, reload and channel enables for the indicator banks.
-type Pwm = (u32, u32, u32, u32);
+#[path = "panel_pwm.rs"]
+mod panel_pwm;
 
 fn indicator_pwm_and_display_dma_registers(id: &str, sys: &System) {
-    let mb3_period = match firmware_scenarios::clock_trial::selected().mhz {
-        48 => (7, 599),
-        56 => (7, 699),
-        96 => (14, 639),
-        _ => unreachable!(),
-    };
-    let (psc, arr) = mb3_period;
-    let mb3: &[Pwm] = &[
-        (TIM3, psc, arr, 0x100),
-        (0x4000_1c00, psc, arr, 1),
-        (0x4000_2000, psc, arr, 1),
-    ];
-    let indicator: &[Pwm] = match id {
-        "mb3" => mb3,
-        "meb1" => &[
-            (0x4001_0000, 719, 999, 0x10),
-            (0x4001_0400, 719, 999, 0x110),
-            (TIM2, 359, 999, 0x101),
-        ],
-        "mb5" => &[(TIM3, 71, 999, 0x101)],
-        "vb4" => &[(0x4001_2c00, 71, 999, 0x1100)],
-        "za1" => &[(TIM3, 119, 999, 0x1111)],
-        _ => panic!("missing indicator fixture for {id}"),
-    };
-    for &(timer, prescaler, reload, channels) in indicator {
-        assert_eq!(
-            read(sys, timer) & 1,
-            1,
-            "{id} indicator timer {timer:#x} CEN"
-        );
-        assert_eq!(
-            read(sys, timer + 0x28),
-            prescaler,
-            "{id} indicator timer {timer:#x} PSC"
-        );
-        assert_eq!(
-            read(sys, timer + 0x2c),
-            reload,
-            "{id} indicator timer {timer:#x} ARR"
-        );
-        assert_eq!(
-            read(sys, timer + 0x20) & 0x3333,
-            channels,
-            "{id} indicator timer {timer:#x} CCER"
-        );
-    }
-
-    let (timer, prescaler, channel) = match id {
-        "mb3" => (0x4001_0400, 0, 0x100),
-        "meb1" => (0x4000_2000, 71, 0x1),
-        "mb5" => (0x4001_3400, 71, 0x100),
-        "vb4" => (0x4001_3400, 71, 0x1000),
-        "za1" => (0x4001_3400, 119, 0x100),
-        _ => unreachable!(),
-    };
-    assert_eq!(read(sys, timer) & 1, 0, "{id} idle buzzer counter stopped");
-    assert_eq!(
-        read(sys, timer + 0x20) & 0x3333,
-        channel,
-        "{id} buzzer channel"
-    );
-    assert_eq!(read(sys, timer + 0x28), prescaler, "{id} buzzer PSC");
+    panel_pwm::assert_running(id, sys);
 
     // Only check retained DMA configuration. The active transfer's enable
     // and completion flags are volatile once a display frame has finished.

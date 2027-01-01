@@ -1,5 +1,8 @@
 //! Device effects of a gesture. The common UI service has already applied
 //! settings and link requests. The motor supervisor still checks interlocks.
+//! For the actual setting change, follow ProductPanel::input in
+//! crates/ui/src/panel/product.rs to Effect::apply in
+//! crates/purifier-core/src/panel/effect.rs and Controller::apply in controller.rs.
 use crate::motor;
 use purifier::Appliance;
 use purifier_ui::Effect;

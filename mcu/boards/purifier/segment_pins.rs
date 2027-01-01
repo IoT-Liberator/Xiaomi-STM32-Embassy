@@ -23,7 +23,22 @@ impl TimerOutput {
     }
 }
 
-/// The 3C writes MSB first. The 4 Lite adds a strobe and shifts LSB first.
+/// Function identified for a physical button by the reference application.
+/// The product's KeyLayout owns all gesture and wake behavior.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyLabel {
+    /// Dedicated power button.
+    Power,
+    /// Dedicated mode button.
+    Mode,
+    /// Combined power and mode button.
+    PowerMode,
+    /// Display brightness button.
+    Brightness,
+}
+
+/// Output-only GPIO link. The MCU drives each bit while the clock is low.
+/// The simulator reads it on the rising edge. Electrical margins are unknown.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PanelBus {
     /// Serial clock.
@@ -35,7 +50,7 @@ pub struct PanelBus {
 }
 
 impl PanelBus {
-    /// Push-pull GPIO clock/data, MSB first, with framing on the data line.
+    /// MSB first, with start and stop on the data line and a driven ninth bit.
     pub const fn gpio_msb_first(clock: Pin, data: Pin) -> Self {
         Self {
             clock,
@@ -44,7 +59,7 @@ impl PanelBus {
         }
     }
 
-    /// Push-pull GPIO clock/data, LSB first, with an active-low strobe.
+    /// LSB first with an active-low strobe and the last bit held between frames.
     pub const fn gpio_lsb_first(clock: Pin, data: Pin, active_low_strobe: Pin) -> Self {
         Self {
             clock,
@@ -196,6 +211,9 @@ pub struct SegmentPins {
     pub panel: Option<PanelBus>,
     /// Active-low primary and secondary keys with internal pull-ups.
     pub keys: [Pin; 2],
+    /// The catalogue shows key names. The scanner only needs the GPIO inputs.
+    #[cfg(full_catalogue)]
+    pub key_labels: [KeyLabel; 2],
     /// Filter compartment contact. Its open level is declared by the board.
     pub door: DoorContact,
     /// Motor command and feedback connections.

@@ -1,6 +1,14 @@
 //! Optional EEPROM persistence for the tag account in filter/account.rs.
 //! The control task resolves reader and operator input before submitting
 //! one reconciled UID and duration to eeprom/filter_queue.rs.
+//!
+//! On boot, eeprom.rs loads the image and settings.rs merges untouched
+//! fields. restore() seeds ../filter/account.rs from the confirmed record.
+//! observe() sends changes to eeprom/filter_queue.rs. The writer in eeprom.rs
+//! drains that queue via persist_filter_use in
+//! crates/purifier-storage/src/sync/filter_binding.rs. It commits the wear
+//! before confirming a replacement UID. See write_verified in the adjacent
+//! sync.rs for the byte comparison that acknowledges each page.
 use super::eeprom::{self, FilterId};
 use purifier::Appliance;
 use purifier_storage::layout::UsageCounter;

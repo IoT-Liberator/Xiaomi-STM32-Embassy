@@ -47,33 +47,26 @@ cargo xtask sim --board "$product"
 
 ## Read the code
 
-Browse the [product declarations](mcu/products/). Follow the
-[3H product](mcu/products/purifier/mb3/mod.rs) to its [AC-M6-B01 wiring](mcu/boards/purifier/ac_m6_b01.rs)
-or the [Elite product](mcu/products/purifier/meb1/mod.rs) to its [board wiring](mcu/boards/purifier/meb1_board.rs).
-The [3C schematic](mcu/boards/purifier/three_c.rs) has two key layouts,
-[mb4](mcu/products/purifier/mb4/mod.rs) and [mb4a](mcu/products/purifier/mb4a/mod.rs).
-The [4 Lite](mcu/boards/purifier/rmb1_board.rs) has its own three-wire panel. The
-[resource resolver](mcu/products/purifier/resources.rs) assigns pins, timers, DMA and interrupts.
-The [board adapter](mcu/boards/purifier-boards/src/lib.rs) turns wiring,
-[device timing](mcu/crates/drivers/timing.rs) and [bus clocks](mcu/crates/bus-config/src/clock.rs)
-into working peripherals. The [OLED SPI setup](mcu/boards/purifier-boards/src/board/pinout.rs)
-uses the [divider](mcu/crates/bus-config/src/spi.rs) derived from the bus, pin and display limits. Follow a key press
-through the [panel](mcu/apps/purifier/src/ui/panel.rs) to the OLED.
+Start with a [product](mcu/products/) and follow its board to the processor.
+The [3H](mcu/products/purifier/mb3/mod.rs) uses [AC-M6-B01](mcu/boards/purifier/ac_m6_b01.rs).
+The [Elite](mcu/products/purifier/meb1/mod.rs) has a [provisional board ID](mcu/boards/purifier/meb1_board.rs).
+Both [3C revisions](mcu/boards/purifier/three_c.rs) share a two-wire panel.
+The [4 Lite](mcu/products/purifier/rmb1/mod.rs) drives a [three-wire panel](mcu/boards/purifier/rmb1_board.rs).
 
-The [motor loop](mcu/crates/purifier-core/src/motor.rs) has
-[interrupt and polling adapters](mcu/apps/purifier/src/motor/) for independent protection.
-See the [4 Lite declaration](mcu/products/purifier/rmb1/mod.rs) for cooperative execution
-and the [architecture](docs/architecture/README.md) for shared behavior.
-To build another purifier from existing parts, add its declaration and one
-[registry row](mcu/products/purifier/registry.rs). Review [simulation, CI and distribution](docs/development/source-map.md#adding-a-purifier) separately.
-[MIIO requests](mcu/apps/purifier/src/miio/mod.rs) expose the
-[running version](mcu/crates/link-service/src/firmware_version.rs) at 91:5.
-[Cargo tooling](mcu/xtask/src/cargo.rs) supplies the build identifier.
-The [signed package verifier](mcu/xtask/src/package.rs) extracts the image
-specified by the [native loader contract](mcu/loaders/purifier.rs).
+| What to trace | Where to start |
+| --- | --- |
+| Peripheral allocation | [Resource resolver](mcu/products/purifier/resources.rs) → [board adapter](mcu/boards/purifier-boards/src/lib.rs) |
+| OLED transfer rate | [Bus clocks](mcu/crates/bus-config/src/clock.rs) and [device timing](mcu/crates/drivers/timing.rs) → [divider](mcu/crates/bus-config/src/spi.rs) → [SPI setup](mcu/boards/purifier-boards/src/board/pinout.rs) |
+| A key press | [Panel](mcu/apps/purifier/src/ui/panel.rs) → [gesture](mcu/crates/ui/src/keys/panel.rs) → [settings change](mcu/crates/purifier-core/src/panel/effect.rs) → [display](mcu/apps/purifier/src/ui/display.rs) |
+| Motor control | [Factory speeds and airflow](mcu/products/purifier/mb3/motor.rs) → [unit calibration](mcu/products/purifier/calibration.rs) → [motor loop](mcu/crates/purifier-core/src/motor.rs) and [independent protection](mcu/apps/purifier/src/motor/) |
+| EEPROM and RFID | [Restore settings](mcu/apps/purifier/src/storage/settings.rs) · [filter accounting](mcu/apps/purifier/src/filter/mod.rs) · [verified checkpoint](mcu/apps/purifier/src/storage/filter_mirror.rs) |
+| MIIO 91:5 | [Request](mcu/apps/purifier/src/miio/mod.rs) → [running version](mcu/crates/link-service/src/firmware_version.rs) and [build identifier](mcu/xtask/src/cargo.rs) |
+| Update | [Signed package](mcu/xtask/src/package.rs) → [native image](mcu/xtask/src/purifier.rs) → [loader contract](mcu/loaders/purifier.rs) |
+| Simulation | [Virtual boards](sim/cortexsim/assembly/) · [ESP32 co-simulation](sim/cortexsim/run-paired.sh) · [defects](sim/cortexsim/defects/) · [injection runner](mcu/xtask/src/defects.rs) |
 
-[Restore settings](mcu/apps/purifier/src/storage/settings.rs) · [Filter checkpoints](mcu/apps/purifier/src/filter/mod.rs) · [EEPROM and RFID](mcu/apps/purifier/src/storage/mod.rs)
-
-[Virtual boards](sim/cortexsim/assembly/) · [ESP32 co-simulation](sim/cortexsim/run-paired.sh) · [Defects](sim/cortexsim/defects/) · [Injection runner](mcu/xtask/src/defects.rs) · [Independent wiring checks](sim/cortexsim/wiring_reference.rs)
+To build a purifier from supported parts, add a product declaration and a
+[registry row](mcu/products/purifier/registry.rs). CI reads the [catalogue](mcu/xtask/src/catalogue.rs).
+[Independent wiring checks](sim/cortexsim/wiring_reference.rs) and [distribution eligibility](mcu/xtask/src/release.rs)
+have [separate requirements](docs/development/source-map.md#adding-a-purifier).
 
 [Apache 2.0](LICENSE) · [Inter font license](mcu/crates/ui/assets/LICENSE-OFL-copyright.txt) · [Display assets](docs/apps/purifier/oled.md)

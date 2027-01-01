@@ -17,10 +17,14 @@
 //! Independent validation and distribution:
 //! See docs/development/source-map.md#adding-a-purifier for the linked checklist.
 //! - The simulator must be able to catch a wiring error in this catalogue.
-//!   Check sim/cortexsim/tests/harness/{profile,image}.rs for the expected
-//!   assembly and xtask/src/sim.rs for scenario coverage. For a real product,
-//!   review .github/workflows/{rust,cortexsim}.yml and their ELF upload paths.
-//!   xtask/src/artifacts.rs collects all registered development images.
+//!   Add independent pin and peripheral expectations in sim/cortexsim/
+//!   wiring_reference.rs. This checks an automatically registered assembly.
+//!   Select the independent image reference in sim/cortexsim/tests/harness/
+//!   profile.rs and image.rs. See mcu/xtask/src/sim.rs for scenario coverage.
+//! - The CI workflows use cargo xtask catalogue for ordinary builds, ELF
+//!   collection and simulation membership. Development images are collected
+//!   by mcu/xtask/src/artifacts.rs. A new PCB has separate physical routes
+//!   and wiring features. See boards/purifier/mod.rs and selectors.rs.
 //! - Add OEM comparison inputs to sim/comparison/purifiers.txt only with
 //!   an authorized, pinned reference and independent expectations.
 //! - The separate distribution allowlist and signed kinds live in

@@ -74,17 +74,17 @@ macro_rules! bind_indicators {
             ($({
                 const BANK: purifier_profiles::boards::indicators::Timer = crate::board::RESOURCES
                     .indicators.timer(timer_instance(stringify!($timer))).expect("resolved indicator PWM bank");
-                critical_section::with(rcc::enable_with_cs::<peripherals::$timer>);
+                // All channels in a bank share one exclusive timer. Discard
+                // inherited mode, preload and interrupt state once per bank.
+                rcc::enable_and_reset::<peripherals::$timer>();
                 let _owned_timer = $timer;
                 let timer = pac::$timer;
-                timer.cr1().write(|_| {});
-                timer.dier().write(|_| {});
                 timer.psc().write_value(BANK.period.prescaler);
                 timer.arr().write(|w| w.put(BANK.period.steps - 1));
                 $(
                     if const { purifier_profiles::boards::indicators::lamp(stringify!($role)).is_some() } {
                         timer.ccr($channel - 1).write(|w| w.put(0));
-                        lights::channel!(timer, $channel - 1, modify);
+                        lights::channel!(timer, $channel - 1);
                     } else {
                         timer.ccer().modify(|w| w.set_cce($channel - 1, false));
                     }

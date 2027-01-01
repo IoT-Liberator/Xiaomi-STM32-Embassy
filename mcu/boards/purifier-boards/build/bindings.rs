@@ -31,7 +31,7 @@ pub fn emit(plan: &Buffered) {
     );
     let edges = resolve(|role| match role {
         "tach" => Some(plan.feedback),
-        "contact" => Some(plan.door),
+        "door" => Some(plan.door),
         "key" => Some(plan.key),
         "lid" => plan.lid,
         _ => None,
@@ -65,7 +65,7 @@ fn resolve(pad: impl Fn(&str) -> Option<ExtiRoute>) -> Result<Edges, String> {
     let mut occupied = [None; 16];
     let mut lines = 0;
     let mut channels = Vec::new();
-    for role in ["tach", "contact", "key", "lid"] {
+    for role in ["tach", "door", "key", "lid"] {
         let pin = match pad(role) {
             Some(pin) => pin,
             None if role == "lid" => continue,
@@ -103,7 +103,7 @@ mod tests {
     fn individual_and_shared_vectors_follow_the_pins() {
         let pads = |role: &str| match role {
             "tach" => line(0),
-            "contact" => line(4),
+            "door" => line(4),
             "key" => line(7),
             "lid" => line(5),
             _ => None,
@@ -111,7 +111,7 @@ mod tests {
         let edges = resolve(pads).unwrap();
         assert_eq!(
             edges.channels,
-            "tach: EXTI0 = 1, contact: EXTI4 = 16, key: EXTI7 = 128, lid: EXTI5 = 32"
+            "tach: EXTI0 = 1, door: EXTI4 = 16, key: EXTI7 = 128, lid: EXTI5 = 32"
         );
         let groups: Vec<_> = GROUPS
             .into_iter()
@@ -124,10 +124,10 @@ mod tests {
     fn different_ports_cannot_share_the_same_exti_line() {
         let error = resolve(|role| match role {
             "tach" => line(4),
-            "contact" => line(4),
+            "door" => line(4),
             _ => line(7),
         });
-        assert_eq!(error.unwrap_err(), "EXTI4 is shared by tach and contact");
+        assert_eq!(error.unwrap_err(), "EXTI4 is shared by tach and door");
     }
 
     #[test]
@@ -137,7 +137,7 @@ mod tests {
         assert!(
             resolve(|role| match role {
                 "tach" => line(0),
-                "contact" => line(4),
+                "door" => line(4),
                 "key" => line(10),
                 _ => None,
             })

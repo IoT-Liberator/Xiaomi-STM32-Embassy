@@ -215,7 +215,7 @@ const fn buffered(
     let door = claim!(edge(
         r,
         "door",
-        wiring.pin("contact").expect("filter door"),
+        wiring.pin("door").expect("filter door"),
         DEFAULT
     ));
     let key = claim!(edge(
@@ -268,7 +268,7 @@ const fn buffered(
     i = 0;
     while i < wiring.pins.len() {
         let (role, pin) = wiring.pins[i];
-        if !matches!(role.as_bytes(), b"contact" | b"tach" | b"lid" | b"key") {
+        if !matches!(role.as_bytes(), b"door" | b"tach" | b"lid" | b"key") {
             claim!(pad(r, role, pin));
         }
         i += 1;

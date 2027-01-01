@@ -9,6 +9,45 @@ use purifier_boards::{
 use purifier_profiles::numeric::PropertyLayout;
 
 #[test]
+fn button_labels_identify_the_pads_without_changing_gestures() {
+    use KeyLabel::{Brightness, Mode, Power, PowerMode};
+    use purifier_profiles::{
+        boards::{Board, MB4_BOARD, Routing, segment_pins::KeyLabel},
+        catalogue::mb4,
+    };
+
+    for (board, expected) in [
+        (MB4, [(Pb(14), PowerMode), (Pb(13), Brightness)]),
+        (MB4A, [(Pb(13), Power), (Pb(14), Mode)]),
+        (RMB1, [(Pb(14), Power), (Pb(15), Mode)]),
+    ] {
+        let pins = board.pins;
+        assert_eq!(
+            [0, 1].map(|index| (pins.keys[index], pins.key_labels[index])),
+            expected
+        );
+    }
+
+    // A replacement legend by itself cannot change key scanning or timing.
+    const PINS: purifier_boards::SegmentPins = purifier_boards::SegmentPins {
+        key_labels: [Power, Mode],
+        ..MB4.pins
+    };
+    const PCB: Board = Board {
+        routing: Routing::Segment(&PINS),
+        ..MB4_BOARD
+    };
+    let relabelled = purifier_boards::BoardProfile::bind(&purifier_profiles::Product {
+        board: &PCB,
+        ..mb4::PRODUCT
+    });
+    assert_eq!(
+        relabelled,
+        purifier_boards::BoardProfile { pins: PINS, ..MB4 }
+    );
+}
+
+#[test]
 fn the_two_3c_revisions_exchange_keys() {
     for (board, layout, keys) in [
         (MB4, KeyLayout::Combined, [Pb(14), Pb(13)]),
@@ -57,6 +96,9 @@ fn the_two_3c_revisions_exchange_keys() {
             (board.pins.door.pin, board.pins.buzzer.pin),
             (Pb(12), Pa(7))
         );
+        assert_eq!(board.pins.held_low, Some(Pb(2)));
+        assert_eq!(board.pins.normal_boot_high, None);
+        assert_eq!(board.pins.particles.control, Some(Pa(8)));
         let panel = board.display_bus().expect("3C panel route");
         assert_eq!(
             (panel.clock, panel.data, panel.strobe),
@@ -118,6 +160,8 @@ fn four_lite_separates_storage_and_climate() {
         ),
         (Pb(4), Pb(1), Some(Pa(11)))
     );
+    assert_eq!(board.pins.held_low, None);
+    assert_eq!(board.pins.particles.control, None);
     let panel = board.display_bus().expect("4 Lite panel route");
     assert_eq!(
         (panel.clock, panel.data, panel.strobe),

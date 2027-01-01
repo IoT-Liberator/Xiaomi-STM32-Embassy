@@ -1,4 +1,7 @@
 //! Commit the filter wear counter and tag identity across two EEPROM pages.
+//! The bus writer is in apps/purifier/src/storage/eeprom.rs. Its
+//! eeprom/filter_queue.rs hands the record to persist_filter_use below.
+//! See ../sync.rs for flush_next and the write_verified readback.
 use super::{Storage, Sync};
 use crate::layout::{
     Layout,

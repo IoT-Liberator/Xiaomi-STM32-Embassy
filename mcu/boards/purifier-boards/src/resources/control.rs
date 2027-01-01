@@ -22,7 +22,6 @@ impl Ports {
 pub struct Speaker {
     #[cfg(wired = "buzzer_enable")]
     pub(crate) enable: embassy_stm32::gpio::Output<'static>,
-    #[cfg(fixed_buzzer_gate)]
     pub(crate) gate: buzzer::Buzzer,
 }
 
@@ -34,10 +33,7 @@ impl Speaker {
         }
         #[cfg(wired = "buzzer_enable")]
         self.enable.set_high();
-        #[cfg(fixed_buzzer_gate)]
         self.gate.play(notes);
-        #[cfg(not(fixed_buzzer_gate))]
-        buzzer::play(notes);
     }
 
     /// Stop immediately, including any queued timer periods.

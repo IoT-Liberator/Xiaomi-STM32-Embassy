@@ -16,15 +16,20 @@ board! {
     }
     spi {
         SPI2 (sck: PB13, mosi: PB15) pads SPI_VERY_HIGH;
-        display SSD1327 { cs: PB12 active_low, dc: PB14 command_low, reset: PC6 active_low, geometry: (128, 96), sequence: Clear, reset_ms: (1, 10) }
+        display SSD1327 {
+            cs: PB12 active_low initial High,
+            dc: PB14 command_low initial Low,
+            reset: PC6 active_low initial Low,
+            geometry: (128, 96), sequence: Clear, reset_ms: (1, 10),
+        }
         transfer DmaTx
     }
     serial {
-        USART1 (tx: PA9, rx: PA10) radio pads Standard,
-        USART6 (tx: PA11, rx: PA12) particle_sensor pads Standard {
+        USART1 (tx: PA9, rx: PA10) radio pads TxMediumRxLowNoPull,
+        USART6 (tx: PA11, rx: PA12) particle_sensor pads TxMediumRxLowNoPull {
             control: PA15 initial High AfterI2c recovery_only minimum_low_ms 1000,
             // Possible auxiliary connection. Keep the line high.
-            auxiliary: PC10 initial High,
+            auxiliary: PC10 hold High,
         },
     }
     i2c {
@@ -33,7 +38,7 @@ board! {
         I2C1 (scl: PB6, sda: PB7) standard slew Medium internal_pullups true [
             EEPROM at 0x50,
             SHT3X at 0x44,
-            RFID at 0x28 { reset: PB8 initial High probe Clrc663 BeforeDisplay },
+            RFID at 0x28 { reset: PB8 initial High probe Clrc663ResetHigh BeforeDisplay },
         ],
         I2C3 (scl: PA8, sda: PC9) standard slew Medium internal_pullups true [
             TOUCH at 0x10 { interrupt: PC7 rising no_pull },
@@ -57,6 +62,7 @@ board! {
     }
     reserved {
         debug: { swdio: PA13, swclk: PA14, swo: PB3 },
+        // Hold the pad without assigning an unconfirmed external load.
         hold_high_after_inputs: PB9,
         // Electrical role and polarity unconfirmed.
         leave_unconfigured: [PC2],

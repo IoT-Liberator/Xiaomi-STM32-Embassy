@@ -287,7 +287,7 @@ pub struct Schematic {
     /// Buzzer waveform route.
     pub tone: processors::resources::TimerChannel,
     /// Door sense resistor.
-    pub contact_pull: &'static str,
+    pub door_pull: &'static str,
     /// Primary key resistor.
     pub key_pull: &'static str,
     /// Pull resistors on the remaining GPIO keys in wiring order.
