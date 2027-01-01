@@ -74,6 +74,7 @@ pub(super) async fn touch_task(i2c: &'static SharedBus, mut irq: TouchInput) {
         if let Some(edge) = edge {
             super::edge(edge).await;
         }
+        // Press classifies the sample for logging. The panel chooses the action.
         match press {
             Some(Press::Short) => defmt::info!("touch: short"),
             Some(Press::Long) => defmt::info!("touch: long"),

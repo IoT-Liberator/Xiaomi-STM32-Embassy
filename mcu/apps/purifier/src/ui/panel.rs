@@ -1,15 +1,16 @@
-//! The control task owns gestures, presentation and logical state.
-//! 1. keys.rs timestamps physical input. ProductPanel::input in
-//!    crates/ui/src/panel/product.rs passes it to Controls::sample_with_display.
-//! 2. In crates/ui/src/keys, layout.rs maps roles, panel.rs advances gestures,
-//!    and panel/release.rs or panel/held.rs selects an action.
-//! 3. crates/purifier-core/src/panel/effect.rs applies settings. The adjacent
-//!    effects.rs handles device actions. display.rs transfers the OLED frame.
+//! Follow a rear button press from the pin to the OLED. Paths without a
+//! prefix start in this directory. Crate paths start at mcu/.
 //!
-//! Example in crates/ui/src: keys/button.rs samples a button, keys/layout.rs
-//! maps it to a role, and a short brightness release in keys/panel/release.rs
-//! emits `Effect::NextBrightness`. After the setting changes, panel/screen.rs
-//! applies the resulting presentation on the display task.
+//! 1. keys/button.rs and keys/touch.rs send timestamped edges to keys.rs.
+//!    The rear task also sends ticks. The control task drains them in consume.
+//! 2. ProductPanel::input in crates/ui/src/panel/product.rs calls
+//!    Controls::sample_with_display. In crates/ui/src/keys, layout.rs maps
+//!    roles, panel.rs tracks gestures and panel/{held,release}.rs selects
+//!    actions. A short brightness release selects Effect::NextBrightness.
+//! 3. crates/purifier-core/src/panel/effect.rs applies controller settings.
+//!    consume passes each accepted effect to effects.rs for device actions.
+//! 4. publish sends a snapshot to display.rs. The independent OLED task
+//!    uses crates/ui/src/panel/screen.rs to render and transfer the frame.
 #[cfg(oled)]
 use super::display;
 use super::{effects, keys};

@@ -20,6 +20,7 @@ pub(super) async fn button_task(pin: Input<'static>) {
                 .send((now_ms, super::Sample::Key(purifier_ui::panel::Input::Tick)))
                 .await;
         }
+        // Press classifies the sample for logging. The panel chooses the action.
         match press {
             Some(Press::Short) => defmt::info!("button: short"),
             Some(Press::Long) => defmt::info!("button: long"),
