@@ -187,7 +187,7 @@ impl Reports {
         if view.door_open {
             self.filter_current = false;
         }
-        if previous.power != view.power {
+        if style != ReportStyle::BoundChanges && previous.power != view.power {
             self.fan(style, now, view.power, view.door_open);
         }
         for (index, &(_, field)) in profile.reports().enumerate() {
@@ -199,7 +199,10 @@ impl Reports {
                 continue;
             }
             let bit = Self::bit(index);
-            if self.missing & bit != 0 || self.delta_due(style, field, now, previous, view) {
+            if style == ReportStyle::BoundChanges
+                || self.missing & bit != 0
+                || self.delta_due(style, field, now, previous, view)
+            {
                 self.changes |= bit;
             }
         }

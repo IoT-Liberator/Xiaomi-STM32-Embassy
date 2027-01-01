@@ -110,5 +110,5 @@ impl MotorStep<Rpm> for PolledMotor<'_> {
 fn motor_supervisor(app: &Appliance<Numeric>) -> MotorLoop<RpmSupervisor<WholeHzClock>> {
     let board = app.io.board;
     let safety = RpmSupervisor::for_timer(Some(*board.motor_limits), WholeHzClock);
-    MotorLoop::start(safety, board.pins.pulses_per_rev, app.motor_latched())
+    MotorLoop::start(safety, board.pulses_per_rev, app.motor_latched())
 }

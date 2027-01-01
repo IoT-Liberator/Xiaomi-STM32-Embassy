@@ -48,21 +48,32 @@ the simulator does not model.
 
 ## Where to start
 
-The [suite list](../../mcu/xtask/src/sim.rs) maps each OLED test file to
-its boards. The three segment profiles use the `segmented` suite, where
-test names must contain the selected profile as a path component.
-In [tests/](tests/) open [link.rs](tests/link.rs)
-for the first MIIO exchange, [safety.rs](tests/safety.rs) for motor interlocks
-or [curve.rs](tests/curve.rs) for the Auto speed tables. A plain OLED test runs
-on every board in that suite. The `scenarios!` lists in those files map
-additional measurements to the hardware that supports them. The generated
-name carries the hardware selector, for example `mb5::auto_uses_fresh_samples_then_the_minute_mean`.
+The [suite list](../../mcu/xtask/src/sim.rs) selects by the fixture's
+requirements. The exact product selector and ELF still travel to every
+test. A case that names an assembly uses that assembly's pin, register
+or sensor expectations. Assembly selection never substitutes the product
+identity on the wire. The segment suite uses its own assembly fixtures.
 
-`xtask` selects the
-hardware of the requested product and checks that every selected case ran.
+| Fixture requirement | Cases that rely on it | Comparable coverage elsewhere |
+| --- | --- | --- |
+| Called native slot | [Initial vectors, clocks, pins and RTT greeting](tests/smoke.rs), [attempt counting and return to the loader](tests/boot_attempt.rs), [stock call state and interrupt masking through handoff](tests/handoff.rs) | [Startup](tests/startup.rs), [reset-entry transfer boot](tests/transfer_boot.rs) and [segment protection](tests/segmented/protection.rs) exercise their own entry contracts. |
+| Touch surface with a rear key | [Tap, hold and chord gestures](tests/gestures.rs), [IRQ, bounce, key counts and slow UART](tests/key_sampling.rs) | [Display](tests/display.rs), [link](tests/link.rs) and [segment panel](tests/segmented/panel.rs) exercise other input roles. The RTT traces and physical key combinations belong to the touch-and-rear fixture. |
+| Full EEPROM records | [Two complete reads, missed and corrupted reads, restore races, filter mirror, foreign marker and V17 values](tests/settings_memory.rs) | [Restart](tests/restart.rs) verifies failed-read isolation and recovery from a known saved ON state on each OLED. [Segment storage](tests/segmented/storage.rs) covers the sparse records. |
+| Climate device and wire map | [SHT3x commands, calibrated values and V17 outage counter](tests/climate.rs) | [Sensor bus](tests/sensor_bus.rs) verifies silent or corrupt samples, expiry and recovery across the OLEDs. Periodic restart applies to both fitted SHT3x assemblies. [Segment climate](tests/segmented/climate.rs) uses its own device fixture. |
+| Factory contact events and hardware motor deadline | [Opening events, retries and fault mask](tests/events.rs) and [immediate motor stop, sustained cancellation, interrupt priorities and the 20 ms hardware gate](tests/main_loop_timing.rs) across OLEDs | [Safety](tests/safety.rs) and [segment motor](tests/segmented/motor.rs) check their respective contact, stall and restart contracts. |
+
+Start with [link.rs](tests/link.rs) for the first MIIO exchange,
+[safety.rs](tests/safety.rs) for motor interlocks and
+[curve.rs](tests/curve.rs) for Auto speed tables. A plain OLED test runs on
+every OLED in scope. The `scenarios!` lists register additional cases for
+assemblies with the required physical fixture. The generated name carries
+the assembly selector, for example `mb5::auto_uses_fresh_samples_then_the_minute_mean`.
+
 The [independent profile](tests/harness/profile.rs) supplies the expected
-MIIO identity, property IDs, buses and motor response. A product reusing
-an existing board keeps its own identity and function table column.
+MIIO identity, property IDs, buses and motor response. Its fixture mapping
+is separate from the resolver used to build the product. A new combination
+needs independent expectations for its identity and every affected
+fixture. The runner checks that every selected case actually ran.
 
 The [runner](tests/harness/sim.rs) advances virtual time and checks register
 accesses on the OLED profiles. [Unit](tests/harness/unit.rs) exposes the common

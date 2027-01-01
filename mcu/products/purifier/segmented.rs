@@ -1,11 +1,11 @@
-//! Radio identity and report timing for the 3C and 4 Lite controllers.
-//! The schedules reproduce observations from the named stock applications.
+//! Numeric purifier property maps, radio identities and report timing.
+//! Bindings are independent of the UART adapter and local presentation.
 
 /// Direct Favorite accepts a wider range than the Auto curve endpoints.
 /// The radio and the final clock supervisor must use identical limits.
 pub const DIRECT_FAVORITE_RPM: core::ops::RangeInclusive<i32> = 300..=2200;
 
-/// How the host selects Favorite speed and addresses panel functions.
+/// How the numeric host addresses Favorite and other product functions.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PropertyLayout {
     /// Direct Favorite RPM and a separate display enable switch.
@@ -13,6 +13,73 @@ pub enum PropertyLayout {
     /// Indexed Favorite levels and numeric actions.
     Indexed,
 }
+
+/// Factory numeric addresses shared by both UART adapters. Grouping and
+/// scheduling may differ, but a property's meaning does not depend on I/O.
+#[allow(missing_docs)]
+pub mod address {
+    use miio_device::profile::Address;
+
+    pub const POWER: Address = (2, 1);
+    pub const FAULT: Address = (2, 2);
+    pub const MODE: Address = (2, 4);
+    pub const HUMIDITY: Address = (3, 1);
+    pub const PM25: Address = (3, 4);
+    pub const TEMPERATURE: Address = (3, 7);
+    pub const FILTER_LIFE: Address = (4, 1);
+    pub const FILTER_HOURS: Address = (4, 3);
+    pub const FILTER_DAYS: Address = (4, 4);
+    pub const BUZZER: Address = (6, 1);
+    pub const DISPLAY_ENABLE: Address = (7, 1);
+    pub const DIRECT_BRIGHTNESS: Address = (7, 2);
+    pub const CHILD_LOCK: Address = (8, 1);
+    pub const MOTOR_RPM: Address = (9, 1);
+    pub const FAVORITE_RPM: Address = (9, 3);
+    pub const DIRECT_COUNTDOWN: Address = (9, 4);
+    pub const COUNTRY: Address = (9, 10);
+    pub const FAVORITE_LEVEL: Address = (9, 11);
+    pub const INDEXED_COUNTDOWN: Address = (11, 4);
+    pub const INDEXED_BRIGHTNESS: Address = (13, 2);
+    pub const UNITS: Address = (14, 1);
+}
+
+use miio_device::profile::{Bindings, Field::*, ModelProperty};
+
+const COMMON: Bindings = &[
+    (address::POWER, Power),
+    (address::MODE, Mode),
+    (address::PM25, Pm25),
+    (address::FILTER_LIFE, FilterLife),
+    (address::FILTER_HOURS, FilterHours),
+    (address::BUZZER, Buzzer),
+    (address::CHILD_LOCK, ChildLock),
+    (address::MOTOR_RPM, MotorRpm),
+];
+
+const DIRECT: Bindings = &[
+    (address::FAULT, Null),
+    (
+        address::FAVORITE_RPM,
+        ModelSpecific(ModelProperty::FavoriteRpm),
+    ),
+    (address::DIRECT_BRIGHTNESS, Brightness),
+];
+
+const INDEXED: Bindings = &[
+    (address::FAULT, StallFault),
+    (address::HUMIDITY, Humidity),
+    (address::TEMPERATURE, TemperatureTenths),
+    (
+        address::FILTER_DAYS,
+        ModelSpecific(ModelProperty::FilterDays),
+    ),
+    (address::FAVORITE_LEVEL, Favorite),
+    (address::INDEXED_BRIGHTNESS, Brightness),
+    (address::UNITS, ModelSpecific(ModelProperty::Units)),
+];
+
+/// Maximum reported days of filter life on the indexed numeric wire.
+pub const INDEXED_FILTER_DAYS: u16 = 291;
 
 /// Polling and report delays common to the direct RPM protocol.
 pub mod direct {
@@ -42,7 +109,7 @@ pub mod indexed {
     pub const FILTER_REPEAT_MS: u64 = 240;
 }
 
-/// Radio parameters associated with a segmented-display purifier.
+/// Numeric property map, wire identity and factory session timing.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProtocolProfile {
     /// Numeric property addresses, value formats and supported actions.
@@ -72,9 +139,88 @@ pub struct ProtocolProfile {
     pub stock_version: &'static str,
 }
 
-#[cfg(product = "mb4")]
+impl ProtocolProfile {
+    /// Bind the numeric schema to the buffered session. The buffered session
+    /// reports bound fields using its native request/ack timing. Measurement
+    /// availability and wear values come from the attached appliance.
+    ///
+    /// The buffered application does not implement the polled countdown,
+    /// region-ID echo, separate display enable, or factory reset-filter action.
+    /// These addresses are absent. Numeric factory timing and multi-stage
+    /// snapshots remain on the polled adapter.
+    #[must_use]
+    pub const fn buffered(
+        &'static self,
+        speeds: &'static purifier_core::profile::SpeedProfile,
+    ) -> miio_device::profile::Profile {
+        use miio_device::profile::{
+            Dialect, FaultEncoding, Notifications, Profile, RadioInfo, ReportStyle, Startup,
+            ranges::Controls,
+        };
+
+        let (bindings, favorite_rpm, filter_days_limit, actions) = match self.properties {
+            PropertyLayout::DirectRpm => (
+                DIRECT,
+                Some((
+                    *DIRECT_FAVORITE_RPM.start() as u16,
+                    *DIRECT_FAVORITE_RPM.end() as u16,
+                )),
+                None,
+                [None; 4],
+            ),
+            PropertyLayout::Indexed => (
+                INDEXED,
+                None,
+                Some(INDEXED_FILTER_DAYS),
+                [Some((2, 1)), Some((9, 1)), None, None],
+            ),
+        };
+        Profile {
+            model: self.radio_id,
+            startup: Startup::VersionThenBleRevision(self.ble.0, self.ble.1),
+            dialect: Dialect::Mapped,
+            fault_encoding: FaultEncoding::Sensor,
+            factory_poll_ms: self.poll_ms,
+            active_poll_ms: None,
+            command_slot_ms: 0,
+            radio_info: if self.request_country {
+                RadioInfo::Country
+            } else {
+                RadioInfo::Clock
+            },
+            reporting: ReportStyle::BoundChanges,
+            notifications: Notifications::Always,
+            properties: (COMMON, bindings),
+            unreported: &[],
+            controls: Controls {
+                manual_levels: None,
+                favorite_level_max: speeds.favorite_rpm.len().saturating_sub(1) as u8,
+                favorite_rpm,
+                brightness_max: purifier_core::BRIGHTNESS_MAX,
+            },
+            rpm_limit: u16::MAX,
+            display: true,
+            inverted_brightness: false,
+            pm_limit: u16::MAX,
+            h44_min: 0,
+            h44_max: u16::MAX,
+            hours_limit: u16::MAX,
+            filter_days_limit,
+            open_contact_reply: miio_device::profile::OpenContactReply::Acknowledge,
+            door_opened_event: None,
+            grille_opened_event: None,
+            filter_spent_event: None,
+            locked_key_event: None,
+            motor_stalled_event: None,
+            actions,
+            takes_update_words: false,
+        }
+    }
+}
+
+#[cfg(mb4)]
 pub use crate::catalogue::mb4::protocol::PROFILE as MB4;
-#[cfg(product = "mb4a")]
+#[cfg(mb4a)]
 pub use crate::catalogue::mb4a::protocol::PROFILE as MB4A;
-#[cfg(product = "rmb1")]
+#[cfg(rmb1)]
 pub use crate::catalogue::rmb1::protocol::PROFILE as RMB1;

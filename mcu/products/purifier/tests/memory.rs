@@ -294,3 +294,42 @@ fn radio_and_motor_reserve_only_the_storage_they_own() {
     assert_eq!((motor.radio_rx.len, motor.motor_latch.len), (0, 4));
     assert_eq!(baseline.stack_bank.len - combined.stack_bank.len, 36);
 }
+
+#[test]
+fn separate_flash_banks_can_hold_distinct_loader_regions() {
+    use processors::memory::{Bank, Region};
+    use purifier_profiles::memory::MemoryLayout;
+    let target: Target = "mb3".parse().unwrap();
+    const BANKS: &[Bank] = &[
+        Bank::Flash(Region::new(0x0800_0000, 0x40000)),
+        Bank::Flash(Region::new(0x0804_0000, 0x40000)),
+        Bank::Sram(Region::new(0x2000_0000, 0x40000)),
+    ];
+    let cpu = processors::Processor {
+        memory: BANKS,
+        ..*target.processor()
+    };
+    assert_eq!(
+        MemoryLayout::resolve(&cpu, target.loader(), target.product().board.reservations),
+        target.memory(),
+    );
+}
+
+#[test]
+#[should_panic(expected = "loader region outside processor flash")]
+fn a_flat_image_cannot_bridge_adjacent_banks() {
+    use processors::memory::{Bank, Region};
+    use purifier_profiles::memory::MemoryLayout;
+    let target: Target = "mb3".parse().unwrap();
+    const BANKS: &[Bank] = &[
+        Bank::Flash(Region::new(0x0800_0000, 0x20000)),
+        Bank::Flash(Region::new(0x0802_0000, 0x20000)),
+        Bank::Flash(Region::new(0x0804_0000, 0x40000)),
+        Bank::Sram(Region::new(0x2000_0000, 0x40000)),
+    ];
+    let cpu = processors::Processor {
+        memory: BANKS,
+        ..*target.processor()
+    };
+    MemoryLayout::resolve(&cpu, target.loader(), target.product().board.reservations);
+}

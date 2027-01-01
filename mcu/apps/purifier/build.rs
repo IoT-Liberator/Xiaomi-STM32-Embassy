@@ -10,6 +10,7 @@ use std::{env, fs, path::PathBuf};
 #[path = "../../products/purifier/selection.rs"]
 mod selection;
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(oled)");
     let selected = selection::select().and_then(Target::selected);
     println!(r#"cargo:rustc-check-cfg=cfg(execution, values("cooperative", "async_tasks"))"#);
     boot::select(selected.and_then(Target::boot));
@@ -22,6 +23,9 @@ fn main() {
         panic!("choose a single product through cargo xtask build --board MODEL");
     };
     let product = target.product();
+    if matches!(product.ui, purifier_profiles::catalogue::Ui::Oled(_)) {
+        println!("cargo:rustc-cfg=oled");
+    }
     let enabled = |name| env::var_os(format!("CARGO_FEATURE_{name}")).is_some();
     let executor = match product.execution {
         appliance::Execution::AsyncTasks => "async_tasks",
@@ -30,7 +34,16 @@ fn main() {
     if let Err(reason) = product.check_bindings() {
         panic!("{} on {}: {reason}", target.id(), product.board.id);
     }
-    let buffered = matches!(target, Target::Buffered(_));
+    let buffered = matches!(
+        product.board.routing,
+        purifier_profiles::boards::Routing::Hal(_)
+    );
+    assert_eq!(
+        buffered,
+        matches!(target, Target::Buffered(_)),
+        "registered peripheral adapter does not match the I/O handles on {}",
+        product.board.id
+    );
     assert!(
         enabled("BOARD") == buffered && enabled("SEGMENTS") != buffered,
         "select the declared peripheral bindings through cargo xtask build --board {}",

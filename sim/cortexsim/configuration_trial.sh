@@ -24,7 +24,7 @@ for mhz in 56 48 96; do
         schedule=Cooperative
     else
         cp "$trial/product.rs" "$product"
-        sed "s/56_000_000/${mhz}_000_000/" "$trial/assembly.rs" > "$board"
+        sed "s/SYSTEM_CLOCK_HZ: u32 = 56 \* MEGAHERTZ/SYSTEM_CLOCK_HZ: u32 = ${mhz} * MEGAHERTZ/" "$trial/assembly.rs" > "$board"
         schedule=AsyncTasks
     fi
     printf '\nAC-M6-B01 at %s MHz, %s\n' "$mhz" "$schedule"

@@ -1,7 +1,7 @@
 //! Measure linked flash sections and check that they fit the selected application region.
 use anyhow::{Context, Result, bail, ensure};
 use object::{Object, ObjectSection, ObjectSymbol, SectionFlags, read::elf::ProgramHeader};
-use purifier_profiles::memory::{MemoryLayout, Region};
+use purifier_profiles::memory::Region;
 
 #[derive(Debug)]
 pub struct Section {
@@ -180,16 +180,21 @@ pub struct RamUsage {
     pub retained: u32,
 }
 
-pub fn ram_usage(elf: &object::File<'_>, layout: MemoryLayout) -> Result<RamUsage> {
-    let symbol = |name| -> Result<u32> {
-        let address = elf
-            .symbol_by_name(name)
-            .with_context(|| format!("missing {name}"))?
-            .address();
-        Ok(u32::try_from(address)?)
-    };
-    let sp = symbol("_stack_start")?;
-    let bank = layout.stack_bank;
+pub fn symbol(elf: &object::File<'_>, name: &str) -> Result<u32> {
+    let address = elf
+        .symbol_by_name(name)
+        .with_context(|| format!("missing {name}"))?
+        .address();
+    Ok(u32::try_from(address)?)
+}
+
+pub fn ram_usage(
+    elf: &object::File<'_>,
+    bank: Region,
+    reserved: u32,
+    retained: u32,
+) -> Result<RamUsage> {
+    let sp = symbol(elf, "_stack_start")?;
     ensure!(
         sp.is_multiple_of(8) && sp > bank.start && sp <= bank.end(),
         "initial stack {sp:#x} outside usable SRAM"
@@ -202,39 +207,6 @@ pub fn ram_usage(elf: &object::File<'_>, layout: MemoryLayout) -> Result<RamUsag
         table.get(..4) == Some(sp.to_le_bytes().as_slice()),
         "incorrect vector stack"
     );
-    let reserved = bank.start - layout.ram.start;
-    if reserved != 0 {
-        for (name, expected) in [
-            ("_ram_vectors", layout.vector_ram.start),
-            ("_radio_rx", layout.radio_rx.start),
-            ("_motor_latch", layout.motor_latch.start),
-            ("_stack_limit", bank.start),
-            ("_stack_start", bank.end()),
-        ] {
-            ensure!(
-                symbol(name)? == expected,
-                "{name} disagrees with SRAM reservations"
-            );
-        }
-        let section = elf
-            .section_by_name(".reserved")
-            .context("missing SRAM reservations")?;
-        ensure!(
-            section.address() == u64::from(layout.ram.start)
-                && section.size() == u64::from(reserved)
-                && section.kind() == object::SectionKind::UninitializedData,
-            "unexpected SRAM reservation extent"
-        );
-    } else {
-        ensure!(
-            symbol("_stack_end")? == bank.start,
-            "incorrect stack lower bound"
-        );
-        ensure!(
-            elf.section_by_name(".reserved").is_none(),
-            "unexpected SRAM reservations"
-        );
-    }
     let mut sections = Vec::new();
     for section in elf.sections() {
         let name = section.name()?;
@@ -253,7 +225,7 @@ pub fn ram_usage(elf: &object::File<'_>, layout: MemoryLayout) -> Result<RamUsag
     Ok(RamUsage {
         static_ram,
         stack_capacity: sp - bank.start,
-        retained: layout.retained.len,
+        retained,
     })
 }
 

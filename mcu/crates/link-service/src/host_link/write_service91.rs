@@ -78,6 +78,9 @@ impl HostLink {
             return code::BAD_VALUE;
         };
         if piid == 20 {
+            if !self.miio.profile().display {
+                return code::UNKNOWN;
+            }
             return match crate::qr::parse(text) {
                 Ok(request) => {
                     self.qr = Some(request);

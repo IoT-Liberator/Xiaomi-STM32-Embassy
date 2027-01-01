@@ -28,7 +28,7 @@ flowchart TD
 | --- | --- |
 | Which Mi Air Purifier 3H is this? | [mb3/mod.rs](../../mcu/products/purifier/mb3/mod.rs) selects the appliance and its AC-M6-B01 assembly. The [protocol profile](../../mcu/products/purifier/mb3/protocol.rs) supplies the factory radio contract. |
 | What does it do? | [Motor speeds and airflow](../../mcu/products/purifier/mb3/motor.rs), [outputs](../../mcu/products/purifier/mb3/outputs.rs) and [key roles](../../mcu/crates/ui/src/keys/layout.rs) describe the choices used by the [control pass](execution.md). |
-| What is connected? | [Board](../../mcu/boards/purifier/ac_m6_b01.rs) lists devices. [Pin ownership](../../mcu/boards/purifier/ac_m6_b01/pins.rs) assigns signals to physical channels. |
+| What is connected? | [Board](../../mcu/boards/purifier/ac_m6_b01.rs) lists devices. [Pin ownership](../../mcu/boards/purifier/ac_m6_b01/routing.rs) assigns signals to physical channels. |
 | What is derived? | [Bus clocks](clock-tree.md) and [memory layout](memory-layout.md) are shared by the build and inspection tools. |
 
 ## Building one selection
@@ -46,6 +46,25 @@ available channels without changing the product, its stored calibration or
 the factory property addresses. Service 91 carries the [extensions](../protocols/service-91/README.md).
 The [application](../../mcu/apps/purifier/src/lib.rs) keeps the measured and
 effective values separate.
+
+## Substituting one component
+
+The [declaration](../../mcu/products/purifier/catalogue.rs) keeps the drive,
+speed table, treatment stages, input roles, presentation, EEPROM codec and
+radio profile separate. A 32-bit timer can generate an unprescaled whole-Hz
+waveform. The register driver derives a prescaled waveform for the same
+command units. The [binding check](../../mcu/products/purifier/catalogue.rs)
+reports a missing timer, bus, wake source or adapter before linking.
+
+The [composition tests](../../mcu/products/purifier/tests/composition.rs)
+use a direct-RPM map with a full EEPROM layout and retain the same keys
+with alternate artwork or no screen. The
+[UART tests](../../mcu/crates/link-service/tests/numeric_buffered.rs)
+distinguish requested and measured RPM. This exercises component reuse.
+It does not qualify a new radio protocol on a physical product. In
+particular, the two numeric adapters share addresses and value contracts
+but have different command scheduling. The register session also owns the
+factory countdown, independent display switch, region echo and filter action.
 
 ## Adding a product
 

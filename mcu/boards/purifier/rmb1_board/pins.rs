@@ -7,7 +7,6 @@ use crate::boards::segment_pins::{
 };
 
 pub const PINS: SegmentPins = SegmentPins {
-    pulses_per_rev: 15,
     particle_enable: None,
     held_low: None,
     radio_uart: UartPins {
@@ -35,11 +34,11 @@ pub const PINS: SegmentPins = SegmentPins {
         sda: Pf(7),
         address: crate::devices::SHT4X.address,
     }),
-    panel: PanelBus {
+    panel: Some(PanelBus {
         clock: Pb(7),
         data: Pb(11),
         strobe: Some(Pb(10)),
-    },
+    }),
     keys: [Pb(14), Pb(15)],
     door: Pb(4),
     fg: Pa(6),

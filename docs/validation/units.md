@@ -19,6 +19,30 @@ through the original loader. The [update paths for Elite, 4 and Smartmi](../firm
 have only been exercised in simulation. Both 3C revisions and the 4 Lite
 refuse MCU updates pending [loader evidence](../../sim/cortexsim/firmware/segmented/README.md).
 
+## Filter clock retest, 1 January 2027
+
+These observations apply to the intermediate MCU build `0.9.5+84fb3447`
+with the same signed local ESP32 9005 image as the run below. All three units
+confirmed the new build and reported an idle update job at 100%, result 0,
+boot 4. The monitor only read properties.
+
+| Unit | `91:4` bytes, CRC-32 | Weighted hours before → at boot → final | Remaining life | Measured RPM | Target RPM |
+| --- | --- | --- | --- | --- | --- |
+| 3H A | `200856,355490ef` | 643 → 643 → 645 | 81% | 630–2175 | 628–2148 |
+| 3H B | `200856,355490ef` | 513 → 513 → 515 | 85% | 486–2155 | 484–2148 |
+| 4 Pro | `227324,1f8a954f` | 423 → 424 → 425 | 94% | 594–1649 | 596–1650 |
+
+The common run lasted 4,678 seconds. Of 232 sample sets, one GET on 3H A
+returned an incomplete group. After the gap each unit provided 60 consecutive
+complete sets spanning 3,613 common seconds. No unit reported a fault.
+Hour changes stayed within the maximum weighted rate allowing for rounding.
+After the first hour all three changed from mode 1 to 2. Unit B later returned
+to mode 1. The monitor did not record the origin of these commands.
+
+The previous build had already reached 423 hours on the 4 Pro. The retest
+neither erased that counter nor established its correct historical value.
+Later firmware revisions require their own qualification.
+
 ## Unsuccessful filter qualification, 1 January 2027
 
 Two 3H units and one 4 Pro received a signed ESP32 0.9.5 update from

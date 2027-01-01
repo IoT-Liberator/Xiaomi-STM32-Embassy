@@ -17,6 +17,11 @@
     clippy::indexing_slicing
 )]
 
+// Headless builds still use the artwork type in the shared UI API.
+#[cfg_attr(not(any(
+    artwork = "ThreeH", artwork = "Elite", artwork = "Four",
+    artwork = "FourPro", artwork = "Smartmi"
+)), allow(unused_imports))]
 #[rustfmt::skip]
 pub mod art;
 #[rustfmt::skip]

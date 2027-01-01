@@ -1,13 +1,16 @@
-//! Smartmi Air Purifier · za1 (provisional). See za1_board/pins.rs for physical pin assignments.
+//! Smartmi Air Purifier · za1 (provisional). See za1_board/routing.rs for bus and pin assignments.
 use super::*;
 // Device addresses and electrical limits live in mcu/crates/drivers/timing.rs.
 // See mcu/crates/bus-config/src/clock.rs for clock selection and spi.rs
-// for the display divider. GPIO and peripheral assignments are in pins.rs.
+// for the display divider. GPIO and peripheral assignments are in routing.rs.
 use crate::devices::*;
 use bus_config::SpiPort;
 use bus_config::{I2cBus, UartPort};
 use processors::gd32f30x::GD32F30X_RE as CHIP;
 use processors::gd32f30x::SPI_10MHZ;
+
+const SYSTEM_CLOCK_HZ: u32 = 120 * MEGAHERTZ;
+include!("za1_board/routing.rs");
 
 /// Smartmi Air Purifier assembly and bus topology.
 pub const ZA1_BOARD: Board = Board {
@@ -16,18 +19,19 @@ pub const ZA1_BOARD: Board = Board {
     revision: Evidence::Unknown,
     marking: Evidence::Unknown,
     routing: Routing::Hal(crate::Hardware::Za1Board),
+    motor_timer: routes::MOTOR_TIMER,
     processor: &CHIP,
-    clocks: CHIP.clocks.resolve(Oscillator::Internal, 120_000_000),
+    clocks: CHIP.clocks.resolve(Oscillator::Internal, SYSTEM_CLOCK_HZ),
     buses: Buses {
-        spi: Some(SpiPort::new(2, SSD1320, SPI_10MHZ)),
+        spi: Some(SpiPort::new(routes::DISPLAY, SSD1320, SPI_10MHZ)),
         i2c: &[
-            I2cBus::standard(1, &[EEPROM, RFID]),
-            I2cBus::standard(2, &[SHT3X, SGP30]),
+            I2cBus::standard(routes::storage, &[EEPROM, RFID]),
+            I2cBus::standard(routes::climate, &[SHT3X, SGP30]),
         ],
         serial: &[
-            UartPort::new(2, RADIO),
-            UartPort::new(4, PARTICLES),
-            UartPort::new(1, GESTURES),
+            UartPort::new(routes::RADIO, RADIO),
+            UartPort::new(routes::PARTICLES, PARTICLES),
+            UartPort::new(routes::GESTURES, GESTURES),
         ],
     },
     reservations: Reservations::NONE,

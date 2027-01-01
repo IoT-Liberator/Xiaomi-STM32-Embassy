@@ -21,8 +21,11 @@ impl HostLink {
         now_ms: u64,
     ) -> DeviceState {
         let particles = snap.particles;
-        let mut ext_caps = capabilities::PAIRING_CODE
-            | capabilities::WINDOW_INDICATOR
+        let mut ext_caps = if self.miio.profile().display {
+            capabilities::PAIRING_CODE
+        } else {
+            0
+        } | capabilities::WINDOW_INDICATOR
             | capabilities::IDENTIFY
             | capabilities::PROPERTY_RANGES;
         if self.air.is_some() {

@@ -19,6 +19,7 @@ impl HostLink {
     ) -> i32 {
         let (siid, piid) = (prop.siid, prop.piid);
         match (siid, piid, prop.value) {
+            (6, 6, _) | (15, 1, _) if !self.miio.profile().display => code::UNKNOWN,
             // 3:6 is in the stock set table with no handler.
             (3, 6, _) => code::NOT_WRITABLE,
             // 13:9: the ESP32 writes 60 every 60 s as a keep-alive. Stored for the GET; the

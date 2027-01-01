@@ -4,7 +4,7 @@ use super::{Appliance, Numeric, code};
 use drv_pms::Kind;
 use miio_device::range::{self, Domain, Query};
 use miot_session::{Frame, wire::Line};
-use purifier_profiles::segmented::DIRECT_FAVORITE_RPM;
+use purifier_profiles::segmented::{DIRECT_FAVORITE_RPM, address};
 
 impl Appliance<Numeric> {
     #[inline(never)]
@@ -18,10 +18,13 @@ impl Appliance<Numeric> {
         if !self.extension_active() {
             return Err(code::FAILED);
         }
+        if !self.has_display() && super::display_property((query.siid, query.piid)) {
+            return Err(code::UNKNOWN);
+        }
         let indexed = self.indexed();
         let word_max = i32::from(u16::MAX);
-        let (min, max) = match (query.siid, query.piid, query.op) {
-            (3, 4, 0) => {
+        let (min, max) = match ((query.siid, query.piid), query.op) {
+            (address::PM25, 0) => {
                 self.io.sensors.pm.ok_or(code::FAILED)?;
                 let kind = self.io.sensors.particles.kind.and_then(Kind::from_header);
                 let ceiling = match kind {
@@ -31,23 +34,27 @@ impl Appliance<Numeric> {
                 };
                 (0, ceiling)
             }
-            (3, 1 | 7, 0) if indexed && self.io.board.pins.climate.is_some() => {
+            (address::HUMIDITY | address::TEMPERATURE, 0)
+                if indexed && self.io.board.pins.climate.is_some() =>
+            {
                 self.io.sensors.climate.ok_or(code::FAILED)?;
-                if query.piid == 1 {
+                if (query.siid, query.piid) == address::HUMIDITY {
                     drv_sht4x::HUMIDITY_PERCENT
                 } else {
                     drv_sht4x::TEMPERATURE_C
                 }
             }
-            (miio_device::EXTENSION_SERVICE, _, _) => {
+            ((miio_device::EXTENSION_SERVICE, _), _) => {
                 return miio_device::profile::ranges::service91_range(query, self.particle_words());
             }
-            (9, 3, _) if !indexed => (*DIRECT_FAVORITE_RPM.start(), *DIRECT_FAVORITE_RPM.end()),
-            (9, 11, _) if indexed => (0, self.favorite_level_max()),
-            (7, 2, _) if !indexed => (0, self.brightness_max()),
-            (13, 2, _) if indexed => (0, self.brightness_max()),
-            (9, 4, _) if !indexed => (0, i32::MAX),
-            (11, 4, _) if indexed => (0, word_max),
+            (address::FAVORITE_RPM, _) if !indexed => {
+                (*DIRECT_FAVORITE_RPM.start(), *DIRECT_FAVORITE_RPM.end())
+            }
+            (address::FAVORITE_LEVEL, _) if indexed => (0, self.favorite_level_max()),
+            (address::DIRECT_BRIGHTNESS, _) if !indexed => (0, self.brightness_max()),
+            (address::INDEXED_BRIGHTNESS, _) if indexed => (0, self.brightness_max()),
+            (address::DIRECT_COUNTDOWN, _) if !indexed => (0, i32::MAX),
+            (address::INDEXED_COUNTDOWN, _) if indexed => (0, word_max),
             _ => return Err(code::UNKNOWN),
         };
         Ok(Domain {

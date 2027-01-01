@@ -155,7 +155,8 @@ impl Settings {
         }
         if product.wire.dialect == miio_device::profile::Dialect::V17 {
             app.link_mut().set_eeprom_values(v17::load(image));
-        } else {
+        }
+        {
             // Only a verified, erased field carries a wire sentinel.
             let extra = &mut app.link_mut().model_state;
             self.favorite_unset = LAYOUT.favorite_erased(image);

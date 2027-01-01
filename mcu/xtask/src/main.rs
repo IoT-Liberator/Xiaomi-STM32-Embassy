@@ -6,12 +6,14 @@ mod artifacts;
 mod board;
 mod cargo;
 mod defects;
+mod elf;
 mod entry_code;
 mod inspect;
 mod pack;
 mod package;
-mod product;
+mod purifier;
 mod release;
+mod selection;
 mod signature;
 mod sim;
 mod size;
@@ -22,6 +24,9 @@ mod vectors;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use std::env;
+
+/// Family selectors managed by xtask. Host commands clear the whole list.
+const PRODUCT_SELECTORS: &[&str] = &[board::PRODUCT_SELECTOR];
 
 /// Build and inspect the MCU workspace.
 #[derive(Parser)]
@@ -140,9 +145,10 @@ fn main() -> Result<()> {
         locked: args.locked || env::var("XTASK_LOCKED").is_ok_and(|v| v == "1"),
     };
     let board = || {
-        args.board.as_deref()
-            .context("select the firmware with --board <selector> (see docs/development/build-targets.md)")?
-            .parse::<board::Target>().map_err(anyhow::Error::msg)
+        let id = args.board.as_deref().context(
+            "select the firmware with --board <selector> (see docs/development/build-targets.md)",
+        )?;
+        selection::Product::select(id)?.native()
     };
     match args.command {
         Task::Inspect {
@@ -159,7 +165,7 @@ fn main() -> Result<()> {
         Task::Build | Task::Size { .. } | Task::Faults => {
             let board = board()?;
             let elf = board::build(board, opts)?;
-            product::run(board, &elf, &args.command)?;
+            purifier::run(board, &elf, &args.command)?;
             println!("{}", elf.display());
         }
         Task::Pack { out } => {
@@ -171,7 +177,7 @@ fn main() -> Result<()> {
             public_key,
             out,
         } => release::release(&files, &public_key, &out)?,
-        Task::Verify { image } => product::verify(board()?, &image)?,
+        Task::Verify { image } => purifier::verify(board()?, &image)?,
         Task::Extract {
             image,
             public_key,

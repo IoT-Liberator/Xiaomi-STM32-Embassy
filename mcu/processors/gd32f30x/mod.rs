@@ -34,6 +34,8 @@ const fn gd32(hal: PeripheralMap, memory: &'static [Bank]) -> Processor {
         memory,
         startup_sram_base: SRAM_BASE,
         clocks: ClockTree::Gd32f30x,
+        // GD32F303xx datasheet Rev 3.2, General-purpose timers.
+        timers_32bit: &[],
         vectors: VectorRelocation::Vtor,
         external_irqs: 60,
     }

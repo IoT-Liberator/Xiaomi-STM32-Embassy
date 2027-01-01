@@ -38,9 +38,16 @@ fn silent(s: &mut SlotSim, ms: u64, step: u64, msg: &str) {
 }
 
 #[test]
-fn the_buzzer_is_silent_at_startup_and_chirps_at_2445_hz() {
+fn the_buzzer_waits_for_settings_and_chirps_at_2445_hz() {
     let mut s = slot_with_host();
-    silent(&mut s, 1000, 10, "sounded at startup");
+    silent(&mut s, 1000, 10, "sounded before settings were read");
+    let start = s.b.now_ps();
+    s.run(3000);
+    let elapsed = s.b.buzzer.borrow().toggling_ps(start, s.b.now_ps()) / 1_000_000;
+    assert!(
+        (97_000..=103_000).contains(&elapsed),
+        "startup chirp lasted {elapsed} µs"
+    );
     let (psc, arr) = (s.read32(0x4001_0428), s.read32(0x4001_042C));
     let hz = f64::from(firmware_scenarios::clock_trial::selected().mhz) * 1e6
         / ((psc + 1) as f64 * (arr + 1) as f64);

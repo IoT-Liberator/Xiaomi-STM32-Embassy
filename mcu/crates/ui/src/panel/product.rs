@@ -16,10 +16,14 @@ use purifier_profiles::wire::Product;
 
 /// Logical panel state. Drawing and transfers run in the display task.
 pub struct ProductPanel<P = &'static Product> {
-    pub(super) ui: Ui,
-    preview: Option<Effect>,
+    display: Option<DisplayState>,
     chirp: bool,
-    pub(super) keys: Controls<P>,
+    keys: Controls<P>,
+}
+
+struct DisplayState {
+    ui: Ui,
+    preview: Option<Effect>,
     greeted: bool,
     presentation: super::Presentation,
 }
@@ -28,20 +32,44 @@ impl<P: crate::PanelProfile> ProductPanel<P> {
     /// Use the panel artwork and mode table of the selected product.
     #[must_use]
     pub fn new(selector: P) -> Self {
-        let profile = Profile::for_product(selector.product());
+        let profile = Profile::for_display(selector.product());
         Self {
-            ui: Ui::with_profile(profile),
-            preview: None,
+            display: profile.map(|profile| DisplayState {
+                ui: Ui::with_profile(profile),
+                preview: None,
+                greeted: false,
+                presentation: super::Presentation::default(),
+            }),
             chirp: false,
             keys: Controls::new(selector),
-            greeted: false,
-            presentation: super::Presentation::default(),
         }
     }
 
-    /// Access the UI for boot and product-specific notices.
+    /// Access presentation on an OLED product.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there is no display.
+    #[allow(clippy::expect_used)]
     pub fn ui(&mut self) -> &mut Ui {
-        &mut self.ui
+        &mut self
+            .display
+            .as_mut()
+            .expect("OLED presentation required")
+            .ui
+    }
+
+    /// Update the display wake timer when this product has a display.
+    pub fn local_input(&mut self, now: u64) {
+        if let Some(display) = &mut self.display {
+            display.ui.input(now);
+        }
+    }
+
+    /// Whether a presenter was constructed for this product.
+    #[must_use]
+    pub const fn has_display(&self) -> bool {
+        self.display.is_some()
     }
 
     /// Take a single identify chirp. A stopped request cancels any pending tone.
@@ -75,7 +103,16 @@ impl<P: crate::PanelProfile> ProductPanel<P> {
             st.update = Some(None);
         }
         let mut accepted = Effects::default();
-        for effect in self.keys.sample(now, input, &st, &mut self.ui).iter() {
+        for effect in self
+            .keys
+            .sample_with_display(
+                now,
+                input,
+                &st,
+                self.display.as_mut().map(|display| &mut display.ui),
+            )
+            .iter()
+        {
             if effect.apply(ctl).is_ok() {
                 self.feedback(now, effect, link);
                 accepted.push(effect);
@@ -90,42 +127,67 @@ impl<P: crate::PanelProfile> ProductPanel<P> {
         if link.update_hold() {
             return;
         }
-        let ui = &mut self.ui;
         if matches!(effect, Effect::Chirp | Effect::Beep) {
             return;
         }
-        self.preview = None;
-        match effect {
+        let display = &mut self.display;
+        if let Some(display) = display {
+            display.preview = None;
+        }
+        let note = match effect {
             Effect::LockedTouch => {
                 link.report_locked_touch();
+                None
             }
-            Effect::PairingKey if ui.qr_shown(now_ms) => ui.toggle_qr_page(),
+            Effect::PairingKey
+                if display
+                    .as_ref()
+                    .is_some_and(|display| display.ui.qr_shown(now_ms)) =>
+            {
+                if let Some(display) = display {
+                    display.ui.toggle_qr_page();
+                }
+                None
+            }
             Effect::PairingKey if link.is_original_host(now_ms) => {
                 link.request_restore();
-                ui.show(Overlay::Note(Note::Resetting), now_ms);
+                Some(Note::Resetting)
             }
             Effect::PairingKey | Effect::MatterCode | Effect::Pairing { .. } => {
-                if !link.request_commissioning() {
-                    ui.show(Overlay::Note(Note::NoControllerSlot), now_ms);
-                }
+                (!link.request_commissioning()).then_some(Note::NoControllerSlot)
             }
-            Effect::NetworkReset { .. } if link.is_original_host(now_ms) => link.request_restore(),
-            // These previews run from the input timestamp. Refreshing
-            // their deadline on snapshot publication would prolong them.
-            Effect::SetSound(_) | Effect::NextBrightness | Effect::NextMode => {}
-            Effect::Chirp | Effect::Beep | Effect::NetworkReset { .. } | Effect::Unlock => {}
+            Effect::NetworkReset { .. } if link.is_original_host(now_ms) => {
+                link.request_restore();
+                None
+            }
             Effect::FactoryReset => {
                 link.request_restore();
-                ui.show(Overlay::Note(Note::Resetting), now_ms);
+                Some(Note::Resetting)
             }
             Effect::PreviousMode
             | Effect::FilterLife
             | Effect::ResetFilter
             | Effect::Plasma
-            | Effect::SetPower(true) => self.preview = Some(effect),
-            Effect::ChildLock(true) => ui.show(Overlay::Note(Note::ChildLock), now_ms),
-            Effect::ChildLock(false) => ui.show(Overlay::Note(Note::Unlocked), now_ms),
-            Effect::RestartFan | Effect::SetPower(false) | Effect::Main => ui.clear(),
+            | Effect::SetPower(true) => {
+                if let Some(display) = display {
+                    display.preview = Some(effect);
+                }
+                None
+            }
+            Effect::ChildLock(true) => Some(Note::ChildLock),
+            Effect::ChildLock(false) => Some(Note::Unlocked),
+            Effect::RestartFan | Effect::SetPower(false) | Effect::Main => {
+                if let Some(display) = display {
+                    display.ui.clear();
+                }
+                None
+            }
+            _ => None,
+        };
+        if let Some(display) = display
+            && let Some(note) = note
+        {
+            display.ui.show(Overlay::Note(note), now_ms);
         }
     }
 
@@ -138,33 +200,7 @@ impl<P: crate::PanelProfile> ProductPanel<P> {
         settings: Settings,
         snap: &Snapshot,
     ) -> Status {
-        let ui = &mut self.ui;
-        match link.take_qr() {
-            Some(QrRequest::Show(request)) => {
-                // The link already used the same encoder to check this request.
-                if ui
-                    .show_qr(
-                        request.payload(),
-                        request.manual(),
-                        u32::from(request.timeout_s),
-                        now_ms,
-                    )
-                    .is_err()
-                {
-                    ui.hide_qr();
-                }
-            }
-            Some(QrRequest::Hide) => ui.hide_qr(),
-            Some(QrRequest::Window(seconds)) => ui.show_window(u32::from(seconds), now_ms),
-            None => {}
-        }
-        if let Some(seconds) = link.take_identify() {
-            self.chirp = seconds > 0 && !link.update_hold();
-            ui.identify(u32::from(seconds), now_ms);
-        }
-        if let Some(CommissioningAnswer::Refused) = link.take_commissioning() {
-            ui.show(Overlay::Note(Note::NoControllerSlot), now_ms);
-        }
+        self.service_requests(now_ms, link);
         // The EEPROM-backed unit uses 0/1. Other wire profiles decode
         // their unit property into the model state before presentation.
         let fahrenheit = link
@@ -184,13 +220,17 @@ impl<P: crate::PanelProfile> ProductPanel<P> {
             plasma: requested.plasma,
             uv: requested.uv,
         };
-        match self.preview.take() {
+        let Some(display) = &mut self.display else {
+            return st;
+        };
+        let ui = &mut display.ui;
+        match display.preview.take() {
             Some(Effect::PreviousMode) => ui.show(Overlay::Mode(st.mode), now_ms),
             Some(Effect::Plasma) => {
                 let (function, on) = (Function::Plasma, st.functions.plasma);
                 ui.show(Overlay::Note(Note::Function { function, on }), now_ms);
             }
-            Some(Effect::SetPower(_)) => self.greeted = false,
+            Some(Effect::SetPower(_)) => display.greeted = false,
             Some(Effect::FilterLife | Effect::ResetFilter) => {
                 let note = snap
                     .filter
@@ -202,26 +242,73 @@ impl<P: crate::PanelProfile> ProductPanel<P> {
         // Power on shows the filter once, as soon as its life is known. Without a reading the
         // main screen follows directly.
         if !st.powered {
-            self.greeted = true;
-        } else if !self.greeted
+            display.greeted = true;
+        } else if !display.greeted
             && let Some(filter) = snap.filter
         {
-            self.greeted = true;
+            display.greeted = true;
             if ui.overlay(now_ms).is_none() {
                 ui.show(Overlay::Note(Note::FilterLife(filter.life_pct)), now_ms);
             }
         }
         ui.refresh_filter(snap.filter.map(|reading| reading.life_pct));
-        self.presentation.project_link(now_ms, link, &mut st);
+        display.presentation.project_link(now_ms, link, &mut st);
         ui.maintain(now_ms, Some(&st));
         st
     }
 
+    /// Consume panel requests and retain Identify audio for the application.
+    pub fn service_requests(&mut self, now_ms: u64, link: &mut HostLink) {
+        let qr = link.take_qr();
+        let identify = link.take_identify();
+        let commissioning = link.take_commissioning();
+        if let Some(seconds) = identify {
+            self.chirp = seconds > 0 && !link.update_hold();
+        }
+        let Some(display) = &mut self.display else {
+            if let Some(sources) = &mut link.air {
+                sources.pending_show = None;
+            }
+            return;
+        };
+        let ui = &mut display.ui;
+        match qr {
+            Some(QrRequest::Show(request)) => {
+                // The link already used the same encoder to check this request.
+                if ui
+                    .show_qr(
+                        request.payload(),
+                        request.manual(),
+                        u32::from(request.timeout_s),
+                        now_ms,
+                    )
+                    .is_err()
+                {
+                    ui.hide_qr();
+                }
+            }
+            Some(QrRequest::Hide) => ui.hide_qr(),
+            Some(QrRequest::Window(seconds)) => ui.show_window(u32::from(seconds), now_ms),
+            None => {}
+        }
+        if let Some(seconds) = identify {
+            ui.identify(u32::from(seconds), now_ms);
+        }
+        if let Some(CommissioningAnswer::Refused) = commissioning {
+            ui.show(Overlay::Note(Note::NoControllerSlot), now_ms);
+        }
+    }
+
     /// Hand off a complete logical frame. A newer snapshot can replace a pending one.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there is no display.
     pub fn snapshot(&mut self, status: Status) -> PanelUpdate {
-        self.ui.update_band(status.pm25);
+        let ui = self.ui();
+        ui.update_band(status.pm25);
         PanelUpdate {
-            ui: self.ui.clone(),
+            ui: ui.clone(),
             status,
         }
     }

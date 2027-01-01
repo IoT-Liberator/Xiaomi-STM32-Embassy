@@ -1,4 +1,14 @@
-//! Audible feedback, interlock behavior, wear and indication for this product.
+//! Panel colors, acoustic rendering, filter rating and sensor schedule.
 use crate::outputs::*;
 use crate::tone::SoundSet;
-pub(crate) const OUTPUTS: OutputProfile = four_series_defaults(SoundSet::HighPiezo);
+use purifier_core::filter::Lifetime;
+
+pub(crate) const OUTPUTS: OutputProfile = OutputProfile {
+    sounds: SoundSet::HighPiezo,
+    filter: Lifetime::floor_used(crate::FILTER_HOURS_MB5_VB4),
+    indicators: Indicators {
+        air: AirLamps::TwoChannelMix(&TWO_CHANNEL_DUTY),
+        keys: None,
+    },
+    sensor: SensorSchedule::Periodic { initial_ms: 4500 },
+};

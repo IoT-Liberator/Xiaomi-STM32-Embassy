@@ -37,10 +37,17 @@ impl Device {
         let version = self.version;
         let n = write_line(out, |w| {
             w.str("ble_config set ")?;
-            w.u16(match self.profile.startup {
-                Startup::BleBeforeVersion(id) | Startup::VersionFirst { ble: Some(id), .. } => id,
+            match self.profile.startup {
+                Startup::BleBeforeVersion(id) | Startup::VersionFirst { ble: Some(id), .. } => {
+                    w.u16(id)?;
+                }
                 Startup::VersionFirst { ble: None, .. } => return Err(()),
-            })?;
+                Startup::VersionThenBleRevision(id, revision) => {
+                    w.u16(id)?;
+                    w.sp()?;
+                    return crate::Number::Revision(revision).write(w);
+                }
+            }
             if let Some(digits) = version {
                 w.sp()?;
                 w.digits(digits)?;

@@ -4,21 +4,6 @@ use purifier_core::indicator;
 /// Channels of the lights of a board, at most.
 pub const LAMPS: usize = 5;
 
-/// Duty in percent of green and red on 4 and 4 Pro by air band, dim and bright.
-const TWO_CHANNEL_DUTY: [[[u8; 2]; 6]; 2] = [
-    [[3, 0], [2, 3], [1, 4], [0, 3], [0, 3], [0, 3]],
-    [[4, 0], [6, 9], [1, 9], [0, 7], [0, 7], [0, 7]],
-];
-/// The three colours of the Elite by air band when bright. Dim is a fifth.
-const THREE_CHANNEL_DUTY: [[u8; 3]; 6] = [
-    [0, 0, 70],
-    [100, 50, 40],
-    [100, 15, 5],
-    [0, 100, 0],
-    [0, 100, 0],
-    [0, 100, 0],
-];
-
 /// A backwards ESP32 boot step uses the full warning colour of the air lamps,
 /// including in standby. It never changes key illumination or the saved level.
 pub(crate) fn lights(
@@ -48,19 +33,17 @@ fn air_duty(lamps: AirLamps, band: u8, level: u8) -> [u8; 3] {
             }
             lamps
         }
-        AirLamps::TwoChannelMix => {
-            let [green, red] = TWO_CHANNEL_DUTY
-                .get(usize::from(!dimmed))
-                .and_then(|row| row.get(usize::from(band)))
+        AirLamps::TwoChannelMix(duty) => {
+            let [green, red] = duty[usize::from(!dimmed)]
+                .get(usize::from(band))
                 .copied()
                 .unwrap_or_default();
             [green, red, 0]
         }
-        AirLamps::ThreeChannelMix => THREE_CHANNEL_DUTY
+        AirLamps::ThreeChannelMix(duty) => duty[usize::from(!dimmed)]
             .get(usize::from(band))
             .copied()
-            .unwrap_or_default()
-            .map(|v| if dimmed { v / 5 } else { v }),
+            .unwrap_or_default(),
     }
 }
 
@@ -93,7 +76,7 @@ mod tests {
             keys: Some(keys),
         };
         let mixed = Indicators {
-            air: AirLamps::TwoChannelMix,
+            air: AirLamps::TwoChannelMix(&[[[3, 0]; 6], [[0, 7]; 6]]),
             ..layout
         };
         let no_keys = Indicators {

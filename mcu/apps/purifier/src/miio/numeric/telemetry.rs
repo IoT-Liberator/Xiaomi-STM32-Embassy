@@ -5,7 +5,7 @@ use miot_session::{
     Fields, FollowUpPlan, FollowUpTiming, Link, MetadataCadence, PollConfirmation, Query,
     ReportPlan, Schedule, StartupPoll,
 };
-use purifier_profiles::segmented::{direct, indexed};
+use purifier_profiles::segmented::{address, direct, indexed};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Telemetry {
@@ -37,7 +37,7 @@ impl Telemetry {
             cloud: false,
             country: 0,
             #[cfg(not(target_os = "none"))]
-            replay_meter: purifier_core::RpmMeter::new(board.pins.pulses_per_rev),
+            replay_meter: purifier_core::RpmMeter::new(board.pulses_per_rev),
             rpm: 0,
             countdown: 0,
             last_countdown_set: 0,
@@ -200,11 +200,7 @@ impl Appliance<Numeric> {
     }
 
     pub(crate) fn notifications(&self) -> Fields {
-        let fields = if self.indexed() {
-            INDEXED_FIELDS
-        } else {
-            DIRECT_RPM_FIELDS
-        };
+        let fields = self.report_schema();
         let split = fields.len() - EXTENSION_FIELDS;
         match (self.reports_enabled(), self.extension_active()) {
             (false, false) => &[],
@@ -214,8 +210,18 @@ impl Appliance<Numeric> {
         }
     }
 
+    fn report_schema(&self) -> Fields {
+        match (self.indexed(), self.has_display()) {
+            (false, true) => DIRECT_RPM_FIELDS,
+            (true, true) => INDEXED_FIELDS,
+            (false, false) => &HEADLESS_DIRECT_FIELDS,
+            (true, false) => &HEADLESS_INDEXED_FIELDS,
+        }
+    }
+
     pub(crate) fn notification_plan(&self, confirmed: &Self) -> Option<ReportPlan> {
         let mut plan = ReportPlan::changes(self.notifications());
+        let schema = self.report_schema();
         if self.extension_active()
             && self.io.telemetry.particle_epoch != confirmed.io.telemetry.particle_epoch
         {
@@ -223,7 +229,7 @@ impl Appliance<Numeric> {
         }
         if !self.reports_enabled() {
             // Only the Lite protocol suppresses its factory prefix offline.
-            plan.field_offset = (INDEXED_FIELDS.len() - EXTENSION_FIELDS) as u8;
+            plan.field_offset = (schema.len() - EXTENSION_FIELDS) as u8;
             return self.extension_active().then_some(plan);
         }
         let indexed = self.indexed();
@@ -238,14 +244,11 @@ impl Appliance<Numeric> {
         if snapshot {
             // The snapshot is the shared prefix. Status and countdown
             // are sent on changes only.
-            plan.include = if indexed {
-                &INDEXED_FIELDS[..INDEXED_FIELDS.len() - EXTENSION_FIELDS - 3]
-            } else {
-                &DIRECT_RPM_FIELDS[..DIRECT_RPM_FIELDS.len() - EXTENSION_FIELDS - 1]
-            };
+            let change_only = if indexed { 3 } else { 1 };
+            plan.include = &schema[..schema.len() - EXTENSION_FIELDS - change_only];
         } else if self.settings().power && !confirmed.settings().power {
             if indexed {
-                plan.include = &[(2, 2)];
+                plan.include = &[address::FAULT];
                 plan.follow_up = Some(FollowUpPlan {
                     fields: FILTER,
                     timing: if self.io.telemetry.filter_after_poll {
@@ -261,14 +264,18 @@ impl Appliance<Numeric> {
                     }),
                 });
             } else {
-                plan.include = &[(2, 4)];
+                plan.include = &[address::MODE];
             }
         }
         Some(plan)
     }
 }
 
-const FILTER: Fields = &[(4, 1), (4, 3), (4, 4)];
+const FILTER: Fields = &[
+    address::FILTER_LIFE,
+    address::FILTER_HOURS,
+    address::FILTER_DAYS,
+];
 // Keep the factory order as a prefix and append the same opt-in fields.
 use miio_device::PARTICLE_REPORT_IDS;
 const PARTICLE_FIELDS: usize = PARTICLE_REPORT_IDS.len();
@@ -285,33 +292,56 @@ macro_rules! reports {
     };
 }
 const DIRECT_RPM_FIELDS: Fields = reports![
-    (2, 1),
-    (2, 4),
-    (9, 3),
-    (3, 4),
-    (4, 1),
-    (4, 3),
-    (8, 1),
-    (6, 1),
-    (7, 1),
-    (7, 2),
-    (9, 4),
+    address::POWER,
+    address::MODE,
+    address::FAVORITE_RPM,
+    address::PM25,
+    address::FILTER_LIFE,
+    address::FILTER_HOURS,
+    address::CHILD_LOCK,
+    address::BUZZER,
+    address::DISPLAY_ENABLE,
+    address::DIRECT_BRIGHTNESS,
+    address::DIRECT_COUNTDOWN,
 ];
 const INDEXED_FIELDS: Fields = reports![
-    (2, 1),
-    (2, 4),
-    (3, 4),
-    (6, 1),
-    (3, 7),
-    (3, 1),
-    (8, 1),
-    (9, 11),
-    (4, 1),
-    (4, 3),
-    (13, 2),
-    (14, 1),
+    address::POWER,
+    address::MODE,
+    address::PM25,
+    address::BUZZER,
+    address::TEMPERATURE,
+    address::HUMIDITY,
+    address::CHILD_LOCK,
+    address::FAVORITE_LEVEL,
+    address::FILTER_LIFE,
+    address::FILTER_HOURS,
+    address::INDEXED_BRIGHTNESS,
+    address::UNITS,
     (1, 5),
-    (2, 2),
-    (4, 4),
-    (11, 4),
+    address::FAULT,
+    address::FILTER_DAYS,
+    address::INDEXED_COUNTDOWN,
 ];
+
+// Both layouts advertise two display controls. Derive compact schemas from
+// the same order so display fields cannot leave holes in report ACK bits.
+const HEADLESS_DIRECT_FIELDS: [(u16, u16); DIRECT_RPM_FIELDS.len() - 2] =
+    without_display(DIRECT_RPM_FIELDS);
+const HEADLESS_INDEXED_FIELDS: [(u16, u16); INDEXED_FIELDS.len() - 2] =
+    without_display(INDEXED_FIELDS);
+
+const fn without_display<const N: usize>(fields: Fields) -> [(u16, u16); N] {
+    let mut output = [(0, 0); N];
+    let mut input = 0;
+    let mut kept = 0;
+    while input < fields.len() {
+        let address = fields[input];
+        if !super::display_property(address) {
+            output[kept] = address;
+            kept += 1;
+        }
+        input += 1;
+    }
+    assert!(kept == N);
+    output
+}

@@ -8,6 +8,9 @@ use purifier_profiles::{Hardware, Model};
 /// Which board to simulate, which column to test, and what the device must call itself.
 /// Keep these expectations independent of the application's profile and pin selection.
 pub struct Product {
+    /// CortexSim's assembly selector for this exact product. This is a
+    /// test oracle, independent of the production board's declared reference.
+    pub assembly: &'static str,
     pub board: Hardware,
     pub column: &'static str,
     pub model_line: &'static str,
@@ -16,26 +19,31 @@ pub struct Product {
 pub fn product(model: Model) -> Product {
     match model {
         Model::Mb3 => Product {
+            assembly: "mb3",
             board: Hardware::AcM6B01,
             column: "3H",
             model_line: "zhimi.airpurifier.mb3",
         },
         Model::Meb1 => Product {
+            assembly: "meb1",
             board: Hardware::Meb1Board,
             column: "Elite",
             model_line: "zhimi.airp.meb1",
         },
         Model::Mb5 => Product {
+            assembly: "mb5",
             board: Hardware::Mb5Board,
             column: "4",
             model_line: "zhimi.airp.mb5",
         },
         Model::Vb4 => Product {
+            assembly: "vb4",
             board: Hardware::AcM15ScB01,
             column: "4 Pro",
             model_line: "zhimi.airp.vb4",
         },
         Model::Za1 => Product {
+            assembly: "za1",
             board: Hardware::Za1Board,
             column: "Smartmi",
             model_line: "zhimi.airpurifier.za1",

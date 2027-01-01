@@ -182,7 +182,6 @@ pub struct Oled {
     rail: bool,
     contacts: u8,
     before: Option<Settings>,
-    held_for_update: bool,
     key_pressed: bool,
     next_second: u64,
 }
@@ -297,7 +296,7 @@ impl Appliance {
                 climate: None,
                 started: None,
                 settled: false,
-                sensor: SensorPower::new(model, now),
+                sensor: SensorPower::new(crate::model::outputs(model).sensor, now),
                 unread_frame: false,
                 storage_fault: false,
                 filter: TagAccount::new(model::outputs(model).filter),
@@ -308,7 +307,6 @@ impl Appliance {
                 rail: true,
                 contacts: 0,
                 before: None,
-                held_for_update: false,
                 key_pressed: false,
                 next_second: 0,
             },
@@ -322,16 +320,11 @@ impl Appliance {
         self.io.link.switch_plasma(!runs, mode);
     }
 
-    /// Default settings. Each is stored as any change is. The Elite goes on running
-    /// if it was on, as with its original firmware. Counters and the filter stay.
+    /// Restore stopped defaults through normal settings writes. Keep the
+    /// lifetime counters and the current filter account.
     pub fn factory_reset(&mut self) {
         self.io.link.close_air_session();
         let d = DEFAULTS;
-        let power = if self.io.ports().preserve_power {
-            self.ctl.settings().power
-        } else {
-            d.power
-        };
         for request in [
             Request::SetChildLock(d.child_lock),
             Request::SetMode(d.mode),
@@ -339,9 +332,9 @@ impl Appliance {
             Request::SetFavoriteLevel(d.favorite_level),
             Request::SetBuzzer(d.buzzer),
             Request::SetBrightness(d.brightness),
-            Request::SetPower(power),
+            Request::SetPower(d.power),
         ] {
-            // Smartmi has no fan levels.
+            // Profiles without manual speeds reject the level request.
             let _ = self.ctl.apply(request);
         }
         outputs_allowed(&mut self.io.link);
@@ -422,7 +415,8 @@ impl Appliance {
             });
         }
         self.io.link.model_state.favorite_rpm = self.ctl.favorite_rpm();
-        let start_ms = self.io.ports().minimum_start_ms;
+        let drive = crate::motor(self.io.model());
+        let start_ms = drive.minimum_start_ms;
         if start_ms > 0 && requested.is_some() {
             // Both fan drives start at their minimum for half a second.
             // Filter identity only affects accounting and diagnostics.
@@ -464,7 +458,7 @@ impl Appliance {
         }
         self.io.contacts = contacts;
         self.io.link.model_state.filter_missing = self.io.filter.missing();
-        if self.io.ports().switched_rail {
+        if drive.rail == purifier_profiles::motor::MotorRail::HoldUntilGrilleOpens {
             if settings.power {
                 self.io.rail = true;
             }

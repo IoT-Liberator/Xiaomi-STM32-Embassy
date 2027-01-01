@@ -11,6 +11,48 @@ use crate::{ConfirmAction, Note, Overlay, Status, Ui, panel::SerialGestures};
 use purifier_core::panel::{Event, Press};
 use purifier_profiles::wire::Product;
 
+/// A gesture may consult or update a display when one exists. Headless
+/// controls have no asleep screen, visible note or QR page to dismiss.
+struct Feedback<'a>(Option<&'a mut Ui>);
+
+impl Feedback<'_> {
+    fn input(&mut self, now: u64) {
+        if let Some(ui) = self.0.as_deref_mut() {
+            ui.input(now);
+        }
+    }
+
+    fn show(&mut self, overlay: Overlay, now: u64) {
+        if let Some(ui) = self.0.as_deref_mut() {
+            ui.show(overlay, now);
+        }
+    }
+
+    fn overlay(&self, now: u64) -> Option<Overlay> {
+        self.0.as_deref().and_then(|ui| ui.overlay(now))
+    }
+
+    fn asleep(&self, now: u64, status: &Status) -> bool {
+        self.0.as_deref().is_some_and(|ui| ui.asleep(now, status))
+    }
+
+    fn qr_shown(&self, now: u64) -> bool {
+        self.0.as_deref().is_some_and(|ui| ui.qr_shown(now))
+    }
+
+    fn toggle_qr_page(&mut self) {
+        if let Some(ui) = self.0.as_deref_mut() {
+            ui.toggle_qr_page();
+        }
+    }
+
+    fn clear(&mut self) {
+        if let Some(ui) = self.0.as_deref_mut() {
+            ui.clear();
+        }
+    }
+}
+
 mod held;
 mod release;
 
@@ -69,7 +111,21 @@ impl<P: crate::PanelProfile> Controls<P> {
     /// Process one timestamped input and return its effects in order. The
     /// caller applies them before presenting the next input.
     pub fn sample(&mut self, now: u64, input: Input, st: &Status, ui: &mut Ui) -> Effects {
-        let out = self.resolve(now, input, st, ui);
+        self.sample_with_display(now, input, st, Some(ui))
+    }
+
+    pub(crate) fn sample_with_display(
+        &mut self,
+        now: u64,
+        input: Input,
+        st: &Status,
+        ui: Option<&mut Ui>,
+    ) -> Effects {
+        let mut ui = Feedback(ui);
+        let out = self.resolve(now, input, st, &mut ui);
+        let Some(ui) = ui.0 else {
+            return out;
+        };
         for effect in out.iter() {
             use crate::screens::BrightnessView;
             let overlay = match effect {
@@ -88,7 +144,7 @@ impl<P: crate::PanelProfile> Controls<P> {
         out
     }
 
-    fn resolve(&mut self, now: u64, input: Input, st: &Status, ui: &mut Ui) -> Effects {
+    fn resolve(&mut self, now: u64, input: Input, st: &Status, ui: &mut Feedback<'_>) -> Effects {
         let mut out = Effects::default();
         let fault = st.fault.is_some() && !st.door_open;
         if self.fault != fault || st.update.is_some() {
@@ -172,7 +228,7 @@ impl<P: crate::PanelProfile> Controls<P> {
         self.serial = SerialGestures::default();
     }
 
-    fn clear_hold(ui: &mut Ui, now: u64) {
+    fn clear_hold(ui: &mut Feedback<'_>, now: u64) {
         if matches!(
             ui.overlay(now),
             Some(Overlay::Hold { .. } | Overlay::Confirm { .. })
@@ -181,12 +237,12 @@ impl<P: crate::PanelProfile> Controls<P> {
         }
     }
 
-    fn arm(&mut self, action: ConfirmAction, now: u64, ui: &mut Ui) {
+    fn arm(&mut self, action: ConfirmAction, now: u64, ui: &mut Feedback<'_>) {
         self.confirm = Some((action, now.saturating_add(CONFIRM_MS)));
         self.advance_confirmation(now, ui);
     }
 
-    fn press_key(&mut self, now: u64, st: &Status, ui: &mut Ui, out: &mut Effects) {
+    fn press_key(&mut self, now: u64, st: &Status, ui: &mut Feedback<'_>, out: &mut Effects) {
         let role = self.map().role(self.mask);
         let chord = self.mask == self.map().pair;
         self.beeped = false;

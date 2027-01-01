@@ -5,7 +5,10 @@ by startup by its base address. The address must match a declared bank.
 On STM32F030, it must also match the bank aliased at zero for remapped
 vectors. [Loader contracts](../../mcu/loaders/purifier.rs)
 validate the current native formats' program, staging and marker regions
-against internal flash.
+against internal flash. Each region must fit in one bank. Distinct regions
+can occupy separate banks. The native codec defines the installed and
+file-backed extents, while the processor and startup define where code runs
+and where the stack and retained records live.
 
 The [layout resolver](../../mcu/products/purifier/memory.rs) allocates only
 the SRAM requested by each owner. Processor relocation requirements
@@ -17,10 +20,12 @@ reserve bytes from either end of the selected bank and reject allocations
 that exceed the remaining span. That span holds linked data and the stack.
 
 [The linker adapter](../../mcu/apps/purifier/build/linker.rs) writes the
-selected fragments in Cargo's build directory. The [ELF check](../../mcu/xtask/src/product.rs)
-reuses the resolved addresses, while the simulator has its own expectations.
-The [native packer](../../mcu/xtask/src/pack.rs) places file-backed bytes
-in the flat program span required by the current loader formats. Transport
+selected fragments in Cargo's build directory. The [purifier build adapter](../../mcu/xtask/src/purifier.rs)
+applies its product, handoff and motor stop checks using the resolved
+addresses. The [common ELF checks](../../mcu/xtask/src/elf.rs) measure flash
+and validate Cortex-M vector placement. The simulator has its own expectations.
+The purifier adapter uses the shared [ELF load data reader](../../mcu/xtask/src/pack.rs)
+to assemble the flat program span required by its native formats. Transport
 prefixes and distribution metadata do not change executable addresses.
 
 ```mermaid

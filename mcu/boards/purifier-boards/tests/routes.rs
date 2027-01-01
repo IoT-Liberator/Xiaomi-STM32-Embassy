@@ -53,12 +53,9 @@ fn the_two_3c_revisions_exchange_keys() {
             (Pb(0), 3, 3, Pa(5))
         );
         assert_eq!((board.pins.door, board.pins.buzzer.pin), (Pb(12), Pa(7)));
+        let panel = board.display_bus().expect("3C panel route");
         assert_eq!(
-            (
-                board.pins.panel.clock,
-                board.pins.panel.data,
-                board.pins.panel.strobe
-            ),
+            (panel.clock, panel.data, panel.strobe),
             (Pb(8), Pb(9), None)
         );
     }
@@ -116,12 +113,9 @@ fn four_lite_separates_storage_and_climate() {
         ),
         (Pb(4), Pb(1), Some(Pa(11)))
     );
+    let panel = board.display_bus().expect("4 Lite panel route");
     assert_eq!(
-        (
-            board.pins.panel.clock,
-            board.pins.panel.data,
-            board.pins.panel.strobe
-        ),
+        (panel.clock, panel.data, panel.strobe),
         (Pb(7), Pb(11), Some(Pb(10)))
     );
 }
@@ -141,8 +135,6 @@ fn no_active_signal_shares_a_pad() {
             b.pins.pms_uart.rx,
             b.pins.eeprom.scl,
             b.pins.eeprom.sda,
-            b.pins.panel.clock,
-            b.pins.panel.data,
             b.pins.keys[0],
             b.pins.keys[1],
             b.pins.door,
@@ -150,7 +142,10 @@ fn no_active_signal_shares_a_pad() {
             b.pins.fan_clock.pin,
             b.pins.buzzer.pin,
         ];
-        pins.extend(b.pins.panel.strobe);
+        if let Some(panel) = b.pins.panel {
+            pins.extend([panel.clock, panel.data]);
+            pins.extend(panel.strobe);
+        }
         pins.extend(b.pins.particle_enable);
         pins.extend(b.pins.held_low);
         pins.extend(b.pins.normal_boot_high);

@@ -21,11 +21,11 @@ mod resources;
 #[cfg(all(test, not(feature = "hal")))]
 mod tests;
 
-#[cfg(product = "mb4")]
+#[cfg(mb4)]
 pub use board::MB4;
-#[cfg(product = "mb4a")]
+#[cfg(mb4a)]
 pub use board::MB4A;
-#[cfg(product = "rmb1")]
+#[cfg(rmb1)]
 pub use board::RMB1;
 pub use board::{
     BoardProfile, ClimateBus, I2cBus, KeyLayout, KeyLine, PanelBus, Pin, STOCK_APPLICATION_BASE,

@@ -42,7 +42,7 @@ flowchart TD
     class Stop,Check warning
 ```
 
-The [ELF audit](../../mcu/xtask/src/product.rs) checks the selected
+The [ELF audit](../../mcu/xtask/src/purifier.rs) checks the selected
 `PURIFIER_MODEL`, vector placement, reset entry, load segments and RAM.
 A product with a loader handoff must also carry its
 [`PURIFIER_HANDS_OVER` marker](update-entry.md#what-crosses-the-radio-link).
@@ -135,9 +135,8 @@ the image after those vectors. The ELF audit additionally checks the
 linked stack against the [reserved memory](boot-attempt.md#the-record).
 
 The packer rounds the minimum size up to `0x1004` bytes for word
-alignment. Its default `target/pack/mb3.bin` and the ESP32 signing guide's
-`target/pack/app-3h.slot.bin` contain identical bytes. An explicit
-`--out PATH` writes only that path.
+alignment. Its default output is `target/pack/mb3.bin`. An explicit
+`--out PATH` writes to the selected destination.
 
 ### Startup and validation
 

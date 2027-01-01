@@ -87,7 +87,7 @@ pub(super) fn boot(style: ReportStyle) -> Burst {
             (4700, &[(3, 9)]),
             (6300, &[(11, 1)]),
         ],
-        ReportStyle::Gas | ReportStyle::ParticleBand => &[],
+        ReportStyle::Gas | ReportStyle::ParticleBand | ReportStyle::BoundChanges => &[],
     }
 }
 
@@ -107,7 +107,7 @@ pub(super) fn online(style: ReportStyle) -> Burst {
             (11980, &[(3, 8)]),
             (11990, &[(3, 7)]),
         ],
-        ReportStyle::ParticleBand => &[],
+        ReportStyle::ParticleBand | ReportStyle::BoundChanges => &[],
     }
 }
 
@@ -141,6 +141,7 @@ pub(super) fn reconnect(style: ReportStyle) -> Burst {
 // A change back to OFF cancels any remaining start and warm-up notifications.
 pub(super) fn power(style: ReportStyle, on: bool, refresh_filter: bool) -> Burst {
     match (style, on) {
+        (ReportStyle::BoundChanges, _) => &[],
         (ReportStyle::PowerMode, false) => &[(220, &[(2, 2)]), (320, &[(2, 5)])],
         (ReportStyle::PowerMode, true) => {
             &[(1860, &[(2, 2)]), (1980, &[(2, 4)]), (11860, &[(3, 6)])]

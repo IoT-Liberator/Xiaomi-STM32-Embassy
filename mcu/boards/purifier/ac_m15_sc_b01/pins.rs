@@ -26,47 +26,4 @@ pub(crate) const FAN_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Spe
 pub(crate) const I2C_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::Low;
 pub(crate) type Reserved = [embassy_stm32::gpio::Flex<'static>; 10];
 
-pinout! {
-    fan: TIM4, PB8, 3, ITR2,
-    buzzer: TIM8, PC9, 4,
-    reserve(p, tone_pin) [
-        af(p.PC12),
-        idle::rx(p.PD2), // UART5
-        af(p.PA9),
-        af(p.PA10),
-        af(p.PA11),
-        af(tone_pin),
-        latch(p.PA15, High),
-        latch(p.PC8, High),
-        latch(p.PB4, High),
-        IONIZER.claim(p.PC13),
-    ],
-    edges { tach: EXTI9, contact: EXTI4, key: EXTI7, lid: EXTI5 }
-    miio: UART4, particles: USART2,
-    display: SPI2, DMA1_CH5, DMA1_CHANNEL5,
-    deadline: TIM3, timebase: TIM5,
-    motor_executor: SPI3, motor_tick: SDIO,
-    i2c { storage: I2C2 }
-    sensor: PA1,
-    rail: PB5,
-    buzzer_enable: PB14, // Supply enable, independent of the tone.
-    tach: PB9,
-    contact: PC4,
-    lid: PA5,
-    key: PB7,
-    key2: PB6,
-    key3: PB0,
-
-    storage_scl: PB10,
-    storage_sda: PB11,
-    oled_cs: PB12,
-    oled_sck: PB13,
-    oled_mosi: PB15,
-    oled_dc: PC6,
-    oled_rst: PC7,
-    rfid_rst: PB2,
-    miio_rx: PC11,
-    miio_tx: PC10,
-    pm_rx: PA3,
-    pm_tx: PA2,
-}
+include!("routing.rs");

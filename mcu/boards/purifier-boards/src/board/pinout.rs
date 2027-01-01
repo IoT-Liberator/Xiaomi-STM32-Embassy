@@ -1,6 +1,7 @@
 //! One declaration supplies HAL ownership, direct register access and EXTI masks.
 //! Channel numbers in the maps are one-based as in the peripheral manual.
-//! The HAL checks pin routing when `purifier-boards/src/init.rs` consumes Pins.
+//! The board reads bus instances from the same routing declaration. The HAL
+//! checks pin routing when `purifier-boards/src/init.rs` consumes Pins.
 macro_rules! exti_mask {
     () => {
         0
@@ -97,15 +98,18 @@ const _: () = {
 macro_rules! pinout {
     (
      fan: $timer:ident, $pwm:ident, $channel:tt, $trigger:ident,
-     buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal,
-     reserve($p:ident, $tone:ident) $reserved:expr,
-     edges { tach: $tach:ident, contact: $contact:ident, key: $key:ident $(, lid: $lid:ident)? }
      miio: $uart:ident, particles: $pm:ident, $(gestures: $gestures:ident,)?
      display: $spi:ident, $dma:ident, $dma_irq:ident,
-     deadline: $deadline:ident, timebase: $timebase:ident,
-     motor_executor: $executor:ident, motor_tick: $tick:ident, $(touch_irq: $touch_irq:ident,)?
      i2c { $($bus:ident: $controller:ident),+ }
-     $($name:ident: $pin:ident),+ $(,)?) => {
+     hal {
+         buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal,
+         reserve($p:ident, $tone:ident) $reserved:expr,
+         edges { tach: $tach:ident, contact: $contact:ident, key: $key:ident $(, lid: $lid:ident)? }
+         deadline: $deadline:ident, timebase: $timebase:ident,
+         motor_executor: $executor:ident, motor_tick: $tick:ident, $(touch_irq: $touch_irq:ident,)?
+         pins { $($name:ident: $pin:ident),+ $(,)? }
+     }
+    ) => {
         use embassy_stm32::{Peri, interrupt, pac, peripherals};
         use embassy_stm32::interrupt::{Priority, typelevel::Interrupt as _};
 

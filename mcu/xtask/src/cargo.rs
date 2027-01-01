@@ -1,6 +1,5 @@
-//! Run Cargo for the selected firmware target. `run` exports FIRMWARE_BUILD
-//! for MIIO 91:5. `commit` takes the first eight hex digits of HEAD only
-//! when the index and tracked files are clean. Untracked files are ignored.
+//! Cargo execution for host commands and firmware recipes. Export a
+//! reproducible build identifier only for clean tracked source trees.
 use anyhow::{Context, Result, bail};
 use std::{
     env,
@@ -22,19 +21,25 @@ pub fn root() -> Result<PathBuf> {
         .to_path_buf())
 }
 
+#[derive(Clone, Copy)]
+pub struct Selection<'a> {
+    pub variable: &'static str,
+    pub value: &'a str,
+}
+
 pub fn run(args: &[&str], opts: CargoOpts) -> Result<()> {
     invoke(args, opts, None)
 }
 
-/// Pass the selected identity only to this compilation. No global
-/// environment mutation or inherited selection in unrelated host tools.
-pub fn invoke(args: &[&str], opts: CargoOpts, product: Option<&str>) -> Result<()> {
+/// Clear inherited firmware selectors before applying this build's selection.
+pub fn invoke(args: &[&str], opts: CargoOpts, selection: Option<Selection<'_>>) -> Result<()> {
     let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| env!("CARGO").into()));
     cmd.current_dir(root()?).env("FIRMWARE_BUILD", commit());
-    if let Some(id) = product {
-        cmd.env("PURIFIER_PRODUCT", id);
-    } else {
-        cmd.env_remove("PURIFIER_PRODUCT");
+    for name in crate::PRODUCT_SELECTORS {
+        cmd.env_remove(name);
+    }
+    if let Some(selected) = selection {
+        cmd.env(selected.variable, selected.value);
     }
     if opts.offline {
         cmd.arg("--offline");
@@ -49,7 +54,7 @@ pub fn invoke(args: &[&str], opts: CargoOpts, product: Option<&str>) -> Result<(
     Ok(())
 }
 
-/// The first eight digits of the commit, for `91:5`. Empty with uncommitted
+/// The first eight digits of the commit. Empty with uncommitted
 /// changes or without Git: such an image is not named after a commit.
 pub(super) fn commit() -> &'static str {
     static COMMIT: OnceLock<String> = OnceLock::new();
@@ -76,7 +81,7 @@ pub(super) fn commit() -> &'static str {
 /// Inputs resolved by the application adapter before Cargo runs.
 pub struct Firmware<'a> {
     pub package: &'a str,
-    pub selector: &'a str,
+    pub selector: Selection<'a>,
     pub target: &'a str,
     pub features: &'a str,
 }
@@ -84,7 +89,7 @@ pub struct Firmware<'a> {
 impl Firmware<'_> {
     /// Build the same optimized image for simulation and installation.
     pub fn build(&self, opts: CargoOpts) -> Result<PathBuf> {
-        let dir = format!("target/{}", self.selector);
+        let dir = format!("target/{}", self.selector.value);
         invoke(
             &[
                 "build",

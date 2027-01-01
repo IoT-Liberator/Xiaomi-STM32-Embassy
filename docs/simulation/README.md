@@ -225,7 +225,7 @@ a bus outage while a pad is held.
 
 The [buzzer scenarios](../../sim/cortexsim/tests/buzzer.rs) observe TIM8
 on 3H, 4, 4 Pro and Smartmi, and TIM14 with the chime strike on Elite.
-They distinguish [the update request from the resulting waveform](../drivers/inputs/buzzer.md#elite-4-4-pro-and-smartmi).
+They distinguish [the update request from the resulting waveform](../drivers/inputs/buzzer.md#physical-outputs).
 A fault with an invalid boot record leaves the unit halted so a reset
 cannot hide a running buzzer. See the [UI gallery](../gallery/walkthrough/README.md)
 for the rendered screens and [display driver](../drivers/displays/oled.md) for controller

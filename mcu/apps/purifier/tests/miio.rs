@@ -166,3 +166,68 @@ fn mapped_filter_adjustments_require_a_current_counter_even_with_a_known_uid() {
         assert_eq!(host.app.link().model_state.filter_set, Some(1));
     }
 }
+
+#[test]
+fn headless_numeric_appliances_keep_control_without_display_properties() {
+    use miot_session::{Properties, Value};
+    use purifier_boards::BoardProfile;
+    use purifier_profiles::storage::Preference;
+
+    static DIRECT: BoardProfile = BoardProfile {
+        brightness_max: None,
+        ..MB4
+    };
+    static INDEXED: BoardProfile = BoardProfile {
+        brightness_max: None,
+        ..RMB1
+    };
+
+    for (board, display, mode_after_secondary) in [(&DIRECT, "7 2", 0), (&INDEXED, "13 2", 1)] {
+        assert!(
+            board.pins.panel.is_some(),
+            "reuse a board without enabling its panel"
+        );
+        assert!(board.display_bus().is_none());
+        let mut host = numeric_radio::Peer::new(board);
+        assert!(host.unit.display().is_none());
+        assert_eq!(host.unit.preference(Preference::Brightness), None);
+        assert_eq!(host.unit.preference(Preference::TemperatureUnit), None);
+        assert!(!host.unit.can_restore_preference(Preference::Brightness));
+        assert!(
+            !host
+                .unit
+                .can_restore_preference(Preference::TemperatureUnit)
+        );
+        assert!(!host.unit.apply_preference(Preference::Brightness, 0));
+        assert!(!host.unit.apply_preference(Preference::TemperatureUnit, 1));
+        host.ask(
+            &format!("get_properties {display}"),
+            &format!("{display} -4001"),
+        );
+        host.ask(
+            &format!("set_properties {display} 0"),
+            &format!("{display} -4003"),
+        );
+        host.ask("get_properties 7 1 14 1", "7 1 -4001 14 1 -4001");
+        host.ask("set_properties 7 1 true 14 1 2", "7 1 -4003 14 1 -4003");
+        host.ask("get_properties 91 1", "91 1 0 1");
+        host.ask(&format!("range_get 91 62 {display} 1"), "91 62 -4003");
+        host.ask("set_properties 91 21 2", "91 21 0");
+        assert!(host.unit.take_identify_chirp());
+        assert!(host.unit.display().is_none());
+        host.ask("set_properties 2 4 0 2 1 true", "2 4 0 2 1 0");
+        assert_ne!(host.advance(1_000), 0);
+        // Brief secondary press used to wake a blank Lite display. Without
+        // a display, the same sampled mode key advances immediately.
+        host.unit.sample_keys(host.now, [false, true]);
+        host.unit.sample_keys(host.now + 100, [false, false]);
+        assert_eq!(
+            host.unit.read_numeric(2, 4),
+            Ok(Value::Int(mode_after_secondary))
+        );
+        host.unit.contact(true);
+        assert_eq!(host.advance(100), 0);
+        host.ask("get_properties 2 1", "2 1 0 false");
+        assert!(host.unit.display().is_none());
+    }
+}

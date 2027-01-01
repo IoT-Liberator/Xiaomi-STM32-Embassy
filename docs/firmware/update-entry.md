@@ -52,10 +52,9 @@ omits the last four CRC bytes before XMODEM framing. Padding in the last
 XMODEM block belongs to the transport.
 
 For a new 3H package, the native part of `mb3.signed.bin` must match
-`target/pack/mb3.bin` byte for byte. The ESP32 local signing guide uses
-the identical copy `target/pack/app-3h.slot.bin`. The ESP32 simulator
-requests this name explicitly through `--out`. Neither local file
-supplies a distribution signature. A radio that cannot verify version 2
+`target/pack/mb3.bin` byte for byte. `cargo xtask pack --product mb3`
+writes the unsigned native transfer. Use `--out PATH` to choose another
+destination. A radio that cannot verify version 2
 must reject it. The [offline extractor](../../mcu/xtask/src/package.rs)
 checks the same format distinction without contacting a device.
 
@@ -68,7 +67,7 @@ including fixed padding where applicable. A completed transfer alone
 does not confirm a matching restart. The application version comes
 from the build on every profile.
 
-The [ELF audit](../../mcu/xtask/src/product.rs) checks the selected
+The [ELF audit](../../mcu/xtask/src/purifier.rs) checks the selected
 product marker on every profile. For every declared handoff contract
 it also checks `PURIFIER_HANDS_OVER`, which holds the product selector
 followed by ` stock-loader`. A missing marker stops packing. Recovery

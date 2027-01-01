@@ -1,4 +1,4 @@
-//! Mi Air Purifier 3H · AC-M6-B01. See ac_m6_b01/pins.rs for physical pin assignments.
+//! Mi Air Purifier 3H · AC-M6-B01. See ac_m6_b01/routing.rs for bus and pin assignments.
 //! The 16 MHz crystal is inferred from the original clock setup.
 //! `cargo xtask inspect --product mb3` reports the resolved SPI2 rate,
 //! divider and limiting constraint for this SSD1327.
@@ -14,6 +14,9 @@ use bus_config::{I2cBus, UartPort};
 use processors::stm32f412::SPI_VERY_HIGH;
 use processors::stm32f412::STM32F412RE as CHIP;
 
+const SYSTEM_CLOCK_HZ: u32 = 56 * MEGAHERTZ;
+include!("ac_m6_b01/routing.rs");
+
 /// Mi Air Purifier 3H assembly and bus topology.
 pub const AC_M6_B01: Board = Board {
     key: "ac-m6-b01",
@@ -21,20 +24,24 @@ pub const AC_M6_B01: Board = Board {
     revision: Evidence::Confirmed("REV 3-XR"),
     marking: Evidence::Confirmed("STM32F412RET6"),
     routing: Routing::Hal(crate::Hardware::AcM6B01),
+    motor_timer: routes::MOTOR_TIMER,
     processor: &CHIP,
     clocks: CHIP
         .clocks
-        .resolve(Oscillator::Crystal(16_000_000), 56_000_000)
+        .resolve(Oscillator::Crystal(16 * MEGAHERTZ), SYSTEM_CLOCK_HZ)
         .with_rtc(),
     buses: Buses {
-        spi: Some(SpiPort::new(2, SSD1327, SPI_VERY_HIGH)),
+        spi: Some(SpiPort::new(routes::DISPLAY, SSD1327, SPI_VERY_HIGH)),
         i2c: &[
             // FT24C64A, SHT3x-compatible sensor and a reader whose version
             // response matches the CLRC663 family. See docs/boards/purifier/ac-m6-b01.md.
-            I2cBus::standard(1, &[EEPROM, SHT3X, RFID]),
-            I2cBus::standard(3, &[TOUCH]),
+            I2cBus::standard(routes::storage, &[EEPROM, SHT3X, RFID]),
+            I2cBus::standard(routes::touch, &[TOUCH]),
         ],
-        serial: &[UartPort::new(1, RADIO), UartPort::new(6, PARTICLES)],
+        serial: &[
+            UartPort::new(routes::RADIO, RADIO),
+            UartPort::new(routes::PARTICLES, PARTICLES),
+        ],
     },
     reservations: Reservations::NONE,
     reset: ResetCircuit::POWER_AND_BROWNOUT,

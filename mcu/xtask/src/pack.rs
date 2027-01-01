@@ -3,61 +3,71 @@ use crate::signature::{hex, sha256};
 use crate::{board::Target, cargo::CargoOpts};
 use anyhow::{Context, Result, bail, ensure};
 use object::read::elf::ProgramHeader;
-use purifier_profiles::boot::Transfer;
+use purifier_profiles::memory::Region;
 use std::{
     fs,
     path::{Path, PathBuf},
 };
 
-/// Dispatch load data to the selected native image format.
-pub fn from_segments(t: Target, segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
-    match t.transfer() {
-        Transfer::Slot | Transfer::LengthPrefixed | Transfer::Padded => flat_transfer(t, segments),
-    }
+/// File-backed data for formats whose executable has one contiguous extent.
+/// The caller supplies the extent, envelope and erased-byte representation.
+pub struct FlatLoad<'a> {
+    base: u32,
+    end: u32,
+    parts: Vec<(u32, &'a [u8])>,
 }
 
-/// These internal-flash formats represent the program as a flat span, with
-/// erased flash in gaps. Each codec supplies its own envelope and checksum.
-fn flat_transfer(t: Target, segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
-    let program = t.memory().program;
-    let mut parts: Vec<_> = segments
-        .iter()
-        .copied()
-        .filter(|(_, s)| !s.is_empty())
-        .collect();
-    parts.sort_by_key(|p| p.0);
-    let mut end = program.start;
-    for &(address, bytes) in &parts {
-        ensure!(address >= program.start, "segment below APP_BASE");
-        ensure!(address >= end, "load segments overlap");
-        end = address
-            .checked_add(u32::try_from(bytes.len())?)
-            .context("segment address overflow")?;
-        ensure!(
-            end <= program.end(),
-            "segment beyond slot or application extent"
-        );
-    }
-    ensure!(
-        parts.first().is_some_and(|p| p.0 == program.start),
-        "first segment must start at APP_BASE"
-    );
-    let used = t.loader().packed_program_len(end - program.start) as usize;
-    let mut image = vec![0xff; t.transfer_len(used)?];
-    for &(address, bytes) in &parts {
-        let at = t.vector_offset() + (address - program.start) as usize;
-        image[at..at + bytes.len()].copy_from_slice(bytes);
-    }
-    t.seal(&mut image, used)?;
-    let vectors = t.verify(&image)?;
-    let reset = slot_image::word(vectors, 4) & !1;
-    ensure!(
-        parts
+impl<'a> FlatLoad<'a> {
+    pub fn new(program: Region, segments: &[(u32, &'a [u8])]) -> Result<Self> {
+        let mut parts: Vec<_> = segments
             .iter()
-            .any(|(start, data)| (*start..*start + data.len() as u32).contains(&reset)),
-        "reset vector must point into file-backed segment bytes"
-    );
-    Ok(image)
+            .copied()
+            .filter(|(_, s)| !s.is_empty())
+            .collect();
+        parts.sort_by_key(|p| p.0);
+        let mut end = program.start;
+        for &(address, bytes) in &parts {
+            ensure!(address >= program.start, "segment below APP_BASE");
+            ensure!(address >= end, "load segments overlap");
+            end = address
+                .checked_add(u32::try_from(bytes.len())?)
+                .context("segment address overflow")?;
+            ensure!(
+                end <= program.end(),
+                "segment beyond slot or application extent"
+            );
+        }
+        ensure!(
+            parts.first().is_some_and(|p| p.0 == program.start),
+            "first segment must start at APP_BASE"
+        );
+        Ok(Self {
+            base: program.start,
+            end,
+            parts,
+        })
+    }
+
+    pub fn len(&self) -> u32 {
+        self.end - self.base
+    }
+
+    pub fn copy_into(&self, output: &mut [u8]) {
+        for &(address, bytes) in &self.parts {
+            let at = (address - self.base) as usize;
+            output[at..at + bytes.len()].copy_from_slice(bytes);
+        }
+    }
+
+    pub fn check_entry(&self, address: u32) -> Result<()> {
+        ensure!(
+            self.parts
+                .iter()
+                .any(|(start, data)| (*start..*start + data.len() as u32).contains(&address)),
+            "reset vector must point into file-backed segment bytes"
+        );
+        Ok(())
+    }
 }
 
 pub(super) fn segments(bytes: &[u8]) -> Result<Vec<(u32, &[u8])>> {
@@ -92,18 +102,11 @@ pub fn pack(board: Target, out: Option<PathBuf>, opts: CargoOpts) -> Result<(Pat
         bail!("these sources carry a deliberate defect, nothing is packed from them");
     }
     let elf = crate::board::build(board, opts)?;
-    let companion_alias = match out {
-        None => crate::board::companion_alias(board),
-        Some(_) => None,
-    };
     let out = out.unwrap_or_else(|| root.join("target/pack").join(crate::board::file(board)));
     if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
     }
-    crate::product::pack(board, &elf, &out)?;
-    if let Some(name) = companion_alias {
-        fs::copy(&out, out.with_file_name(name))?;
-    }
+    crate::purifier::pack(board, &elf, &out)?;
     println!(
         "{} SHA-256 {}",
         out.display(),
@@ -150,7 +153,7 @@ mod tests {
         bytes
     }
     fn pack(segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
-        from_segments(Target::Buffered(purifier_profiles::Model::Mb3), segments)
+        crate::purifier::native_image(Target::Buffered(purifier_profiles::Model::Mb3), segments)
     }
     #[test]
     fn a_file_with_a_path_of_the_build_machine_is_refused() {

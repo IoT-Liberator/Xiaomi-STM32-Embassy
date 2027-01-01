@@ -12,7 +12,7 @@ impl Appliance<Numeric> {
 
     /// The display unit lives outside the motor controller.
     pub fn can_restore_unit(&self) -> bool {
-        !self.io.panel.temperature_unit_requested
+        self.has_display() && !self.io.panel.temperature_unit_requested
     }
 
     /// Only preferences not yet requested may be restored at boot.
@@ -21,7 +21,8 @@ impl Appliance<Numeric> {
             Preference::Mode => Setting::Mode,
             Preference::Buzzer => Setting::Buzzer,
             Preference::ChildLock => Setting::ChildLock,
-            Preference::Brightness => Setting::Brightness,
+            Preference::Brightness if self.has_display() => Setting::Brightness,
+            Preference::Brightness => return false,
             Preference::FavoriteLevel | Preference::FavoriteRpm => Setting::Favorite,
             Preference::TemperatureUnit => return self.can_restore_unit(),
         })
@@ -38,10 +39,13 @@ impl Appliance<Numeric> {
             },
             Preference::Buzzer => settings.buzzer.into(),
             Preference::ChildLock => settings.child_lock.into(),
-            Preference::Brightness => settings.brightness.into(),
+            Preference::Brightness if self.has_display() => settings.brightness.into(),
+            Preference::TemperatureUnit if self.has_display() => {
+                self.io.panel.temperature_unit.into()
+            }
+            Preference::Brightness | Preference::TemperatureUnit => return None,
             Preference::FavoriteRpm => self.ctl.favorite_rpm()?.0,
             Preference::FavoriteLevel => settings.favorite_level.into(),
-            Preference::TemperatureUnit => self.io.panel.temperature_unit.into(),
         })
     }
 
@@ -54,10 +58,12 @@ impl Appliance<Numeric> {
             (Preference::Mode, 2) => Request::SetMode(Mode::Favorite),
             (Preference::Buzzer, 0 | 1) => Request::SetBuzzer(value != 0),
             (Preference::ChildLock, 0 | 1) => Request::SetChildLock(value != 0),
-            (Preference::Brightness, 0..=255) => Request::SetBrightness(value as u8),
+            (Preference::Brightness, 0..=255) if self.has_display() => {
+                Request::SetBrightness(value as u8)
+            }
             (Preference::FavoriteRpm, _) => Request::SetFavoriteRpm(value),
             (Preference::FavoriteLevel, 0..=255) => Request::SetFavoriteLevel(value as u8),
-            (Preference::TemperatureUnit, 1 | 2) => {
+            (Preference::TemperatureUnit, 1 | 2) if self.has_display() => {
                 self.io.panel.temperature_unit = value as u8;
                 self.io.panel.temperature_unit_requested = true;
                 return true;

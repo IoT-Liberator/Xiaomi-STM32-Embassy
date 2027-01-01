@@ -1,5 +1,6 @@
 //! Physical assemblies. A provisional name identifies a wiring map while
-//! the actual PCB marking remains unknown. Each assembly has its own pins.rs.
+//! the actual PCB marking remains unknown. HAL routing names the bus instances
+//! and pins together; segment assemblies use the register adapter's numeric pins.
 //! See mcu/boards/purifier-boards/src/lib.rs for the drivers bound to these pins.
 use crate::boot::ResetCircuit;
 use crate::{
@@ -9,6 +10,74 @@ use crate::{
 use appliance::Evidence;
 use bus_config::{Buses, Clocks, Oscillator};
 use processors::Processor;
+
+const MEGAHERTZ: u32 = 1_000_000;
+
+// Read the bus roles from the same pinout used by the peripheral adapter.
+// Only the adapter needs the rest of the pin and interrupt assignments.
+#[allow(unused_macros)]
+macro_rules! pinout {
+    (
+        fan: $timer:ident, $pwm:ident, $channel:tt, $trigger:ident,
+        miio: $uart:ident, particles: $pm:ident, $(gestures: $gestures:ident,)?
+        display: $spi:ident, $dma:ident, $dma_irq:ident,
+        i2c { $($bus:ident: $controller:ident),+ }
+        hal { $($hardware:tt)* }
+    ) => {
+        mod routes {
+            const fn instance(peripheral: &str) -> u8 {
+                let digits = match peripheral.as_bytes() {
+                    [b'T', b'I', b'M', rest @ ..]
+                    | [b'S', b'P', b'I', rest @ ..]
+                    | [b'I', b'2', b'C', rest @ ..]
+                    | [b'U', b'A', b'R', b'T', rest @ ..]
+                    | [b'U', b'S', b'A', b'R', b'T', rest @ ..] => rest,
+                    _ => panic!("unsupported peripheral in the HAL wiring declaration"),
+                };
+                match digits {
+                    [digit @ b'1'..=b'9'] => *digit - b'0',
+                    [tens @ b'1'..=b'9', units @ b'0'..=b'9'] => 10 * (*tens - b'0') + (*units - b'0'),
+                    _ => panic!("wiring peripheral identifier must end in an instance from 1 to 99"),
+                }
+            }
+
+            const _: () = assert!(instance("TIM12") == 12);
+            pub const RADIO: u8 = instance(stringify!($uart));
+            pub const PARTICLES: u8 = instance(stringify!($pm));
+            $(pub const GESTURES: u8 = instance(stringify!($gestures));)?
+            pub const MOTOR_TIMER: u8 = instance(stringify!($timer));
+            pub const DISPLAY: u8 = instance(stringify!($spi));
+            $(
+                #[allow(non_upper_case_globals)]
+                pub const $bus: u8 = instance(stringify!($controller));
+            )+
+        }
+    };
+}
+
+// The segment adapter binds numeric instances directly. Derive the
+// inspection and timing description from those same physical routes.
+#[allow(unused_macros)]
+macro_rules! segment_buses {
+    ($pins:path) => {{
+        use crate::devices::{EEPROM, PARTICLES, RADIO, SHT4X};
+        use bus_config::{I2cBus, UartPort};
+        const EEPROM_BUS: I2cBus = I2cBus::standard($pins.eeprom_instance(), &[EEPROM]);
+        const SERIAL: &[UartPort] = &[
+            UartPort::new($pins.radio_uart.instance, RADIO),
+            UartPort::new($pins.pms_uart.instance, PARTICLES),
+        ];
+        const I2C: &[I2cBus] = match $pins.climate {
+            Some(climate) => &[EEPROM_BUS, I2cBus::standard(climate.instance, &[SHT4X])],
+            None => &[EEPROM_BUS],
+        };
+        bus_config::Buses {
+            spi: None,
+            i2c: I2C,
+            serial: SERIAL,
+        }
+    }};
+}
 
 /// The same processor description can model more than one board.
 /// Markings and the compatible HAL are deliberately separate.
@@ -21,8 +90,10 @@ pub struct Board {
     pub revision: Evidence<&'static str>,
     /// Observed or inferred part marking on the MCU.
     pub marking: Evidence<&'static str>,
-    /// Physical route to the selected pins.rs.
+    /// Physical route to the selected pin binding.
     pub routing: Routing,
+    /// Timer whose compare channel drives the motor output.
+    pub motor_timer: u8,
     /// Silicon features and limits.
     pub processor: &'static Processor,
     /// Resolved clock tree for this assembly.
@@ -61,6 +132,11 @@ impl Routing {
 }
 
 impl Board {
+    /// Whether the wired motor timer accepts a direct 32-bit PWM period.
+    pub const fn supports_direct_32bit_period(&self) -> bool {
+        self.processor.has_32bit_timer(self.motor_timer)
+    }
+
     /// Select the physical pin map when instantiating the HAL adapter.
     pub const fn hardware(&self) -> crate::Hardware {
         match self.routing {
@@ -107,3 +183,35 @@ pub use mb4a_board::MB4A_BOARD;
 mod rmb1_board;
 #[cfg(any(full_catalogue, feature = "wiring-rmb1"))]
 pub use rmb1_board::RMB1_BOARD;
+
+#[cfg(all(test, full_catalogue))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn direct_period_width_depends_on_both_the_processor_and_the_wired_timer() {
+        assert!(AC_M6_B01.supports_direct_32bit_period());
+        for board in [
+            MEB1_BOARD,
+            MB5_BOARD,
+            AC_M15_SC_B01,
+            ZA1_BOARD,
+            MB4_BOARD,
+            MB4A_BOARD,
+            RMB1_BOARD,
+        ] {
+            assert!(!board.supports_direct_32bit_period(), "{}", board.id);
+        }
+        let other_timer = Board {
+            motor_timer: MEB1_BOARD.motor_timer,
+            ..AC_M6_B01
+        };
+        assert!(!other_timer.supports_direct_32bit_period());
+        // GD32 TIM2 is 16-bit. The same timer number on the F412 is 32-bit.
+        let other_processor = Board {
+            processor: AC_M6_B01.processor,
+            ..MB5_BOARD
+        };
+        assert!(other_processor.supports_direct_32bit_period());
+    }
+}

@@ -1,15 +1,18 @@
-//! Xiaomi Smart Air Purifier 4 · mb5 (provisional). See mb5_board/pins.rs for physical pin assignments.
+//! Xiaomi Smart Air Purifier 4 · mb5 (provisional). See mb5_board/routing.rs for bus and pin assignments.
 //! The 16 MHz crystal is inferred from the original clock setup.
 //! Pulse length includes one extra millisecond for timestamp truncation.
 use super::*;
 // Device addresses and electrical limits live in mcu/crates/drivers/timing.rs.
 // See mcu/crates/bus-config/src/clock.rs for clock selection and spi.rs
-// for the display divider. GPIO and peripheral assignments are in pins.rs.
+// for the display divider. GPIO and peripheral assignments are in routing.rs.
 use crate::devices::*;
 use bus_config::SpiPort;
 use bus_config::{I2cBus, UartPort};
 use processors::gd32f30x::GD32F30X_RC as CHIP;
 use processors::gd32f30x::SPI_10MHZ;
+
+const SYSTEM_CLOCK_HZ: u32 = 72 * MEGAHERTZ;
+include!("mb5_board/routing.rs");
 
 /// Xiaomi Smart Air Purifier 4 assembly and bus topology.
 pub const MB5_BOARD: Board = Board {
@@ -18,14 +21,18 @@ pub const MB5_BOARD: Board = Board {
     revision: Evidence::Unknown,
     marking: Evidence::Unknown,
     routing: Routing::Hal(crate::Hardware::Mb5Board),
+    motor_timer: routes::MOTOR_TIMER,
     processor: &CHIP,
     clocks: CHIP
         .clocks
-        .resolve(Oscillator::Crystal(16_000_000), 72_000_000),
+        .resolve(Oscillator::Crystal(16 * MEGAHERTZ), SYSTEM_CLOCK_HZ),
     buses: Buses {
-        spi: Some(SpiPort::new(2, SSD1327, SPI_10MHZ)),
-        i2c: &[I2cBus::standard(1, &[EEPROM, SHT4X, RFID])],
-        serial: &[UartPort::new(1, RADIO), UartPort::new(4, PARTICLES)],
+        spi: Some(SpiPort::new(routes::DISPLAY, SSD1327, SPI_10MHZ)),
+        i2c: &[I2cBus::standard(routes::storage, &[EEPROM, SHT4X, RFID])],
+        serial: &[
+            UartPort::new(routes::RADIO, RADIO),
+            UartPort::new(routes::PARTICLES, PARTICLES),
+        ],
     },
     reservations: Reservations::NONE,
     reset: ResetCircuit::POWER_ON_BACKED,

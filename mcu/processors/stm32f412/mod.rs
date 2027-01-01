@@ -18,6 +18,8 @@ pub const STM32F412RE: Processor = Processor {
     ],
     startup_sram_base: SRAM_BASE,
     clocks: ClockTree::Stm32f412,
+    // RM0402, General-purpose timers (TIM2 to TIM5).
+    timers_32bit: &[2, 5],
     vectors: VectorRelocation::Vtor,
     external_irqs: 97,
 };

@@ -1,6 +1,7 @@
 //! Native image locations and handoff protocols. An observed application
 //! limit constrains what may be packed. It does not qualify any flash erase.
-//! mcu/xtask/src/package.rs verifies the distribution envelope separately.
+//! `mcu/xtask/src/purifier.rs` packs these native formats from ELF load
+//! data. `mcu/xtask/src/package.rs` verifies the separate distribution envelope.
 use super::{Entry, Receiver, Transfer};
 use processors::memory::{Bank, Region};
 
@@ -79,10 +80,26 @@ pub const OBSERVED_APPLICATION_ONLY: Loader = Loader {
     mechanism: Mechanism::Observed,
 };
 
+/// Placement required by the three current Xiaomi internal-flash formats.
+pub(crate) struct InternalFlashImage {
+    /// Installed range including the native header, if present.
+    pub installed: Region,
+    /// File-backed load address range. Transport framing has no address here.
+    pub program: Region,
+}
+
 impl Loader {
-    /// Resolve the file-backed span for the current internal-flash formats.
-    /// Transfer-only verification bytes do not occupy installed addresses.
-    pub(crate) const fn flat_program(self, banks: &[Bank]) -> Region {
+    /// Select placement from the native codec rather than the processor's
+    /// boot or RAM policy. All existing codecs require a flat flash image.
+    pub(crate) const fn image(self, banks: &[Bank]) -> InternalFlashImage {
+        match self.transfer() {
+            Transfer::Slot | Transfer::LengthPrefixed | Transfer::Padded => {
+                self.internal_flash_image(banks)
+            }
+        }
+    }
+
+    const fn internal_flash_image(self, banks: &[Bank]) -> InternalFlashImage {
         let regions = [
             Some(self.application),
             self.caller(),
@@ -111,10 +128,13 @@ impl Loader {
             header < self.application.len,
             "native header exhausts application storage"
         );
-        Region::new(
-            self.application.start + header,
-            self.application.len - header,
-        )
+        InternalFlashImage {
+            installed: self.application,
+            program: Region::new(
+                self.application.start + header,
+                self.application.len - header,
+            ),
+        }
     }
 
     /// Transfer codec. Only the loader determines which transport bytes remain.

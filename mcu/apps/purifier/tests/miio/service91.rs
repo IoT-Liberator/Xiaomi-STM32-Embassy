@@ -247,16 +247,16 @@ fn identify_cannot_cross_the_peer_deadline_on_a_new_downlink() {
     for profile in [&MB4, &MB4A, &RMB1] {
         for offset in [-1, 0, 1] {
             let mut peer = Peer::new(profile);
-            let normal = peer.unit.display();
+            let normal = peer.unit.display().unwrap();
             peer.ask("set_properties 91 21 30", "91 21 0");
-            let lit = peer.unit.display();
+            let lit = peer.unit.display().unwrap();
             assert_ne!(normal, lit);
             assert!(peer.unit.take_identify_chirp());
             let deadline = peer.now + 3_000;
             assert_eq!(peer.finish_poll_at(deadline, "none", offset), None);
             peer.advance(2);
             assert_eq!(
-                peer.unit.display(),
+                peer.unit.display().unwrap(),
                 if offset < 0 { lit } else { normal },
                 "T{offset:+}"
             );
@@ -271,14 +271,14 @@ fn a_new_identify_uses_the_receiving_clock_for_its_first_blink() {
         let mut peer = Peer::new(profile);
         peer.ask("set_properties 91 21 30", "91 21 0");
         assert!(peer.unit.take_identify_chirp());
-        let lit = peer.unit.display();
+        let lit = peer.unit.display().unwrap();
         let reply = peer.finish_poll_at(peer.now + 3000, "set_properties 91 21 2", 0);
         assert_eq!(reply.as_deref(), Some("result 91 21 0\r"));
         assert!(peer.unit.take_identify_chirp());
         peer.advance(499);
-        assert_eq!(peer.unit.display(), lit);
+        assert_eq!(peer.unit.display().unwrap(), lit);
         peer.advance(1);
-        assert_ne!(peer.unit.display(), lit);
+        assert_ne!(peer.unit.display().unwrap(), lit);
     }
 }
 

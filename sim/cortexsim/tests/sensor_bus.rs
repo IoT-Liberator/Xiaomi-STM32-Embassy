@@ -166,15 +166,17 @@ fn a_blocked_bus_does_not_fail_the_start() {
 #[path = "sensor_bus/climate.rs"]
 mod climate;
 
-// The 3H has its own SHT3x checks in climate.rs.
-crate::scenarios! { [meb1, mb5, vb4, za1] {
+// All supported OLED climate devices implement this freshness contract.
+crate::scenarios! { [mb3, meb1, mb5, vb4, za1] {
+    climate::temperature_and_humidity_follow_the_sensor_units,
     climate::corrupt_climate_frames_expire_and_valid_measurements_resume,
     climate::a_silent_climate_sensor_raises_and_clears_the_fault,
     climate::a_climate_sensor_silent_from_boot_joins_without_a_reset,
 } }
 
+// Periodic SHT3x mode also applies to the native-slot assembly.
 mod periodic {
-    crate::scenarios! { [za1] {
+    crate::scenarios! { [mb3, za1] {
         climate::periodic_measurement_resumes_after_the_sensor_loses_its_mode,
     } }
 }

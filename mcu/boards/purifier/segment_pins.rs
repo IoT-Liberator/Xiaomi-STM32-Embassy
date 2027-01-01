@@ -57,8 +57,6 @@ pub struct ClimateBus {
 /// Mechanical and electrical routing for a segment panel controller.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SegmentPins {
-    /// Rising tachometer edges counted per revolution.
-    pub pulses_per_rev: u32,
     /// Output observed high with a running particle sensor.
     pub particle_enable: Option<Pin>,
     /// Output observed low on the two 3C revisions. Electrical role unconfirmed.
@@ -72,7 +70,7 @@ pub struct SegmentPins {
     /// Separate bus for ambient temperature and relative humidity.
     pub climate: Option<ClimateBus>,
     /// Segmented display link.
-    pub panel: PanelBus,
+    pub panel: Option<PanelBus>,
     /// Active-low primary and secondary keys, in application order.
     pub keys: [Pin; 2],
     /// Filter compartment contact, high when open.
@@ -85,4 +83,19 @@ pub struct SegmentPins {
     pub buzzer: TimerOutput,
     /// Holding this input high avoided the factory test at startup.
     pub normal_boot_high: Option<Pin>,
+}
+
+#[cfg(any(
+    full_catalogue,
+    feature = "wiring-mb4",
+    feature = "wiring-mb4a",
+    feature = "wiring-rmb1"
+))]
+impl SegmentPins {
+    pub(super) const fn eeprom_instance(&self) -> u8 {
+        match self.eeprom.peripheral {
+            Some((controller, _)) => controller,
+            None => panic!("segment EEPROM requires a hardware I²C route"),
+        }
+    }
 }

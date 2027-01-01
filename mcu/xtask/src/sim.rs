@@ -2,41 +2,81 @@
 //!
 //! Each run is for one board and starts only its scenarios: those of its test files,
 //! without the ones in the module of another board (`mb5::...`).
-use crate::{
-    board::Model::{self, Mb3, Mb5, Meb1, Vb4, Za1},
-    cargo::CargoOpts,
-};
+use crate::{board::Model, cargo::CargoOpts};
 use anyhow::{Context, Result, ensure};
-use purifier_profiles::Target;
+use purifier_profiles::{
+    SettingsMap, Target,
+    boot::{Entry, Transfer},
+    catalogue::{Controls, Inputs, Ui},
+};
 use std::{fs, path::Path, process::Command};
 
-/// The test files of sim/cortexsim/tests, or directories with a `main.rs`, and their boards.
-const SUITES: &[(&str, &[Model])] = &[
-    ("boot_attempt", &[Mb3]),
-    ("buzzer", &Model::ALL),
-    ("climate", &[Mb3]),
-    ("control_timing", &Model::ALL),
-    ("curve", &Model::ALL),
-    ("display", &Model::ALL),
-    ("events", &[Mb3]),
-    ("fault_stop", &Model::ALL),
-    ("filter", &Model::ALL),
-    ("functions", &Model::ALL),
-    ("gestures", &[Mb3]),
-    ("handoff", &[Mb3]),
-    ("key_sampling", &[Mb3]),
-    ("link", &Model::ALL),
-    ("main_loop_timing", &[Meb1, Mb5, Vb4, Za1]),
-    ("particles", &Model::ALL),
-    ("restart", &Model::ALL),
-    ("safety", &Model::ALL),
-    ("sensor_bus", &Model::ALL),
-    ("settings_memory", &[Mb3]),
-    ("smoke", &[Mb3]),
-    ("startup", &Model::ALL),
-    ("supervisor_deadline", &Model::ALL),
-    ("transfer_boot", &[Meb1, Mb5, Vb4, Za1]),
-    ("update", &Model::ALL),
+#[derive(Clone, Copy)]
+enum Scope {
+    Oled,
+    SegmentedPanel,
+    CalledSlot,
+    ResetEntry,
+    TouchAndRear,
+    FullRecords,
+}
+
+impl Scope {
+    fn applies(self, target: Target) -> bool {
+        let product = target.product();
+        match self {
+            Self::Oled => matches!(product.ui, Ui::Oled(_)),
+            Self::SegmentedPanel => matches!(product.ui, Ui::Segmented { .. }),
+            Self::CalledSlot => {
+                product.loader.transfer() == Transfer::Slot
+                    && product
+                        .loader
+                        .handoff()
+                        .is_some_and(|(entry, _)| entry == Entry::Call)
+            }
+            Self::ResetEntry => product
+                .loader
+                .handoff()
+                .is_some_and(|(entry, _)| entry == Entry::Reset),
+            Self::TouchAndRear => {
+                matches!(product.inputs, Inputs::Panel(Controls::TouchAndRear))
+            }
+            Self::FullRecords => {
+                matches!(target, Target::Buffered(model) if model.settings_map() == SettingsMap::FullRecords)
+            }
+        }
+    }
+}
+
+/// A suite's fixture requirements. Within a suite, physical register and
+/// sensor fixtures can further restrict cases to the assemblies they model.
+const SUITES: &[(&str, Scope)] = &[
+    ("boot_attempt", Scope::CalledSlot),
+    ("buzzer", Scope::Oled),
+    ("climate", Scope::CalledSlot),
+    ("control_timing", Scope::Oled),
+    ("curve", Scope::Oled),
+    ("display", Scope::Oled),
+    ("events", Scope::Oled),
+    ("fault_stop", Scope::Oled),
+    ("filter", Scope::Oled),
+    ("functions", Scope::Oled),
+    ("gestures", Scope::TouchAndRear),
+    ("handoff", Scope::CalledSlot),
+    ("key_sampling", Scope::TouchAndRear),
+    ("link", Scope::Oled),
+    ("main_loop_timing", Scope::Oled),
+    ("particles", Scope::Oled),
+    ("restart", Scope::Oled),
+    ("safety", Scope::Oled),
+    ("segmented", Scope::SegmentedPanel),
+    ("sensor_bus", Scope::Oled),
+    ("settings_memory", Scope::FullRecords),
+    ("smoke", Scope::CalledSlot),
+    ("startup", Scope::Oled),
+    ("supervisor_deadline", Scope::Oled),
+    ("transfer_boot", Scope::ResetEntry),
+    ("update", Scope::Oled),
 ];
 
 /// `cargo test` for these test files. Without `file` the scenarios run the program inside
@@ -125,17 +165,10 @@ pub fn run(
     opts: CargoOpts,
 ) -> Result<()> {
     let board = target;
-    let suites: Vec<&str> = match board {
-        Target::Buffered(m) => SUITES
-            .iter()
-            .filter(|s| s.1.contains(&m.hardware().reference()))
-            .map(|s| s.0)
-            .collect(),
-        Target::Polled(_) => vec!["segmented"],
-    };
-    let suites: Vec<_> = suites
-        .into_iter()
-        .filter(|s| suite.is_none_or(|only| only == *s))
+    let suites: Vec<_> = SUITES
+        .iter()
+        .filter(|(name, scope)| scope.applies(board) && suite.is_none_or(|only| only == *name))
+        .map(|(name, _)| *name)
         .collect();
     ensure!(
         !suites.is_empty(),
@@ -172,6 +205,7 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use Model::{Mb5, Vb4};
 
     #[test]
     fn every_test_file_has_its_boards() {
@@ -183,9 +217,9 @@ mod tests {
             .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
             .collect();
         files.sort();
-        // Named separately because they have no OLED scenario table.
+        // Run through explicit family or diagnostic entry points.
         let mut registered: Vec<_> = SUITES.iter().map(|s| s.0).collect();
-        registered.extend(["segmented", "fan_humidifier", "particle_diagnostics"]);
+        registered.extend(["fan_humidifier", "particle_diagnostics"]);
         registered.sort_unstable();
         assert_eq!(files, registered);
     }
@@ -194,6 +228,30 @@ mod tests {
     fn a_scenario_in_the_module_of_a_board_is_for_that_board() {
         assert!(is_for(Mb5, "mb5::starts") && !is_for(Vb4, "mb5::starts"));
         assert!(Model::ALL.iter().all(|b| is_for(*b, "starts")));
+    }
+
+    #[test]
+    fn loader_cases_follow_the_entry_contract_and_segment_cases_follow_the_panel() {
+        let cases = [
+            ("mb3", [true, true, false, false]),
+            ("meb1", [true, false, true, false]),
+            ("mb5", [true, false, true, false]),
+            ("vb4", [true, false, true, false]),
+            ("za1", [true, false, true, false]),
+            ("mb4", [false, false, false, true]),
+            ("mb4a", [false, false, false, true]),
+            ("rmb1", [false, false, false, true]),
+        ];
+        let scopes = [
+            Scope::Oled,
+            Scope::CalledSlot,
+            Scope::ResetEntry,
+            Scope::SegmentedPanel,
+        ];
+        for (id, expected) in cases {
+            let target = id.parse().unwrap();
+            assert_eq!(scopes.map(|scope| scope.applies(target)), expected, "{id}");
+        }
     }
 
     #[test]

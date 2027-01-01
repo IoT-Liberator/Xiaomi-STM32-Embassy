@@ -1,7 +1,7 @@
 //! Inspect the catalogue without a cross build. Actual sizes require an
 //! independently supplied ELF and are checked against the selected contract.
-use crate::{product, size};
-use anyhow::{Result, bail, ensure};
+use crate::{purifier, selection::Product};
+use anyhow::{Result, ensure};
 use appliance::{Evidence, Execution, Identity};
 use object::{Object, ObjectSymbol, SymbolKind};
 use purifier_profiles::Target;
@@ -19,37 +19,36 @@ fn identity(i: Identity, family: &str, execution: Execution) {
 }
 
 pub fn run(id: &str, elf: Option<&Path>, stack: Option<u32>) -> Result<()> {
-    if let Ok(t) = id.parse::<Target>() {
-        describe(t);
-        if let Some(path) = elf {
-            measure(t, path, stack)?;
-        } else {
-            println!("  Linked usage  supply --elf <path> for measurements");
-        }
-        return Ok(());
-    }
-    // Evidence-only specifications have no native loader contract.
+    // The two Smartmi probe families expose the same evidence fields.
     macro_rules! describe_spec {
-        ($family:ident) => {
-            if let Some(p) = $family::products::ALL.iter().find(|p| p.identity.id == id) {
-                ensure!(elf.is_none(), "no installable firmware contract for {id}");
-                identity(p.identity, stringify!($family), p.execution);
-                let b = p.board;
-                println!("  Board         {}", b.id);
-                println!("  Processor     {}, {} Hz", b.processor, b.clocks.sys);
-                println!(
-                    "  Radio         {} {:?} USART{} {} baud",
-                    p.protocol.model, p.protocol.dialect, b.radio_uart.instance, b.radio_uart.baud
-                );
-                println!("  Revisions     {:?}", p.protocol.revisions);
-                println!("  Loader        unverified, probe only");
-                return Ok(());
-            }
-        };
+        ($spec:expr, $family:literal) => {{
+            let p = $spec;
+            ensure!(elf.is_none(), "no installable firmware contract for {id}");
+            identity(p.identity, $family, p.execution);
+            let b = p.board;
+            println!("  Board         {}", b.id);
+            println!("  Processor     {}, {} Hz", b.processor, b.clocks.sys);
+            println!(
+                "  Radio         {} {:?} USART{} {} baud",
+                p.protocol.model, p.protocol.dialect, b.radio_uart.instance, b.radio_uart.baud
+            );
+            println!("  Revisions     {:?}", p.protocol.revisions);
+            println!("  Loader        unverified, probe only");
+        }};
     }
-    describe_spec!(fan);
-    describe_spec!(humidifier);
-    bail!("unknown product {id}")
+    match Product::select(id)? {
+        Product::Purifier(target) => {
+            describe(target);
+            if let Some(path) = elf {
+                measure(target, path, stack)?;
+            } else {
+                println!("  Linked usage  supply --elf <path> for measurements");
+            }
+        }
+        Product::Fan(spec) => describe_spec!(spec, "fan"),
+        Product::Humidifier(spec) => describe_spec!(spec, "humidifier"),
+    }
+    Ok(())
 }
 
 fn describe(t: Target) {
@@ -130,10 +129,10 @@ fn describe(t: Target) {
 
 fn measure(t: Target, path: &Path, stack: Option<u32>) -> Result<()> {
     let bytes = fs::read(path)?;
-    let report = product::audit(t, &bytes, None)?;
+    let report = purifier::audit(t, &bytes, None)?;
     let file = object::File::parse(&*bytes)?;
     let m = t.memory();
-    let ram = size::ram_usage(&file, m)?;
+    let ram = purifier::ram_usage(&file, m)?;
     println!(
         "  Program       {} B sections, {} B linked span, {} B free",
         report.total, report.linked_span, report.free

@@ -103,7 +103,16 @@ impl HostLink {
     /// Use the wire profile of the same model selected for the board and loader.
     #[must_use]
     pub fn new(identity: Identity, now_ms: u64, model: purifier_profiles::Model) -> Self {
-        let product = purifier_profiles::wire::product(model);
+        Self::with_product(identity, now_ms, purifier_profiles::wire::product(model))
+    }
+
+    /// Use the same buffered UART for an independently composed product.
+    #[must_use]
+    pub fn with_product(
+        identity: Identity,
+        now_ms: u64,
+        product: &'static purifier_profiles::wire::Product,
+    ) -> Self {
         Self {
             product,
             model_state: miio_device::profile::ModelState::default(),
@@ -230,8 +239,9 @@ impl HostLink {
 
     /// Report a key touched while the child lock is on.
     pub fn report_locked_touch(&mut self) {
-        let (s, e) = self.miio.profile().locked_key_event;
-        let _ = self.miio.push_event(s, e);
+        if let Some((s, e)) = self.miio.profile().locked_key_event {
+            let _ = self.miio.push_event(s, e);
+        }
     }
 
     /// Whether the host read 91:1 and still answers polls. This enables
@@ -410,8 +420,10 @@ impl HostLink {
             }
             self.grille_was_open = view.model_state.grille_open;
         }
-        if spent && !self.filter_was_spent {
-            let (s, e) = profile.filter_spent_event;
+        if spent
+            && !self.filter_was_spent
+            && let Some((s, e)) = profile.filter_spent_event
+        {
             let _ = self.miio.push_event(s, e);
         }
         self.door_was_open = view.door_open;

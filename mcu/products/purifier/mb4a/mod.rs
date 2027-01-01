@@ -6,6 +6,8 @@ pub mod motor {
     pub use super::super::three_c::SPEEDS;
 }
 pub mod protocol;
+/// Settings and wear records use the selected codec in crates/purifier-storage.
+/// See apps/purifier/src/storage for startup reads, tag reconciliation and writes.
 /// Complete product declaration for the Mi Air Purifier 3C.
 pub const PRODUCT: Product = Product {
     identity: Identity {
@@ -16,14 +18,19 @@ pub const PRODUCT: Product = Product {
     board: &crate::boards::MB4A_BOARD,
     loader: &crate::boot::OBSERVED_APPLICATION_ONLY,
     execution: Execution::Cooperative,
+    inputs: Inputs::Pair(KeyLayout::ModeWithLock),
     ui: Ui::Segmented {
-        keys: KeyLayout::ModeWithLock,
         brightness_max: purifier_core::EXTENDED_BRIGHTNESS_MAX,
     },
     motor: &motor::SPEEDS,
     protocol: Protocol::Numeric(&protocol::PROFILE),
-    equipment: Equipment::Pulse {
+    drive: crate::motor::Drive::Pulse(crate::motor::PulseDrive {
         limits: &crate::motor::MB4_LIMITS,
-        storage: super::three_c::STORAGE,
-    },
+        pulses_per_rev: 15,
+        open: crate::motor::OpeningPolicy::StopOnEdge,
+        restart: crate::motor::RestartPolicy::ConfirmationOrPower,
+    }),
+    treatment: crate::wire::Treatment::NONE,
+    outputs: None,
+    storage: Storage::Sparse(super::three_c::STORAGE),
 };

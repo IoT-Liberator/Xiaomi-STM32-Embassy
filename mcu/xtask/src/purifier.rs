@@ -1,45 +1,28 @@
 //! Purifier ELF identity, motor cutoff vectors and native transfer checks.
+//! See `mcu/loaders/purifier.rs` for the installed extent of each native
+//! format, and `pack.rs` for reading ELF load segments.
 use crate::{Task, size};
 use anyhow::{Context, Result, bail, ensure};
-use object::{Object, ObjectSection, ObjectSymbol};
-use purifier_profiles::{Target, boot::Transfer, memory::Region};
+use object::{Object, ObjectSection};
+use purifier_profiles::{Target, boot::Transfer, memory::MemoryLayout};
 use std::{fs, path::Path};
 
 pub(crate) fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<size::Report> {
     let file = object::File::parse(bytes)?;
     let layout = t.memory();
-    let table = file
-        .section_by_name(".vector_table")
-        .context("missing vector table")?;
     let cpu = t.processor();
-    ensure!(
-        table.address() == u64::from(layout.runtime.start)
-            && table.size() == u64::from(cpu.vector_bytes()),
-        "wrong vector layout for {}",
-        t.id()
-    );
-    // Some envelopes are indistinguishable after the symbols are stripped.
-    check_marker(&file, "PURIFIER_MODEL", t.id().as_bytes())?;
+    crate::elf::check_marker(&file, "PURIFIER_MODEL", t.id().as_bytes())?;
     if t.loader().handoff().is_some() {
-        check_marker(
+        crate::elf::check_marker(
             &file,
             "PURIFIER_HANDS_OVER",
             format!("{} stock-loader", t.id()).as_bytes(),
         )?;
     }
-    let report = size::check(
-        size::flash_usage(bytes)?,
-        budget.map(|v| u64::from(v) * 1024),
-        &layout.program,
-    )?;
-    let ram = size::ram_usage(&file, layout)?;
-    let raw = table.data()?;
-    audit_handlers(t, layout.runtime, raw)?;
-    let reset = u32::from_le_bytes(raw[4..8].try_into()?);
-    ensure!(
-        reset & 1 == 1 && (reset & !1) as u64 == file.entry() & !1,
-        "incorrect reset entry"
-    );
+    let table = crate::elf::vectors(&file, layout.runtime, cpu.vector_bytes())?;
+    audit_handlers(t, table)?;
+    let report = crate::elf::flash(bytes, layout.program, budget)?;
+    let ram = ram_usage(&file, layout)?;
     println!(
         "{} vectors={:#010x} external={} flash={} static_ram={} retained={} stack_capacity={}",
         t.id(),
@@ -53,6 +36,45 @@ pub(crate) fn audit(t: Target, bytes: &[u8], budget: Option<u32>) -> Result<size
     Ok(report)
 }
 
+/// Check the reserved symbols emitted by the selected purifier startup.
+pub fn ram_usage(file: &object::File<'_>, layout: MemoryLayout) -> Result<size::RamUsage> {
+    let bank = layout.stack_bank;
+    let reserved = bank.start - layout.ram.start;
+    if reserved != 0 {
+        for (name, expected) in [
+            ("_ram_vectors", layout.vector_ram.start),
+            ("_radio_rx", layout.radio_rx.start),
+            ("_motor_latch", layout.motor_latch.start),
+            ("_stack_limit", bank.start),
+            ("_stack_start", bank.end()),
+        ] {
+            ensure!(
+                size::symbol(file, name)? == expected,
+                "{name} disagrees with SRAM reservations"
+            );
+        }
+        let section = file
+            .section_by_name(".reserved")
+            .context("missing SRAM reservations")?;
+        ensure!(
+            section.address() == u64::from(layout.ram.start)
+                && section.size() == u64::from(reserved)
+                && section.kind() == object::SectionKind::UninitializedData,
+            "unexpected SRAM reservation extent"
+        );
+    } else {
+        ensure!(
+            size::symbol(file, "_stack_end")? == bank.start,
+            "incorrect stack lower bound"
+        );
+        ensure!(
+            file.section_by_name(".reserved").is_none(),
+            "unexpected SRAM reservations"
+        );
+    }
+    size::ram_usage(file, bank, reserved, layout.retained.len)
+}
+
 fn check_faults(t: Target, bytes: &[u8]) -> Result<()> {
     let layout = t.memory();
     if layout.early.len != 0 {
@@ -64,40 +86,19 @@ fn check_faults(t: Target, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn audit_handlers(t: Target, region: Region, raw: &[u8]) -> Result<()> {
-    let vectors = raw.as_chunks::<4>().0;
-    let hard_fault = vectors.get(3).context("missing HardFault vector")?;
-    for (idx, word) in vectors.iter().enumerate().skip(1) {
-        let addr = u32::from_le_bytes(*word);
-        ensure!(
-            addr == 0 || addr & 1 == 1 && region.contains(addr & !1, 2),
-            "invalid handler in vector {idx}"
-        );
-        // The direct-register adapter binds all unused interrupts to its motor
-        // stop path. SRAM relocation by itself says nothing about IRQ policy.
-        if t.product().board.routing.traps_external_irqs() && idx >= 16 {
+fn audit_handlers(t: Target, raw: &[u8]) -> Result<()> {
+    // The direct-register adapter binds all unused interrupts to its motor
+    // stop path. SRAM relocation by itself says nothing about IRQ policy.
+    if t.product().board.routing.traps_external_irqs() {
+        let vectors = raw.as_chunks::<4>().0;
+        let hard_fault = vectors.get(3).context("missing HardFault vector")?;
+        for (irq, word) in vectors.iter().skip(16).enumerate() {
             ensure!(
-                addr != 0 && word == hard_fault,
-                "external IRQ {} must use HardFault",
-                idx - 16
+                *word != [0; 4] && word == hard_fault,
+                "external IRQ {irq} must use HardFault"
             );
         }
     }
-    Ok(())
-}
-
-/// Check the bytes in the selected ELF section, including the selector.
-/// Models sharing a transport format must never share an identity.
-fn check_marker(file: &object::File<'_>, name: &str, expected: &[u8]) -> Result<()> {
-    let symbol = file
-        .symbol_by_name(name)
-        .with_context(|| format!("missing {name}"))?;
-    let section =
-        file.section_by_index(symbol.section_index().context("missing marker section")?)?;
-    ensure!(
-        section.data_range(symbol.address(), symbol.size())? == Some(expected),
-        "ELF was linked for another model or has a damaged {name}"
-    );
     Ok(())
 }
 
@@ -120,12 +121,25 @@ pub fn verify(t: Target, path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The current Xiaomi formats each load one contiguous span of internal flash.
+pub(crate) fn native_image(t: Target, loads: &[(u32, &[u8])]) -> Result<Vec<u8>> {
+    let program = t.memory().program;
+    let loads = crate::pack::FlatLoad::new(program, loads)?;
+    let used = t.loader().packed_program_len(loads.len()) as usize;
+    let mut image = vec![0xff; t.transfer_len(used)?];
+    loads.copy_into(&mut image[t.vector_offset()..][..used]);
+    t.seal(&mut image, used)?;
+    let vectors = t.verify(&image)?;
+    loads.check_entry(slot_image::word(vectors, 4) & !1)?;
+    Ok(image)
+}
+
 /// Verify the selected ELF before extracting and rechecking the native file.
 pub fn pack(t: Target, elf: &Path, out: &Path) -> Result<()> {
     let bytes = fs::read(elf).with_context(|| format!("read {}", elf.display()))?;
     audit(t, &bytes, None)?;
     check_faults(t, &bytes)?;
-    let image = crate::pack::from_segments(t, &crate::pack::segments(&bytes)?)?;
+    let image = native_image(t, &crate::pack::segments(&bytes)?)?;
     crate::pack::write_image(out, &image)?;
     verify(t, out)
 }
@@ -164,25 +178,20 @@ pub fn run(t: Target, elf: &Path, command: &Task) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pack::from_segments;
 
     #[test]
     fn every_external_irq_in_the_remapped_table_must_stop_drive() {
         for t in Target::POLLED {
-            let region = Region {
-                start: t.base(),
-                len: t.payload_limit() as u32,
-            };
             let stop = (t.base() + 0x101).to_le_bytes();
             let mut table = [[0u8; 4]; 48];
             table[3] = stop;
             table[16..].fill(stop);
-            audit_handlers(t, region, table.as_flattened()).unwrap();
+            audit_handlers(t, table.as_flattened()).unwrap();
             for idx in 16..48 {
                 for bad in [0, t.base() + 0x201] {
                     table[idx] = bad.to_le_bytes();
                     assert!(
-                        audit_handlers(t, region, table.as_flattened()).is_err(),
+                        audit_handlers(t, table.as_flattened()).is_err(),
                         "{} accepted handler {bad:#x} in vector {idx}",
                         t.id()
                     );
@@ -199,14 +208,14 @@ mod tests {
             v[..4].copy_from_slice(&0x20001000u32.to_le_bytes());
             v[4..].copy_from_slice(&(t.base() + 17).to_le_bytes());
             let segments = [(t.base() + 16, &[0x01, 0x02][..]), (t.base(), &v)];
-            let image = from_segments(t, &segments).unwrap();
+            let image = native_image(t, &segments).unwrap();
             let body = t.verify(&image).unwrap();
             assert_eq!(body[..8], v);
             assert_eq!(body[8..16], [0xff; 8]);
             assert_eq!(body[16..18], [1, 2]);
-            assert!(from_segments(t, &[(t.base(), &v), (t.base() + 32, &[1])]).is_err());
-            assert!(from_segments(t, &[(t.base(), &v), (t.base() + 4, &[1])]).is_err());
-            assert!(from_segments(t, &[(0x0800c200, &v)]).is_err());
+            assert!(native_image(t, &[(t.base(), &v), (t.base() + 32, &[1])]).is_err());
+            assert!(native_image(t, &[(t.base(), &v), (t.base() + 4, &[1])]).is_err());
+            assert!(native_image(t, &[(0x0800c200, &v)]).is_err());
         }
     }
 }

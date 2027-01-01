@@ -4,6 +4,8 @@ use super::*;
 pub mod motor;
 pub(crate) mod outputs;
 pub mod protocol;
+/// Settings and wear records use the selected codec in crates/purifier-storage.
+/// See apps/purifier/src/storage for startup reads, tag reconciliation and writes.
 /// Complete product declaration for the Xiaomi Smart Air Purifier 4.
 pub const PRODUCT: Product = {
     let board = &crate::boards::MB5_BOARD;
@@ -16,20 +18,16 @@ pub const PRODUCT: Product = {
         board,
         loader: &crate::boot::PAGE_MARK_32K,
         execution: Execution::AsyncTasks,
-        ui: Ui::Oled(Panel {
-            artwork: Artwork::Four,
-            controls: Controls::ThreeKeys,
-        }),
+        inputs: Inputs::Panel(Controls::ThreeKeys),
+        ui: Ui::Oled(Artwork::Four),
         motor: &motor::SPEEDS,
         protocol: Protocol::Properties(&protocol::PROFILE),
-        equipment: Equipment::Controlled(&Controlled {
-            drive: motor::drive(board),
-            treatment: crate::wire::Treatment {
-                ionizer: true,
-                ..crate::wire::Treatment::NONE
-            },
-            settings: SettingsMap::FourRecords,
-            outputs: outputs::OUTPUTS,
-        }),
+        drive: crate::motor::Drive::Timer(motor::drive(board)),
+        treatment: crate::wire::Treatment {
+            ionizer: true,
+            ..crate::wire::Treatment::NONE
+        },
+        storage: Storage::Records(SettingsMap::FourRecords),
+        outputs: Some(outputs::OUTPUTS),
     }
 };

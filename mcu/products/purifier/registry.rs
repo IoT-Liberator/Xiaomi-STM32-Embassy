@@ -1,4 +1,4 @@
-//! Register a purifier here. Each row gives the variant, module, selector and file.
+//! Register a purifier here. Each row gives the variant and product directory.
 //!
 //! Choose the group from the board's Routing in boards/purifier/mod.rs.
 //! - Hal: buffered peripheral handles (Model in selectors.rs).
@@ -30,16 +30,16 @@ macro_rules! products {
     ($consumer:ident) => {
         $consumer! {
             buffered:
-                Mb3 => mb3 "mb3" "mb3/mod.rs",
-                Meb1 => meb1 "meb1" "meb1/mod.rs",
-                Mb5 => mb5 "mb5" "mb5/mod.rs",
-                Vb4 => vb4 "vb4" "vb4/mod.rs",
-                Za1 => za1 "za1" "za1/mod.rs",
+                Mb3 => mb3,
+                Meb1 => meb1,
+                Mb5 => mb5,
+                Vb4 => vb4,
+                Za1 => za1,
             ;
             polled:
-                Mb4 => mb4 "mb4" "mb4/mod.rs",
-                Mb4a => mb4a "mb4a" "mb4a/mod.rs",
-                Rmb1 => rmb1 "rmb1" "rmb1/mod.rs",
+                Mb4 => mb4,
+                Mb4a => mb4a,
+                Rmb1 => rmb1,
         }
     };
 }

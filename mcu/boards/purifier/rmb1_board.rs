@@ -3,9 +3,9 @@ mod pins;
 use super::*;
 // Device addresses and electrical limits live in mcu/crates/drivers/timing.rs.
 // mcu/crates/bus-config/src resolves rates from those limits and this clock tree.
-use crate::devices::*;
-use bus_config::{I2cBus, UartPort};
 use processors::stm32f030::STM32F030C8 as CHIP;
+
+const SYSTEM_CLOCK_HZ: u32 = 48 * MEGAHERTZ;
 
 /// Xiaomi Smart Air Purifier 4 Lite assembly and bus topology.
 pub const RMB1_BOARD: Board = Board {
@@ -14,16 +14,10 @@ pub const RMB1_BOARD: Board = Board {
     revision: Evidence::Unknown,
     marking: Evidence::Unknown,
     routing: Routing::Segment(&pins::PINS),
+    motor_timer: pins::PINS.fan_clock.timer,
     processor: &CHIP,
-    clocks: CHIP.clocks.resolve(Oscillator::Internal, 48_000_000),
-    buses: Buses {
-        spi: None,
-        i2c: &[
-            I2cBus::standard(1, &[EEPROM]),
-            I2cBus::standard(2, &[SHT4X]),
-        ],
-        serial: &[UartPort::new(2, RADIO), UartPort::new(1, PARTICLES)],
-    },
+    clocks: CHIP.clocks.resolve(Oscillator::Internal, SYSTEM_CLOCK_HZ),
+    buses: segment_buses!(pins::PINS),
     reservations: Reservations::NONE.with_radio_dma().with_motor_latch(),
     reset: ResetCircuit::POWER_ON,
     climate: Some(Climate::WholePercent),

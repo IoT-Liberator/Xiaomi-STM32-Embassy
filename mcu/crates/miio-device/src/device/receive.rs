@@ -139,7 +139,8 @@ impl Device {
                         (
                             _,
                             SentLine::Model | SentLine::Version,
-                            Startup::VersionFirst { ble: Some(_), .. },
+                            Startup::VersionFirst { ble: Some(_), .. }
+                            | Startup::VersionThenBleRevision(..),
                         ) => IdentityLine::BleConfig,
                         _ => IdentityLine::Ready,
                     };

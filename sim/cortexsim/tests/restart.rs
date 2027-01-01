@@ -28,6 +28,13 @@ crate::scenarios! { [meb1, mb5, vb4, za1] {
     prefix_settings::repeated_confirmed_settings_do_not_rewrite_the_eeprom,
 } }
 
+mod storage_recovery {
+    crate::scenarios! { [mb3] {
+        prefix_settings::unstable_reads_cannot_restore_an_unverified_power_request,
+        prefix_settings::local_controls_and_contact_protection_survive_unreadable_storage,
+    } }
+}
+
 use harness::run_ends::End;
 use harness::unit::{both, MiioLink, Slot, Transfer, Unit};
 

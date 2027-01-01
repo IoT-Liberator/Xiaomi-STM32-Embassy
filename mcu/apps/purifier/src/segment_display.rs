@@ -24,9 +24,9 @@ fn digits(mut number: u16, out: &mut [u8]) {
 impl Appliance<Numeric> {
     /// Render only available values. On 4 Lite the first mode tap while
     /// blank wakes the display without changing stored brightness.
-    pub fn display(&self) -> SegmentDisplay {
+    pub fn display(&self) -> Option<SegmentDisplay> {
         let s = self.settings();
-        let three_wire = self.io.board.pins.panel.strobe.is_some();
+        let three_wire = self.io.board.display_bus()?.strobe.is_some();
         let mut frame = SegmentDisplay {
             ram: [0; 14],
             on: three_wire,
@@ -49,13 +49,13 @@ impl Appliance<Numeric> {
                     frame.ram[12] = 7;
                 }
             }
-            return frame;
+            return Some(frame);
         }
         if !s.power
             || !self.io.panel.display_enabled
             || (s.brightness == 0 && !self.io.panel.wake_display)
         {
-            return frame;
+            return Some(frame);
         }
         frame.on = true;
         let mut masks = [0; 7];
@@ -97,13 +97,13 @@ impl Appliance<Numeric> {
                 Mode::Auto => 6,
                 Mode::Sleep => 8,
                 Mode::Favorite => 10,
-                Mode::Manual => return frame,
+                Mode::Manual => return Some(frame),
             };
             frame.ram[at] |= 8;
             if self.io.telemetry.cloud {
                 frame.ram[12] |= 8;
             }
         }
-        frame
+        Some(frame)
     }
 }

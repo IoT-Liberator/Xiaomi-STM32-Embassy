@@ -19,24 +19,16 @@ pub static SPEEDS: SpeedProfile = SpeedProfile {
     per_unit_calibration: true,
 };
 
-use crate::motor::{Edge, MotorProfile, OpeningPolicy, RestartPolicy};
-use purifier_core::fan::RpmTimer;
+use crate::motor::{Drive, OpeningPolicy, PulseDrive, RestartPolicy};
 use purifier_core::{motor::RpmLimits, profile::Rpm};
 /// 3H drive envelope. Preserve stall monitoring from the lowest applied
 /// speed (97 Hz, 388 RPM) and the existing 2200 RPM maximum.
 pub const LIMITS: RpmLimits = RpmLimits::for_range(Rpm::new(388).unwrap(), Rpm::new(2200).unwrap());
 
 /// The motor accepts a whole-Hz waveform. Convert only at the timer boundary.
-pub const fn drive(board: &crate::Board) -> MotorProfile {
-    MotorProfile {
-        limits: Some(LIMITS),
-        open: OpeningPolicy::ConfirmRunning { after_ms: 250 },
-        restart: RestartPolicy::Confirmation,
-        codec: RpmTimer::WholeHz32 {
-            timer_hz: board.clocks.timer,
-        },
-        active_low: false,
-        tach: Edge::Rising,
-        pulses_per_rev: 15,
-    }
-}
+pub const DRIVE: Drive = Drive::Pulse(PulseDrive {
+    limits: &LIMITS,
+    open: OpeningPolicy::ConfirmRunning { after_ms: 250 },
+    restart: RestartPolicy::Confirmation,
+    pulses_per_rev: 15,
+});

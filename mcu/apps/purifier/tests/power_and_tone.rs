@@ -18,7 +18,7 @@ fn running(model: Model, buzzer: bool) -> Appliance {
 
 #[test]
 fn a_deferred_contact_stop_leaves_the_opening_chime_playing() {
-    for model in [Model::Meb1, Model::Mb5, Model::Vb4, Model::Za1] {
+    for model in Model::ALL {
         for buzzer in [true, false] {
             for held in [true, false] {
                 let mut unit = running(model, buzzer);
@@ -35,7 +35,12 @@ fn a_deferred_contact_stop_leaves_the_opening_chime_playing() {
                 }
                 assert_eq!(tick(40, 0), buzzer.then_some(Tone::Closed), "{model:?}");
                 assert_eq!(tick(50, 0), None);
-                assert!(!unit.settings().power);
+                // Only an immediate cancellation removes demand on a short edge.
+                let cancelled = matches!(
+                    purifier::motor(model).open,
+                    purifier_profiles::motor::OpeningPolicy::StopOnEdge
+                );
+                assert_eq!(unit.settings().power, !cancelled);
             }
         }
     }
@@ -49,11 +54,7 @@ fn an_explicit_power_off_keeps_its_own_feedback() {
             .apply(Request::SetPower(false))
             .unwrap();
         let tone = unit.control(10, 0, Feedback::default()).outputs.tone;
-        assert_eq!(
-            tone,
-            matches!(model, Model::Meb1 | Model::Mb5 | Model::Vb4).then_some(Tone::Down),
-            "{model:?}"
-        );
+        assert_eq!(tone, Some(Tone::Down), "{model:?}");
     }
 }
 

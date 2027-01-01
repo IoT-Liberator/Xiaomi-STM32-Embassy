@@ -11,7 +11,7 @@ crate::scenarios! { [meb1, mb5, vb4, za1] {
     transfer::a_mode_key_uses_one_shared_acknowledgement_when_enabled,
     transfer::an_offline_key_tone_leaves_the_fan_clock_and_feedback_running,
     transfer::a_fault_silences_a_running_tone_without_a_reset,
-    transfer::an_update_uses_the_board_tone_then_falls_silent,
+    transfer::an_update_silences_a_running_tone,
 } }
 
 mod transfer {
@@ -173,24 +173,19 @@ mod transfer {
         assert_eq!(u.resets(), 0, "a reset could hide a running tone");
     }
 
-    /// The update offer drives the tone output on 4 and 4 Pro. Smartmi has no
-    /// update tone. Elite stops the sequencer when it takes the file.
-    pub fn an_update_uses_the_board_tone_then_falls_silent() {
+    /// Update hold preempts an active acknowledgement and suppresses new tones.
+    pub fn an_update_silences_a_running_tone() {
         let mut u = Unit::running();
-        let expected = match u.id {
-            "meb1" => None,
-            "mb5" => Some(3171),
-            "vb4" => Some(1976),
-            "za1" => None,
-            _ => unreachable!(),
-        };
+        assert_eq!(u.get(91, 1), "1");
+        u.change(91, 21, "3");
         let buzzer = u.transfer().buzzer.clone();
-        assert!(!buzzer.borrow().toggling());
-        let sys = u.transfer().mcu.sys.clone();
-        if u.transfer().chime.is_some() {
-            sys.watch_writes(Some((0x4002_0018, 0x4002_001c)));
+        for _ in 0..100 {
+            if buzzer.borrow().toggling() {
+                break;
+            }
+            u.run(1);
         }
-        let start = buzzer.borrow().history.len();
+        assert!(buzzer.borrow().toggling(), "identify did not sound");
         u.host().queue.push_back("down update_fw".into());
         for _ in 0..1000 {
             u.run(1);
@@ -199,30 +194,10 @@ mod transfer {
             }
         }
         assert_eq!(u.clock(), 0, "update did not stop the fan");
+        let at = u.transfer().now_ps();
         u.run(350);
         assert_eq!(u.resets(), 0, "a reset could hide a running tone");
-        let b = buzzer.borrow();
-        assert!(!b.toggling(), "tone after the update signal");
-        let heard = b.history[start..]
-            .iter()
-            .find(|(_, wave)| (0.01..0.99).contains(&wave.duty()))
-            .map(|(_, wave)| wave.freq_hz().round() as u32);
-        if u.transfer().chime.is_some() {
-            // The receiver stops PA1 before the six-millisecond strike
-            // has elapsed. The first pitched note has not started yet.
-            let writes = sys.take_watched_writes();
-            let start = writes.iter().position(|w| w.2 & 2 != 0).expect("no strike");
-            let end = writes[start + 1..]
-                .iter()
-                .find(|w| w.2 & (2 << 16) != 0)
-                .expect("strike held");
-            let clock = sys.p.f4.clocks.borrow();
-            let ns = clock.ns(end.0) - clock.ns(writes[start].0);
-            assert!((1..6_000_000).contains(&ns), "strike lasted {ns} ns");
-            assert!(!sys.p.f4.level(0, 1));
-        }
-        // The timer counts whole microseconds per period.
-        let expected = expected.map(|hz| (1_000_000.0 / (1_000_000 / hz) as f64).round() as u32);
-        assert_eq!(heard, expected, "update tone");
+        assert_eq!(buzzer.borrow().toggling_ps(at, u.transfer().now_ps()), 0);
+        assert!(!buzzer.borrow().toggling(), "tone after the update signal");
     }
 }

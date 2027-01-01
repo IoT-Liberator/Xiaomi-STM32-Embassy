@@ -41,8 +41,6 @@ pub enum Tone {
     Up,
     /// Child lock on or off.
     Lock,
-    /// A new controller image is offered.
-    Update,
 }
 
 impl Tone {
@@ -72,7 +70,6 @@ impl Tone {
                 (1568, 153),
             ],
             Self::Lock => &[(1976, 61), (0, 61), (1976, 61), (0, 61), (1976, 61)],
-            Self::Update => &[(1976, 61), (0, 61), (1976, 61)],
         }
     }
 
@@ -82,7 +79,7 @@ impl Tone {
             Self::Key => KEY_CHIRP,
             Self::Up => &[(HZ, 100)],
             Self::Down | Self::Open => &[(HZ, 300)],
-            Self::Closed | Self::Update => &[(HZ, 100), (0, 100), (HZ, 100)],
+            Self::Closed => &[(HZ, 100), (0, 100), (HZ, 100)],
             Self::Lock => &[(HZ, 100), (0, 100), (HZ, 100), (0, 100), (HZ, 100)],
         }
     }
@@ -91,7 +88,7 @@ impl Tone {
     const fn strike(self) -> &'static [Note] {
         match self {
             Self::Key => &[(KEY_CHIRP_HZ, 1000)],
-            Self::Closed | Self::Lock | Self::Update => &[(2445, 1000)],
+            Self::Closed | Self::Lock => &[(2445, 1000)],
             Self::Open => &[(2747, 206), (2747, 206), (2747, 1000)],
             Self::Down => &[(2179, 156), (2445, 156), (2747, 1000)],
             Self::Up => &[
@@ -112,7 +109,7 @@ impl Tone {
             Self::Open => &[(HZ, 300)],
             Self::Closed => &[(HZ, 100), (0, 50), (HZ, 100)],
             Self::Down => &[(HZ, 200)],
-            Self::Lock | Self::Update => KEY_CHIRP,
+            Self::Lock => KEY_CHIRP,
         }
     }
 }

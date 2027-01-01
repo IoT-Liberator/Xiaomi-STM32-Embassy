@@ -50,12 +50,70 @@ pub enum Edge {
     Falling,
 }
 
+/// How the drive's switched motor supply responds to the application.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MotorRail {
+    /// The drive and its hardware supply sequencer govern the rail.
+    FollowsDrive,
+    /// Keep a separate rail latched after power-on until the grille opens.
+    HoldUntilGrilleOpens,
+}
+
+/// Fixed-frequency command format shared by the sampled and interrupt adapters.
+/// Timer width and prescaling belong to the selected timer peripheral.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct PulseDrive {
+    /// Permitted speed range and feedback deadlines.
+    pub limits: &'static RpmLimits,
+    /// Rising tachometer edges per revolution.
+    pub pulses_per_rev: u32,
+    /// Cancellation policy after the electrical cut-off.
+    pub open: OpeningPolicy,
+    /// Local acknowledgement of a stalled fan.
+    pub restart: RestartPolicy,
+}
+
+/// A waveform contract has no storage, radio, or presentation settings.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Drive {
+    /// Integer-Hz waveform with rising-edge feedback.
+    Pulse(PulseDrive),
+    /// Prescaled waveform with a calibrated period and duty convention.
+    Timer(MotorProfile),
+}
+
+impl Drive {
+    /// Bind an unscaled whole-Hz command to the board's motor clock.
+    pub const fn buffered(self, board: &crate::Board) -> MotorProfile {
+        match self {
+            Self::Timer(profile) => profile,
+            Self::Pulse(pulse) => MotorProfile {
+                limits: Some(*pulse.limits),
+                minimum_start_ms: 0,
+                rail: MotorRail::FollowsDrive,
+                open: pulse.open,
+                restart: pulse.restart,
+                codec: RpmTimer::WholeHz32 {
+                    timer_hz: board.clocks.timer,
+                },
+                active_low: false,
+                tach: Edge::Rising,
+                pulses_per_rev: pulse.pulses_per_rev,
+            },
+        }
+    }
+}
+
 /// Physical drive configuration and its operating contract.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct MotorProfile {
     /// Independent drive limits, when the speed table alone
     /// does not describe the drive's allowed range.
     pub limits: Option<RpmLimits>,
+    /// Initial interval at minimum speed after a new runnable request.
+    pub minimum_start_ms: u16,
+    /// Policy of the fitted motor supply.
+    pub rail: MotorRail,
     /// Cancellation policy after the immediate hardware stop.
     pub open: OpeningPolicy,
     /// Accepted local acknowledgement of a fault.
@@ -94,7 +152,7 @@ impl MotorProfile {
 
 // On both segment drives monitoring starts with the first output. The first
 // millisecond beyond six seconds without feedback latches, without a retry.
-#[cfg(any(product = "mb4", product = "mb4a", product = "rmb1"))]
+#[cfg(any(mb4, mb4a, rmb1))]
 const fn segment_limits(minimum: u16, maximum: u16) -> RpmLimits {
     RpmLimits {
         spinup_grace_ms: 0,
@@ -105,30 +163,36 @@ const fn segment_limits(minimum: u16, maximum: u16) -> RpmLimits {
 }
 
 /// Both 3C revisions accept the full direct Favorite range.
-#[cfg(any(product = "mb4", product = "mb4a"))]
+#[cfg(any(mb4, mb4a))]
 pub const MB4_LIMITS: RpmLimits = segment_limits(
     *crate::segmented::DIRECT_FAVORITE_RPM.start() as u16,
     *crate::segmented::DIRECT_FAVORITE_RPM.end() as u16,
 );
 /// 4 Lite uses the calibrated endpoints of its indexed speed table.
-#[cfg(product = "rmb1")]
+#[cfg(rmb1)]
 pub const RMB1_LIMITS: RpmLimits = segment_limits(crate::RMB1.sleep_rpm, crate::RMB1.auto_rpm[5]);
 
-#[cfg(product = "mb3")]
+#[cfg(mb3)]
 /// Electrical drive resolved by the selected product.
-pub const MB3: MotorProfile = crate::catalogue::mb3::PRODUCT.controlled().drive;
-#[cfg(product = "mb3")]
+pub const MB3: MotorProfile = crate::catalogue::mb3::PRODUCT
+    .drive
+    .buffered(crate::catalogue::mb3::PRODUCT.board);
+#[cfg(mb3)]
 pub use crate::catalogue::mb3::motor::LIMITS as MB3_LIMITS;
-#[cfg(any(product = "meb1", product = "mb5"))]
+#[cfg(any(meb1, mb5))]
 pub(crate) const COUNTER_HZ: u32 = 1_000_000;
 
-#[cfg(product = "meb1")]
+#[cfg(meb1)]
 /// Electrical drive resolved by the selected product.
-pub const MEB1: MotorProfile = crate::catalogue::meb1::PRODUCT.controlled().drive;
-#[cfg(any(product = "mb5", product = "vb4", product = "za1"))]
+pub const MEB1: MotorProfile = crate::catalogue::meb1::PRODUCT
+    .drive
+    .buffered(crate::catalogue::meb1::PRODUCT.board);
+#[cfg(any(mb5, vb4, za1))]
 pub(crate) const fn truncated_drive(codec: RpmTimer) -> MotorProfile {
     MotorProfile {
         limits: None,
+        minimum_start_ms: 0,
+        rail: MotorRail::FollowsDrive,
         open: OpeningPolicy::StopOnEdge,
         restart: RestartPolicy::ConfirmationOrPower,
         codec,
@@ -138,12 +202,14 @@ pub(crate) const fn truncated_drive(codec: RpmTimer) -> MotorProfile {
     }
 }
 
-#[cfg(product = "mb5")]
+#[cfg(mb5)]
 /// Electrical drive resolved by the selected product.
-pub const MB5: MotorProfile = crate::catalogue::mb5::PRODUCT.controlled().drive;
+pub const MB5: MotorProfile = crate::catalogue::mb5::PRODUCT
+    .drive
+    .buffered(crate::catalogue::mb5::PRODUCT.board);
 // These drives write the divisor itself to PSC, leaving one extra clock
 // per counter tick. Preserve the observed waveform and numerator.
-#[cfg(any(product = "vb4", product = "za1"))]
+#[cfg(any(vb4, za1))]
 pub(crate) const fn slow_counter(board: &crate::Board) -> RpmTimer {
     let numerator = 125_000;
     RpmTimer::Truncated16 {
@@ -152,9 +218,13 @@ pub(crate) const fn slow_counter(board: &crate::Board) -> RpmTimer {
     }
 }
 
-#[cfg(product = "vb4")]
+#[cfg(vb4)]
 /// Electrical drive resolved by the selected product.
-pub const VB4: MotorProfile = crate::catalogue::vb4::PRODUCT.controlled().drive;
-#[cfg(product = "za1")]
+pub const VB4: MotorProfile = crate::catalogue::vb4::PRODUCT
+    .drive
+    .buffered(crate::catalogue::vb4::PRODUCT.board);
+#[cfg(za1)]
 /// Electrical drive resolved by the selected product.
-pub const ZA1: MotorProfile = crate::catalogue::za1::PRODUCT.controlled().drive;
+pub const ZA1: MotorProfile = crate::catalogue::za1::PRODUCT
+    .drive
+    .buffered(crate::catalogue::za1::PRODUCT.board);

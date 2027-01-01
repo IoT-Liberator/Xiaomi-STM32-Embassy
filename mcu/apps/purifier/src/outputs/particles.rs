@@ -1,6 +1,5 @@
 //! Particle sensor duty cycle and missing-frame detection.
-use crate::model::{SensorSchedule, outputs};
-use product_inputs::Model;
+use crate::model::SensorSchedule;
 /// Longest time from waking the sensor to its first frame before silence is a
 /// fault.
 const SENSOR_FAULT_MS: u64 = 14_000;
@@ -24,12 +23,11 @@ pub(crate) struct SensorPower {
 }
 
 impl SensorPower {
-    pub(crate) const fn new(model: Model, now: u64) -> Self {
-        let schedule = outputs(model).sensor;
+    pub(crate) const fn new(schedule: SensorSchedule, now: u64) -> Self {
         let first = match schedule {
             SensorSchedule::Continuous => 0,
             SensorSchedule::Periodic { initial_ms } => initial_ms,
-            SensorSchedule::WithPower { lag_ms } => lag_ms,
+            SensorSchedule::WithPower { after_stop_ms } => after_stop_ms,
         };
         Self {
             schedule,
@@ -59,8 +57,8 @@ impl SensorPower {
         if matches!(self.schedule, SensorSchedule::Continuous) {
             return true;
         }
-        if let SensorSchedule::WithPower { lag_ms } = self.schedule {
-            return self.with_power(now, power, u64::from(lag_ms));
+        if let SensorSchedule::WithPower { after_stop_ms } = self.schedule {
+            return self.with_power(now, power, u64::from(after_stop_ms));
         }
         let rises = power && !self.powered;
         self.powered = power;
@@ -94,17 +92,17 @@ impl SensorPower {
         runs
     }
 
-    /// Elite and Smartmi: it runs while the unit is on, on Smartmi a little longer.
-    fn with_power(&mut self, now: u64, power: bool, lag: u64) -> bool {
+    /// Run while the appliance is on, plus any configured post-shutdown hold.
+    fn with_power(&mut self, now: u64, power: bool, after_stop_ms: u64) -> bool {
         self.state = match self.state {
             Sensor::Sleeping { .. } if power => Sensor::Running {
                 since: now,
                 until: None,
             },
             Sensor::Running { since, .. } if power => Sensor::Running { since, until: None },
-            Sensor::Running { since, until: None } if lag > 0 => Sensor::Running {
+            Sensor::Running { since, until: None } if after_stop_ms > 0 => Sensor::Running {
                 since,
-                until: Some(now.saturating_add(lag)),
+                until: Some(now.saturating_add(after_stop_ms)),
             },
             Sensor::Running { until, .. } if until.is_none_or(|t| now >= t) => {
                 Sensor::Sleeping { until: u64::MAX }

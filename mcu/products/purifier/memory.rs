@@ -1,6 +1,7 @@
 //! Resolve the application's memory from the processor banks, loader and
-//! peripheral reservations. The linker, ELF auditor and packer consume
-//! this value. A transport prefix is never treated as installed storage.
+//! peripheral reservations. The loader chooses image placement. Startup
+//! selects its SRAM bank and the runtime vector extent. The linker,
+//! ELF auditor and packer consume the same resolved addresses.
 use crate::{
     Target,
     boot::{Entry, Loader},
@@ -71,8 +72,8 @@ impl MemoryLayout {
     /// Validate the loader's partitions and reserve the startup and DMA
     /// storage before any linker sections are placed.
     pub const fn resolve(cpu: &Processor, loader: &Loader, required: Reservations) -> Self {
-        let program = loader.flat_program(cpu.memory);
-        let application = loader.application;
+        let image = loader.image(cpu.memory);
+        let program = image.program;
         let vectors = cpu.vector_bytes();
         let vector_alignment = vectors.next_power_of_two();
         assert!(
@@ -121,7 +122,7 @@ impl MemoryLayout {
         );
         assert!(stack_bank.len > 0, "SRAM reservations leave no stack");
         Self {
-            application,
+            application: image.installed,
             program,
             early,
             runtime,

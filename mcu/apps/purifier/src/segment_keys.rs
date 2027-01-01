@@ -74,18 +74,21 @@ impl Appliance<Numeric> {
         } else if self.io.board.key_layout == KeyLayout::Combined {
             if key == 0 {
                 self.cycle_mode()
-            } else {
+            } else if self.has_display() {
                 let brightness = match self.settings().brightness {
                     8 => 3,
                     3 => 0,
                     _ => 8,
                 };
                 let _ = self.ctl.apply(Request::SetBrightness(brightness));
+            } else {
+                return false;
             }
         } else if key == 0 {
             self.power(false);
         } else if self.settings().power {
             if self.io.board.key_layout == KeyLayout::ModeWithWake
+                && self.has_display()
                 && self.settings().brightness == 0
                 && !self.io.panel.wake_display
             {

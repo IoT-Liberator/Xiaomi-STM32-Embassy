@@ -7,7 +7,7 @@ use crate::keys::{
     layout::{HOLD_RING_MS, LongPress},
 };
 use crate::ring::steps_for;
-use crate::{HoldAction, Note, Overlay, Status, Ui};
+use crate::{HoldAction, Note, Overlay, Status};
 
 fn ring(elapsed: u64, total: u64) -> u16 {
     steps_for(
@@ -16,7 +16,7 @@ fn ring(elapsed: u64, total: u64) -> u16 {
     )
 }
 
-fn show(ui: &mut Ui, now: u64, action: HoldAction, elapsed: u64, total: u64) {
+fn show(ui: &mut super::Feedback<'_>, now: u64, action: HoldAction, elapsed: u64, total: u64) {
     let countdown = (action == HoldAction::FactoryReset)
         .then(|| u8::try_from(total.saturating_sub(elapsed).div_ceil(1000)).unwrap_or(u8::MAX));
     ui.show(
@@ -30,7 +30,7 @@ fn show(ui: &mut Ui, now: u64, action: HoldAction, elapsed: u64, total: u64) {
 }
 
 impl<P: crate::PanelProfile> Controls<P> {
-    pub(super) fn advance_confirmation(&mut self, now: u64, ui: &mut Ui) {
+    pub(super) fn advance_confirmation(&mut self, now: u64, ui: &mut super::Feedback<'_>) {
         if let Some((action, until)) = self.confirm {
             if now >= until {
                 self.confirm = None;
@@ -75,7 +75,7 @@ impl<P: crate::PanelProfile> Controls<P> {
         elapsed: u64,
         now: u64,
         st: &Status,
-        ui: &mut Ui,
+        ui: &mut super::Feedback<'_>,
         out: &mut Effects,
     ) {
         let mask = self.mask;
@@ -156,7 +156,7 @@ impl<P: crate::PanelProfile> Controls<P> {
         }
     }
 
-    fn chord_ring(&self, elapsed: u64, now: u64, st: &Status, ui: &mut Ui) {
+    fn chord_ring(&self, elapsed: u64, now: u64, st: &Status, ui: &mut super::Feedback<'_>) {
         let network = self.map().chord == Chord::NetworkResetOnRelease;
         if !network {
             if elapsed < SHORT_MS

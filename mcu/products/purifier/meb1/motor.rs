@@ -12,12 +12,14 @@ pub static SPEEDS: SpeedProfile = SpeedProfile {
     per_unit_calibration: false,
 };
 
-use crate::motor::{COUNTER_HZ, Edge, MotorProfile, OpeningPolicy, RestartPolicy};
+use crate::motor::{COUNTER_HZ, Edge, MotorProfile, MotorRail, OpeningPolicy, RestartPolicy};
 use purifier_core::fan::RpmTimer;
 /// Preserve half-Hz setpoints with an active-low pulse train.
 pub const fn drive(board: &crate::Board) -> MotorProfile {
     MotorProfile {
         limits: None,
+        minimum_start_ms: 0,
+        rail: MotorRail::FollowsDrive,
         open: OpeningPolicy::StopOnEdge,
         restart: RestartPolicy::ConfirmationOrPower,
         codec: RpmTimer::Direct16 {

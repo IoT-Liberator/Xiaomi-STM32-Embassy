@@ -6,20 +6,28 @@ The [tone task](../../../mcu/apps/purifier/src/ui/buzzer.rs) owns the speaker on
 each OLED board. The [scheduler](../../../mcu/crates/ui/src/panel/outputs.rs)
 holds four requests and drops additional requests when full. A separate
 `Silence` signal stops the active note and discards requests that preceded
-it. A later update acknowledgement can still sound.
-On 3H it times the fixed PWM gate. The other four speakers use a hardware
-[sequence of notes](#elite-4-4-pro-and-smartmi).
+it. Update hold suppresses new tones and the receiver silences the output
+before taking control.
 
-## 3H behavior
+## Shared OLED feedback
 
-- Each key down and the 5 s threshold of the two-key gesture request a 100 ms
-  chirp if key sounds are enabled. See [panel input](../../apps/purifier/controls.md).
-- A positive [identify request](../../protocols/service-91/README.md#4a-identify) requests one
-  chirp even with key sounds disabled. The 500 ms on/off cycle is visual.
-- Starting a chirp during a tone resets its end time. [Update hold](../../protocols/miio/README.md)
-  requests silence and suppresses further chirps.
+The [application](../../../mcu/apps/purifier/src/power_and_tone.rs) emits
+one cue per control pass in priority order: contact opening, contact closure,
+power change, lock change, then an acknowledged key or changed mode, level,
+or brightness. Only explicit key acknowledgements can sound before settings
+are ready. The first settled pass plays the power-on or power-off cue.
+The buzzer preference mutes all these cues, including lock changes.
 
-## Elite, 4, 4 Pro and Smartmi
+A positive [identify request](../../protocols/service-91/README.md#4a-identify)
+requests one key tone even when key sounds are disabled. The 500 ms on/off
+cycle is visual. Update hold suppresses Identify feedback.
+
+## Physical outputs
+
+A 3H [fixed PWM gate](../../../mcu/boards/purifier-boards/src/drivers/buzzer/fixed.rs)
+renders each cue as a 100 ms pulse at 2445 Hz. Starting a new cue replaces the
+previous tone and restarts the pulse interval. The other four outputs support
+[sequences of notes](../../../mcu/products/purifier/tone.rs).
 
 The [sequencer](../../../mcu/boards/purifier-boards/src/drivers/buzzer/sequence.rs)
 counts timer periods in the interrupt handler so that drawing the display
@@ -31,40 +39,25 @@ does not stretch a note. The duty cycle is 50%.
 | 4, Smartmi | TIM8 channel 3 on PC8 |
 | 4 Pro | TIM8 channel 4 on PC9. PB14 goes high with the first tone and stays high |
 
-[Panel feedback](../../../mcu/apps/purifier/src/power_and_tone.rs) selects
-an event from the previous and current settings, key edges, contacts and
-update state. Each [panel contract](../../../mcu/products/purifier/outputs.rs)
-specifies which changes are audible and whether the lock can override
-mute. The [sound set](../../../mcu/products/purifier/tone.rs) only turns an
-accepted event into notes. The [waveform tests](../../../sim/cortexsim/tests/buzzer/chimes.rs)
-exercise the resulting output at the timer. Pitch is in Hz and length in ms. The timer rounds each
-period down to a whole microsecond. At 2445 Hz it uses 408 µs, about 2451 Hz
-on the pin. The Elite acknowledgement keeps the PA1 strike and the
-one-second decay interval.
+The [waveform tests](../../../sim/cortexsim/tests/buzzer/chimes.rs) observe
+the live timer and compare its output with independent pitch and duration
+fixtures. Pitch is in Hz and length in ms. The timer rounds each period down
+to a whole microsecond. At 2445 Hz it uses 408 µs, about 2451 Hz on the pin.
+The Elite acknowledgement keeps the PA1 strike and the one-second decay
+interval.
 
 | Cause | Elite | 4 | 4 Pro | Smartmi |
 | --- | --- | --- | --- | --- |
-| Key, identify | 2445 | 2445, 100 | 2445, 100 | 2445, 100 |
-| Mode, level or brightness changed by the host | 2445 | 2445, 100 | 2445, 100 | silent |
-| Switched on | 1832, 2179, 2907, 2747, 2179 | 3171, 100 | 1318, 1568, 2093, 1976, pause, 1568, 153 each | silent |
-| Switched off | 2179, 2445, 2747 | 3171, 300 | 1568, 1760, 1976, 122 each | silent |
-| Started on | as switched on | as switched on | as switched on | 2494, 100 |
-| Started off | as switched off | as switched off | as switched off | 2494, 200 |
+| Key, identify, mode, level or brightness | 2445 | 2445, 100 | 2445, 100 | 2445, 100 |
+| Switched or started on | 1832, 2179, 2907, 2747, 2179 | 3171, 100 | 1318, 1568, 2093, 1976, pause, 1568, 153 each | 2494, 100 |
+| Switched or started off | 2179, 2445, 2747 | 3171, 300 | 1568, 1760, 1976, 122 each | 2494, 200 |
 | Door or lid opened | 2747 three times | 3171, 300 | as switched off | 2494, 300 |
 | Door or lid closed | 2445 | 3171, twice 100 | 1318, 1046, 122 each | 2494, twice 100, 50 apart |
-| Child lock on or off | 2445 | 3171, three times 100 | 1976, three times 61 | silent |
-| Controller update offered | 2445 | 3171, twice 100 | 1976, twice 61 | silent |
+| Child lock on or off | 2445 | 3171, three times 100 | 1976, three times 61 | 2445, 100 |
 
-An update can cut a request short. In the [update scenario](../../../sim/cortexsim/tests/buzzer.rs)
-with the fan running, Elite starts the PA1 strike. The
-[file receiver](../../../mcu/boards/purifier-boards/src/boot/receive.rs)
-silences the driver before the 6 ms pulse completes. No 2445 Hz waveform
-appears in that run. On 4 and 4 Pro the update offer produces a tone.
-Smartmi does not request one.
-
-The buzzer preference mutes all of them. On 4 and 4 Pro the child lock's tone
-sounds nevertheless. Starting a queued tone replaces the one that sounds. Faults silence it.
-The identify chirp sounds on every OLED model whatever the preference.
+[Update and fault tests](../../../sim/cortexsim/tests/buzzer.rs) start a tone
+before injecting the event and check that output stops. The OLED behavior does
+not require a model setting to enter update hold or honor mute.
 
 ## 3C and 4 Lite
 

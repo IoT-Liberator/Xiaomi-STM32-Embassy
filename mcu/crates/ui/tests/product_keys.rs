@@ -76,12 +76,12 @@ fn a_delayed_snapshot_cannot_restart_mode_feedback() {
 }
 
 #[test]
-fn the_declared_panel_supplies_artwork_and_key_roles_independently_of_the_model() {
+fn changing_artwork_does_not_change_key_roles() {
     use purifier_profiles::{Model, catalogue, wire::Product};
     use purifier_ui::art;
 
     static APPLIANCE: catalogue::Product = catalogue::Product {
-        ui: catalogue::Ui::Oled(Model::Meb1.panel()),
+        ui: catalogue::Ui::Oled(catalogue::Artwork::Elite),
         ..*Model::Mb3.product()
     };
     static CONTROL: Product = APPLIANCE.control(Model::Mb3);
@@ -90,8 +90,29 @@ fn the_declared_panel_supplies_artwork_and_key_roles_independently_of_the_model(
     let mut keys = KeyRig::new(&CONTROL);
     assert!(std::ptr::eq(keys.panel.ui().profile().art, &art::ELITE));
     assert_eq!(keys.sample(0, 0, &mut ctl), None);
-    assert_eq!(keys.sample(100, 8, &mut ctl), None);
+    // The rear key remains the 3H brightness key after artwork changes.
+    assert_eq!(keys.sample(100, 2, &mut ctl), None);
     assert_eq!(keys.sample(190, 0, &mut ctl), Some(Effect::NextBrightness));
+}
+
+#[test]
+fn the_same_touch_and_rear_keys_work_without_a_display() {
+    use purifier_profiles::{Model, catalogue, wire::Product};
+
+    static APPLIANCE: catalogue::Product = catalogue::Product {
+        ui: catalogue::Ui::None,
+        ..*Model::Mb3.product()
+    };
+    static CONTROL: Product = APPLIANCE.control(Model::Mb3);
+    let mut keys = KeyRig::new(&CONTROL);
+    let (_, mut ctl) = product::session(&CONTROL, settings());
+    assert!(!keys.panel.has_display());
+    assert_eq!(keys.sample(0, 0, &mut ctl), None);
+    assert_eq!(keys.sample(100, 1, &mut ctl), None);
+    assert_eq!(keys.sample(190, 0, &mut ctl), Some(Effect::NextMode));
+    assert_eq!(keys.sample(300, 2, &mut ctl), None);
+    assert_eq!(keys.sample(390, 0, &mut ctl), Some(Effect::NextBrightness));
+    assert_eq!(keys.chirps, 2);
 }
 
 #[test]

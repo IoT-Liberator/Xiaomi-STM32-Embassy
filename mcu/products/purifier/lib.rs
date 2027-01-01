@@ -16,6 +16,7 @@ pub mod devices;
 pub mod memory;
 pub mod sensors;
 pub use boards::Board;
+#[path = "catalogue.rs"]
 pub mod catalogue;
 pub use catalogue::{FILTER_HOURS_MB5_VB4, Product, SettingsMap};
 mod calibration;
@@ -28,19 +29,19 @@ pub mod storage;
 pub mod tone;
 pub mod wire;
 use boot::Transfer;
-#[cfg(product = "mb3")]
+#[cfg(mb3)]
 pub use catalogue::mb3::motor::SPEEDS as MB3;
-#[cfg(product = "mb4")]
+#[cfg(mb4)]
 pub use catalogue::mb4::motor::SPEEDS as MB4;
-#[cfg(product = "mb5")]
+#[cfg(mb5)]
 pub use catalogue::mb5::motor::SPEEDS as MB5;
-#[cfg(product = "meb1")]
+#[cfg(meb1)]
 pub use catalogue::meb1::motor::SPEEDS as MEB1;
-#[cfg(product = "rmb1")]
+#[cfg(rmb1)]
 pub use catalogue::rmb1::motor::SPEEDS as RMB1;
-#[cfg(product = "vb4")]
+#[cfg(vb4)]
 pub use catalogue::vb4::motor::SPEEDS as VB4;
-#[cfg(product = "za1")]
+#[cfg(za1)]
 pub use catalogue::za1::motor::SPEEDS as ZA1;
 
 mod registry;
@@ -53,7 +54,7 @@ impl core::str::FromStr for Model {
         Self::ALL
             .into_iter()
             .find(|board| board.id() == id)
-            .ok_or("unknown OLED product selector")
+            .ok_or("unknown buffered product selector")
     }
 }
 

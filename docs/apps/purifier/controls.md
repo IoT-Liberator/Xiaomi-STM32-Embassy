@@ -159,7 +159,7 @@ have a hold of their own. What it does depends on the host:
 
 The short time is that of the original firmware: 6.6 s on 4 and 4 Pro, 9.9 s on
 Elite and 6.1 s on Smartmi. A factory reset restores the default settings and
-sends `restore`. The unit goes off, only the Elite goes on running. Counters,
+sends `restore`. The unit switches off on every panel. Counters,
 filter, country and display unit stay. The ring shows what comes, for a factory
 reset with the seconds left. The child lock blocks the two keys on Elite. On the
 others it does not, and it comes off.

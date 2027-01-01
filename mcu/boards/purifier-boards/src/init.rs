@@ -93,7 +93,11 @@ pub fn init() -> Ports {
         let idle = ManuallyDrop::new(Output::new(p.idle_high, Level::High, Speed::Low));
         (sensor, [aux, idle], reset)
     };
-    let oled_rst = Output::new(p.oled_rst, Level::Low, Speed::Low);
+    let oled_reset = matches!(
+        crate::board::ACTIVE_TARGET.product().ui,
+        purifier_profiles::catalogue::Ui::Oled(_)
+    )
+    .then(|| Output::new(p.oled_rst, Level::Low, Speed::Low));
     #[cfg(any(
         feature = "wiring-mb5",
         feature = "wiring-ac-m15-sc-b01",
@@ -101,8 +105,8 @@ pub fn init() -> Ports {
         feature = "wiring-za1"
     ))]
     let rfid_rst = Output::new(p.rfid_rst, wiring::RFID_RESET_START, Speed::Low);
-    let oled = Oled {
-        reset: oled_rst,
+    let oled = oled_reset.map(|reset| Oled {
+        reset,
         cs: Output::new(p.oled_cs, Level::High, Speed::Low),
         dc: Output::new(p.oled_dc, Level::Low, Speed::Low),
         spi: Spi::new_txonly(
@@ -113,7 +117,7 @@ pub fn init() -> Ports {
             DisplayIrq,
             spi_config(),
         ),
-    };
+    });
 
     const HOST: usize = wiring::HOST_BUFFER;
     const PM_TX: usize = 64;
@@ -179,7 +183,7 @@ pub fn init() -> Ports {
     let (pm_tx, pm_rx) = pm.split();
     Ports {
         motor,
-        oled: Some(oled),
+        oled,
         rfid_rst: Some(rfid_rst),
         miio: Some(miio),
         pm_rx: Some(pm_rx),

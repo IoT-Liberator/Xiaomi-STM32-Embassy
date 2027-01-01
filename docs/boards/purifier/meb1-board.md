@@ -1,6 +1,6 @@
 # Xiaomi Smart Air Purifier Elite pin map (meb1)
 
-[Elite product](../../products/purifier/meb1.md) · [Board declaration](../../../mcu/boards/purifier/meb1_board.rs) · [Pin assignments](../../../mcu/boards/purifier/meb1_board/pins.rs) · [Processor profiles](../../processors/README.md)
+[Elite product](../../products/purifier/meb1.md) · [Board declaration](../../../mcu/boards/purifier/meb1_board.rs) · [Physical routing](../../../mcu/boards/purifier/meb1_board/routing.rs) · [Processor profiles](../../processors/README.md)
 
 [Documentation](../../README.md) · [Board comparison](../../apps/purifier/README.md) · [3H](ac-m6-b01.md) · [4](mb5-board.md) · [4 Pro](ac-m15-sc-b01.md) · [Smartmi](za1-board.md)
 
@@ -29,7 +29,7 @@ speed with no internal pull. PA13 and PA14 retain their debug functions.
 | PA2 | Out | AF7 PP, very high | `USART2_TX` | Particle sensor TX mux, stock TE clear, Rust TE set |
 | PA3 | In | AF7 PP, very high | `USART2_RX` | Particle sensor frames, 9600 baud |
 | PA5 | In | Input, pull-up | `EXTI5` | Open contact, high = stop. Both edges in stock, rising in Rust |
-| PA7 | Out | AF9 PP | `TIM14_CH1` | Pitch of the [chime](../../drivers/inputs/buzzer.md#elite-4-4-pro-and-smartmi) |
+| PA7 | Out | AF9 PP | `TIM14_CH1` | Pitch of the [chime](../../drivers/inputs/buzzer.md#physical-outputs) |
 | PA8 | I/O | AF4 OD, pull-up | `I2C3_SCL` | Climate sensor and touch clock |
 | PA9 | Out | AF1 PP | `TIM1_CH2` | [Air-quality light](../../protocols/miio/properties.md#lights) |
 | PA10 | In | Input | `EXTI10` | Touch interrupt, falling edge |

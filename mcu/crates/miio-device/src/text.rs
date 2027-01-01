@@ -15,20 +15,23 @@ impl Number {
     /// Return the number of bytes written, or None for a short buffer.
     pub fn encode(self, out: &mut [u8]) -> Option<usize> {
         let mut writer = Writer::new(out);
+        self.write(&mut writer).ok()?;
+        Some(writer.len())
+    }
+
+    pub(crate) fn write(self, writer: &mut Writer<'_>) -> Result<(), ()> {
         match self {
             Self::Integer(value) => writer.i32(value),
             Self::Tenths(value) => writer.deci(value),
             Self::Revision(value) => {
                 for place in [1000, 100, 10] {
                     if value < place {
-                        writer.byte(b'0').ok()?;
+                        writer.byte(b'0')?;
                     }
                 }
                 writer.u16(value)
             }
         }
-        .ok()?;
-        Some(writer.len())
     }
 }
 

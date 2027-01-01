@@ -70,23 +70,41 @@ pub enum Artwork {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Panel {
     /// Drawings of this enclosure and fitted stages.
-    pub artwork: Artwork,
+    pub artwork: Option<Artwork>,
     /// Interpretation of key and gesture events.
     pub controls: Controls,
 }
 
-/// Only actual panel technologies are selectable for this application.
+/// Gestures are wired to inputs, independently of the presentation device.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Inputs {
+    /// Timestamped key events.
+    Panel(Controls),
+    /// Two directly sampled key lines.
+    Pair(KeyLayout),
+}
+
+/// Presentation surface. Removing a display does not remove local keys.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Ui {
     /// Grayscale presentation. Controller and pins belong to the PCB.
-    Oled(Panel),
-    /// Segment presentation and physical key roles.
+    Oled(Artwork),
+    /// Numeric panel with a fixed set of symbols.
     Segmented {
-        /// Physical button roles.
-        keys: KeyLayout,
         /// Highest supported panel-brightness level.
         brightness_max: u8,
     },
+    /// No display or frame transport.
+    None,
+}
+
+/// EEPROM records and independent write/verification units.
+#[derive(Clone, Copy)]
+pub enum Storage {
+    /// Contiguous byte image, read in verified chunks.
+    Records(SettingsMap),
+    /// Individually addressed records.
+    Sparse(crate::storage::SparseLayout),
 }
 
 /// A property map is independent of the peripheral carrying its bytes.
@@ -118,114 +136,144 @@ pub struct Product {
     pub loader: &'static Loader,
     /// Scheduling of the common control pass.
     pub execution: Execution,
-    /// Presentation and user controls.
+    /// Physical inputs and gesture assignment.
+    pub inputs: Inputs,
+    /// Presentation device.
     pub ui: Ui,
     /// Nominal speed and optional airflow calibration.
     pub motor: &'static SpeedProfile,
     /// External property contract.
     pub protocol: Protocol,
-    /// Fitted actuation and persistent records.
-    pub equipment: Equipment,
-}
-
-/// Implemented sets of actuator and storage contracts. The choice does not
-/// select the loader, clock tree or execution strategy.
-#[derive(Clone, Copy)]
-pub enum Equipment {
-    /// Independently calibrated drive, fitted outputs and record map.
-    Controlled(&'static Controlled),
-    /// Pulse-driven motor and sparse EEPROM records.
-    Pulse {
-        /// Full drive envelope including speeds above Auto.
-        limits: &'static purifier_core::motor::RpmLimits,
-        /// Addresses and encodings of saved preferences and filter wear.
-        storage: crate::storage::SparseLayout,
-    },
-}
-
-/// Electrical drive and control data needed by the buffered adapter.
-pub struct Controlled {
-    /// Electrical motor contract.
-    pub drive: crate::motor::MotorProfile,
-    /// Fitted cleaning stages.
+    /// Drive waveform, tachometer and safety envelope.
+    pub drive: crate::motor::Drive,
+    /// Fitted treatment stages.
     pub treatment: crate::wire::Treatment,
-    /// Light, sound and power output behavior.
-    pub outputs: crate::outputs::OutputProfile,
-    /// Record layout of the installed EEPROM.
-    pub settings: SettingsMap,
+    /// Optional lamp group, acoustic renderer and related peripheral settings.
+    pub outputs: Option<crate::outputs::OutputProfile>,
+    /// Persistent record map, independent of the wire dialect.
+    pub storage: Storage,
 }
 
 impl Product {
-    /// Check the implemented transport and device bindings before linking.
-    /// The HAL can poll its buffered inputs or wait on their events. The
-    /// register adapter has no wake interrupt or executor for input tasks.
+    /// Check individual component requirements. Pin ownership and timing are
+    /// resolved by the board. Linker budgets apply after these adapter checks.
     pub const fn check_bindings(&self) -> Result<(), &'static str> {
-        use crate::boards::Routing;
-        match (self.board.routing, self.equipment, self.protocol, self.ui) {
-            (Routing::Hal(_), Equipment::Controlled(_), Protocol::Properties(_), Ui::Oled(_)) => {
-                Ok(())
+        use crate::{boards::Routing, motor::Drive};
+        if let Routing::Segment(pins) = self.board.routing {
+            if matches!(self.ui, Ui::Segmented { .. }) && pins.panel.is_none() {
+                return Err("segmented presentation requires a panel bus");
             }
-            (
-                Routing::Segment(pins),
-                Equipment::Pulse { .. },
-                Protocol::Numeric(_),
-                Ui::Segmented { .. },
-            ) => {
-                // Both register drivers advance their own in-flight transactions.
-                // Neither can yield a partially completed transfer to another owner.
-                if let (Some((storage, _)), Some(sensor)) = (pins.eeprom.peripheral, pins.climate)
-                    && storage == sensor.instance
-                {
-                    return Err(
-                        "polled EEPROM and climate drivers require distinct I2C controllers",
-                    );
-                }
-                match self.execution {
-                    Execution::Cooperative => Ok(()),
-                    Execution::AsyncTasks => Err(
-                        "register inputs require cooperative polling, no interrupt wake source is bound",
-                    ),
-                }
+            if let Execution::AsyncTasks = self.execution {
+                return Err(
+                    "register inputs require cooperative polling, no interrupt wake source is bound",
+                );
             }
-            (Routing::Hal(_), ..) => Err(
-                "HAL adapter requires controlled outputs, property bindings and an OLED presenter",
-            ),
-            (Routing::Segment(_), ..) => {
-                Err("register adapter requires pulse drive, numeric bindings and segment controls")
+            if let (Some((storage, _)), Some(sensor)) = (pins.eeprom.peripheral, pins.climate)
+                && storage == sensor.instance
+            {
+                return Err("polled EEPROM and climate drivers require distinct I2C controllers");
             }
         }
-    }
-
-    /// Derive the application input from the declaration during compilation.
-    pub const fn controlled(&self) -> &'static Controlled {
-        let Equipment::Controlled(equipment) = self.equipment else {
-            panic!("buffered adapter requires drive and record bindings")
-        };
-        equipment
+        let buffered = matches!(self.board.routing, Routing::Hal(_));
+        match self.drive {
+            Drive::Timer(_) if !buffered => {
+                return Err("register waveform generator requires a whole-Hz pulse drive");
+            }
+            Drive::Pulse(pulse)
+                if !buffered && !matches!(pulse.open, crate::motor::OpeningPolicy::StopOnEdge) =>
+            {
+                return Err("sampled door contact requires immediate cancellation on opening");
+            }
+            Drive::Pulse(pulse)
+                if !buffered
+                    && !matches!(
+                        pulse.restart,
+                        crate::motor::RestartPolicy::ConfirmationOrPower
+                    ) =>
+            {
+                return Err("power-key recovery requires a local power acknowledgement");
+            }
+            Drive::Pulse(pulse) if pulse.pulses_per_rev == 0 => {
+                return Err("tachometer requires at least one edge per revolution");
+            }
+            Drive::Pulse(_) if buffered && !self.board.supports_direct_32bit_period() => {
+                return Err(
+                    "whole-Hz pulse drive needs a 32-bit unprescaled timer on this adapter",
+                );
+            }
+            _ => {}
+        }
+        match self.ui {
+            Ui::Oled(_) if self.board.buses.spi.is_none() => {
+                return Err("OLED requires a routed SPI bus and display control pins");
+            }
+            Ui::Oled(_) if !buffered => return Err("register adapter has no OLED frame transport"),
+            Ui::Segmented { .. } if buffered => {
+                return Err("segment display requires a panel bus and strobe pins");
+            }
+            _ => {}
+        }
+        match self.inputs {
+            Inputs::Panel(_) if !buffered => {
+                return Err("key events require a timestamped input producer");
+            }
+            Inputs::Pair(_) if buffered => {
+                return Err("two-key scanner requires two sampled GPIO inputs");
+            }
+            _ => {}
+        }
+        match self.storage {
+            Storage::Records(_) if !buffered => {
+                return Err("record image requires the chunked EEPROM reader");
+            }
+            Storage::Sparse(_) if buffered => {
+                return Err("sparse records require the individually addressed EEPROM driver");
+            }
+            _ => {}
+        }
+        if !buffered && matches!(self.protocol, Protocol::Properties(_)) {
+            return Err("the register UART session only implements numeric property maps");
+        }
+        if buffered && self.outputs.is_none() {
+            return Err("lamp driver requires channel calibration");
+        }
+        if !buffered && self.outputs.is_some() {
+            return Err("calibrated lamp groups require PWM output channels");
+        }
+        if !buffered && (self.treatment.uv || self.treatment.ionizer || self.treatment.plasma) {
+            return Err("air treatment requires a wired stage enable output");
+        }
+        Ok(())
     }
 
     /// Build the same radio and motor projection used at boot.
     pub const fn control(&self, model: crate::Model) -> crate::wire::Product {
-        let Protocol::Properties(wire) = self.protocol else {
-            panic!("buffered adapter requires property bindings")
+        let wire = match self.protocol {
+            Protocol::Properties(p) => *p,
+            Protocol::Numeric(p) => p.buffered(self.motor),
         };
-        let equipment = self.controlled();
+        let panel = self.panel();
         crate::wire::Product {
             model,
-            panel: self.panel(),
-            motor: equipment.drive,
-            treatment: equipment.treatment,
-            wire: *wire,
+            panel,
+            motor: self.drive.buffered(self.board),
+            treatment: self.treatment,
+            wire: wire.with_display(panel.artwork.is_some()),
             speeds: self.motor,
         }
     }
 
-    /// Physical controls and artwork for the OLED presenter.
+    /// Key semantics remain available on a display-less buffered controller.
     pub const fn panel(&self) -> Panel {
-        let Ui::Oled(panel) = self.ui else {
-            panic!("OLED presenter requires panel controls and artwork")
+        let Inputs::Panel(controls) = self.inputs else {
+            panic!("event consumer requires timestamped keys")
         };
-        panel
+        let artwork = match self.ui {
+            Ui::Oled(artwork) => Some(artwork),
+            Ui::None => None,
+            Ui::Segmented { .. } => panic!("segment panel uses a symbol map"),
+        };
+        Panel { controls, artwork }
     }
 }
 
@@ -235,14 +283,14 @@ pub const FILTER_HOURS_MB5_VB4: u16 = 7000;
 // Each registry entry is both a module declaration and a typed selector.
 // A missing registration cannot leave a second selectable copy behind.
 macro_rules! declarations {
-    (buffered: $($name:ident => $module:ident $feature:literal $path:literal,)* ;
-     polled: $($short:ident => $segment:ident $option:literal $location:literal,)*) => {
-        $(#[cfg(product=$feature)] #[path=$path] pub mod $module;)*
-        $(#[cfg(product=$option)] #[path=$location] pub mod $segment;)*
+    (buffered: $($name:ident => $module:ident,)* ;
+     polled: $($short:ident => $segment:ident,)*) => {
+        $(#[cfg($module)] pub mod $module;)*
+        $(#[cfg($segment)] pub mod $segment;)*
 
         // Derive the control identity from the same row that declares the product.
         pub(crate) mod controls {
-            $(#[cfg(product=$feature)]
+            $(#[cfg($module)]
             pub mod $module {
                 /// Runtime projection for the control loop and host protocol.
                 pub static CONTROL: crate::wire::Product =
@@ -253,6 +301,6 @@ macro_rules! declarations {
 }
 crate::registry::products!(declarations);
 
-#[cfg(any(product = "mb4", product = "mb4a"))]
+#[cfg(any(mb4, mb4a))]
 #[path = "three_c.rs"]
 mod three_c;

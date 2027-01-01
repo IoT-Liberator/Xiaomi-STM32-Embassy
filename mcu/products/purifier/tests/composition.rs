@@ -119,7 +119,7 @@ fn register_inputs_reject_missing_interrupt_wakes_before_linking() {
         wrong_board
             .check_bindings()
             .unwrap_err()
-            .contains("pulse drive")
+            .contains("wake source")
     );
 }
 
@@ -138,7 +138,7 @@ fn every_selector_agrees_with_its_declaration_and_control_projection() {
             assert_eq!(control.panel, spec.panel());
             assert_eq!(control.wire.model, spec.protocol.radio_id());
             assert_eq!(control.speeds, spec.motor);
-            assert_eq!(spec.ui, Ui::Oled(model.panel()));
+            assert_eq!(spec.ui, Ui::Oled(model.panel().artwork.unwrap()));
             assert_eq!(model.hardware().board().id, spec.board.id);
             assert!(control.motor.limits_for(spec.motor).is_some());
         }
@@ -167,4 +167,93 @@ fn the_polled_adapter_requires_an_exclusive_controller_for_each_i2c_owner() {
         ..rmb1::PRODUCT
     };
     assert!(conflict.check_bindings().unwrap_err().contains("I2C"));
+}
+
+#[test]
+fn presentation_radio_and_drive_are_independent_consumers() {
+    use purifier_profiles::{
+        Model,
+        catalogue::{Artwork, SettingsMap, Storage, mb4},
+        motor::Drive,
+    };
+
+    // Keep the full-record memory contract and the board's timer.
+    // Substitute the direct-RPM map, then the pulse/feedback calibration.
+    const NUMERIC: Product = Product {
+        protocol: mb4::PRODUCT.protocol,
+        ..mb3::PRODUCT
+    };
+    const PULSE: Product = Product {
+        drive: mb4::PRODUCT.drive,
+        ..NUMERIC
+    };
+    const ART: Product = Product {
+        ui: Ui::Oled(Artwork::Elite),
+        ..PULSE
+    };
+    const HEADLESS: Product = Product {
+        ui: Ui::None,
+        ..PULSE
+    };
+    let nominal = mb3::PRODUCT.control(Model::Mb3);
+    let numeric = NUMERIC.control(Model::Mb3);
+    assert_eq!(numeric.wire.model, "zhimi.airpurifier.mb4");
+    assert_eq!(numeric.motor, nominal.motor);
+    assert_eq!(numeric.panel, nominal.panel);
+    assert_eq!(numeric.speeds, nominal.speeds);
+    let Drive::Pulse(pulse) = mb4::PRODUCT.drive else {
+        panic!("pulse fixture")
+    };
+    for product in [&PULSE, &ART, &HEADLESS] {
+        assert_eq!(product.check_bindings(), Ok(()));
+        assert!(matches!(
+            product.storage,
+            Storage::Records(SettingsMap::FullRecords)
+        ));
+        let projected = product.control(Model::Mb3);
+        assert_eq!(projected.wire.model, numeric.wire.model);
+        assert_eq!(projected.panel.controls, nominal.panel.controls);
+        assert_eq!(projected.motor.limits, Some(*pulse.limits));
+        assert_eq!(projected.motor.codec, nominal.motor.codec);
+        assert_eq!(projected.motor.pulses_per_rev, pulse.pulses_per_rev);
+        assert_eq!(product.loader, mb3::PRODUCT.loader);
+        assert_eq!(projected.wire.display, !matches!(product.ui, Ui::None));
+    }
+    assert_eq!(ART.panel().artwork, Some(Artwork::Elite));
+    assert_eq!(HEADLESS.panel().artwork, None);
+}
+
+#[test]
+fn diagnostics_name_the_missing_peripheral_instead_of_the_product() {
+    use purifier_profiles::catalogue::{mb4, rmb1};
+    let missing_spi = Product {
+        ui: mb3::PRODUCT.ui,
+        ..mb4::PRODUCT
+    };
+    assert!(missing_spi.check_bindings().unwrap_err().contains("SPI"));
+    let no_screen = Product {
+        ui: Ui::None,
+        ..rmb1::PRODUCT
+    };
+    assert_eq!(no_screen.check_bindings(), Ok(()));
+    let narrow_counter = Product {
+        drive: mb3::PRODUCT.drive,
+        ..meb1::PRODUCT
+    };
+    assert!(
+        narrow_counter
+            .check_bindings()
+            .unwrap_err()
+            .contains("32-bit")
+    );
+    let incompatible_divider = Product {
+        drive: meb1::PRODUCT.drive,
+        ..mb4::PRODUCT
+    };
+    assert!(
+        incompatible_divider
+            .check_bindings()
+            .unwrap_err()
+            .contains("pulse drive")
+    );
 }

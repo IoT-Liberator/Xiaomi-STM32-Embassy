@@ -206,15 +206,15 @@ fn combined_key_and_separate_keys_have_different_hold_actions() {
     assert!(!later.settings().child_lock);
     let mut lite = running(&RMB1);
     lite.write_numeric(13, 2, Int(0)).unwrap();
-    assert_eq!(lite.display().ram, [0; 14]);
+    assert_eq!(lite.display().unwrap().ram, [0; 14]);
     lite.release(1, 200);
     assert_eq!(lite.settings().mode, Mode::Auto);
-    assert_eq!(lite.display().level, 1);
+    assert_eq!(lite.display().unwrap().level, 1);
     lite.release(1, 200);
     assert_eq!(lite.settings().mode, Mode::Sleep);
     lite.release(0, 200);
     assert!(!lite.settings().power);
-    assert!(lite.display().on);
+    assert!(lite.display().unwrap().on);
 }
 
 #[test]
@@ -223,7 +223,7 @@ fn an_interlock_ends_the_temporary_display_wake() {
         let mut unit = running(&RMB1);
         unit.write_numeric(13, 2, Int(0)).unwrap();
         unit.release(1, 200);
-        assert_eq!(unit.display().level, 1);
+        assert_eq!(unit.display().unwrap().level, 1);
         if stall {
             unit.stall();
         } else {
@@ -232,10 +232,10 @@ fn an_interlock_ends_the_temporary_display_wake() {
         }
         unit.release(0, 200);
         assert!(unit.settings().power);
-        assert_eq!(unit.display().ram, [0; 14]);
+        assert_eq!(unit.display().unwrap().ram, [0; 14]);
         unit.release(1, 200);
         assert_eq!(unit.settings().mode, Mode::Auto);
-        assert_eq!(unit.display().level, 1);
+        assert_eq!(unit.display().unwrap().level, 1);
     }
 }
 
@@ -368,14 +368,14 @@ fn temperature_preference_changes_only_the_panel_digits() {
     let mut unit = running(&RMB1);
     let digits = |frame: purifier::SegmentDisplay| [frame.ram[6] & 127, frame.ram[4] & 127];
     unit.environment(Some((22, 47)));
-    assert_eq!(digits(unit.display()), [0x5b, 0x5b]);
+    assert_eq!(digits(unit.display().unwrap()), [0x5b, 0x5b]);
     unit.write_numeric(14, 1, Int(2)).unwrap();
-    assert_eq!(digits(unit.display()), [7, 6]); // 71 °F
+    assert_eq!(digits(unit.display().unwrap()), [7, 6]); // 71 °F
     assert_eq!(unit.read_numeric(3, 7), Ok(Int(22)));
     unit.environment(Some((38, 47)));
-    assert_eq!(digits(unit.display()), [0, 0]);
+    assert_eq!(digits(unit.display().unwrap()), [0, 0]);
     unit.environment(None);
-    assert_eq!(digits(unit.display()), [0, 0]);
+    assert_eq!(digits(unit.display().unwrap()), [0, 0]);
 }
 
 #[test]

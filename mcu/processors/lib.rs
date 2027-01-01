@@ -84,6 +84,8 @@ pub struct Processor {
     pub startup_sram_base: u32,
     /// Permitted clock sources, multipliers and bus limits.
     pub clocks: ClockTree,
+    /// General-purpose timer instances with 32-bit auto-reload counters.
+    pub timers_32bit: &'static [u8],
     /// Exception routing mechanism.
     pub vectors: VectorRelocation,
     /// Number of external entries in the selected interrupt table, holes included.
@@ -91,6 +93,18 @@ pub struct Processor {
 }
 
 impl Processor {
+    /// Whether the selected general-purpose timer accepts a 32-bit reload value.
+    pub const fn has_32bit_timer(&self, timer: u8) -> bool {
+        let mut i = 0;
+        while i < self.timers_32bit.len() {
+            if self.timers_32bit[i] == timer {
+                return true;
+            }
+            i += 1;
+        }
+        false
+    }
+
     /// Arm exception vectors occupy sixteen words before the peripheral IRQs.
     pub const fn vector_bytes(&self) -> u32 {
         (16 + self.external_irqs) * 4

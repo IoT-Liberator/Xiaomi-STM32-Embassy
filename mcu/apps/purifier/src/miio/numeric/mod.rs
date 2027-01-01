@@ -10,11 +10,24 @@ use crate::{Appliance, Numeric};
 use Value::{Bool, Int};
 use miio_device::{EXTENSION_SERVICE, EXTENSION_VERSION, PEER_LOST_MS, Service91Identity};
 use miot_session::{Fields, Identity, Properties, ReportPlan, Value, code};
-use purifier_profiles::segmented::PropertyLayout;
+use purifier_profiles::segmented::{INDEXED_FILTER_DAYS, PropertyLayout, address};
 use purifier_profiles::storage::Preference;
+
+const fn display_property(id: (u16, u16)) -> bool {
+    matches!(
+        id,
+        address::DISPLAY_ENABLE
+            | address::DIRECT_BRIGHTNESS
+            | address::INDEXED_BRIGHTNESS
+            | address::UNITS
+    )
+}
 
 impl Properties for Appliance<Numeric> {
     fn read_numeric(&self, s: u16, p: u16) -> Result<Value, i32> {
+        if !self.has_display() && display_property((s, p)) {
+            return Err(code::NOT_FOUND);
+        }
         let settings = self.settings();
         let indexed = self.indexed();
         Ok(match (s, p) {
@@ -57,34 +70,40 @@ impl Properties for Appliance<Numeric> {
             }
             (EXTENSION_SERVICE, _) if miio_device::service91_listed(p) => return Err(code::FAILED),
             (EXTENSION_SERVICE, _) => return Err(code::NOT_FOUND),
-            (2, 1) => Bool(settings.power),
-            (2, 2) if indexed => Int(if self.io.motor.stalled { 2 } else { 0 }),
-            (2, 2) => Value::Text("null"),
-            (2, 4) => Int(self
+            address::POWER => Bool(settings.power),
+            address::FAULT if indexed => Int(if self.io.motor.stalled { 2 } else { 0 }),
+            address::FAULT => Value::Text("null"),
+            address::MODE => Int(self
                 .preference(Preference::Mode)
                 .ok_or(code::FAILED)?
                 .into()),
-            (3, 4) => Int(self.io.sensors.pm.ok_or(code::FAILED)?.1.into()),
-            (3, 1) if indexed => Int(self.io.sensors.climate.ok_or(code::FAILED)?.1.into()),
-            (3, 7) if indexed => Int(self.io.sensors.climate.ok_or(code::FAILED)?.0.into()),
-            (4, 1) => Int(self.io.usage.remaining(indexed)),
-            (4, 3) => Int(self.io.usage.elapsed(indexed)),
-            (4, 4) if indexed => Int((291 - self.io.usage.elapsed(true)).max(0)),
-            (6, 1) => Bool(settings.buzzer),
-            (7, 1) if !indexed => Bool(self.io.panel.display_enabled),
-            (7, 2) if !indexed => Int(settings.brightness.into()),
-            (8, 1) => Bool(settings.child_lock),
-            (9, 1) => Int(self.io.telemetry.rpm.into()),
-            (9, 4) if !indexed => Int(self.io.telemetry.countdown as i32),
-            (9, 10) if indexed => Int(self.io.telemetry.country),
-            (11, 4) if indexed => Int(self.io.telemetry.countdown as i32),
-            (9, 3) if !indexed => Int(self
+            address::PM25 => Int(self.io.sensors.pm.ok_or(code::FAILED)?.1.into()),
+            address::HUMIDITY if indexed => {
+                Int(self.io.sensors.climate.ok_or(code::FAILED)?.1.into())
+            }
+            address::TEMPERATURE if indexed => {
+                Int(self.io.sensors.climate.ok_or(code::FAILED)?.0.into())
+            }
+            address::FILTER_LIFE => Int(self.io.usage.remaining(indexed)),
+            address::FILTER_HOURS => Int(self.io.usage.elapsed(indexed)),
+            address::FILTER_DAYS if indexed => {
+                Int((i32::from(INDEXED_FILTER_DAYS) - self.io.usage.elapsed(true)).max(0))
+            }
+            address::BUZZER => Bool(settings.buzzer),
+            address::DISPLAY_ENABLE if !indexed => Bool(self.io.panel.display_enabled),
+            address::DIRECT_BRIGHTNESS if !indexed => Int(settings.brightness.into()),
+            address::CHILD_LOCK => Bool(settings.child_lock),
+            address::MOTOR_RPM => Int(self.io.telemetry.rpm.into()),
+            address::DIRECT_COUNTDOWN if !indexed => Int(self.io.telemetry.countdown as i32),
+            address::COUNTRY if indexed => Int(self.io.telemetry.country),
+            address::INDEXED_COUNTDOWN if indexed => Int(self.io.telemetry.countdown as i32),
+            address::FAVORITE_RPM if !indexed => Int(self
                 .preference(Preference::FavoriteRpm)
                 .ok_or(code::FAILED)?
                 .into()),
-            (9, 11) if indexed => Int(settings.favorite_level.into()),
-            (13, 2) if indexed => Int(settings.brightness.into()),
-            (14, 1) if indexed => Int(self.io.panel.temperature_unit.into()),
+            address::FAVORITE_LEVEL if indexed => Int(settings.favorite_level.into()),
+            address::INDEXED_BRIGHTNESS if indexed => Int(settings.brightness.into()),
+            address::UNITS if indexed => Int(self.io.panel.temperature_unit.into()),
             _ => {
                 return Err(if indexed {
                     code::UNKNOWN
@@ -138,8 +157,10 @@ impl Properties for Appliance<Numeric> {
         match (s, p) {
             (EXTENSION_SERVICE, _) if !self.extension_active() => Err(code::FAILED),
             (1, 5) if self.indexed() => Ok(Value::Text("")),
-            (3, 4) if self.io.telemetry.warming => Ok(Int(20)),
-            (11, 4) if self.indexed() => Ok(Int(self.io.telemetry.last_countdown_set.into())),
+            address::PM25 if self.io.telemetry.warming => Ok(Int(20)),
+            address::INDEXED_COUNTDOWN if self.indexed() => {
+                Ok(Int(self.io.telemetry.last_countdown_set.into()))
+            }
             _ => self.read_numeric(s, p),
         }
     }
@@ -176,9 +197,12 @@ impl Properties for Appliance<Numeric> {
     }
 
     fn write_numeric(&mut self, s: u16, p: u16, value: Value) -> Result<(), i32> {
+        if !self.has_display() && display_property((s, p)) {
+            return Err(code::UNKNOWN);
+        }
         let indexed = self.indexed();
-        match (s, p, value) {
-            (EXTENSION_SERVICE, 21, Int(seconds))
+        match ((s, p), value) {
+            ((EXTENSION_SERVICE, 21), Int(seconds))
                 if (0..=i32::from(link_service::IDENTIFY_MAX_S)).contains(&seconds) =>
             {
                 let now = self.io.telemetry.now_ms;
@@ -187,44 +211,67 @@ impl Properties for Appliance<Numeric> {
                 self.io.panel.identify_chirp = seconds != 0;
                 return Ok(());
             }
-            (EXTENSION_SERVICE, 21 | 31..=33, _) => return Err(code::BAD_VALUE),
-            (EXTENSION_SERVICE, 50..=59, _) => return Err(code::FAILED),
-            (EXTENSION_SERVICE, _, _)
+            ((EXTENSION_SERVICE, 21 | 31..=33), _) => return Err(code::BAD_VALUE),
+            ((EXTENSION_SERVICE, 50..=59), _) => return Err(code::FAILED),
+            ((EXTENSION_SERVICE, _), _)
                 if miio_device::service91_listed(p) && !miio_device::service91_writable(p) =>
             {
                 return Err(code::NOT_WRITABLE);
             }
-            (2, 1, Bool(on)) => self.power(on),
-            (2, 4, Int(v @ 0..=2)) => self.set_preference(Preference::Mode, v as u16)?,
-            (6, 1, Bool(b)) => self.set_preference(Preference::Buzzer, b.into())?,
-            (7, 1, Bool(b)) if !indexed => self.io.panel.display_enabled = b,
-            (7, 2, Int(v)) if !indexed && (0..=self.brightness_max()).contains(&v) => {
+            (address::POWER, Bool(on)) => self.power(on),
+            (address::MODE, Int(v @ 0..=2)) => self.set_preference(Preference::Mode, v as u16)?,
+            (address::BUZZER, Bool(b)) => self.set_preference(Preference::Buzzer, b.into())?,
+            (address::DISPLAY_ENABLE, Bool(b)) if !indexed => self.io.panel.display_enabled = b,
+            (address::DIRECT_BRIGHTNESS, Int(v))
+                if !indexed && (0..=self.brightness_max()).contains(&v) =>
+            {
                 self.set_preference(Preference::Brightness, v as u16)?
             }
-            (8, 1, Bool(b)) => self.set_preference(Preference::ChildLock, b.into())?,
-            (9, 3, Int(v)) if !indexed && crate::DIRECT_FAVORITE_RPM.contains(&v) => {
+            (address::CHILD_LOCK, Bool(b)) => {
+                self.set_preference(Preference::ChildLock, b.into())?
+            }
+            (address::FAVORITE_RPM, Int(v))
+                if !indexed && crate::DIRECT_FAVORITE_RPM.contains(&v) =>
+            {
                 self.set_preference(Preference::FavoriteRpm, v as u16)?
             }
-            (9, 11, Int(v)) if indexed && (0..=self.favorite_level_max()).contains(&v) => {
+            (address::FAVORITE_LEVEL, Int(v))
+                if indexed && (0..=self.favorite_level_max()).contains(&v) =>
+            {
                 self.set_preference(Preference::FavoriteLevel, v as u16)?
             }
-            (13, 2, Int(v)) if indexed && (0..=self.brightness_max()).contains(&v) => {
+            (address::INDEXED_BRIGHTNESS, Int(v))
+                if indexed && (0..=self.brightness_max()).contains(&v) =>
+            {
                 self.set_preference(Preference::Brightness, v as u16)?;
                 self.io.panel.wake_display = false;
             }
-            (14, 1, Int(v @ 1..=2)) if indexed => {
+            (address::UNITS, Int(v @ 1..=2)) if indexed => {
                 self.set_preference(Preference::TemperatureUnit, v as u16)?
             }
-            (9, 4, Int(value @ 0..)) if !indexed => self.set_countdown(value as u32),
-            (11, 4, Int(value @ 0..=65535)) if indexed => {
+            (address::DIRECT_COUNTDOWN, Int(value @ 0..)) if !indexed => {
+                self.set_countdown(value as u32)
+            }
+            (address::INDEXED_COUNTDOWN, Int(value @ 0..=65535)) if indexed => {
                 self.set_countdown(value as u32);
             }
             // The region comes from the radio even after a successful SET.
-            (9, 10, Int(value)) if indexed && REGIONS.iter().any(|(_, id)| value == *id) => {}
-            (9, 10, _) | (11, 4, _) if indexed => return Err(code::BAD_VALUE),
-            (4, 3, _) if indexed => return Err(code::NOT_WRITABLE),
-            (4, 3, _) | (9, 10 | 11, _) | (11, 4, _) if !indexed => return Err(code::NO_HANDLER),
-            (2, 4, _) | (9, 11, _) if indexed => return Err(code::BAD_VALUE),
+            (address::COUNTRY, Int(value))
+                if indexed && REGIONS.iter().any(|(_, id)| value == *id) => {}
+            (address::COUNTRY, _) | (address::INDEXED_COUNTDOWN, _) if indexed => {
+                return Err(code::BAD_VALUE);
+            }
+            (address::FILTER_HOURS, _) if indexed => return Err(code::NOT_WRITABLE),
+            (address::FILTER_HOURS, _)
+            | (address::COUNTRY | address::FAVORITE_LEVEL, _)
+            | (address::INDEXED_COUNTDOWN, _)
+                if !indexed =>
+            {
+                return Err(code::NO_HANDLER);
+            }
+            (address::MODE, _) | (address::FAVORITE_LEVEL, _) if indexed => {
+                return Err(code::BAD_VALUE);
+            }
             _ => return Err(code::UNKNOWN),
         }
         Ok(())
@@ -256,7 +303,7 @@ impl Appliance<Numeric> {
     }
 
     fn brightness_max(&self) -> i32 {
-        self.io.board.brightness_max.into()
+        self.io.board.brightness_max.unwrap_or(0).into()
     }
 
     fn favorite_level_max(&self) -> i32 {

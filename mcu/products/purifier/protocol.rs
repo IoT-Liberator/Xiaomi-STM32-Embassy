@@ -1,18 +1,18 @@
 //! Shared MIIO property bindings and registration helpers.
-#[cfg(any(product = "meb1", product = "mb5", product = "vb4"))]
+#[cfg(any(meb1, mb5, vb4))]
 use miio_device::profile::Bindings;
-#[cfg(any(product = "meb1", product = "mb5", product = "vb4", product = "za1"))]
+#[cfg(any(meb1, mb5, vb4, za1))]
 pub(super) use miio_device::profile::Profile;
-#[cfg(any(product = "meb1", product = "mb5", product = "vb4", product = "za1"))]
+#[cfg(any(meb1, mb5, vb4, za1))]
 pub(super) use miio_device::profile::Startup::VersionFirst;
 pub(super) use miio_device::profile::ranges::Controls;
-#[cfg(any(product = "meb1", product = "mb5", product = "vb4", product = "za1"))]
+#[cfg(any(meb1, mb5, vb4, za1))]
 pub(super) use miio_device::profile::{
     Dialect, FaultEncoding, Field::*, ModelProperty, Notifications, RadioInfo, ReportStyle,
 };
 use purifier_core::profile::SpeedProfile;
 
-#[cfg(any(product = "meb1", product = "mb5", product = "vb4"))]
+#[cfg(any(meb1, mb5, vb4))]
 pub(super) const PM25_AT_3_4: Bindings = &[
     ((2, 1), Power),
     ((2, 2), Fault),
@@ -27,7 +27,7 @@ pub(super) const PM25_AT_3_4: Bindings = &[
     ((9, 1), MotorRpm),
     ((13, 2), Brightness),
 ];
-#[cfg(any(product = "mb5", product = "vb4"))]
+#[cfg(any(mb5, vb4))]
 pub(super) const FOUR: Bindings = &[
     ((2, 5), ModelSpecific(ModelProperty::SpeedBand)),
     ((9, 4), TargetRpm),
@@ -40,7 +40,7 @@ pub(super) const FOUR: Bindings = &[
     ((9, 2), ModelSpecific(ModelProperty::FavoriteRpm)),
     ((12, 1), ModelSpecific(ModelProperty::TagUid)),
 ];
-#[cfg(product = "vb4")]
+#[cfg(vb4)]
 pub(super) const PRO: Bindings = &[
     FOUR[0],
     FOUR[1],
@@ -57,7 +57,7 @@ pub(super) const PRO: Bindings = &[
     ((12, 1), ModelSpecific(ModelProperty::TagUid)),
     ((12, 3), ModelSpecific(ModelProperty::TagProduct)),
 ];
-#[cfg(product = "meb1")]
+#[cfg(meb1)]
 pub(super) const ELITE: Bindings = &[
     ((2, 5), Preset),
     ((14, 1), Favorite),
@@ -69,7 +69,7 @@ pub(super) const ELITE: Bindings = &[
 ];
 
 /// Read but never reported. On 4, tag page 5 is hex as well.
-#[cfg(any(product = "mb5", product = "vb4"))]
+#[cfg(any(mb5, vb4))]
 pub(super) const FOUR_QUIET: Bindings = &[
     ((12, 2), ModelSpecific(ModelProperty::TagPage(0))),
     ((12, 3), ModelSpecific(ModelProperty::TagPage(1))),
@@ -85,10 +85,10 @@ pub(super) const FOUR_QUIET: Bindings = &[
     ((9, 11), ModelSpecific(ModelProperty::Fixed(0))),
 ];
 /// Elite: areas for its fifteen favorite levels.
-#[cfg(product = "meb1")]
+#[cfg(meb1)]
 pub(super) const ELITE_AREAS: &str =
     "7~13,11~19,14~24,16~28,19~33,22~38,25~43,27~47,30~52,33~58,35~61,37~63,38~65,40~69,42~72";
-#[cfg(product = "meb1")]
+#[cfg(meb1)]
 pub(super) const ELITE_QUIET: Bindings = &[
     ((9, 8), ModelSpecific(ModelProperty::ResetCause)),
     ((9, 10), ModelSpecific(ModelProperty::Fixed(0))),
@@ -99,7 +99,7 @@ pub(super) const ELITE_QUIET: Bindings = &[
     ((12, 1), ModelSpecific(ModelProperty::TagUidText)),
     ((12, 3), ModelSpecific(ModelProperty::TagProduct)),
 ];
-#[cfg(product = "vb4")]
+#[cfg(vb4)]
 pub(super) const PRO_QUIET: Bindings = &[
     FOUR_QUIET[0],
     FOUR_QUIET[2],
@@ -135,7 +135,7 @@ pub(super) const fn controls(speeds: &SpeedProfile, direct_rpm: bool) -> Control
 }
 
 // Protocol with power at 2:1, mode at 2:4 and particles at 3:4.
-#[cfg(any(product = "meb1", product = "mb5", product = "vb4"))]
+#[cfg(any(meb1, mb5, vb4))]
 pub(super) const fn mapped(
     model: &'static str,
     startup: miio_device::profile::Startup,
@@ -154,6 +154,7 @@ pub(super) const fn mapped(
         unreported: &[],
         controls,
         rpm_limit: u16::MAX,
+        display: true,
         inverted_brightness: false,
         pm_limit: 1000,
         hours_limit: 65000,
@@ -163,10 +164,11 @@ pub(super) const fn mapped(
         radio_info: RadioInfo::Mac,
         reporting: ReportStyle::Filter,
         notifications: Notifications::Always,
+        open_contact_reply: miio_device::profile::OpenContactReply::Acknowledge,
         door_opened_event: Some((9, 3)),
         grille_opened_event: Some((9, 4)),
-        locked_key_event: (9, 2),
-        filter_spent_event: (9, 5),
+        locked_key_event: Some((9, 2)),
+        filter_spent_event: Some((9, 5)),
         motor_stalled_event: Some((9, 1)),
         actions: [Some((2, 1)), Some((9, 1)), Some((9, 2)), Some((4, 1))],
         takes_update_words: true,

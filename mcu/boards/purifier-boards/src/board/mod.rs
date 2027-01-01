@@ -19,13 +19,13 @@ pub use profile::{
     SegmentPins, TimerOutput, UartPins,
 };
 // Compose statically so the polled loop carries no registry or extra copies.
-#[cfg(product = "mb4")]
+#[cfg(mb4)]
 /// Resolved inputs and peripherals of mb4.
 pub const MB4: BoardProfile = BoardProfile::bind(&purifier_profiles::catalogue::mb4::PRODUCT);
-#[cfg(product = "mb4a")]
+#[cfg(mb4a)]
 /// Resolved inputs and peripherals of mb4a.
 pub const MB4A: BoardProfile = BoardProfile::bind(&purifier_profiles::catalogue::mb4a::PRODUCT);
-#[cfg(product = "rmb1")]
+#[cfg(rmb1)]
 /// Resolved inputs and peripherals of rmb1.
 pub const RMB1: BoardProfile = BoardProfile::bind(&purifier_profiles::catalogue::rmb1::PRODUCT);
 

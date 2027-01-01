@@ -7,6 +7,7 @@ use crate::{CURVE_FIELDS, Service91Identity};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WireValue {
     Bool(bool),
+    Null,
     Num(u16),
     Deci(i16),
     Int(i32),
@@ -38,6 +39,7 @@ pub(crate) fn big(value: u32) -> Option<WireValue> {
 
 pub(crate) fn write_value(writer: &mut Writer<'_>, spell: WireValue) -> Result<(), ()> {
     match spell {
+        WireValue::Null => writer.str("null"),
         WireValue::Bool(true) => writer.str("true"),
         WireValue::Bool(false) => writer.str("false"),
         WireValue::Num(value) => writer.u16(value),

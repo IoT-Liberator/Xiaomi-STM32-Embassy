@@ -68,8 +68,8 @@ impl Ports {
     }
 
     /// Transfer the SPI bus and display control lines to the display task once.
-    pub fn take_oled(&mut self) -> Oled {
-        self.oled.take().expect("display already claimed")
+    pub fn take_oled(&mut self) -> Option<Oled> {
+        self.oled.take()
     }
 
     /// Transfer the bus of the EEPROM and the tag reader once. On 3H, 4 and 4 Pro the climate

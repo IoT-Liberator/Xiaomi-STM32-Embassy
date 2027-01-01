@@ -250,7 +250,7 @@ fn private_transactions_never_use_public_setters_or_control_the_segment_display(
         peer.ask(r#"air_set 91 59 "010000000900000001""#, "91 59 -4004");
         peer.ask("get_properties 91 55", "91 55 -4004");
         assert!(!peer.unit.settings().power);
-        assert_eq!(peer.unit.display().ram, [0; 14]);
+        assert_eq!(peer.unit.display().unwrap().ram, [0; 14]);
     }
 }
 
@@ -294,12 +294,12 @@ fn auto_consumes_the_external_request_and_retires_it_on_peer_loss() {
         peer.ask(REGISTER, "91 51 0");
         // 30 seconds remaining. Disconnect well before that.
         peer.ask(LONG_SAMPLE, "91 52 0");
-        let before = peer.unit.display();
+        let before = peer.unit.display().unwrap();
         let hz = peer.advance(100);
         peer.ask(ENABLE, "91 57 0");
         let after = peer.advance(1500);
         assert!(after > hz, "{hz} -> {after}");
-        assert_eq!(peer.unit.display(), before);
+        assert_eq!(peer.unit.display().unwrap(), before);
         assert_eq!(peer.unit.read_numeric(3, 4), Ok(Value::Int(12)));
         peer.ask("air_get 91 55", REMOTE);
         peer.advance(3000);

@@ -36,7 +36,7 @@ mod tests {
 
     #[test]
     fn the_sensor_follows_the_unit_and_wakes_now_and_then() {
-        let mut s = SensorPower::new(Model::Vb4, 500);
+        let mut s = SensorPower::new(crate::model::outputs(Model::Vb4).sensor, 500);
         assert!(s.step(4999, false, true));
         assert!(!s.step(5000, false, true));
         assert!(!s.step(604_999, false, true));
@@ -60,7 +60,7 @@ mod tests {
 
     #[test]
     fn two_silent_wakes_mark_the_sensor_dead_and_a_frame_clears_it() {
-        let mut s = SensorPower::new(Model::Vb4, 0);
+        let mut s = SensorPower::new(crate::model::outputs(Model::Vb4).sensor, 0);
         s.step(0, true, true);
         s.frame();
         // Dark from here on: asleep after a second, awake 8 s in 128.
@@ -145,12 +145,12 @@ mod tests {
 
     #[test]
     fn elite_and_smartmi_run_their_sensor_with_the_unit() {
-        let mut elite = SensorPower::new(Model::Meb1, 0);
+        let mut elite = SensorPower::new(crate::model::outputs(Model::Meb1).sensor, 0);
         assert!(!elite.step(0, false, true));
         assert!(elite.step(10, true, false));
         assert!(!elite.awaited(14_009) && elite.awaited(14_010));
         assert!(!elite.step(20_000, false, true) && !elite.awaited(60_000));
-        let mut smartmi = SensorPower::new(Model::Za1, 0);
+        let mut smartmi = SensorPower::new(crate::model::outputs(Model::Za1).sensor, 0);
         assert!(smartmi.step(1990, false, true) && !smartmi.step(2000, false, true));
         assert!(smartmi.step(5000, true, true) && smartmi.step(6000, false, true));
         assert!(smartmi.step(7990, false, true) && !smartmi.step(8000, false, true));

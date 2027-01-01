@@ -7,11 +7,15 @@ use purifier_profiles::{Target, catalogue::Artwork};
 
 fn main() {
     let selected = selection::select().map(|id| {
-        Target::selected(id)
+        use purifier_profiles::catalogue::Ui;
+        match Target::selected(id)
             .expect("registered product")
             .product()
-            .panel()
-            .artwork
+            .ui
+        {
+            Ui::Oled(artwork) => Some(artwork),
+            Ui::None | Ui::Segmented { .. } => None,
+        }
     });
 
     for artwork in [
@@ -22,7 +26,7 @@ fn main() {
         Artwork::Smartmi,
     ] {
         println!("cargo:rustc-check-cfg=cfg(artwork, values(\"{artwork:?}\"))");
-        if selected.is_none_or(|active| active == artwork) {
+        if selected.is_none_or(|active| active == Some(artwork)) {
             println!("cargo:rustc-cfg=artwork=\"{artwork:?}\"");
         }
     }

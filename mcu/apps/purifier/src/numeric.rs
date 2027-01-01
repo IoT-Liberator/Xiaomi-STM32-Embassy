@@ -58,8 +58,9 @@ impl Appliance<Numeric> {
     /// Start powered off. Apply a valid settings record when the I²C read completes.
     pub fn with_segments(board: &'static BoardProfile) -> Self {
         let speeds = board.speeds;
+        let brightness_max = board.brightness_max.unwrap_or(0);
         let settings = Settings {
-            brightness: board.brightness_max,
+            brightness: brightness_max,
             favorite_level: (speeds.favorite_rpm.len() - 1) as u8,
             ..DEFAULTS
         };
@@ -79,7 +80,7 @@ impl Appliance<Numeric> {
             },
             panel: PanelState {
                 keys: [Press::Released; 2],
-                display_enabled: true,
+                display_enabled: board.brightness_max.is_some(),
                 wake_display: false,
                 temperature_unit: 1,
                 temperature_unit_requested: false,
@@ -97,7 +98,13 @@ impl Appliance<Numeric> {
             host_seen_ms: 0,
             curve_epoch: 0,
         };
-        Self::from_profile(io, settings, speeds, board.brightness_max)
+        Self::from_profile(io, settings, speeds, brightness_max)
+    }
+
+    /// Whether there is a presentation surface for display preferences.
+    #[must_use]
+    pub const fn has_display(&self) -> bool {
+        self.io.board.brightness_max.is_some()
     }
 
     /// An opening cancels the last power request even with locked controls.

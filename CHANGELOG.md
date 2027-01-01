@@ -125,7 +125,7 @@ In detail:
   humidity stopped reporting during normal operation. A simulated bus blockage
   reproduces those symptoms. The sensor answered again after the update.
   The cause of the original failure remains unknown.
-- **Elite, 4 and Smartmi**: [tones](docs/drivers/inputs/buzzer.md#elite-4-4-pro-and-smartmi).
+- **Elite, 4 and Smartmi**: [tones](docs/drivers/inputs/buzzer.md#physical-outputs).
 - **Elite, 4, 4 Pro and Smartmi**: the host sets the used filter hours. On 4, 4 Pro and
   Smartmi cleaned air and mean PM2.5 are counted.
 - **Elite, 4, 4 Pro and Smartmi**: [two keys held](docs/apps/purifier/controls.md#two-keys) ask for
@@ -170,7 +170,7 @@ In detail:
   of the controller ended.
 - **Elite, 4, 4 Pro and Smartmi**: the waits for the display and for the host line
   have a limit.
-- **4 Pro**: [tones](docs/drivers/inputs/buzzer.md#elite-4-4-pro-and-smartmi) and a 3 s watchdog. It
+- **4 Pro**: [tones](docs/drivers/inputs/buzzer.md#physical-outputs) and a 3 s watchdog. It
   [hands over to the original loader](docs/firmware/update-entry.md#4-4-pro-and-smartmi) for an update.
   Installed on [one unit](docs/validation/units.md).
 

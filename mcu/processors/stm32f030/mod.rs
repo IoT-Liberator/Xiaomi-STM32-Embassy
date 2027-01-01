@@ -19,6 +19,7 @@ pub const STM32F030C8: Processor = Processor {
     ],
     startup_sram_base: SRAM_BASE,
     clocks: ClockTree::Stm32f030,
+    timers_32bit: &[],
     vectors: VectorRelocation::SramRemap { base: SRAM_BASE },
     external_irqs: 32,
 };

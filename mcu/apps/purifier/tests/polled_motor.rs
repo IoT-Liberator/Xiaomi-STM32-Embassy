@@ -101,10 +101,7 @@ fn the_board_calibration_owns_the_safety_range_and_tachometer_scale() {
     // Synthetic electronics with the same direct-RPM host protocol.
     static FIXTURE: BoardProfile = BoardProfile {
         motor_limits: RMB1.motor_limits,
-        pins: purifier_boards::SegmentPins {
-            pulses_per_rev: 30,
-            ..MB4.pins
-        },
+        pulses_per_rev: 30,
         ..MB4
     };
     let (mut unit, mut inputs) = favorite(&FIXTURE);

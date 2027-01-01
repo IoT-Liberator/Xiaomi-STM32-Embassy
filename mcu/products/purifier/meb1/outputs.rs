@@ -1,24 +1,33 @@
-//! Audible feedback, interlock behavior, wear and indication for this product.
+//! Panel colors, acoustic rendering, filter rating and sensor schedule.
 use crate::outputs::*;
 use crate::tone::SoundSet;
 use SensorSchedule::*;
 use purifier_core::filter::Lifetime;
+/// PWM duty percentages for dim and bright by air band.
+const THREE_CHANNEL_DUTY: [[[u8; 3]; 6]; 2] = [
+    [
+        [0, 0, 14],
+        [20, 10, 8],
+        [20, 3, 1],
+        [0, 20, 0],
+        [0, 20, 0],
+        [0, 20, 0],
+    ],
+    [
+        [0, 0, 70],
+        [100, 50, 40],
+        [100, 15, 5],
+        [0, 100, 0],
+        [0, 100, 0],
+        [0, 100, 0],
+    ],
+];
+
 pub(crate) const OUTPUTS: OutputProfile = OutputProfile {
     sounds: SoundSet::StruckChime,
-    feedback: FeedbackPolicy {
-        settings: true,
-        contacts: true,
-        startup: true,
-        muted_lock: false,
-        update: true,
-    },
     filter: Lifetime::floor_used(8200),
-    switched_rail: false,
-    minimum_start_ms: 0,
-    refuse_open: false,
-    preserve_power: true,
     indicators: Indicators {
-        air: AirLamps::ThreeChannelMix,
+        air: AirLamps::ThreeChannelMix(&THREE_CHANNEL_DUTY),
         keys: Some(KeyLamps {
             standby: [0, 10],
             dark: [10, 10],
@@ -26,5 +35,5 @@ pub(crate) const OUTPUTS: OutputProfile = OutputProfile {
             bright: [100, 100],
         }),
     },
-    sensor: WithPower { lag_ms: 0 },
+    sensor: WithPower { after_stop_ms: 0 },
 };

@@ -7,7 +7,7 @@ use purifier_profiles::{motor, tone::SoundSet};
 #[cfg(feature = "board")]
 pub const MODEL: Model = match purifier_profiles::Target::selected(env!("PRODUCT")) {
     Some(purifier_profiles::Target::Buffered(model)) => model,
-    _ => panic!("buffered adapter requires a panel and property bindings"),
+    _ => panic!("selected product does not use buffered peripherals"),
 };
 
 pub(crate) use purifier_profiles::outputs::{

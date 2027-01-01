@@ -1,7 +1,8 @@
-//! OLED panel. Start with panel.rs for the path from timestamped key
-//! samples to settings, effects and a display snapshot. Only display.rs
-//! waits for SPI. The motor supervisor runs independently of both.
+//! Local controls and presentation. panel.rs consumes timestamped key
+//! samples, applies actions and publishes pictures when an OLED is fitted.
+//! The motor supervisor runs independently of the keys and display.
 pub(crate) mod buzzer;
+#[cfg(oled)]
 mod display;
 mod effects;
 pub(crate) mod keys;

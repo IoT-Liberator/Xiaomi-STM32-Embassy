@@ -1,6 +1,6 @@
 # Xiaomi Smart Air Purifier 4 pin map (mb5)
 
-[4 product](../../products/purifier/mb5.md) · [Board declaration](../../../mcu/boards/purifier/mb5_board.rs) · [Pin assignments](../../../mcu/boards/purifier/mb5_board/pins.rs) · [Processor profiles](../../processors/README.md)
+[4 product](../../products/purifier/mb5.md) · [Board declaration](../../../mcu/boards/purifier/mb5_board.rs) · [Physical routing](../../../mcu/boards/purifier/mb5_board/routing.rs) · [Processor profiles](../../processors/README.md)
 
 [Documentation](../../README.md) · [Board comparison](../../apps/purifier/README.md) · [3H](ac-m6-b01.md) · [Elite](meb1-board.md) · [4 Pro](ac-m15-sc-b01.md) · [Smartmi](za1-board.md)
 
@@ -50,7 +50,7 @@ the pad driver, independently of the bus bit rate.
 | PC3 | Out | GPIO PP | `GPIO` | Motor auxiliary output, low after the lid switched the unit off |
 | PC6 | Out | GPIO PP | `GPIO` | OLED reset, active low |
 | PC7 | Out | GPIO PP | `GPIO` | Motor auxiliary output, held high |
-| PC8 | Out | AF PP | `TIM8_CH3` | [Buzzer](../../drivers/inputs/buzzer.md#elite-4-4-pro-and-smartmi) |
+| PC8 | Out | AF PP | `TIM8_CH3` | [Buzzer](../../drivers/inputs/buzzer.md#physical-outputs) |
 | PC10 | Out | AF PP | `UART4_TX` | Particle sensor TX, 9600 baud |
 | PC11 | In | Floating | `UART4_RX` | Particle sensor frames |
 | PC12 | In | Pull-up | `GPIO` | Key 2, display brightness, active low, polled |

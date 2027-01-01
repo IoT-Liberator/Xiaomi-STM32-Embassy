@@ -16,32 +16,49 @@ impl Profile {
         Self { manual, art }
     }
 
-    /// The product selects artwork and speed capabilities together.
+    /// Select the artwork and mode previews for an OLED product.
     ///
     /// # Panics
     ///
-    /// Panics if the product asks for artwork excluded from the build.
+    /// Panics if the product has no OLED or its artwork was excluded at build time.
     #[must_use]
     #[allow(clippy::panic)]
     pub const fn for_product(product: &'static purifier_profiles::wire::Product) -> Self {
+        match Self::for_display(product) {
+            Some(profile) => profile,
+            None => panic!("product has no OLED presentation"),
+        }
+    }
+
+    /// Build a presentation only for a product with an OLED.
+    #[allow(clippy::panic)]
+    pub(crate) const fn for_display(
+        product: &'static purifier_profiles::wire::Product,
+    ) -> Option<Self> {
+        #[allow(unused_imports)]
         use crate::art;
+        #[allow(unused_imports)]
         use purifier_profiles::catalogue::Artwork;
-        let art = match product.panel.artwork {
+        let Some(artwork) = product.panel.artwork else {
+            return None;
+        };
+        #[allow(unused_variables)]
+        let manual = product.speeds.manual_rpm.is_some();
+        match artwork {
             #[cfg(artwork = "ThreeH")]
-            Artwork::ThreeH => &art::THREE_H,
+            Artwork::ThreeH => Some(Self::new(manual, &art::THREE_H)),
             #[cfg(artwork = "Elite")]
-            Artwork::Elite => &art::ELITE,
+            Artwork::Elite => Some(Self::new(manual, &art::ELITE)),
             #[cfg(artwork = "Four")]
-            Artwork::Four => &art::FOUR,
+            Artwork::Four => Some(Self::new(manual, &art::FOUR)),
             #[cfg(artwork = "FourPro")]
-            Artwork::FourPro => &art::FOUR_PRO,
+            Artwork::FourPro => Some(Self::new(manual, &art::FOUR_PRO)),
             #[cfg(artwork = "Smartmi")]
-            Artwork::Smartmi => &art::SMARTMI,
+            Artwork::Smartmi => Some(Self::new(manual, &art::SMARTMI)),
             #[cfg(target_arch = "arm")]
             #[allow(unreachable_patterns)]
             _ => panic!("product artwork excluded from this build"),
-        };
-        Self::new(product.speeds.manual_rpm.is_some(), art)
+        }
     }
 
     /// Available modes in panel order. Favorite keeps the selected speed.

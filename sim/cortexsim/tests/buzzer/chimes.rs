@@ -16,7 +16,6 @@ struct Chimes {
     power_off: Notes,
     mode: Notes,
     locked: Notes,
-    muted_lock: Notes,
     opened: Notes,
     closed: Notes,
 }
@@ -33,7 +32,6 @@ fn expected(id: &str) -> Chimes {
             power_off: &[(3171, 300)],
             mode: &[(2445, 100)],
             locked: FOUR_LOCK,
-            muted_lock: FOUR_LOCK,
             opened: &[(3171, 300)],
             closed: &[(3171, 100), (0, 100), (3171, 100)],
         },
@@ -50,7 +48,6 @@ fn expected(id: &str) -> Chimes {
             power_off: PRO_DOWN,
             mode: &[(2445, 100)],
             locked: PRO_LOCK,
-            muted_lock: PRO_LOCK,
             opened: PRO_DOWN,
             closed: &[(1318, 122), (1046, 122)],
         },
@@ -66,19 +63,16 @@ fn expected(id: &str) -> Chimes {
             power_off: ELITE_DOWN,
             mode: &[(2445, 1000)],
             locked: &[(2445, 1000)],
-            muted_lock: &[],
             // Three strikes at the same frequency share one timer waveform.
             opened: &[(2747, 1412)],
             closed: &[(2445, 1000)],
         },
         "za1" => Chimes {
             boot: &[(2494, 200)],
-            // This panel acknowledges local keys, never radio changes.
-            power_on: &[],
-            power_off: &[],
-            mode: &[],
-            locked: &[],
-            muted_lock: &[],
+            power_on: &[(2494, 100)],
+            power_off: &[(2494, 200)],
+            mode: &[(2445, 100)],
+            locked: &[(2445, 100)],
             opened: &[(2494, 300)],
             closed: &[(2494, 100), (0, 50), (2494, 100)],
         },
@@ -156,17 +150,13 @@ pub fn plays_its_chimes_and_the_shared_acknowledgement() {
     expect(&mut s, None, tones.closed);
     expect(&mut s, Some((ids.sound, "false")), &[]);
     expect(&mut s, Some((ids.power, "true")), &[]);
-    expect(&mut s, Some((ids.lock, "false")), tones.muted_lock);
+    expect(&mut s, Some((ids.lock, "false")), &[]);
     // A hard fault during a note must silence the output immediately.
     s.change(ids.sound.0, ids.sound.1, "true");
     s.run(500);
-    if tones.power_off.is_empty() {
-        s.b.set_guard(true);
-    } else {
-        s.b.host
-            .queue
-            .push_back("down set_properties 2 1 false".into());
-    }
+    s.b.host
+        .queue
+        .push_back("down set_properties 2 1 false".into());
     let mut waited = 0;
     while !s.b.buzzer.borrow().toggling() {
         assert!(waited < 500, "no tone");

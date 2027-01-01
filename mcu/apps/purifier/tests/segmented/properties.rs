@@ -250,26 +250,26 @@ fn identify_has_one_chirp_and_blinks_without_changing_user_settings() {
         let mut unit = Appliance::with_segments(profile);
         unit.write_numeric(6, 1, Bool(false)).unwrap();
         let settings = unit.settings();
-        let dark = unit.display();
+        let dark = unit.display().unwrap();
         unit.sample_feedback(137, 0);
         unit.write_numeric(91, 21, Int(2)).unwrap();
         assert!(unit.take_identify_chirp());
         assert!(!unit.take_identify_chirp());
-        let bright = unit.display();
+        let bright = unit.display().unwrap();
         assert!(bright.on && bright.ram != dark.ram);
         for (now, frame) in [(636, bright), (637, dark), (1137, bright), (2137, dark)] {
             unit.sample_feedback(now, 0);
-            assert_eq!(unit.display(), frame);
+            assert_eq!(unit.display().unwrap(), frame);
         }
         assert_eq!(unit.settings(), settings);
         assert!(unit.write_numeric(91, 21, Int(601)).is_err());
         assert!(unit.write_numeric(91, 21, Int(-1)).is_err());
         unit.write_numeric(91, 21, Int(600)).unwrap();
-        assert_eq!(unit.display(), bright);
+        assert_eq!(unit.display().unwrap(), bright);
         unit.write_numeric(91, 21, Int(0)).unwrap();
-        assert_eq!(unit.display(), dark);
+        assert_eq!(unit.display().unwrap(), dark);
         unit.write_numeric(91, 21, Int(6)).unwrap();
         unit.sample_feedback(6137, 0);
-        assert_eq!(unit.display(), dark);
+        assert_eq!(unit.display().unwrap(), dark);
     }
 }

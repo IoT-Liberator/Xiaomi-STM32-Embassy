@@ -2,41 +2,34 @@
 use super::{Appliance, Request, Tone};
 use purifier_core::Settings;
 
-use purifier_profiles::outputs::FeedbackPolicy;
 fn transition(
-    policy: FeedbackPolicy,
     before: Settings,
     now: Settings,
     opened: bool,
     closed: bool,
     key: bool,
 ) -> Option<Tone> {
-    if now.child_lock != before.child_lock && policy.muted_lock {
-        return Some(Tone::Lock);
-    }
     if !now.buzzer {
         return None;
     }
-    if policy.contacts && opened {
+    if opened {
         return Some(Tone::Open);
     }
-    if policy.contacts && closed {
+    if closed {
         return Some(Tone::Closed);
-    }
-    if !policy.settings {
-        return key.then_some(Tone::Key);
     }
     if now.power != before.power {
         Some(if now.power { Tone::Up } else { Tone::Down })
     } else if now.child_lock != before.child_lock {
         Some(Tone::Lock)
-    } else if (now.mode, now.fan_level, now.favorite_level, now.brightness)
-        != (
-            before.mode,
-            before.fan_level,
-            before.favorite_level,
-            before.brightness,
-        )
+    } else if key
+        || (now.mode, now.fan_level, now.favorite_level, now.brightness)
+            != (
+                before.mode,
+                before.fan_level,
+                before.favorite_level,
+                before.brightness,
+            )
     {
         Some(Tone::Key)
     } else {
@@ -48,7 +41,11 @@ impl Appliance {
     /// Protocol-level refusal in addition to the independent hardware cutoff.
     #[must_use]
     pub fn refuses_power(&self, contacts: u8) -> bool {
-        contacts != 0 && self.io.ports().refuse_open
+        contacts != 0
+            && matches!(
+                crate::product(self.io.model()).wire.open_contact_reply,
+                miio_device::profile::OpenContactReply::Refuse
+            )
     }
 
     /// An open door or lid switches the unit off, once the link has seen it
@@ -59,6 +56,8 @@ impl Appliance {
         } else if contacts == 0 && self.io.contacts != 0 {
             self.io.rescan = true;
         }
+        // Wire acknowledgement is independent of drive cancellation timing.
+        self.io.link.model_state.power_refused = self.refuses_power(contacts);
         // A qualified opening is delivered separately by the motor supervisor.
         // Every edge still invalidates the tag, even during qualification.
         if !matches!(
@@ -67,9 +66,6 @@ impl Appliance {
         ) {
             return;
         }
-        // The 4 and 4 Pro refuse to switch on with a result of their own. The others
-        // accept it and stay off.
-        self.io.link.model_state.power_refused = self.refuses_power(contacts);
         // A short opening is latched by the IRQ. Complete its automatic
         // switch-off even if the contact has closed since the first report.
         let pending = core::mem::take(&mut self.io.shut);
@@ -87,13 +83,10 @@ impl Appliance {
 
     /// The tone for what has changed since the last pass.
     pub(super) fn tone(&mut self, contacts: u8) -> Option<Tone> {
-        let policy = self.io.ports().feedback;
         let now = self.ctl.settings();
         let opened = contacts & !self.io.contacts != 0;
         let closed = contacts == 0 && self.io.contacts != 0;
         let update = self.io.link.update_hold();
-        let offered = update && !self.io.held_for_update;
-        self.io.held_for_update = update;
         let key = core::mem::take(&mut self.io.key_pressed);
         // An early local press acknowledges input without treating the
         // pending EEPROM read as a power transition.
@@ -102,15 +95,13 @@ impl Appliance {
         }
         let before = self.io.before.replace(now);
         if update {
-            return (offered && now.buzzer && policy.update).then_some(Tone::Update);
+            return None;
         }
         let tone = match before {
-            Some(before) => transition(policy, before, now, opened, closed, key),
-            None => (policy.startup && now.buzzer).then_some(if now.power {
-                Tone::Up
-            } else {
-                Tone::Down
-            }),
+            Some(before) => transition(before, now, opened, closed, key),
+            None => now
+                .buzzer
+                .then_some(if now.power { Tone::Up } else { Tone::Down }),
         };
         // Open also acknowledges the scheduled shutdown. Count that OFF
         // once in the feedback snapshot so Down cannot interrupt the chime.
@@ -128,12 +119,8 @@ impl Appliance {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::outputs;
-    use product_inputs::Model;
-    use purifier_profiles::tone::SoundSet;
-
     #[test]
-    fn changing_the_transducer_cannot_override_mute() {
+    fn mute_suppresses_lock_contacts_and_key_acknowledgements() {
         let start = Settings {
             buzzer: false,
             child_lock: false,
@@ -143,23 +130,34 @@ mod tests {
             child_lock: true,
             ..start
         };
-        for model in Model::ALL {
-            let policy = outputs(model).feedback;
-            for set in [
-                SoundSet::Chirp,
-                SoundSet::HighPiezo,
-                SoundSet::Melody,
-                SoundSet::StruckChime,
-                SoundSet::LowPiezo,
-            ] {
-                let played =
-                    transition(policy, start, locked, false, false, true).map(|t| t.notes(set));
-                assert_eq!(
-                    played.is_some_and(|notes| !notes.is_empty()),
-                    matches!(model, Model::Mb5 | Model::Vb4)
-                );
-                assert_eq!(transition(policy, start, start, true, false, true), None);
-            }
-        }
+        assert_eq!(transition(start, locked, false, false, true), None);
+        assert_eq!(transition(start, start, true, false, true), None);
+        assert_eq!(transition(start, start, false, true, false), None);
+    }
+
+    #[test]
+    fn contacts_take_priority_over_confirmations() {
+        let start = Settings {
+            buzzer: true,
+            child_lock: false,
+            ..Settings::FACTORY
+        };
+        let locked = Settings {
+            child_lock: true,
+            ..start
+        };
+        assert_eq!(
+            transition(start, locked, true, false, true),
+            Some(Tone::Open)
+        );
+        assert_eq!(
+            transition(start, locked, false, false, true),
+            Some(Tone::Lock)
+        );
+        assert_eq!(
+            transition(start, start, false, false, true),
+            Some(Tone::Key)
+        );
+        assert_eq!(transition(start, start, false, false, false), None);
     }
 }

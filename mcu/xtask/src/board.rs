@@ -1,10 +1,11 @@
 //! Purifier build adapter. Resolve the product, physical wiring, execution
 //! dependencies and loader before passing the recipe to Cargo.
-use crate::cargo::{self, CargoOpts};
+use crate::cargo::{self, CargoOpts, Selection};
 use anyhow::Result;
 pub use purifier_profiles::{Model, Target};
 
 pub const APP: &str = "purifier";
+pub(crate) const PRODUCT_SELECTOR: &str = "PURIFIER_PRODUCT";
 const BOARDS: &str = "purifier-boards";
 
 /// Keep the Cargo dependency graph in step with the selected assembly and loader.
@@ -27,10 +28,17 @@ pub const fn target(selection: Target) -> &'static str {
     selection.processor().architecture.target()
 }
 
+fn select(target: Target) -> Selection<'static> {
+    Selection {
+        variable: PRODUCT_SELECTOR,
+        value: target.id(),
+    }
+}
+
 pub fn build(selection: Target, opts: CargoOpts) -> Result<std::path::PathBuf> {
     cargo::Firmware {
         package: APP,
-        selector: selection.id(),
+        selector: select(selection),
         target: target(selection),
         features: &features(selection.product()),
     }
@@ -52,7 +60,7 @@ pub fn lint(board: Target, opts: CargoOpts) -> Result<()> {
         args.extend(["-p", BOARDS]);
     }
     args.extend(["--", "-D", "warnings"]);
-    cargo::invoke(&args, opts, Some(board.id()))
+    cargo::invoke(&args, opts, Some(select(board)))
 }
 
 pub fn check(board: Target, opts: CargoOpts) -> Result<()> {
@@ -67,19 +75,13 @@ pub fn check(board: Target, opts: CargoOpts) -> Result<()> {
             &features(board.product()),
         ],
         opts,
-        Some(board.id()),
+        Some(select(board)),
     )
 }
 
 /// Name of the packed file.
 pub fn file(board: Target) -> String {
     format!("{}.bin", board.id())
-}
-
-/// The ESP32 local signing procedure in the radio build guide takes this path
-/// from the default pack directory. Its simulator passes the same name via --out.
-pub fn companion_alias(board: Target) -> Option<&'static str> {
-    (board == Target::Buffered(Model::Mb3)).then_some("app-3h.slot.bin")
 }
 
 #[cfg(test)]
@@ -128,13 +130,5 @@ mod tests {
         for board in Model::ALL {
             assert_eq!(board.id().parse(), Ok(board));
         }
-    }
-
-    #[test]
-    fn companion_alias_only_names_the_expected_native_image() {
-        let aliases: Vec<_> = Target::all()
-            .filter_map(|t| companion_alias(t).map(|name| (file(t), name)))
-            .collect();
-        assert_eq!(aliases, [("mb3.bin".to_owned(), "app-3h.slot.bin")]);
     }
 }

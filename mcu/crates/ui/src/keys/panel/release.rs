@@ -2,7 +2,7 @@
 //! confirms a restart or filter reset before the five-second deadline.
 use super::{Chord, Controls, Effect, Effects, Role};
 use crate::keys::{BACK_CANCEL_MS, CODE_MS, FILTER_MS, POWER_MS, RESTART_MS, SHORT_MS, SOUND_MS};
-use crate::{ConfirmAction, Note, Overlay, Status, Ui};
+use crate::{ConfirmAction, Note, Overlay, Status};
 
 impl<P: crate::PanelProfile> Controls<P> {
     pub(super) fn release(
@@ -11,7 +11,7 @@ impl<P: crate::PanelProfile> Controls<P> {
         elapsed: u64,
         now: u64,
         st: &Status,
-        ui: &mut Ui,
+        ui: &mut super::Feedback<'_>,
         out: &mut Effects,
     ) {
         let role = self.map().role(mask);
@@ -50,7 +50,14 @@ impl<P: crate::PanelProfile> Controls<P> {
         }
     }
 
-    fn release_chord(&self, elapsed: u64, now: u64, st: &Status, ui: &mut Ui, out: &mut Effects) {
+    fn release_chord(
+        &self,
+        elapsed: u64,
+        now: u64,
+        st: &Status,
+        ui: &mut super::Feedback<'_>,
+        out: &mut Effects,
+    ) {
         let network = self.map().chord == Chord::NetworkResetOnRelease;
         let unlock = st.child_lock;
         let blocked = network && (st.door_open || st.fault.is_some());
@@ -75,7 +82,14 @@ impl<P: crate::PanelProfile> Controls<P> {
         }
     }
 
-    fn touch_release(&self, elapsed: u64, now: u64, st: &Status, ui: &mut Ui, out: &mut Effects) {
+    fn touch_release(
+        &self,
+        elapsed: u64,
+        now: u64,
+        st: &Status,
+        ui: &mut super::Feedback<'_>,
+        out: &mut Effects,
+    ) {
         if elapsed < SHORT_MS {
             if self.wake_only {
                 return;
@@ -103,7 +117,7 @@ impl<P: crate::PanelProfile> Controls<P> {
         elapsed: u64,
         now: u64,
         st: &Status,
-        ui: &mut Ui,
+        ui: &mut super::Feedback<'_>,
         out: &mut Effects,
     ) {
         if self.fault {

@@ -320,6 +320,47 @@ fn disconnecting_the_host_clears_the_code_and_stops_identify() {
 }
 
 #[test]
+fn identify_remains_audible_without_a_display() {
+    use purifier_profiles::{Model, catalogue, wire::Product};
+
+    static APPLIANCE: catalogue::Product = catalogue::Product {
+        ui: catalogue::Ui::None,
+        ..*Model::Mb3.product()
+    };
+    static CONTROL: Product = APPLIANCE.control(Model::Mb3);
+    let mut panel = panel(&CONTROL);
+    let (mut link, mut ctl) = product::session(&CONTROL, settings());
+    let mut output = [0; LINE_OUT];
+    let snap = Snapshot::default();
+    for (now, command, chirp) in [
+        (0, "down get_properties 91 1", false),
+        (200, "down set_properties 91 20 \"20\"", false),
+        (400, "down set_properties 91 21 10", true),
+        (600, "down set_properties 91 21 0", false),
+    ] {
+        loop {
+            let tx = link
+                .poll_tx(now, ctl.settings(), snap, &mut output)
+                .unwrap();
+            if tx == b"get_down\r" {
+                break;
+            }
+            link.on_bytes(now, b"ok\r", &mut ctl);
+        }
+        link.on_bytes(now, format!("{command}\r").as_bytes(), &mut ctl);
+        let result = link
+            .poll_tx(now, ctl.settings(), snap, &mut output)
+            .unwrap();
+        assert!(result.starts_with(b"result 91 "));
+        link.on_bytes(now, b"ok\r", &mut ctl);
+        panel.service_requests(now, &mut link);
+        assert_eq!(panel.take_chirp(), chirp);
+        assert!(!panel.take_chirp());
+    }
+    assert!(!panel.has_display());
+}
+
+#[test]
 fn power_on_at_the_unit_shows_the_filter_once_and_the_network_does_not() {
     let (mut link, mut ctl) = product::session(&VB4, settings());
     let mut panel = panel(&VB4);

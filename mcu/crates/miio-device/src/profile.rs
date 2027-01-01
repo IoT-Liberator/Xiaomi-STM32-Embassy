@@ -27,6 +27,8 @@ pub enum Startup {
         /// Some modules have no BLE announcement.
         ble: Option<u16>,
     },
+    /// The BLE protocol revision is independent of the compiled MCU version.
+    VersionThenBleRevision(u16, u16),
 }
 
 /// Property semantics independent of the boot announcement sequence.
@@ -76,6 +78,8 @@ pub enum ReportStyle {
     ParticleBand,
     /// Cloud snapshot includes the gas sensor.
     Gas,
+    /// Report changed bindings without an appliance-specific startup, power or cloud burst.
+    BoundChanges,
 }
 
 /// Delivery of unsolicited reports to an unextended host.
@@ -94,6 +98,16 @@ pub type Bindings = &'static [(Address, Field)];
 
 /// Common report fields and model additions in transmission order.
 pub type Properties = (Bindings, Bindings);
+
+/// Wire reply to a power-on request while a cover is open.
+/// Electrical inhibition is unconditional and independent of this reply.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum OpenContactReply {
+    /// Acknowledge the request while the interlock prevents motion.
+    Acknowledge,
+    /// Return the factory refusal code.
+    Refuse,
+}
 
 /// A static MIIO description supplied by the application.
 #[derive(Clone, Copy)]
@@ -126,6 +140,8 @@ pub struct Profile {
     pub controls: ranges::Controls,
     /// Maximum valid tachometer reading on the stock wire.
     pub rpm_limit: u16,
+    /// Whether a local display can act on its wire controls.
+    pub display: bool,
     /// Wire brightness decreases as light output increases.
     pub inverted_brightness: bool,
     /// Maximum reported PM2.5.
@@ -138,14 +154,17 @@ pub struct Profile {
     pub hours_limit: u16,
     /// Full life in whole days where the wire exposes the remaining days.
     pub filter_days_limit: Option<u16>,
+    /// Respond to a start request with the factory refusal code while open.
+    /// The motor interlock applies whatever the host acknowledgement says.
+    pub open_contact_reply: OpenContactReply,
     /// Door open event where supported.
     pub door_opened_event: Option<Address>,
     /// Top-grille opening event on boards with a confirmed separate input.
     pub grille_opened_event: Option<Address>,
     /// Filter exhausted event.
-    pub filter_spent_event: Address,
+    pub filter_spent_event: Option<Address>,
     /// Child lock notification.
-    pub locked_key_event: Address,
+    pub locked_key_event: Option<Address>,
     /// Stalled motor event.
     pub motor_stalled_event: Option<Address>,
     /// Toggle power, mode, fan level and filter reset actions.
@@ -158,7 +177,27 @@ impl Profile {
     /// Fields that can be sent in a change notification.
     pub(super) fn reports(&self) -> impl Iterator<Item = &'static (Address, Field)> {
         let (base, extra) = self.properties;
-        base.iter().chain(extra)
+        base.iter()
+            .chain(extra)
+            .filter(|(_, field)| self.supports(*field))
+    }
+
+    const fn supports(&self, field: Field) -> bool {
+        self.display
+            || !matches!(
+                field,
+                Field::Brightness
+                    | Field::DisplayOn
+                    | Field::ModelSpecific(ModelProperty::Units)
+                    | Field::Stored((15, 1))
+            )
+    }
+
+    /// Set display availability from the application declaration.
+    #[must_use]
+    pub const fn with_display(mut self, display: bool) -> Self {
+        self.display = display;
+        self
     }
 
     /// Resolve aliases for both reads and writes.
@@ -166,7 +205,7 @@ impl Profile {
     pub fn field(&self, id: Address) -> Option<Field> {
         self.reports()
             .chain(self.unreported)
-            .find(|(key, _)| *key == id)
+            .find(|(key, field)| *key == id && self.supports(*field))
             .map(|(_, f)| *f)
     }
 
@@ -237,6 +276,9 @@ impl Profile {
                 .filter(|&index| index <= self.controls.favorite_level_max)
                 .or_else(|| (v.favorite <= self.controls.favorite_level_max).then_some(v.favorite))
                 .map(|index| WireValue::Num(index.into())),
+            Field::Null => Some(WireValue::Null),
+            Field::StallFault => Some(WireValue::Num(v.service91.faults & 2)),
+            Field::TemperatureTenths => v.temp_deci.map(|t| WireValue::Int(t.into())),
             Field::Stored((s, p)) => crate::properties_v17::value(s, p, &v.v17),
             Field::DisplayOn => (v.brightness <= self.controls.brightness_max).then_some(
                 WireValue::Bool(v.brightness != self.controls.brightness_max),

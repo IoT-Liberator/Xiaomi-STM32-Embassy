@@ -82,15 +82,15 @@ impl Product {
     }
 }
 
-#[cfg(product = "mb3")]
+#[cfg(mb3)]
 pub use crate::catalogue::controls::mb3::CONTROL as MB3;
-#[cfg(product = "mb5")]
+#[cfg(mb5)]
 pub use crate::catalogue::controls::mb5::CONTROL as MB5;
-#[cfg(product = "meb1")]
+#[cfg(meb1)]
 pub use crate::catalogue::controls::meb1::CONTROL as MEB1;
-#[cfg(product = "vb4")]
+#[cfg(vb4)]
 pub use crate::catalogue::controls::vb4::CONTROL as VB4;
-#[cfg(product = "za1")]
+#[cfg(za1)]
 pub use crate::catalogue::controls::za1::CONTROL as ZA1;
 
 /// Profile selected by the build's model.

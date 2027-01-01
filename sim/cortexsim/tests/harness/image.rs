@@ -37,10 +37,16 @@ pub fn selected_model() -> purifier_profiles::Model {
 /// The reference board expected by the fixture, used for scenario registers
 /// and peripherals. Use `selected_model()` when the test needs the exact selector.
 pub fn reference_board_id() -> &'static str {
-    super::profile::product(selected_model())
-        .board
-        .reference()
-        .id()
+    let selected = selected_model();
+    let fixture = super::profile::product(selected);
+    let routed = selected.hardware().reference().id();
+    assert_eq!(
+        routed,
+        fixture.assembly,
+        "{}: production assembly disagrees with the simulator fixture",
+        selected.id()
+    );
+    fixture.assembly
 }
 
 /// The packed file. None for a build with a deliberate defect, which is never packed.

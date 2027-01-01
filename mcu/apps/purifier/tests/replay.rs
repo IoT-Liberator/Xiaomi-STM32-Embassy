@@ -104,7 +104,7 @@ fn frame(a: &mut ReplayUnit, now: u64, pm: u16, index: u16, flag: u16) {
     }
 }
 #[test]
-fn factory_reset_only_preserves_power_on_a_running_elite() {
+fn factory_reset_restores_the_stopped_defaults_on_every_panel() {
     for model in Model::ALL {
         for power in [false, true] {
             let mut app = purifier::Appliance::new(model, Default::default(), 0);
@@ -117,11 +117,7 @@ fn factory_reset_only_preserves_power_on_a_running_elite() {
             }));
             assert_eq!(app.settings().power, power);
             app.factory_reset();
-            let expected = Settings {
-                power: model == Meb1 && power,
-                ..DEFAULTS
-            };
-            assert_eq!(app.settings(), expected, "{model:?}");
+            assert_eq!(app.settings(), DEFAULTS, "{model:?}");
         }
     }
 }

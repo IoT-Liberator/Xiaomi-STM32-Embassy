@@ -1,6 +1,6 @@
 # Smartmi Air Purifier pin map (za1)
 
-[Smartmi product](../../products/purifier/za1.md) · [Board declaration](../../../mcu/boards/purifier/za1_board.rs) · [Pin assignments](../../../mcu/boards/purifier/za1_board/pins.rs) · [Processor profiles](../../processors/README.md)
+[Smartmi product](../../products/purifier/za1.md) · [Board declaration](../../../mcu/boards/purifier/za1_board.rs) · [Physical routing](../../../mcu/boards/purifier/za1_board/routing.rs) · [Processor profiles](../../processors/README.md)
 
 [Documentation](../../README.md) · [Board comparison](../../apps/purifier/README.md) · [3H](ac-m6-b01.md) · [Elite](meb1-board.md) · [4](mb5-board.md) · [4 Pro](ac-m15-sc-b01.md)
 
@@ -49,7 +49,7 @@ the pad driver, independently of the bus bit rate.
 | PC2 | Out | GPIO PP | `GPIO` | Held high, load unknown |
 | PC6 | Out | GPIO PP | `GPIO` | OLED reset, active low |
 | PC7 | In | Floating | `EXTI7` | Power/mode key, active high |
-| PC8 | Out | AF PP | `TIM8_CH3` | [Buzzer](../../drivers/inputs/buzzer.md#elite-4-4-pro-and-smartmi) |
+| PC8 | Out | AF PP | `TIM8_CH3` | [Buzzer](../../drivers/inputs/buzzer.md#physical-outputs) |
 | PC10 | Out | AF PP, 50 MHz | `UART4_TX` | Particle sensor TX, 9600 baud |
 | PC11 | In | Floating | `UART4_RX` | Particle sensor frames |
 | PC12 | Out | GPIO PP | `GPIO` | Held high, load unknown |
@@ -94,7 +94,7 @@ for the 1 MHz Embassy tick. The Standard-mode resolver derives FREQ / CCR / TRIS
   set remain unconfirmed. Both buses run at 100 kHz. Addresses are seven-bit.
 - The [SSD1320-compatible panel](../../drivers/displays/oled.md) uses SPI2 mode 3 at
   7.5 MHz in this build. Byte columns 16–79 and rows 0–95 cover the 128 × 96 frame.
-  The [board binding](../../../mcu/boards/purifier/za1_board/pins.rs) selects DMA1
+  The [physical routing](../../../mcu/boards/purifier/za1_board/routing.rs) selects DMA1
   channel 5 for display TX. USART1 gesture RX uses interrupts so the
   DMA channel is free. TIM3 drives the four lights at 1 kHz. The loads on
   PC2 and PC12 lack physical confirmation.

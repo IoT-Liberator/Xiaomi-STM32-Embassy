@@ -140,7 +140,7 @@ for invalid records, reset and readback.
 * An open door or lid switches the unit off on all four. Power on while it is open
   is refused with code 1 on 4 and 4 Pro. Elite and Smartmi accept it and stay off.
 * The 4 and 4 Pro show the air quality in two lights. All four have
-  [tones](../../drivers/inputs/buzzer.md#elite-4-4-pro-and-smartmi).
+  [tones](../../drivers/inputs/buzzer.md#physical-outputs).
   On Elite the physical role of the single PA5 contact remains provisional.
 * [The shared settings owner](../../../mcu/apps/purifier/src/storage/settings.rs) reads the mapped
   prefix twice and writes changed fields with separate read-back. The 4

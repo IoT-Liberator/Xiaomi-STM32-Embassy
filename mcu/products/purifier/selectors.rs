@@ -3,22 +3,22 @@
 //! compilation. Host tools see every profile including simulation-only ones.
 use crate::{Board, Target, catalogue::*, outputs::OutputProfile, wire};
 macro_rules! selectors {
-    (buffered: $($name:ident => $module:ident $feature:literal $path:literal,)* ;
-     polled: $($short:ident => $segment:ident $option:literal $location:literal,)*) => {
+    (buffered: $($name:ident => $module:ident,)* ;
+     polled: $($short:ident => $segment:ident,)*) => {
         /// Products with buffered peripheral bindings.
-        #[cfg_attr(not(any($(product=$feature),*)),non_exhaustive)]
+        #[cfg_attr(not(any($($module),*)),non_exhaustive)]
         #[derive(Clone,Copy,Debug,Eq,PartialEq)]
         pub enum Model {
-            $(#[cfg(product=$feature)] #[doc=$feature] $name,)*
+            $(#[cfg($module)] #[doc=stringify!($module)] $name,)*
         }
         impl Model {
             /// Enabled selectors in registry order.
-            pub const ALL:[Self;0 $(+ cfg!(product=$feature) as usize)*]=[
-                $(#[cfg(product=$feature)] Self::$name,)*
+            pub const ALL:[Self;0 $(+ cfg!($module) as usize)*]=[
+                $(#[cfg($module)] Self::$name,)*
             ];
             /// Product specification, independent of the build environment.
             pub const fn product(self)->&'static Product {
-                match self { $(#[cfg(product=$feature)] Self::$name=> &$module::PRODUCT,)* }
+                match self { $(#[cfg($module)] Self::$name=> &$module::PRODUCT,)* }
             }
             /// Board implementation selected by this product.
             pub const fn hardware(self)->Hardware {
@@ -30,30 +30,30 @@ macro_rules! selectors {
             }
             /// Persistent record schema.
             pub const fn settings_map(self)->SettingsMap {
-                self.product().controlled().settings
+                match self.product().storage { Storage::Records(map) => map, Storage::Sparse(_) => panic!("record map missing") }
             }
             pub(crate) const fn control(self)->&'static wire::Product {
-                match self { $(#[cfg(product=$feature)] Self::$name=> &controls::$module::CONTROL,)* }
+                match self { $(#[cfg($module)] Self::$name=> &controls::$module::CONTROL,)* }
             }
             pub(crate) const fn outputs(self)->OutputProfile {
-                self.product().controlled().outputs
+                self.product().outputs.expect("lamp calibration missing")
             }
         }
         /// Products with directly polled peripheral bindings.
         #[derive(Clone,Copy,Debug,Eq,PartialEq)]
         pub enum PolledModel {
-            $(#[cfg(product=$option)] #[doc=$option] $short,)*
+            $(#[cfg($segment)] #[doc=stringify!($segment)] $short,)*
         }
         impl Target {
             /// Products using the polled I/O adapter.
-            pub const POLLED:[Self;0 $(+cfg!(product=$option) as usize)*]=[
-                $(#[cfg(product=$option)] Self::Polled(PolledModel::$short),)*
+            pub const POLLED:[Self;0 $(+cfg!($segment) as usize)*]=[
+                $(#[cfg($segment)] Self::Polled(PolledModel::$short),)*
             ];
             /// Resolve a build selector to its product.
             pub const fn product(self)->&'static Product {
                 match self {
                     Self::Buffered(model)=>model.product(),
-                    $(#[cfg(product=$option)] Self::Polled(PolledModel::$short)=> &$segment::PRODUCT,)*
+                    $(#[cfg($segment)] Self::Polled(PolledModel::$short)=> &$segment::PRODUCT,)*
                 }
             }
         }

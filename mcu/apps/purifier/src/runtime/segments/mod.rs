@@ -103,11 +103,15 @@ fn run() -> ! {
             waveform(BOARD.pins.buzzer, 0);
             chirp_end = None;
         }
-        if now >= refresh {
-            panel.refresh(state.display());
-            refresh = now + display::REFRESH_TICKS;
+        if let Some(bus) = BOARD.display_bus() {
+            if now >= refresh {
+                if let Some(frame) = state.display() {
+                    panel.refresh(frame);
+                }
+                refresh = now + display::REFRESH_TICKS;
+            }
+            panel.step(bus);
         }
-        panel.step(BOARD.pins.panel);
         boot::feed();
     }
 }

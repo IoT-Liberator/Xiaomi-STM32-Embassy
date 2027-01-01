@@ -1,6 +1,6 @@
 # Xiaomi Mi Air Purifier 3H pin map (AC-M6-B01)
 
-[3H product](../../products/purifier/mb3.md) · [Board declaration](../../../mcu/boards/purifier/ac_m6_b01.rs) · [Pin assignments](../../../mcu/boards/purifier/ac_m6_b01/pins.rs) · [Processor profiles](../../processors/README.md)
+[3H product](../../products/purifier/mb3.md) · [Board declaration](../../../mcu/boards/purifier/ac_m6_b01.rs) · [Physical routing](../../../mcu/boards/purifier/ac_m6_b01/routing.rs) · [Processor profiles](../../processors/README.md)
 
 [Documentation](../../README.md) · [Board comparison](../../apps/purifier/README.md) · [Elite](meb1-board.md) · [4](mb5-board.md) · [4 Pro](ac-m15-sc-b01.md) · [Smartmi](za1-board.md)
 

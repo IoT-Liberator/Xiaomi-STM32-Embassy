@@ -1,22 +1,6 @@
-//! Output capabilities and event choices of the fitted panel, power rails and filter.
+//! Acoustic rendering, lamp calibration, filter rating and sensor power schedule.
 use crate::{Model, tone::SoundSet};
 use purifier_core::filter::Lifetime;
-/// Audible panel events are independent of pitch, strike and decay.
-/// Identify is requested directly in runtime/control.rs and obeys update hold.
-#[derive(Clone, Copy)]
-pub struct FeedbackPolicy {
-    /// Acknowledge changes to settings.
-    pub settings: bool,
-    /// Announce a contact opening.
-    pub contacts: bool,
-    /// Play the startup cue.
-    pub startup: bool,
-    /// A lock acknowledgement is audible even when muted.
-    pub muted_lock: bool,
-    /// Play the firmware update cue.
-    pub update: bool,
-}
-
 #[derive(Clone, Copy)]
 /// Air quality and key lamp outputs.
 pub struct Indicators {
@@ -36,10 +20,10 @@ pub enum AirLamps {
         /// Bright duty in percent.
         bright: u8,
     },
-    /// Mix two PWM channels.
-    TwoChannelMix,
-    /// Mix three PWM channels.
-    ThreeChannelMix,
+    /// Two PWM channels. Duty percentages by air band, first dim then bright.
+    TwoChannelMix(&'static [[[u8; 2]; 6]; 2]),
+    /// Three PWM channels. Duty percentages by air band, first dim then bright.
+    ThreeChannelMix(&'static [[[u8; 3]; 6]; 2]),
 }
 
 /// Key PWM percentages in pin order, independent of the air lamps.
@@ -65,10 +49,10 @@ pub enum SensorSchedule {
         /// First sampling window.
         initial_ms: u16,
     },
-    /// Follow application power with a startup delay.
+    /// Follow application power, allowing the sensor to run on after shutdown.
     WithPower {
-        /// Startup delay in milliseconds.
-        lag_ms: u16,
+        /// Initial run and post-shutdown hold in milliseconds.
+        after_stop_ms: u16,
     },
 }
 
@@ -77,18 +61,8 @@ pub enum SensorSchedule {
 pub struct OutputProfile {
     /// Sound generator and note sequences.
     pub sounds: SoundSet,
-    /// Events that trigger feedback.
-    pub feedback: FeedbackPolicy,
     /// Rated life and rounding convention.
     pub filter: Lifetime,
-    /// Stop the second output rail after a grille interlock.
-    pub switched_rail: bool,
-    /// Minimum-speed start interval required by the drive.
-    pub minimum_start_ms: u16,
-    /// The factory protocol reports an explicit power refusal at an open contact.
-    pub refuse_open: bool,
-    /// Preserve power when accepting factory settings.
-    pub preserve_power: bool,
     /// Lamp topology and intensities.
     pub indicators: Indicators,
     /// Particle sensor power schedule.
@@ -100,27 +74,9 @@ pub const fn outputs(model: Model) -> OutputProfile {
     model.outputs()
 }
 
-#[cfg(any(product = "mb5", product = "vb4"))]
-/// Shared factory defaults for the 4 and 4 Pro. The piezo circuit is selected separately.
-pub(crate) const fn four_series_defaults(sounds: SoundSet) -> OutputProfile {
-    OutputProfile {
-        sounds,
-        feedback: FeedbackPolicy {
-            settings: true,
-            contacts: true,
-            startup: true,
-            muted_lock: true,
-            update: true,
-        },
-        filter: Lifetime::floor_used(crate::FILTER_HOURS_MB5_VB4),
-        switched_rail: true,
-        minimum_start_ms: 500,
-        refuse_open: true,
-        preserve_power: false,
-        indicators: Indicators {
-            air: AirLamps::TwoChannelMix,
-            keys: None,
-        },
-        sensor: SensorSchedule::Periodic { initial_ms: 4500 },
-    }
-}
+#[cfg(any(mb5, vb4))]
+/// Duty in percent of green and red on 4 and 4 Pro by air band, dim and bright.
+pub(crate) const TWO_CHANNEL_DUTY: [[[u8; 2]; 6]; 2] = [
+    [[3, 0], [2, 3], [1, 4], [0, 3], [0, 3], [0, 3]],
+    [[4, 0], [6, 9], [1, 9], [0, 7], [0, 7], [0, 7]],
+];
