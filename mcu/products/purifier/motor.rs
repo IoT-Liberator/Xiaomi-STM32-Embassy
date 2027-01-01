@@ -1,6 +1,6 @@
 //! Motor calibration, contact and restart contracts, and observed waveforms.
 //! The board owns the physical interlocks and emergency stop. All OLED boards
-//! use the same request and feedback path in apps/purifier/src/motor/mod.rs.
+//! use the same request and feedback path in apps/purifier/src/motor/interrupt.rs.
 mod supply;
 use purifier_core::{
     fan::RpmTimer,

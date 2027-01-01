@@ -67,7 +67,7 @@ pub fn note_stop(why: u8) {
     }
 }
 /// On the fault screen, hold and confirm Touch. See crates/ui/src/keys/panel.rs
-/// and apps/purifier/src/motor/mod.rs for the local RestartFan request.
+/// and apps/purifier/src/motor/interrupt.rs for the local RestartFan request.
 /// Keep the motor's latch over a restart, or let it go.
 pub fn note_latch(latched: bool) {
     critical_section::with(|_| {

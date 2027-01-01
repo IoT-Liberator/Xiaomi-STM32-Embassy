@@ -69,48 +69,40 @@ impl Board {
     }
 }
 
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-ac-m6-b01"))]
+#[cfg(any(full_catalogue, feature = "wiring-ac-m6-b01"))]
 mod ac_m6_b01;
 pub mod segment_pins;
-#[cfg(any(
-    not(target_arch = "arm"),
-    feature = "wiring-mb4",
-    feature = "wiring-mb4a"
-))]
+#[cfg(any(full_catalogue, feature = "wiring-mb4", feature = "wiring-mb4a"))]
 mod three_c;
-#[cfg(any(
-    not(target_arch = "arm"),
-    feature = "wiring-mb4",
-    feature = "wiring-mb4a"
-))]
+#[cfg(any(full_catalogue, feature = "wiring-mb4", feature = "wiring-mb4a"))]
 mod three_c_pins;
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-ac-m6-b01"))]
+#[cfg(any(full_catalogue, feature = "wiring-ac-m6-b01"))]
 pub use ac_m6_b01::AC_M6_B01;
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-meb1"))]
+#[cfg(any(full_catalogue, feature = "wiring-meb1"))]
 mod meb1_board;
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-meb1"))]
+#[cfg(any(full_catalogue, feature = "wiring-meb1"))]
 pub use meb1_board::MEB1_BOARD;
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-mb5"))]
+#[cfg(any(full_catalogue, feature = "wiring-mb5"))]
 mod mb5_board;
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-mb5"))]
+#[cfg(any(full_catalogue, feature = "wiring-mb5"))]
 pub use mb5_board::MB5_BOARD;
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-ac-m15-sc-b01"))]
+#[cfg(any(full_catalogue, feature = "wiring-ac-m15-sc-b01"))]
 mod ac_m15_sc_b01;
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-ac-m15-sc-b01"))]
+#[cfg(any(full_catalogue, feature = "wiring-ac-m15-sc-b01"))]
 pub use ac_m15_sc_b01::AC_M15_SC_B01;
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-za1"))]
+#[cfg(any(full_catalogue, feature = "wiring-za1"))]
 mod za1_board;
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-za1"))]
+#[cfg(any(full_catalogue, feature = "wiring-za1"))]
 pub use za1_board::ZA1_BOARD;
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-mb4"))]
+#[cfg(any(full_catalogue, feature = "wiring-mb4"))]
 mod mb4_board;
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-mb4"))]
+#[cfg(any(full_catalogue, feature = "wiring-mb4"))]
 pub use mb4_board::MB4_BOARD;
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-mb4a"))]
+#[cfg(any(full_catalogue, feature = "wiring-mb4a"))]
 mod mb4a_board;
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-mb4a"))]
+#[cfg(any(full_catalogue, feature = "wiring-mb4a"))]
 pub use mb4a_board::MB4A_BOARD;
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-rmb1"))]
+#[cfg(any(full_catalogue, feature = "wiring-rmb1"))]
 mod rmb1_board;
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-rmb1"))]
+#[cfg(any(full_catalogue, feature = "wiring-rmb1"))]
 pub use rmb1_board::RMB1_BOARD;

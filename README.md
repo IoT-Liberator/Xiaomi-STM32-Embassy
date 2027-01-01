@@ -50,8 +50,8 @@ Follow a [3H product](mcu/products/purifier/mb3/mod.rs) to its
 [AC-M6-B01 board](mcu/boards/purifier/ac_m6_b01.rs) and
 [STM32F412 processor](mcu/processors/stm32f412/mod.rs). The
 [architecture](docs/architecture/README.md) explains how one purifier
-application uses those declarations. Trace [motor safety](mcu/apps/purifier/src/motor/mod.rs),
-[bus timing](mcu/crates/drivers/timing.rs) and [loader contracts](mcu/loaders/purifier.rs)
+application uses those declarations. Trace [motor safety](mcu/crates/purifier-core/src/motor.rs),
+[device timing](mcu/crates/drivers/timing.rs), [bus clocks](mcu/crates/bus-config/src/) and [loader contracts](mcu/loaders/purifier.rs)
 in code. The [registry](mcu/products/purifier/registry.rs) lists the steps for
 adding a product.
 

@@ -10,7 +10,7 @@
 //! the reconciled record through `storage/eeprom/filter_queue.rs` to the
 //! ordered writer in `crates/purifier-storage/src/sync/filter_binding.rs`.
 //!
-//! Without a reader, `polling/motor.rs` charges the same wear into
+//! Without a reader, `motor/polled.rs` charges the same wear into
 //! `NumericUsage` in `numeric_usage.rs`. That account converts radio
 //! values and supplies checkpoints to `runtime/segments/settings.rs`.
 //! In crates/purifier-storage/src, segmented/filter.rs selects and encodes

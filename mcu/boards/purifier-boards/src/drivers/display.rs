@@ -2,7 +2,7 @@
 //! the SPI bus and the last successful brightness. A concrete driver type
 //! keeps unused DMA futures and command sequences out of the flash image.
 #[cfg(any(
-    not(target_arch = "arm"),
+    full_catalogue,
     any(
         feature = "wiring-meb1",
         feature = "wiring-mb5",
@@ -11,10 +11,10 @@
 ))]
 use display_core::{Brightness, Framebuffer, Window};
 use display_core::{Interface, Panel};
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-za1"))]
+#[cfg(any(full_catalogue, feature = "wiring-za1"))]
 use drv_ssd1320::Ssd1320;
 #[cfg(any(
-    not(target_arch = "arm"),
+    full_catalogue,
     any(
         feature = "wiring-ac-m6-b01",
         feature = "wiring-meb1",
@@ -24,7 +24,7 @@ use drv_ssd1320::Ssd1320;
 ))]
 use drv_ssd1327::Ssd1327;
 #[cfg(any(
-    not(target_arch = "arm"),
+    full_catalogue,
     any(
         feature = "wiring-meb1",
         feature = "wiring-mb5",
@@ -47,7 +47,7 @@ pub trait DisplayWiring {
     fn attach<I: Interface>(bus: I) -> Self::Driver<I>;
 }
 
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-ac-m6-b01"))]
+#[cfg(any(full_catalogue, feature = "wiring-ac-m6-b01"))]
 impl DisplayWiring for OledPanel<{ Hardware::AcM6B01 as u8 }> {
     const RESET_MS: (u64, u64) = (1, 10);
     type Driver<I: Interface> = Ssd1327<I>;
@@ -56,7 +56,7 @@ impl DisplayWiring for OledPanel<{ Hardware::AcM6B01 as u8 }> {
     }
 }
 
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-za1"))]
+#[cfg(any(full_catalogue, feature = "wiring-za1"))]
 impl DisplayWiring for OledPanel<{ Hardware::Za1Board as u8 }> {
     const RESET_MS: (u64, u64) = (10, 20);
     type Driver<I: Interface> = Ssd1320<I>;
@@ -66,7 +66,7 @@ impl DisplayWiring for OledPanel<{ Hardware::Za1Board as u8 }> {
 }
 
 #[cfg(any(
-    not(target_arch = "arm"),
+    full_catalogue,
     any(
         feature = "wiring-meb1",
         feature = "wiring-mb5",
@@ -89,16 +89,16 @@ macro_rules! timed {
     };
 }
 
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-meb1"))]
+#[cfg(any(full_catalogue, feature = "wiring-meb1"))]
 timed!(Meb1Board, Elite);
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-mb5"))]
+#[cfg(any(full_catalogue, feature = "wiring-mb5"))]
 timed!(Mb5Board, Fourth);
-#[cfg(any(not(target_arch = "arm"), feature = "wiring-ac-m15-sc-b01"))]
+#[cfg(any(full_catalogue, feature = "wiring-ac-m15-sc-b01"))]
 timed!(AcM15ScB01, Fourth);
 
 /// Timed initialization with the brightness sequence of the selected panel.
 #[cfg(any(
-    not(target_arch = "arm"),
+    full_catalogue,
     any(
         feature = "wiring-meb1",
         feature = "wiring-mb5",
@@ -112,7 +112,7 @@ pub struct TimedSsd1327<I> {
 }
 
 #[cfg(any(
-    not(target_arch = "arm"),
+    full_catalogue,
     any(
         feature = "wiring-meb1",
         feature = "wiring-mb5",

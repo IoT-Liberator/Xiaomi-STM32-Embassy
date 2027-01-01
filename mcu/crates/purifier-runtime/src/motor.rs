@@ -4,8 +4,8 @@
 //!
 //! The physical stop precedes these messages. The EXTI handler gates the timer,
 //! MotorLoop checks every door sample and Motor::drive checks once more before
-//! the register write. See apps/purifier/src/motor/mod.rs for the full pass.
-//! The supervisor shared with polling/motor.rs lives in purifier-core/src/motor.rs.
+//! the register write. See apps/purifier/src/motor/interrupt.rs for the full pass.
+//! The supervisor shared with motor/polled.rs lives in purifier-core/src/motor.rs.
 
 use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering::Relaxed};
 use purifier_core::{Door, Instant, door::DoorFilter, profile::Rpm};

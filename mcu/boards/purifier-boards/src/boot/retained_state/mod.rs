@@ -4,7 +4,7 @@
 //! reservation above the stack. A reset entry must keep records outside
 //! loader SRAM. Boot::recovery decides what survives a cold flag in
 //! either layout, independently of the attempt count. The motor task
-//! in `mcu/apps/purifier/src/motor/mod.rs` restores the latch before it can drive.
+//! in `mcu/apps/purifier/src/motor/interrupt.rs` restores the latch before it can drive.
 //! OLED local acknowledgements enter through `mcu/apps/purifier/src/ui/effects.rs`
 //! and reach the motor through `mcu/crates/purifier-runtime/src/motor.rs`.
 //! On Cortex-M0, `mcu/apps/purifier/segments.x` reserves a separate latch word

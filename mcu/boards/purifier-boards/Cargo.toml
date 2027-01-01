@@ -8,23 +8,15 @@ publish.workspace = true
 
 [features]
 default = []
-mb4 = ["purifier-profiles/mb4"]
-mb4a = ["purifier-profiles/mb4a"]
-rmb1 = ["purifier-profiles/rmb1"]
 
 wiring-mb4 = ["purifier-profiles/wiring-mb4"]
 wiring-mb4a = ["purifier-profiles/wiring-mb4a"]
 wiring-rmb1 = ["purifier-profiles/wiring-rmb1"]
 # Each board picks a chip and a free timebase. The fan owns TIM5 on mb3.
-meb1 = ["purifier-profiles/meb1"]
 wiring-meb1 = ["purifier-profiles/wiring-meb1", "ports", "note-sequencer", "embassy-stm32/stm32f412re", "embassy-stm32/time-driver-tim5"]
-mb5 = ["purifier-profiles/mb5"]
 wiring-mb5 = ["purifier-profiles/wiring-mb5", "ports", "note-sequencer", "embassy-stm32/stm32f103rc", "embassy-stm32/time-driver-tim5"]
-vb4 = ["purifier-profiles/vb4"]
 wiring-ac-m15-sc-b01 = ["purifier-profiles/wiring-ac-m15-sc-b01", "ports", "note-sequencer", "embassy-stm32/stm32f103rc", "embassy-stm32/time-driver-tim5"]
-za1 = ["purifier-profiles/za1"]
 wiring-za1 = ["purifier-profiles/wiring-za1", "ports", "note-sequencer", "embassy-stm32/stm32f103re", "embassy-stm32/time-driver-tim5", "dep:embedded-io"]
-mb3 = ["purifier-profiles/mb3"]
 wiring-ac-m6-b01 = ["purifier-profiles/wiring-ac-m6-b01", "ports", "embassy-stm32/stm32f412re", "embassy-stm32/time-driver-tim2"]
 # Only the PWM note driver needs an interrupt and a pin routed before start.
 note-sequencer = []

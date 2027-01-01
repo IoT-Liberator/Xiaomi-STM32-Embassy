@@ -188,30 +188,18 @@ impl Product {
 
 /// Maximum rated filter time for the shared counter in hours.
 pub const FILTER_HOURS_MB5_VB4: u16 = 7000;
-#[cfg(product = "mb3")]
-#[path = "mb3/mod.rs"]
-pub mod mb3;
-#[cfg(product = "mb4")]
-#[path = "mb4/mod.rs"]
-pub mod mb4;
-#[cfg(product = "mb4a")]
-#[path = "mb4a/mod.rs"]
-pub mod mb4a;
-#[cfg(product = "mb5")]
-#[path = "mb5/mod.rs"]
-pub mod mb5;
-#[cfg(product = "meb1")]
-#[path = "meb1/mod.rs"]
-pub mod meb1;
-#[cfg(product = "rmb1")]
-#[path = "rmb1/mod.rs"]
-pub mod rmb1;
+
+// Each registry entry is both a module declaration and a typed selector.
+// A missing registration cannot leave a second selectable copy behind.
+macro_rules! declarations {
+    (panels: $($name:ident => $module:ident $feature:literal $path:literal,)* ;
+     segments: $($short:ident => $segment:ident $option:literal $location:literal,)*) => {
+        $(#[cfg(product=$feature)] #[path=$path] pub mod $module;)*
+        $(#[cfg(product=$option)] #[path=$location] pub mod $segment;)*
+    };
+}
+crate::registry::products!(declarations);
+
 #[cfg(any(product = "mb4", product = "mb4a"))]
 #[path = "three_c.rs"]
 mod three_c;
-#[cfg(product = "vb4")]
-#[path = "vb4/mod.rs"]
-pub mod vb4;
-#[cfg(product = "za1")]
-#[path = "za1/mod.rs"]
-pub mod za1;

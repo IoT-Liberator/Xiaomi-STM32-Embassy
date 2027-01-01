@@ -6,8 +6,8 @@ Board: meb1 mb5 vb4 za1
 Suite: safety
 Fails: transfer::{board}::polling_stops_the_fan_even_without_the_contact_irq: polled opening lost at reset
 
---- a/mcu/apps/purifier/src/motor/mod.rs
-+++ b/mcu/apps/purifier/src/motor/mod.rs
+--- a/mcu/apps/purifier/src/motor/interrupt.rs
++++ b/mcu/apps/purifier/src/motor/interrupt.rs
 @@ -123,5 +123,5 @@
  impl MotorStep<Rpm> for MotorPort {
      fn door(&mut self, now: Instant) -> Door {

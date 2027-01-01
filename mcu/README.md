@@ -100,7 +100,7 @@ These three profiles are simulation targets. They cannot accept MCU updates.
 ## OLED scheduling
 
 The [entry point](apps/purifier/src/main.rs) binds the selected peripherals.
-The [motor task](apps/purifier/src/motor/mod.rs) runs on an interrupt executor.
+The [motor task](apps/purifier/src/motor/interrupt.rs) runs on an interrupt executor.
 It arms the independent timer once, then feeds it at the end of each
 completed motor pass. A thread-mode
 [health task](apps/purifier/src/health.rs) feeds the watchdog after observing

@@ -56,7 +56,7 @@ effective values separate.
    Consult the [purifier catalogue](../../mcu/products/purifier/catalogue.rs)
    for the typed application choices. Keep unqualified families on their
    [probe path](../simulation/README.md).
-3. Register the selector and its identity features. The [build adapter](../../mcu/xtask/src/board.rs)
+3. Add one row to the product registry. The [build adapter](../../mcu/xtask/src/board.rs)
    chooses the wiring feature from the declared assembly, the runtime from
    the execution policy and the reset options from the loader. Check the [build targets](../development/build-targets.md)
    and the [source map](../development/source-map.md) for consumers.

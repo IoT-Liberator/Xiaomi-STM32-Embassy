@@ -10,7 +10,7 @@ for their separate pin, timing and simulation checks.
 
 ## OLED resources
 
-The [Cargo selector](Cargo.toml) picks one map. Each map supplies the pins,
+The [build adapter](../../xtask/src/board.rs) selects the [wiring](Cargo.toml) for the declared board. Each map supplies the pins,
 peripherals and interrupt lines to [initialization](src/init.rs).
 
 [Initialization](src/init.rs) returns the same [Ports](src/resources/mod.rs)

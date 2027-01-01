@@ -27,7 +27,7 @@ use purifier_core::{motor::RpmLimits, profile::Rpm};
 /// speed (97 Hz, 388 RPM) and the existing 2200 RPM maximum.
 pub const LIMITS: RpmLimits = RpmLimits::for_range(Rpm::new(388).unwrap(), Rpm::new(2200).unwrap());
 
-/// 3H TIM5_CH2. The tachometer input is PA0.
+/// The motor accepts a whole-Hz waveform. Convert only at the timer boundary.
 pub const fn drive(board: &crate::Board) -> MotorProfile {
     MotorProfile {
         limits: Some(LIMITS),

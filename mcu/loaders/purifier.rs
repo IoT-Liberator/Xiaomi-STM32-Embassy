@@ -1,5 +1,6 @@
 //! Native image locations and handoff protocols. An observed application
 //! limit constrains what may be packed. It does not qualify any flash erase.
+//! mcu/xtask/src/package.rs verifies the distribution envelope separately.
 use super::{Entry, Receiver, Transfer};
 use processors::memory::{Bank, Region};
 

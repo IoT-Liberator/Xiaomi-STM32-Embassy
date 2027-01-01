@@ -10,14 +10,6 @@ publish.workspace = true
 path="lib.rs"
 
 [features]
-mb3 = []
-meb1 = []
-mb5 = []
-vb4 = []
-za1 = []
-mb4 = []
-mb4a = []
-rmb1 = []
 
 # Physical assembly modules. Host inspection always has the complete catalogue.
 wiring-ac-m6-b01 = []

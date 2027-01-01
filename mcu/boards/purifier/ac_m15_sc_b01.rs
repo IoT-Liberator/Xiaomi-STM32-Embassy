@@ -2,7 +2,8 @@
 //! Pulse length includes one extra millisecond for timestamp truncation.
 use super::*;
 // Device addresses and electrical limits live in mcu/crates/drivers/timing.rs.
-// mcu/crates/bus-config/src resolves rates from those limits and this clock tree.
+// See mcu/crates/bus-config/src/clock.rs for clock selection and spi.rs
+// for the display divider. GPIO and peripheral assignments are in pins.rs.
 use crate::devices::*;
 use bus_config::SpiPort;
 use bus_config::{I2cBus, UartPort};

@@ -47,21 +47,12 @@ drv-sht3x.workspace = true
 [lints]
 workspace = true
 
-# Product features select identities only. xtask resolves hardware, startup and execution.
+# xtask resolves hardware, startup and execution from the selected product.
 # build.rs resolves Target from ../../products/purifier/lib.rs.
-# build.rs exports PRODUCT for every selector. The OLED model follows
-# automatically in src/model.rs. Pin maps live in ../../boards/purifier/<assembly>/pins.rs.
+# Pin maps live in ../../boards/purifier/<assembly>/pins.rs.
 [features]
 firmware = []
 segments = ["firmware", "dep:stm32f0-wiring", "dep:slot-image", "dep:purifier-storage"]
-mb4 = ["firmware", "purifier-boards/mb4"]
-mb4a = ["firmware", "purifier-boards/mb4a"]
-rmb1 = ["firmware", "purifier-boards/rmb1"]
-mb3 = ["firmware", "purifier-boards/mb3", "purifier-ui?/mb3"]
-meb1 = ["firmware", "purifier-boards/meb1", "purifier-ui?/meb1"]
-mb5 = ["firmware", "purifier-boards/mb5", "purifier-ui?/mb5"]
-vb4 = ["firmware", "purifier-boards/vb4", "purifier-ui?/vb4"]
-za1 = ["firmware", "purifier-boards/za1", "purifier-ui?/za1"]
 # Direct-reset bootloaders require the runtime to replace SP and VTOR.
 direct-reset = ["cortex-m-rt/set-sp", "cortex-m-rt/set-vtor"]
 # Asynchronous transport dependencies.

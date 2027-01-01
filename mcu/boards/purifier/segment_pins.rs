@@ -2,7 +2,7 @@
 pub use stm32f0_wiring::{I2cBus, Pin, STOCK_APPLICATION_BASE, UartPins};
 
 #[cfg(any(
-    not(target_arch = "arm"),
+    full_catalogue,
     feature = "wiring-mb4",
     feature = "wiring-mb4a",
     feature = "wiring-rmb1"

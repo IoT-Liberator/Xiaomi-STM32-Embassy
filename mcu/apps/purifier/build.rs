@@ -10,18 +10,15 @@ use std::{env, fs, path::PathBuf};
 #[path = "../../products/purifier/selection.rs"]
 mod selection;
 fn main() {
-    selection::select();
+    let selected = selection::select().and_then(Target::selected);
     println!(r#"cargo:rustc-check-cfg=cfg(execution, values("cooperative", "async_tasks"))"#);
-    let selected: Vec<_> = Target::all()
-        .filter(|t| env::var_os(format!("CARGO_FEATURE_{}", t.id().to_uppercase())).is_some())
-        .collect();
-    boot::select(selected.first().and_then(|t| t.boot()));
+    boot::select(selected.and_then(Target::boot));
     println!("cargo:rustc-check-cfg=cfg(climate_sensor, values(\"sht3x\", \"sht4x\"))");
     println!("cargo:rustc-check-cfg=cfg(sgp30)");
     if env::var_os("CARGO_FEATURE_FIRMWARE").is_none() {
         return;
     }
-    let &[target] = selected.as_slice() else {
+    let Some(target) = selected else {
         panic!("choose a single product through cargo xtask build --board MODEL");
     };
     let product = target.product();

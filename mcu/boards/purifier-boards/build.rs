@@ -7,17 +7,10 @@ use std::{env, fs, path::PathBuf};
 mod selection;
 
 fn main() {
-    selection::select();
+    let target = selection::select().and_then(purifier_profiles::Target::selected);
     println!("cargo:rustc-check-cfg=cfg(stm32f4)");
-    let mut selected = purifier_profiles::Target::all().filter(|target| {
-        let id = target.id().to_ascii_uppercase();
-        env::var_os(format!("CARGO_FEATURE_{id}")).is_some()
-    });
-    let target = selected.next();
     boot::select(target.and_then(purifier_profiles::Target::boot));
-    if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("arm") {
-        let target = target.expect("build through cargo xtask with one selected product");
-        assert!(selected.next().is_none(), "select exactly one product");
+    if let Some(target) = target {
         let key = target
             .product()
             .board

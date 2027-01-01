@@ -8,7 +8,7 @@ pub const APP: &str = "purifier";
 const BOARDS: &str = "purifier-boards";
 
 /// Keep the Cargo dependency graph in step with the selected assembly and loader.
-/// The registration feature selects identity only. Several products can name
+/// The selector is passed separately. Several products can name
 /// one wiring adapter without inheriting each other's entry mechanism.
 pub fn features(product: &purifier_profiles::Product) -> String {
     use appliance::Execution;
@@ -17,10 +17,7 @@ pub fn features(product: &purifier_profiles::Product) -> String {
         Execution::AsyncTasks => "board",
         Execution::Cooperative => "segments",
     };
-    let mut features = format!(
-        "{},{transport},{BOARDS}/wiring-{}",
-        product.identity.id, product.board.key
-    );
+    let mut features = format!("{transport},{BOARDS}/wiring-{}", product.board.key);
     if matches!(product.loader.handoff(), Some((Entry::Reset, _))) {
         features.push_str(",direct-reset");
     }
@@ -52,16 +49,15 @@ pub fn lint(board: Target, opts: CargoOpts) -> Result<()> {
         "--features",
         &selection,
     ];
-    let bindings = format!("{BOARDS}/{}", board.id());
     if board.oled_hardware().is_some() {
-        args.extend(["-p", BOARDS, "--features", &bindings]);
+        args.extend(["-p", BOARDS]);
     }
     args.extend(["--", "-D", "warnings"]);
-    cargo::run(&args, opts)
+    cargo::invoke(&args, opts, Some(board.id()))
 }
 
 pub fn check(board: Target, opts: CargoOpts) -> Result<()> {
-    cargo::run(
+    cargo::invoke(
         &[
             "check",
             "-p",
@@ -72,6 +68,7 @@ pub fn check(board: Target, opts: CargoOpts) -> Result<()> {
             &features(board.product()),
         ],
         opts,
+        Some(board.id()),
     )
 }
 
@@ -97,7 +94,7 @@ mod tests {
         };
         assert_eq!(
             features(&mb3::PRODUCT),
-            "mb3,board,purifier-boards/wiring-ac-m6-b01"
+            "board,purifier-boards/wiring-ac-m6-b01"
         );
         let alternate = Product {
             loader: meb1::PRODUCT.loader,
@@ -105,7 +102,7 @@ mod tests {
         };
         assert_eq!(
             features(&alternate),
-            "mb3,board,purifier-boards/wiring-ac-m6-b01,direct-reset"
+            "board,purifier-boards/wiring-ac-m6-b01,direct-reset"
         );
         let other = Product {
             board: mb3::PRODUCT.board,
@@ -113,7 +110,7 @@ mod tests {
         };
         assert_eq!(
             features(&other),
-            "meb1,board,purifier-boards/wiring-ac-m6-b01,direct-reset"
+            "board,purifier-boards/wiring-ac-m6-b01,direct-reset"
         );
     }
 

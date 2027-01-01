@@ -23,8 +23,19 @@ pub fn root() -> Result<PathBuf> {
 }
 
 pub fn run(args: &[&str], opts: CargoOpts) -> Result<()> {
+    invoke(args, opts, None)
+}
+
+/// Pass the selected identity only to this compilation. No global
+/// environment mutation or inherited selection in unrelated host tools.
+pub fn invoke(args: &[&str], opts: CargoOpts, product: Option<&str>) -> Result<()> {
     let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| env!("CARGO").into()));
     cmd.current_dir(root()?).env("FIRMWARE_BUILD", commit());
+    if let Some(id) = product {
+        cmd.env("PURIFIER_PRODUCT", id);
+    } else {
+        cmd.env_remove("PURIFIER_PRODUCT");
+    }
     if opts.offline {
         cmd.arg("--offline");
     }
@@ -74,7 +85,7 @@ impl Firmware<'_> {
     /// Build the same optimized image for simulation and installation.
     pub fn build(&self, opts: CargoOpts) -> Result<PathBuf> {
         let dir = format!("target/{}", self.selector);
-        run(
+        invoke(
             &[
                 "build",
                 "--release",
@@ -89,6 +100,7 @@ impl Firmware<'_> {
                 self.features,
             ],
             opts,
+            Some(self.selector),
         )?;
         Ok(root()?
             .join(dir)

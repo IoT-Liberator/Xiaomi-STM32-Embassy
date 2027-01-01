@@ -2,8 +2,8 @@
 //! current interlocks and a borrowed view of the negotiated air sources.
 //! CurveRun in curve_run.rs owns the Auto average, target and RPM ramp.
 //! A previous output is reusable only until the earliest due transition.
-//! For the path from demand to the timer, see apps/purifier/src/motor/mod.rs
-//! and apps/purifier/src/polling/motor.rs. Both use purifier-core/src/motor.rs.
+//! For the path from demand to the timer, see apps/purifier/src/motor/interrupt.rs
+//! and apps/purifier/src/motor/polled.rs. Both use purifier-core/src/motor.rs.
 use crate::{CurveRun, Inputs};
 use external_air::AirControl;
 use purifier_core::{

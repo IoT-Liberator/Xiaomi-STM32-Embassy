@@ -9,7 +9,7 @@
 //! request on boards that require a fresh command after closure.
 //! The segment runtime samples the door and tach pins in
 //! `mcu/apps/purifier/src/runtime/segments/mod.rs` and
-//! `mcu/apps/purifier/src/polling/motor.rs`.
+//! `mcu/apps/purifier/src/motor/polled.rs`.
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
 
 #[cfg(feature = "hal")]

@@ -28,7 +28,7 @@ used for ordinary builds. Choose the Arm target from the [build table](build-tar
 ```sh
 cargo xtask --locked inspect --product mb3
 features=$(cargo xtask --locked inspect --product mb3 | sed -n 's/^ *Cargo flags *--features //p')
-cargo tree --locked -p purifier --target thumbv7em-none-eabihf --features "$features" -e features
+PURIFIER_PRODUCT=mb3 cargo tree --locked -p purifier --target thumbv7em-none-eabihf --features "$features" -e features
 ```
 
 The [stand-ins](../../sim/standin/README.md) form a separate Rust workspace.

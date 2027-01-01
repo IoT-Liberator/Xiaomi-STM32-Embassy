@@ -4,7 +4,7 @@
 //! Sources::apply in crates/external-air/src/control.rs compares local gas,
 //! particle and optional external demands in motor units. Follow the RPM request
 //! through apps/purifier/src/runtime/control.rs for the interrupt executor
-//! or apps/purifier/src/polling/motor.rs for the foreground executor.
+//! or apps/purifier/src/motor/polled.rs for the foreground executor.
 //! Cycle::step resolves source expiry and interlocks before entering this layer.
 use crate::Inputs;
 

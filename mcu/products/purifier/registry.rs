@@ -1,12 +1,13 @@
 //! Product selectors grouped by their typed input adapter. The build reads the same
-//! list as the firmware. Each entry names a type variant, module and Cargo feature.
+//! list as the firmware. Each entry names a variant, module, selector and file.
 //!
 //! Adding a product made of supported parts:
-//! - Declare <id>/mod.rs and expose the module in catalogue.rs.
-//! - Add one row below. Forward its identity feature in Cargo.toml,
-//!   boards/purifier-boards/Cargo.toml, apps/purifier/Cargo.toml and, for
-//!   artwork, crates/ui/Cargo.toml. The selected board supplies the wiring.
-//! - xtask/src/board.rs derives the build. No new adapter or linker script.
+//! - Write <id>/mod.rs and add its row below. This is the entire build
+//!   registration. catalogue.rs and selectors.rs consume this same list.
+//! - xtask/src/board.rs resolves existing wiring and reset features.
+//!   The Cargo manifests describe dependencies, not product membership.
+//!   selection.rs passes the chosen identity through to the ARM build.
+//!   No application, driver or linker changes are needed for existing parts.
 //! - Register independent expectations under sim/cortexsim/tests/harness
 //!   and scenarios in xtask/src/sim.rs. For a real product, review the
 //!   .github/workflows/{rust,cortexsim}.yml matrices and ELF upload paths.
@@ -19,16 +20,16 @@ macro_rules! products {
     ($consumer:ident) => {
         $consumer! {
             panels:
-                Mb3 => mb3 "mb3",
-                Meb1 => meb1 "meb1",
-                Mb5 => mb5 "mb5",
-                Vb4 => vb4 "vb4",
-                Za1 => za1 "za1",
+                Mb3 => mb3 "mb3" "mb3/mod.rs",
+                Meb1 => meb1 "meb1" "meb1/mod.rs",
+                Mb5 => mb5 "mb5" "mb5/mod.rs",
+                Vb4 => vb4 "vb4" "vb4/mod.rs",
+                Za1 => za1 "za1" "za1/mod.rs",
             ;
             segments:
-                Mb4 => mb4 "mb4",
-                Mb4a => mb4a "mb4a",
-                Rmb1 => rmb1 "rmb1",
+                Mb4 => mb4 "mb4" "mb4/mod.rs",
+                Mb4a => mb4a "mb4a" "mb4a/mod.rs",
+                Rmb1 => rmb1 "rmb1" "rmb1/mod.rs",
         }
     };
 }

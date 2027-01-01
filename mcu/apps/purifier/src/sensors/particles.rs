@@ -6,7 +6,7 @@
 //! frame and runs Cubic identification (crates/drivers/pms/src/driver.rs).
 //! The polled adapter in polling/particles.rs uses that same driver directly.
 //! Both feed Cycle::step in mcu/crates/purifier-runtime/src/cycle.rs.
-//! Follow motor/mod.rs from the curve decision through to the timer.
+//! Follow motor/interrupt.rs from the curve decision through to the timer.
 //! PM_STALE_MS in crates/purifier-core/src/freshness.rs applies from the
 //! original acquisition (5 s), even while the radio retains a value during sleep.
 //! In Appliance::control, outputs/particles.rs gates the silence fault during

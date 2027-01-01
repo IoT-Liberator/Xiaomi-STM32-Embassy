@@ -1,9 +1,10 @@
 //! Sensor polling and motor supervision for the segment panels.
 //! `demand_rpm` supplies timestamped readings to `Cycle::step` in
-//! `mcu/crates/purifier-runtime/src/cycle.rs`. The motor adapter in `motor.rs`
+//! `mcu/crates/purifier-runtime/src/cycle.rs`. The motor adapter in `../motor/polled.rs`
 //! uses this demand and sampled feedback. Local gesture timing and stall
 //! acknowledgement live in `../segment_keys.rs`. A full foreground pass feeds
 //! the 20 ms SysTick cutoff and independent watchdog in `../runtime/segments/boot.rs`.
+#[path = "../motor/polled.rs"]
 mod motor;
 mod particles;
 use crate::{Appliance, Numeric};

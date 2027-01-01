@@ -3,8 +3,8 @@
 //! compilation. Host tools see every profile including simulation-only ones.
 use crate::{Board, Target, catalogue::*, outputs::OutputProfile, wire};
 macro_rules! selectors {
-    (panels: $($name:ident => $module:ident $feature:literal,)* ;
-     segments: $($short:ident => $segment:ident $option:literal,)*) => {
+    (panels: $($name:ident => $module:ident $feature:literal $path:literal,)* ;
+     segments: $($short:ident => $segment:ident $option:literal $location:literal,)*) => {
         /// Purifiers with buffered radio and panel control bindings.
         #[cfg_attr(not(any($(product=$feature),*)),non_exhaustive)]
         #[derive(Clone,Copy,Debug,Eq,PartialEq)]
@@ -66,20 +66,20 @@ crate::registry::products!(selectors);
 macro_rules! assemblies {
     ($($name:ident => $module:ident $feature:literal $fixture:ident,)*) => {
         /// Physical wiring supported by the typed HAL.
-        #[cfg_attr(all(target_arch="arm",not(any($(feature=$feature),*))),non_exhaustive)]
+        #[cfg_attr(all(not(full_catalogue),not(any($(feature=$feature),*))),non_exhaustive)]
         #[derive(Clone,Copy,Debug,Eq,PartialEq)]
         pub enum Hardware {
-            $(#[cfg(any(not(target_arch="arm"),feature=$feature))] #[doc=$feature] $name,)*
+            $(#[cfg(any(full_catalogue,feature=$feature))] #[doc=$feature] $name,)*
         }
         impl Hardware {
             /// Reference product for independent assembly fixtures.
-            #[cfg(not(target_arch="arm"))]
+            #[cfg(full_catalogue)]
             pub const fn reference(self)->Model {
-                match self { $(#[cfg(any(not(target_arch="arm"),feature=$feature))] Self::$name=> Model::$fixture,)* }
+                match self { $(#[cfg(any(full_catalogue,feature=$feature))] Self::$name=> Model::$fixture,)* }
             }
             /// Components of the physical assembly.
             pub const fn board(self)->&'static Board {
-                match self { $(#[cfg(any(not(target_arch="arm"),feature=$feature))] Self::$name=> &crate::boards::$module,)* }
+                match self { $(#[cfg(any(full_catalogue,feature=$feature))] Self::$name=> &crate::boards::$module,)* }
             }
         }
     };

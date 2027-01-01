@@ -1,15 +1,15 @@
 //! All purifier builds share this entry and Appliance in lib.rs.
 //! Cortex-M0 boards use runtime/segments/mod.rs and the same motor demand logic.
-//! `apps/purifier/build.rs` resolves the Cargo feature
-//! to a product. OLED builds select the physical drivers at compile time. The polling adapter
+//! xtask selects the product and passes its wiring to Cargo.
+//! OLED builds select the physical drivers at compile time. The polling adapter
 //! selects its board map in runtime/segments/mod.rs and links with segments.x.
 //! The called entry passes through boot/slot_entry.rs before main. Every
 //! linker map comes from build/linker.rs and the selected loader contract.
 //! Every OLED board passes through runtime/ports.rs for startup and task ownership.
 //! Every board uses `purifier_runtime::Cycle` and `MotorLoop::drive`.
-//! The drive path ends at the timer registers. Start in `motor/mod.rs`.
+//! Both motor adapters in motor/ enter crates/purifier-core/src/motor.rs.
 //! MIIO requests enter `miio/mod.rs`, including GET 91:5 for the running
-//! version. Register products in `mcu/products/purifier/lib.rs`.
+//! version. Register products in `mcu/products/purifier/registry.rs`.
 #![no_std]
 #![no_main]
 
@@ -44,6 +44,7 @@ mod boot;
 #[cfg(execution = "async_tasks")]
 mod health;
 #[cfg(execution = "async_tasks")]
+#[path = "motor/interrupt.rs"]
 mod motor;
 #[cfg(execution = "async_tasks")]
 mod runtime;

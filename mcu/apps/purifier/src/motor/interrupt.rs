@@ -1,4 +1,4 @@
-//! OLED motor supervision. The foreground adapter is in `polling/motor.rs`.
+//! Interrupt adapter for the shared MotorLoop. See polled.rs for sampled inputs.
 //! Paths starting with `crates/` or `boards/` are relative to `mcu/`.
 //! Other paths name modules in this application.
 //!

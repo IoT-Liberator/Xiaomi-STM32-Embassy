@@ -90,7 +90,7 @@ The 192-byte vector table, 32-byte radio receiver and four-byte motor latch
 leave 7,964 bytes for the stack. The minute of particle history stays in
 [Polling](../../../../mcu/apps/purifier/src/polling/mod.rs). An atomic MIoT
 write stages the [numeric appliance state](../../../../mcu/apps/purifier/src/numeric.rs)
-with the history held separately. The [motor pass](../../../../mcu/apps/purifier/src/polling/motor.rs)
+with the history held separately. The [motor pass](../../../../mcu/apps/purifier/src/motor/polled.rs)
 returns before [the UART adapter](../../../../mcu/apps/purifier/src/runtime/segments/radio.rs)
 needs the line buffer.
 [write_result](../../../../mcu/crates/miot-session/src/numeric.rs) stages the

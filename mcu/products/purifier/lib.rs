@@ -58,7 +58,7 @@ impl core::str::FromStr for Model {
 }
 
 impl Model {
-    /// Stable model suffix, also the Cargo feature name.
+    /// Stable model suffix used by the build and radio.
     pub const fn id(self) -> &'static str {
         self.product().identity.id
     }
@@ -133,7 +133,7 @@ impl Target {
         None
     }
 
-    /// The Cargo feature, file stem and CortexSim product selector.
+    /// The build identity, file stem and CortexSim product selector.
     pub const fn id(self) -> &'static str {
         self.product().identity.id
     }

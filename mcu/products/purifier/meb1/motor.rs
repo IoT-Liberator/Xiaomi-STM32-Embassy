@@ -15,7 +15,7 @@ pub static SPEEDS: SpeedProfile = SpeedProfile {
 
 use crate::motor::{COUNTER_HZ, Edge, MotorProfile, OpeningPolicy, RestartPolicy};
 use purifier_core::fan::RpmTimer;
-/// Elite preserves half-Hz setpoints. TIM3_CH2 is active low.
+/// Preserve half-Hz setpoints with an active-low pulse train.
 pub const fn drive(board: &crate::Board) -> MotorProfile {
     MotorProfile {
         limits: None,
