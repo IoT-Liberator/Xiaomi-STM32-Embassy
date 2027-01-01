@@ -26,6 +26,8 @@ pub const AC_M6_B01: Board = Board {
     buses: Buses {
         spi: Some(SpiPort::new(2, SSD1327, SPI_VERY_HIGH)),
         i2c: &[
+            // FT24C64A, SHT3x-compatible sensor and a reader whose version
+            // response matches the CLRC663 family. See docs/boards/purifier/ac-m6-b01.md.
             I2cBus::standard(1, &[EEPROM, SHT3X, RFID]),
             I2cBus::standard(3, &[TOUCH]),
         ],

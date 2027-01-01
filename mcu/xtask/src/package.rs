@@ -23,9 +23,9 @@ pub struct Package<'a> {
 }
 
 impl Package<'_> {
-    /// Unit records fingerprint the packer's output. V1 used to sign the
-    /// native header itself. Reconstruct that fingerprint on a private copy
-    /// only. This copy must never be used for a transfer.
+    /// Unit records fingerprint the packer's output. A v1 slot carries the
+    /// signature in its native header. Restore the packer's header only on a
+    /// private copy for hashing. Transfer the authenticated bytes unchanged.
     pub fn bench_digest(&self) -> Result<String> {
         if self.format == 1 && Target::Oled(self.board).transfer() == Transfer::Slot {
             let mut original = self.native.to_vec();

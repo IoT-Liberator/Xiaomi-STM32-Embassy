@@ -1,5 +1,7 @@
 //! Product selectors grouped by their typed input adapter. The build reads the same
 //! list as the firmware. Each entry names a variant, module, selector and file.
+//! The groups select the Model or SegmentBoard bindings in selectors.rs.
+//! Each product declares its own execution strategy and display in mod.rs.
 //!
 //! Adding a product made of supported parts:
 //! - Write <id>/mod.rs and add its row below. This is the entire build

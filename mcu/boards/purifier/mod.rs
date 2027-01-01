@@ -1,5 +1,6 @@
 //! Physical assemblies. A provisional name identifies a wiring map while
 //! the actual PCB marking remains unknown. Each assembly has its own pins.rs.
+//! See mcu/boards/purifier-boards/src/lib.rs for the drivers bound to these pins.
 use crate::boot::ResetCircuit;
 use crate::{
     memory::Reservations,

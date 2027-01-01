@@ -47,12 +47,16 @@ cargo xtask sim --board mb3
 ## Read the code
 
 Follow a [3H product](mcu/products/purifier/mb3/mod.rs) to its
-[AC-M6-B01 board](mcu/boards/purifier/ac_m6_b01.rs) and
+[RPM and airflow tables](mcu/products/purifier/mb3/motor.rs),
+[AC-M6-B01 wiring](mcu/boards/purifier/ac_m6_b01.rs) and
 [STM32F412 processor](mcu/processors/stm32f412/mod.rs). The
-[architecture](docs/architecture/README.md) explains how one purifier
-application uses those declarations. Trace [motor safety](mcu/crates/purifier-core/src/motor.rs),
-[device timing](mcu/crates/drivers/timing.rs), [bus clocks](mcu/crates/bus-config/src/) and [loader contracts](mcu/loaders/purifier.rs)
-in code. The [registry](mcu/products/purifier/registry.rs) lists the steps for
-adding a product.
+[board adapter](mcu/boards/purifier-boards/src/lib.rs) turns wiring,
+[device timing](mcu/crates/drivers/timing.rs) and [bus clocks](mcu/crates/bus-config/src/)
+into working peripherals.
+
+The [architecture](docs/architecture/README.md) connects the common application,
+[motor safety](mcu/crates/purifier-core/src/motor.rs) and [product registry](mcu/products/purifier/registry.rs).
+The [signed package verifier](mcu/xtask/src/package.rs) extracts the image
+specified by the [native loader contract](mcu/loaders/purifier.rs).
 
 [Apache 2.0](LICENSE) · [Inter font license](mcu/crates/ui/assets/LICENSE-OFL-copyright.txt) · [Display assets](docs/apps/purifier/oled.md)
