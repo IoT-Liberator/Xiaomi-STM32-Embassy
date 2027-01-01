@@ -126,7 +126,7 @@ fn every_selector_agrees_with_its_declaration_and_control_projection() {
         assert_eq!(spec.identity.id.parse::<Target>(), Ok(target));
         assert!(!spec.protocol.radio_id().is_empty());
         assert!(spec.motor.speeds().is_some());
-        if let Target::Oled(model) = target {
+        if let Target::Buffered(model) = target {
             let control = purifier_profiles::wire::product(model);
             assert_eq!(control.model, model);
             assert_eq!(control.wire.model, spec.protocol.radio_id());

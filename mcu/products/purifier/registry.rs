@@ -1,6 +1,6 @@
 //! Product selectors grouped by their typed input adapter. The build reads the same
 //! list as the firmware. Each entry names a variant, module, selector and file.
-//! Buffered and numeric select the Model and SegmentBoard input bindings in selectors.rs.
+//! Buffered and polled select the Model and PolledModel input bindings in selectors.rs.
 //! Each product declares its own execution strategy and display in mod.rs.
 //!
 //! Adding a product made of supported parts:
@@ -28,7 +28,7 @@ macro_rules! products {
                 Vb4 => vb4 "vb4" "vb4/mod.rs",
                 Za1 => za1 "za1" "za1/mod.rs",
             ;
-            numeric:
+            polled:
                 Mb4 => mb4 "mb4" "mb4/mod.rs",
                 Mb4a => mb4a "mb4a" "mb4a/mod.rs",
                 Rmb1 => rmb1 "rmb1" "rmb1/mod.rs",

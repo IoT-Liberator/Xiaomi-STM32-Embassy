@@ -25,7 +25,7 @@ fn changing_the_history_supply_never_selects_another_entry_receiver_or_crc_sourc
                 &[r#"loader_entry="reset""#, r#"update_receiver="page_mark""#]
             }
         };
-        let design = Target::Oled(model).boot().unwrap();
+        let design = Target::Buffered(model).boot().unwrap();
         for history in [ColdHistory::Lost, ColdHistory::Retained] {
             let boot = Boot { history, ..design };
             assert_eq!(
@@ -58,7 +58,7 @@ fn the_same_assembly_can_select_another_products_image_contract() {
         },
         ..*source
     };
-    let original = Target::Oled(Model::Mb3).boot().unwrap();
+    let original = Target::Buffered(Model::Mb3).boot().unwrap();
     let selected = Boot::for_product(&candidate).unwrap();
 
     assert!(std::ptr::eq(candidate.board, source.board));

@@ -30,7 +30,7 @@ fn main() {
     if let Err(reason) = product.check_bindings() {
         panic!("{} on {}: {reason}", target.id(), product.board.id);
     }
-    let buffered = matches!(target, Target::Oled(_));
+    let buffered = matches!(target, Target::Buffered(_));
     assert!(
         enabled("BOARD") == buffered && enabled("SEGMENTS") != buffered,
         "select the declared peripheral bindings through cargo xtask build --board {}",
@@ -81,7 +81,7 @@ fn main() {
             println!("cargo:rustc-link-arg-bins=--entry=__wrap_Reset");
         }
     }
-    if let Some(hardware) = target.oled_hardware() {
+    if let Some(hardware) = target.hal_binding() {
         println!("cargo:rustc-link-arg-bins=-Tdefmt.x");
         let sensor = match hardware.climate() {
             Climate::Periodic => "sht3x",

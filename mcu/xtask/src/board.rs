@@ -48,7 +48,7 @@ pub fn lint(board: Target, opts: CargoOpts) -> Result<()> {
         "--features",
         &selection,
     ];
-    if board.oled_hardware().is_some() {
+    if board.hal_binding().is_some() {
         args.extend(["-p", BOARDS]);
     }
     args.extend(["--", "-D", "warnings"]);
@@ -79,7 +79,7 @@ pub fn file(board: Target) -> String {
 /// The ESP32 local signing procedure in the radio build guide takes this path
 /// from the default pack directory. Its simulator passes the same name via --out.
 pub fn companion_alias(board: Target) -> Option<&'static str> {
-    (board == Target::Oled(Model::Mb3)).then_some("app-3h.slot.bin")
+    (board == Target::Buffered(Model::Mb3)).then_some("app-3h.slot.bin")
 }
 
 #[cfg(test)]

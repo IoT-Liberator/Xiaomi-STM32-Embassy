@@ -148,7 +148,7 @@ impl super::Oled {
         type Selected = OledPanel<
             {
                 crate::board::ACTIVE_TARGET
-                    .oled_hardware()
+                    .hal_binding()
                     .expect("missing OLED board") as u8
             },
         >;

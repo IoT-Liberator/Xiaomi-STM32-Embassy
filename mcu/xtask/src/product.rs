@@ -168,7 +168,7 @@ mod tests {
 
     #[test]
     fn every_external_irq_in_the_remapped_table_must_stop_drive() {
-        for t in Target::SEGMENTS {
+        for t in Target::POLLED {
             let region = Region {
                 start: t.base(),
                 len: t.payload_limit() as u32,

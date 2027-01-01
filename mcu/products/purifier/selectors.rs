@@ -4,8 +4,8 @@
 use crate::{Board, Target, catalogue::*, outputs::OutputProfile, wire};
 macro_rules! selectors {
     (buffered: $($name:ident => $module:ident $feature:literal $path:literal,)* ;
-     numeric: $($short:ident => $segment:ident $option:literal $location:literal,)*) => {
-        /// Purifiers with buffered radio and panel control bindings.
+     polled: $($short:ident => $segment:ident $option:literal $location:literal,)*) => {
+        /// Products with buffered peripheral bindings.
         #[cfg_attr(not(any($(product=$feature),*)),non_exhaustive)]
         #[derive(Clone,Copy,Debug,Eq,PartialEq)]
         pub enum Model {
@@ -39,21 +39,21 @@ macro_rules! selectors {
                 self.product().controlled().outputs
             }
         }
-        /// Segment panel application bindings.
+        /// Products with directly polled peripheral bindings.
         #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-        pub enum SegmentBoard {
+        pub enum PolledModel {
             $(#[cfg(product=$option)] #[doc=$option] $short,)*
         }
         impl Target {
-            /// Applications for the observed transfer-only contract.
-            pub const SEGMENTS:[Self;0 $(+cfg!(product=$option) as usize)*]=[
-                $(#[cfg(product=$option)] Self::Segments(SegmentBoard::$short),)*
+            /// Products using the polled I/O adapter.
+            pub const POLLED:[Self;0 $(+cfg!(product=$option) as usize)*]=[
+                $(#[cfg(product=$option)] Self::Polled(PolledModel::$short),)*
             ];
             /// Resolve a build selector to its product.
             pub const fn product(self)->&'static Product {
                 match self {
-                    Self::Oled(model)=>model.product(),
-                    $(#[cfg(product=$option)] Self::Segments(SegmentBoard::$short)=> &$segment::PRODUCT,)*
+                    Self::Buffered(model)=>model.product(),
+                    $(#[cfg(product=$option)] Self::Polled(PolledModel::$short)=> &$segment::PRODUCT,)*
                 }
             }
         }

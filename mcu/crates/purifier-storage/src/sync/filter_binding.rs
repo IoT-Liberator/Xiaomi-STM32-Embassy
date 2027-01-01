@@ -2,7 +2,7 @@
 use super::{Storage, Sync};
 use crate::layout::{
     Layout,
-    mb3::{
+    full_records::{
         Cell, FILTER_ID_RECORD, FilterId, filter_id_state, filter_id_words, unconfirmed_filter_id,
     },
 };

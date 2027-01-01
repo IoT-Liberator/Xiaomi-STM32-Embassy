@@ -9,7 +9,7 @@ before interpreting a buffer.
 
 | OLED profile | Codec and fields | Verified read region | Bytes per pass | Logical slots |
 | --- | --- | --- | ---: | ---: |
-| [3H](#1-3h-device-and-addressing) | [v17 word map](../../../mcu/crates/purifier-storage/src/layout/mb3.rs) | `0x0000…0x1FFF` | 8192 | 34 |
+| [3H](#1-3h-device-and-addressing) | [v17 word map](../../../mcu/crates/purifier-storage/src/layout/full_records.rs) | `0x0000…0x1FFF` | 8192 | 34 |
 | [Elite](#elite) | [Startup slots](../../../mcu/crates/purifier-storage/src/layout/meb1.rs) | `0x0000…0x016F` | 368 | 15 |
 | [4 and 4 Pro](#4-and-4-pro) | [Shared map](../../../mcu/crates/purifier-storage/src/layout/mb5_vb4.rs), separate RPM tables | `0x0000…0x00FF` | 256 | 42 |
 | [Smartmi](#smartmi) | [Single-byte settings and six gas words](../../../mcu/crates/purifier-storage/src/layout/za1.rs) | `0x0000…0x02FF` | 768 | 64 |
@@ -154,7 +154,7 @@ starts from its stored use. The UID record remains compatible with existing
 
 ## 7. 3H application writes
 
-The [live cell map](../../../mcu/crates/purifier-storage/src/layout/mb3.rs) contains 34
+The [live cell map](../../../mcu/crates/purifier-storage/src/layout/full_records.rs) contains 34
 aligned words including the two UID words. The hardware version at `0x0240`
 is read-only. The first word at `0x02E0` holds the display unit. The
 3H MIIO property `15:12` accepts 0 or 1 and changes this field only when
@@ -297,7 +297,7 @@ the sparse maps, including retained lock and filter units on synthetic
 EEPROM images. [Layout tests](../../../mcu/crates/purifier-storage/tests/layout.rs) and
 [settings tests](../../../mcu/crates/purifier-storage/tests/settings.rs) use synthetic
 images to check exact byte changes and preservation of adjacent fields.
-The [3H address test](../../../mcu/crates/purifier-storage/tests/mb3.rs) checks the
+The [3H address test](../../../mcu/crates/purifier-storage/tests/full_records.rs) checks the
 cells of the firmware against sections 2 to 4. The
 [3H capture tests](../../../mcu/crates/purifier-storage/tests/captured_image.rs) read a
 local image. Name the file in `AP3H_EEPROM_IMAGE` and run

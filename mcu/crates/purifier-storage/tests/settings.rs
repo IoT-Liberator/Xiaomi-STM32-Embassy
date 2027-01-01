@@ -4,7 +4,7 @@ use purifier_profiles::{
     Hardware,
     Model::{self, Vb4, Za1},
 };
-use purifier_storage::layout::{FOUR_MARKER, Layout, Stored, mb3};
+use purifier_storage::layout::{FOUR_MARKER, Layout, Stored, full_records};
 
 const DEFAULT: Stored = Stored {
     settings: Settings {
@@ -77,7 +77,7 @@ fn brightness_words_follow_the_eeprom_map_in_both_directions() {
         (Model::Za1, 0x1c, [2, 1, 0]),
     ] {
         let map = Layout::new(model);
-        let mut image = [0xff; mb3::SIZE];
+        let mut image = [0xff; full_records::SIZE];
         match model {
             Model::Mb3 => image[0x20..0x30].copy_from_slice(b"smartmi_air_ma4\0"),
             Model::Mb5 | Model::Vb4 => image[0x20..0x30].copy_from_slice(&FOUR_MARKER),
@@ -308,7 +308,7 @@ fn an_invalid_value_falls_back_alone_and_is_not_repaired() {
 
 #[test]
 fn three_h_v17_words_survive_while_power_and_manual_level_change() {
-    let mut image = [0xff; mb3::SIZE];
+    let mut image = [0xff; full_records::SIZE];
     image[0x20..0x30].copy_from_slice(b"smartmi_air_ma4\0");
     for (offset, value) in [
         (0x244, 8449_u32 * 3600),
@@ -351,7 +351,7 @@ fn three_h_v17_words_survive_while_power_and_manual_level_change() {
 #[test]
 fn a_restart_between_power_and_buzzer_writes_preserves_each_completed_field() {
     for model in Model::ALL {
-        let mut initial = [0xff; mb3::SIZE];
+        let mut initial = [0xff; full_records::SIZE];
         let len = Layout::new(model).prefix_len();
         let initial = &mut initial[..len];
         if model.hardware() == Hardware::AcM6B01 {

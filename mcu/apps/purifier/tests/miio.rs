@@ -89,7 +89,7 @@ fn installed_version_is_readable_before_and_after_the_service_91_probe() {
 #[test]
 fn registered_settings_have_a_matching_layout_and_motor_adapter() {
     use miio_device::profile::Dialect;
-    use purifier_storage::layout::{Layout, mb3::Cell};
+    use purifier_storage::layout::{Layout, full_records::Cell};
 
     for model in product_inputs::Model::ALL {
         let product = purifier::product(model);

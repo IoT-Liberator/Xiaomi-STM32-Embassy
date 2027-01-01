@@ -1,13 +1,13 @@
 //! EEPROM layout declared by the product. Each map under `layout/`
 //! defines slot numbers, offsets, widths and write permissions.
-//! - 3H in `mb3.rs` uses a full verified image.
+//! - 3H in `full_records.rs` uses a full verified image.
 //! - Elite in `meb1.rs`, Xiaomi 4 and 4 Pro in `mb5_vb4.rs`, and Smartmi in
 //!   `za1.rs` use the occupied prefix and preserve unknown bytes.
 //! - `layout/settings.rs` converts those fields to and from controller settings.
 //!
 //! Elite and Smartmi have no verified on-wire identity marker. Never use
 //! these maps to identify a device from EEPROM contents.
-pub mod mb3;
+pub mod full_records;
 mod mb5_vb4;
 mod meb1;
 mod settings;
@@ -99,7 +99,7 @@ impl Layout {
         // Select the map once so a fixed firmware image links only the
         // relevant field addresses and write permissions.
         let field_at = match model.settings_map() {
-            SettingsMap::FullRecords => mb3::field,
+            SettingsMap::FullRecords => full_records::field,
             SettingsMap::CompactRecords => meb1::field,
             SettingsMap::FourRecords => mb5_vb4::field,
             SettingsMap::GasRecords => za1::field,
@@ -112,7 +112,7 @@ impl Layout {
     #[inline(always)]
     pub const fn coverage(self) -> Coverage {
         match self.model.settings_map() {
-            SettingsMap::FullRecords => Coverage::Image(mb3::SIZE),
+            SettingsMap::FullRecords => Coverage::Image(full_records::SIZE),
             SettingsMap::CompactRecords => Coverage::Prefix(meb1::PREFIX_LEN),
             SettingsMap::FourRecords => Coverage::Prefix(mb5_vb4::PREFIX_LEN),
             SettingsMap::GasRecords => Coverage::Prefix(za1::PREFIX_LEN),
@@ -137,7 +137,7 @@ impl Layout {
     #[must_use]
     pub const fn slot_count(self) -> usize {
         match self.model.settings_map() {
-            SettingsMap::FullRecords => mb3::Cell::COUNT,
+            SettingsMap::FullRecords => full_records::Cell::COUNT,
             SettingsMap::CompactRecords => meb1::SERIAL + 1,
             SettingsMap::FourRecords => FOUR_ADDRESSES.len(),
             SettingsMap::GasRecords => za1::POWER + 1,
@@ -147,7 +147,7 @@ impl Layout {
     /// Resolve a typed cell only against the v17 map. Its numeric index
     /// can refer to an unrelated field in another layout.
     #[must_use]
-    pub const fn v17_slot(self, cell: mb3::Cell) -> Option<usize> {
+    pub const fn v17_slot(self, cell: full_records::Cell) -> Option<usize> {
         if matches!(self.model.settings_map(), SettingsMap::FullRecords) {
             Some(cell.index())
         } else {
@@ -159,25 +159,25 @@ impl Layout {
     #[must_use]
     pub fn level_slot(self, index: usize) -> Option<usize> {
         (index < 6)
-            .then(|| mb3::Cell::level_speed(index))
+            .then(|| full_records::Cell::level_speed(index))
             .and_then(|cell| self.v17_slot(cell))
     }
 
     /// Maximum filter life is a preference independent of the UID mirror.
     #[must_use]
     pub const fn filter_lifetime_slot(self) -> Option<usize> {
-        self.v17_slot(mb3::Cell::FILTER_MAX)
+        self.v17_slot(full_records::Cell::FILTER_MAX)
     }
 
     /// Resolve an original v17 counter without exposing its physical mapping.
     #[must_use]
     pub const fn v17_counter(self, counter: V17Counter) -> Option<usize> {
         self.v17_slot(match counter {
-            V17Counter::ClimateBusOutages => mb3::Cell::I2C_ERRORS,
-            V17Counter::RunningSeconds => mb3::Cell::USE_TIME,
-            V17Counter::CleanedAir => mb3::Cell::PURIFY_VOLUME,
-            V17Counter::AqiSum => mb3::Cell::AQI_SUM,
-            V17Counter::AqiSamples => mb3::Cell::AQI_SAMPLES,
+            V17Counter::ClimateBusOutages => full_records::Cell::I2C_ERRORS,
+            V17Counter::RunningSeconds => full_records::Cell::USE_TIME,
+            V17Counter::CleanedAir => full_records::Cell::PURIFY_VOLUME,
+            V17Counter::AqiSum => full_records::Cell::AQI_SUM,
+            V17Counter::AqiSamples => full_records::Cell::AQI_SAMPLES,
         })
     }
 
@@ -189,7 +189,7 @@ impl Layout {
 
     fn slots(self) -> Slots {
         match self.model.settings_map() {
-            SettingsMap::FullRecords => mb3::SLOTS,
+            SettingsMap::FullRecords => full_records::SLOTS,
             SettingsMap::CompactRecords => meb1::SLOTS,
             SettingsMap::FourRecords => mb5_vb4::SLOTS,
             SettingsMap::GasRecords => za1::SLOTS,
@@ -211,10 +211,10 @@ impl Layout {
         use Property::*;
         Some(match self.model.settings_map() {
             SettingsMap::FullRecords => match property {
-                CleanedAir => mb3::Cell::PURIFY_VOLUME.index(),
-                RunningSeconds => mb3::Cell::USE_TIME.index(),
-                Country => mb3::Cell::COUNTRY.index(),
-                TemperatureUnit => mb3::Cell::TEMP_UNIT.index(),
+                CleanedAir => full_records::Cell::PURIFY_VOLUME.index(),
+                RunningSeconds => full_records::Cell::USE_TIME.index(),
+                Country => full_records::Cell::COUNTRY.index(),
+                TemperatureUnit => full_records::Cell::TEMP_UNIT.index(),
                 Pm25Sum | Pm25Samples => return None,
             },
             SettingsMap::CompactRecords => return None,
@@ -245,10 +245,10 @@ impl Layout {
     pub fn matches(self, image: &[u8]) -> bool {
         image.len() >= self.prefix_len()
             && match self.model.settings_map() {
-                SettingsMap::FullRecords => mb3::recognises(image),
+                SettingsMap::FullRecords => full_records::recognises(image),
                 SettingsMap::FourRecords => Self::has_four_marker(image),
                 SettingsMap::GasRecords | SettingsMap::CompactRecords => {
-                    !Self::has_four_marker(image) && !mb3::has_marker(image)
+                    !Self::has_four_marker(image) && !full_records::has_marker(image)
                 }
             }
     }
@@ -324,13 +324,14 @@ impl Codec for Layout {
     #[inline(always)]
     fn ordered_write(&self, slot: usize) -> bool {
         self.mirrors_filter()
-            && (slot == mb3::Cell::FILTER_USE.index() || mb3::FILTER_ID_RECORD.contains(&slot))
+            && (slot == full_records::Cell::FILTER_USE.index()
+                || full_records::FILTER_ID_RECORD.contains(&slot))
     }
     #[inline(always)]
     fn record(&self, slot: usize) -> Option<&'static [usize]> {
         match self.model.settings_map() {
-            SettingsMap::FullRecords if mb3::FILTER_ID_RECORD.contains(&slot) => {
-                Some(&mb3::FILTER_ID_RECORD)
+            SettingsMap::FullRecords if full_records::FILTER_ID_RECORD.contains(&slot) => {
+                Some(&full_records::FILTER_ID_RECORD)
             }
             SettingsMap::GasRecords if GAS_SLOTS.contains(&slot) => Some(&GAS_SLOTS),
             _ => None,

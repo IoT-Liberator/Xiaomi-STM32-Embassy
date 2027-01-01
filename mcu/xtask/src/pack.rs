@@ -150,7 +150,7 @@ mod tests {
         bytes
     }
     fn pack(segments: &[(u32, &[u8])]) -> Result<Vec<u8>> {
-        from_segments(Target::Oled(purifier_profiles::Model::Mb3), segments)
+        from_segments(Target::Buffered(purifier_profiles::Model::Mb3), segments)
     }
     #[test]
     fn a_file_with_a_path_of_the_build_machine_is_refused() {

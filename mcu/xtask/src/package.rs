@@ -27,10 +27,10 @@ impl Package<'_> {
     /// signature in its native header. Restore the packer's header only on a
     /// private copy for hashing. Transfer the authenticated bytes unchanged.
     pub fn bench_digest(&self) -> Result<String> {
-        if self.format == 1 && Target::Oled(self.board).transfer() == Transfer::Slot {
+        if self.format == 1 && Target::Buffered(self.board).transfer() == Transfer::Slot {
             let mut original = self.native.to_vec();
             original[BLOCK].fill(0xff);
-            slot_image::seal(&mut original, &Target::Oled(self.board).memory().slot())?;
+            slot_image::seal(&mut original, &Target::Buffered(self.board).memory().slot())?;
             return Ok(hex(&sha256(&original)?));
         }
         Ok(hex(&sha256(self.native)?))
@@ -83,7 +83,7 @@ pub fn authenticate<'a>(signed: &'a [u8], key: &[u8]) -> Result<Package<'a>> {
 
     let board = product(signed[0x0e])?;
     let format = half(0x0c);
-    let slot = Target::Oled(board).transfer() == Transfer::Slot;
+    let slot = Target::Buffered(board).transfer() == Transfer::Slot;
     let native = match (format, slot) {
         (1, true) => signed,
         (1 | 2, _) => &signed[CONTENT..],
@@ -99,7 +99,7 @@ pub fn authenticate<'a>(signed: &'a [u8], key: &[u8]) -> Result<Package<'a>> {
         } else {
             // Different products can have identical vector ranges and CRCs.
             for candidate in Model::ALL {
-                if Target::Oled(candidate).transfer() == Transfer::Slot {
+                if Target::Buffered(candidate).transfer() == Transfer::Slot {
                     continue;
                 }
                 let marker = format!("{} stock-loader", candidate.id());
@@ -122,7 +122,7 @@ pub fn extract(expected: Target, path: &Path, pem: &Path, out: &Path) -> Result<
     let bytes = fs::read(path)?;
     let package = authenticate(&bytes, &public_key(&fs::read(pem)?)?)?;
     ensure!(
-        Target::Oled(package.board) == expected,
+        Target::Buffered(package.board) == expected,
         "package addresses a different product"
     );
     fs::File::create_new(out)?.write_all(package.native)?;

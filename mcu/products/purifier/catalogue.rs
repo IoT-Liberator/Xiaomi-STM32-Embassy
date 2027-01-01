@@ -8,7 +8,7 @@ use crate::Model;
 #[cfg(buffered_product)]
 use crate::protocol;
 use crate::segmented as numeric;
-#[cfg(numeric_product)]
+#[cfg(polled_product)]
 use crate::storage::{FilterRecord, PreferenceMap, SparseLayout};
 use crate::{Board, boot::Loader};
 use appliance::{Evidence, Execution, Identity};
@@ -222,7 +222,7 @@ pub const FILTER_HOURS_MB5_VB4: u16 = 7000;
 // A missing registration cannot leave a second selectable copy behind.
 macro_rules! declarations {
     (buffered: $($name:ident => $module:ident $feature:literal $path:literal,)* ;
-     numeric: $($short:ident => $segment:ident $option:literal $location:literal,)*) => {
+     polled: $($short:ident => $segment:ident $option:literal $location:literal,)*) => {
         $(#[cfg(product=$feature)] #[path=$path] pub mod $module;)*
         $(#[cfg(product=$option)] #[path=$location] pub mod $segment;)*
     };

@@ -8,8 +8,8 @@ mod registry;
 pub fn select() -> Option<&'static str> {
     macro_rules! names {
         (buffered: $($name:ident => $module:ident $feature:literal $path:literal,)* ;
-         numeric: $($short:ident => $segment:ident $option:literal $location:literal,)*) => {
-            [ $(($feature, "buffered_product"),)* $(($option, "numeric_product"),)* ]
+         polled: $($short:ident => $segment:ident $option:literal $location:literal,)*) => {
+            [ $(($feature, "buffered_product"),)* $(($option, "polled_product"),)* ]
         };
     }
     let ids = registry::products!(names);
@@ -29,7 +29,7 @@ pub fn select() -> Option<&'static str> {
         println!("cargo:rustc-cfg=full_catalogue");
     }
     println!("cargo:rustc-check-cfg=cfg(buffered_product)");
-    println!("cargo:rustc-check-cfg=cfg(numeric_product)");
+    println!("cargo:rustc-check-cfg=cfg(polled_product)");
     for (id, bindings) in ids {
         println!("cargo:rustc-check-cfg=cfg(product, values({id:?}))");
         if selected.is_none_or(|name| name == id) {

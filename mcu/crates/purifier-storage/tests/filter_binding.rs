@@ -9,7 +9,7 @@ use purifier_storage::{
     Storage,
     layout::{
         Layout,
-        mb3::{Cell, FilterId},
+        full_records::{Cell, FilterId},
     },
 };
 

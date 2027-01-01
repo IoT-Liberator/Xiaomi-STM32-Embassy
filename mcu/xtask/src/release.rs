@@ -178,7 +178,7 @@ mod tests {
         code[..4].copy_from_slice(&0x2004_0000_u32.to_le_bytes());
         code[4..8].copy_from_slice(&(APP_BASE + 9).to_le_bytes());
         crate::pack::from_segments(
-            purifier_profiles::Target::Oled(purifier_profiles::Model::Mb3),
+            purifier_profiles::Target::Buffered(purifier_profiles::Model::Mb3),
             &[(APP_BASE, &code)],
         )
         .unwrap()

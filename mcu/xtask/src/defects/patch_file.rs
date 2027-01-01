@@ -61,10 +61,10 @@ fn parse(name: &str, patch: &str) -> Result<Vec<Defect>> {
             let mut used = false;
             for case in &mut cases[start..] {
                 let module = match case.board {
-                    Target::Oled(model) if crate::sim::is_for(model, test) => {
+                    Target::Buffered(model) if crate::sim::is_for(model, test) => {
                         model.hardware().reference().id()
                     }
-                    Target::Segments(_)
+                    Target::Polled(_)
                         if test
                             .split("::")
                             .any(|part| part == "{board}" || part == case.board.id()) =>
@@ -215,7 +215,7 @@ mod tests {
         assert!(select(&all, Some("missing"), None).is_err());
         let (oled, segments): (Vec<_>, Vec<_>) = all
             .into_iter()
-            .partition(|case| matches!(case.board, Target::Oled(_)));
+            .partition(|case| matches!(case.board, Target::Buffered(_)));
         for (family, parts) in [(oled, 8), (segments, 4)] {
             let mut selected = Vec::new();
             for part in 1..=parts {

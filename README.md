@@ -53,7 +53,8 @@ Follow a [3H product](mcu/products/purifier/mb3/mod.rs) to its
 [board adapter](mcu/boards/purifier-boards/src/lib.rs) turns wiring,
 [device timing](mcu/crates/drivers/timing.rs) and [bus clocks](mcu/crates/bus-config/src/clock.rs)
 into working peripherals. The [SPI divider](mcu/crates/bus-config/src/spi.rs)
-sets the OLED transfer rate.
+respects both processor pin limits and display timing. Follow a key press
+through the [panel](mcu/apps/purifier/src/ui/panel.rs) to the OLED.
 
 The [motor loop](mcu/crates/purifier-core/src/motor.rs) has
 [interrupt and polling adapters](mcu/apps/purifier/src/motor/) for independent protection.

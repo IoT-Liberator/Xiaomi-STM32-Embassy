@@ -98,7 +98,9 @@ impl Profile {
                 Board::from_flash_image(image, options)
             } else {
                 use cortexsim_purifier::elf::{Elf, Segment};
-                let layout = purifier_profiles::Target::Oled(Model::Mb3).memory().slot();
+                let layout = purifier_profiles::Target::Buffered(Model::Mb3)
+                    .memory()
+                    .slot();
                 let slot = Elf {
                     entry: 0,
                     segments: vec![Segment {

@@ -6,7 +6,7 @@
 //! an ordinary field or grouped record. For filter wear, filter_mirror.rs
 //! restores the account in ../filter/account.rs and submits reconciled
 //! changes to eeprom/filter_queue.rs. Only the full record layout exposes
-//! the original V17 fields in purifier-storage/src/layout/mb3.rs.
+//! the original V17 fields in purifier-storage/src/layout/full_records.rs.
 use crate::runtime::shared_bus::SharedBus;
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
@@ -14,8 +14,8 @@ use embassy_sync::{
 };
 use embassy_time::{Delay, Duration, Timer, with_timeout};
 use purifier_sensors::bus::Shared;
-use purifier_storage::layout::mb3::Cell;
-pub(super) use purifier_storage::layout::mb3::FilterId;
+use purifier_storage::layout::full_records::Cell;
+pub(super) use purifier_storage::layout::full_records::FilterId;
 use purifier_storage::{
     Storage, Sync,
     layout::{Layout, V17Counter},

@@ -187,7 +187,7 @@ mod tests {
     fn cold_start_releases_stall_but_preserves_a_backed_contact_stop() {
         let cold = 1 << 27;
         for model in Model::ALL {
-            let boot = Target::Oled(model).boot().unwrap();
+            let boot = Target::Buffered(model).boot().unwrap();
             for flags in [0, WATCHDOG_RESET, 1 << 28] {
                 assert_eq!(
                     boot.recovery(flags),
@@ -209,14 +209,14 @@ mod tests {
         }
         let brownout = 1 << 25;
         assert!(
-            Target::Oled(Model::Mb3)
+            Target::Buffered(Model::Mb3)
                 .boot()
                 .unwrap()
                 .recovery(brownout)
                 .cold
         );
         assert!(
-            !Target::Oled(Model::Meb1)
+            !Target::Buffered(Model::Meb1)
                 .boot()
                 .unwrap()
                 .recovery(brownout)
@@ -226,7 +226,7 @@ mod tests {
 
     #[test]
     fn power_mask_only_qualifies_software_reset() {
-        let board = Target::Oled(Model::Mb3).boot().unwrap();
+        let board = Target::Buffered(Model::Mb3).boot().unwrap();
         let other = Boot {
             power_mask: 1 << 27,
             ..board

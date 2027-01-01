@@ -6,7 +6,7 @@ use purifier_profiles::{motor, tone::SoundSet};
 /// The selected firmware identity, even when two products share a board.
 #[cfg(feature = "board")]
 pub const MODEL: Model = match purifier_profiles::Target::selected(env!("PRODUCT")) {
-    Some(purifier_profiles::Target::Oled(model)) => model,
+    Some(purifier_profiles::Target::Buffered(model)) => model,
     _ => panic!("buffered adapter requires a panel and property bindings"),
 };
 

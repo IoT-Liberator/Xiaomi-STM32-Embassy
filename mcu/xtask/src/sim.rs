@@ -94,8 +94,8 @@ pub fn scenarios(
         .map(str::to_owned)
         .collect();
     names.retain(|name| match board {
-        Target::Oled(model) => is_for(model, name),
-        Target::Segments(_) => name.split("::").any(|part| part == board.id()),
+        Target::Buffered(model) => is_for(model, name),
+        Target::Polled(_) => name.split("::").any(|part| part == board.id()),
     });
     Ok(names)
 }
@@ -126,12 +126,12 @@ pub fn run(
 ) -> Result<()> {
     let board = target;
     let suites: Vec<&str> = match board {
-        Target::Oled(m) => SUITES
+        Target::Buffered(m) => SUITES
             .iter()
             .filter(|s| s.1.contains(&m.hardware().reference()))
             .map(|s| s.0)
             .collect(),
-        Target::Segments(_) => vec!["segmented"],
+        Target::Polled(_) => vec!["segmented"],
     };
     let suites: Vec<_> = suites
         .into_iter()

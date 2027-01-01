@@ -26,7 +26,7 @@ pub fn run(
     let dir = repository.join("sim/cortexsim/defects");
     let all: Vec<_> = load(&dir)?
         .into_iter()
-        .filter(|case| matches!(case.board, Target::Segments(_)) == segmented)
+        .filter(|case| matches!(case.board, Target::Polled(_)) == segmented)
         .collect();
     let selected = select(&all, only, shard)?;
     // Not below `mcu`: Cargo would add its configuration to the copy's own.
@@ -126,7 +126,7 @@ fn judge<'a>(
 ) -> Result<Output> {
     let mut command = sim::command(board, elf, None, &[suite], opts)?;
     // Packed Cortex-M0 tests allow an ELF only in a deliberate-defect tree.
-    if let Target::Segments(_) = board {
+    if let Target::Polled(_) = board {
         command
             .env("PEMU_DEFECT_TREE", "1")
             .env(format!("PEMU_{}_ELF", board.id().to_uppercase()), elf);

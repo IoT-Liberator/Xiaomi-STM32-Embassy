@@ -2,7 +2,7 @@
 //!
 //! Set `AP3H_EEPROM_IMAGE` to a file of 8192 bytes. Without it the test prints a `SKIP:` line
 //! and passes. A capture belongs to a device: failures name fields and offsets, never content.
-use purifier_storage::layout::mb3::{Cell, SIZE, recognises};
+use purifier_storage::layout::full_records::{Cell, SIZE, recognises};
 use std::ops::{Range, RangeInclusive};
 
 const IMAGE_ENV: &str = "AP3H_EEPROM_IMAGE";

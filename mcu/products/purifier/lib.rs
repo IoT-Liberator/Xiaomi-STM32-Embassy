@@ -2,7 +2,7 @@
 //! binds an application to an electrical assembly, a loader and a radio.
 //! For another product see registry.rs. Electrical component requirements
 //! are in mcu/crates/drivers/timing.rs and loader maps in mcu/loaders/purifier.rs.
-//! [Target] covers all builds. [Model] and [SegmentBoard] narrow the selection
+//! [Target] covers all builds. [Model] and [PolledModel] narrow the selection
 //! to the appropriate typed peripherals. Boot and memory code consume the same
 //! contracts as the linker, packer and inspection tool.
 #![no_std]
@@ -45,7 +45,7 @@ pub use catalogue::za1::motor::SPEEDS as ZA1;
 
 mod registry;
 mod selectors;
-pub use selectors::{Hardware, Model, SegmentBoard};
+pub use selectors::{Hardware, Model, PolledModel};
 
 impl core::str::FromStr for Model {
     type Err = &'static str;
@@ -65,70 +65,73 @@ impl Model {
 
     /// See [Target::base].
     pub const fn base(self) -> u32 {
-        Target::Oled(self).base()
+        Target::Buffered(self).base()
     }
     /// See [Target::ram_bytes].
     pub const fn ram_bytes(self) -> u32 {
-        Target::Oled(self).ram_bytes()
+        Target::Buffered(self).ram_bytes()
     }
     /// See [Target::payload_limit].
     pub const fn payload_limit(self) -> usize {
-        Target::Oled(self).payload_limit()
+        Target::Buffered(self).payload_limit()
     }
     /// See [Target::program_len].
     pub const fn program_len(self, used: usize) -> usize {
-        Target::Oled(self).program_len(used)
+        Target::Buffered(self).program_len(used)
     }
     /// See [Target::transfer_len].
     pub fn transfer_len(self, used: usize) -> Result<usize, Error> {
-        Target::Oled(self).transfer_len(used)
+        Target::Buffered(self).transfer_len(used)
     }
     /// See [Target::vector_offset].
     pub const fn vector_offset(self) -> usize {
-        Target::Oled(self).vector_offset()
+        Target::Buffered(self).vector_offset()
     }
     /// See [Target::seal].
     pub fn seal(self, image: &mut [u8], used: usize) -> Result<(), Error> {
-        Target::Oled(self).seal(image, used)
+        Target::Buffered(self).seal(image, used)
     }
     /// See [Target::verify].
     pub fn verify(self, image: &[u8]) -> Result<&[u8], Error> {
-        Target::Oled(self).verify(image)
+        Target::Buffered(self).verify(image)
     }
 }
 
-/// Firmware identity for the linker, packer and simulator. The panel runtime
-/// is selected at build time. Release eligibility is decided independently.
+/// Firmware identity for the linker, packer and simulator, grouped by I/O
+/// bindings. Each product declares its own display, schedule and loader.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Target {
-    /// Products with panel controls and a buffered property map.
-    Oled(Model),
-    /// Products with a numeric property map and a segment panel.
-    Segments(SegmentBoard),
+    /// Buffered transport and independent peripheral workers.
+    Buffered(Model),
+    /// Polled transport and foreground peripheral visits.
+    Polled(PolledModel),
 }
 
 impl Target {
     /// All packable controllers, including unqualified images.
     pub fn all() -> impl Iterator<Item = Self> {
-        Model::ALL.into_iter().map(Self::Oled).chain(Self::SEGMENTS)
+        Model::ALL
+            .into_iter()
+            .map(Self::Buffered)
+            .chain(Self::POLLED)
     }
 
     /// Resolve a build selector at compile time. The same catalogue backs
     /// both adapters, so a new product needs no separate runtime match.
     pub const fn selected(id: &str) -> Option<Self> {
-        let mut panels = Model::ALL.as_slice();
-        while let [model, rest @ ..] = panels {
+        let mut buffered = Model::ALL.as_slice();
+        while let [model, rest @ ..] = buffered {
             if model.id().eq_ignore_ascii_case(id) {
-                return Some(Self::Oled(*model));
+                return Some(Self::Buffered(*model));
             }
-            panels = rest;
+            buffered = rest;
         }
-        let mut segments = Self::SEGMENTS.as_slice();
-        while let [target, rest @ ..] = segments {
+        let mut polled = Self::POLLED.as_slice();
+        while let [target, rest @ ..] = polled {
             if target.id().eq_ignore_ascii_case(id) {
                 return Some(*target);
             }
-            segments = rest;
+            polled = rest;
         }
         None
     }
@@ -138,11 +141,11 @@ impl Target {
         self.product().identity.id
     }
 
-    /// OLED-only peripheral definitions and boot protocols.
-    pub const fn oled_hardware(self) -> Option<Hardware> {
+    /// HAL pin handles for the buffered adapter. Direct register I/O uses the board pin map.
+    pub const fn hal_binding(self) -> Option<Hardware> {
         match self {
-            Self::Oled(m) => Some(m.hardware()),
-            Self::Segments(_) => None,
+            Self::Buffered(m) => Some(m.hardware()),
+            Self::Polled(_) => None,
         }
     }
 
@@ -288,7 +291,7 @@ mod tests {
     // Only the format is observable here. Packing checks the ELF identity.
     fn check_readers(source: Target, bytes: &[u8]) {
         for reader in Target::all() {
-            let pair = (source.oled_hardware(), reader.oled_hardware());
+            let pair = (source.hal_binding(), reader.hal_binding());
             let same_format = pair.0 == pair.1
                 || matches!(
                     pair,
@@ -306,7 +309,7 @@ mod tests {
     // A slot must exceed the loader's minimum length. For transfer files
     // use a short program so padding and overhead are easy to inspect.
     fn sample(t: Target) -> (std::vec::Vec<u8>, usize) {
-        let (used, stack, len) = match t.oled_hardware() {
+        let (used, stack, len) = match t.hal_binding() {
             Some(Hardware::AcM6B01) => (0x1000, 0x2003_fff0_u32, 0x1200),
             Some(Hardware::Meb1Board) => (16, 0x2000_1000, 28),
             Some(Hardware::Mb5Board) | Some(Hardware::AcM15ScB01) => (16, 0x2000_1000, 227_330),
@@ -333,7 +336,7 @@ mod tests {
             let body = t.verify(&bytes).unwrap();
             assert_eq!(word(body, 4), t.base() + 9);
             check_readers(t, &bytes);
-            match t.oled_hardware() {
+            match t.hal_binding() {
                 Some(Hardware::AcM6B01) => {
                     assert_eq!(body, &bytes[start..]);
                     assert_eq!(word(&bytes, 4), 0x1200);
@@ -345,7 +348,7 @@ mod tests {
             assert_eq!(t.transfer_len(t.payload_limit() + 1), Err(Error::TooLong));
             bytes[start + 8] ^= 1;
             assert_eq!(t.verify(&bytes), Err(Error::CrcMismatch));
-            if t.oled_hardware() == Some(Hardware::AcM6B01) {
+            if t.hal_binding() == Some(Hardware::AcM6B01) {
                 continue; // Only transfer files have a second, outer CRC.
             }
             let outer = crc(&bytes[..n - 4]);

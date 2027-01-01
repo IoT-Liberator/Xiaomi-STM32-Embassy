@@ -1,7 +1,7 @@
 //! Restore and stage the original v17 MIIO settings and lifetime counters.
 use super::eeprom::{v17_counter, v17_value, want_v17};
 use link_service::{EepromValues, HostLink};
-use purifier_storage::layout::{V17Counter, mb3::Cell};
+use purifier_storage::layout::{V17Counter, full_records::Cell};
 
 /// The stock values of a recognised EEPROM image.
 pub(super) fn load(image: &[u8]) -> Option<EepromValues> {
@@ -11,7 +11,7 @@ pub(super) fn load(image: &[u8]) -> Option<EepromValues> {
         .as_chunks_mut::<16>()
         .0
         .iter_mut()
-        .zip(purifier_storage::layout::mb3::COLA)
+        .zip(purifier_storage::layout::full_records::COLA)
     {
         dst.copy_from_slice(image.get(range)?);
     }

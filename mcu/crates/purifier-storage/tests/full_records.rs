@@ -1,8 +1,8 @@
-//! The addresses of the cells, written down from `docs/apps/purifier/eeprom-layout.md` a second time.
+//! Independent address expectations from `docs/apps/purifier/eeprom-layout.md`.
 use purifier_profiles::Model;
 use purifier_storage::layout::{
     Layout, V17Counter,
-    mb3::{COLA, Cell},
+    full_records::{COLA, Cell},
 };
 
 fn address(cell: Cell) -> u16 {

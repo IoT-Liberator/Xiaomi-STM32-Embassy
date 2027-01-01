@@ -34,7 +34,7 @@ include!(concat!(env!("OUT_DIR"), "/active_target.rs"));
 
 #[cfg(feature = "hal")]
 pub(crate) const ACTIVE_TARGET: purifier_profiles::Target =
-    purifier_profiles::Target::Oled(ACTIVE_MODEL);
+    purifier_profiles::Target::Buffered(ACTIVE_MODEL);
 
 #[cfg(feature = "hal")]
 pub(crate) const ACTIVE_MOTOR: purifier_profiles::motor::MotorProfile =

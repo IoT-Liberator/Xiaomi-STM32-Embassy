@@ -32,7 +32,7 @@ fn main() {
                 println!("Default motor and clock probes: {}", ids.join(" "));
                 println!(
                     "Explicit clock probes: {}",
-                    Target::SEGMENTS.map(Target::id).join(" ")
+                    Target::POLLED.map(Target::id).join(" ")
                 );
                 return;
             }
@@ -41,11 +41,11 @@ fn main() {
         }
     }
     if models.is_empty() {
-        models.extend(Model::ALL.map(Target::Oled));
+        models.extend(Model::ALL.map(Target::Buffered));
     }
     let mut nm = None;
     for target in models {
-        let Target::Oled(model) = target else {
+        let Target::Buffered(model) = target else {
             let path = dir
                 .join(target.id())
                 .join("thumbv6m-none-eabi/release/purifier");

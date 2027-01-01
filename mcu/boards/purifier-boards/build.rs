@@ -27,7 +27,7 @@ fn main() {
     if env::var_os("CARGO_FEATURE_HAL").is_none() {
         return;
     }
-    let Some(purifier_profiles::Target::Oled(model)) = target else {
+    let Some(purifier_profiles::Target::Buffered(model)) = target else {
         panic!("HAL pin handles require a product with buffered peripheral bindings")
     };
     let processor = model.product().board.processor;

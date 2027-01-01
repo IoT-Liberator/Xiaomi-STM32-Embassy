@@ -18,7 +18,7 @@ use purifier::{Appliance, Polling};
 use purifier_profiles::Target;
 
 const BOARD: purifier_boards::BoardProfile = match Target::selected(env!("PRODUCT")) {
-    Some(target @ Target::Segments(_)) => purifier_boards::BoardProfile::bind(target.product()),
+    Some(target @ Target::Polled(_)) => purifier_boards::BoardProfile::bind(target.product()),
     _ => panic!("register adapter requires a segment board with numeric bindings"),
 };
 use purifier_profiles::tone::{KEY_CHIRP_HZ, KEY_CHIRP_MS};
