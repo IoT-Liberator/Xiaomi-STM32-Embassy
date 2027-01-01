@@ -160,7 +160,14 @@ impl Product {
         if let Err(reason) = self.board.check_i2c_roles() {
             return Err(reason);
         }
+        let lid_routed = matches!(self.board.hal_routes(), Some(routes) if routes.lid);
+        if self.board.contacts.lid.is_some() != lid_routed {
+            return Err("upper lid contact and physical input must be declared together");
+        }
         if let Routing::Segment(pins) = self.board.routing {
+            if self.gate_note().is_none() {
+                return Err("register speaker requires a fixed gate waveform");
+            }
             if matches!(self.ui, Ui::Segmented { .. }) && pins.panel.is_none() {
                 return Err("segmented presentation requires a panel bus");
             }
@@ -237,6 +244,18 @@ impl Product {
         self.check_outputs()
     }
 
+    /// The register adapter can switch a single configured pitch on and off.
+    pub const fn gate_note(&self) -> Option<crate::tone::Note> {
+        use crate::{
+            boards::Buzzer,
+            tone::{SoundSet, Tone},
+        };
+        match (self.board.buzzer, self.outputs.sounds) {
+            (Buzzer::Gate, SoundSet::Chirp) => Some(Tone::Key.notes(self.outputs.sounds)[0]),
+            _ => None,
+        }
+    }
+
     /// Check the channels actually requested by this product. A board can
     /// leave any indicator group or high-voltage output unused.
     const fn check_outputs(&self) -> Result<(), &'static str> {
@@ -281,7 +300,7 @@ impl Product {
     }
 
     const fn check_inputs(&self) -> Result<(), &'static str> {
-        let (controls, routes) = match (self.inputs, self.board.key_routes()) {
+        let (controls, routes) = match (self.inputs, self.board.hal_routes()) {
             (Inputs::Panel(controls), Some(routes)) => (controls, routes),
             (Inputs::Panel(_), None) => {
                 return Err("key events require a timestamped input producer");
@@ -296,16 +315,15 @@ impl Product {
             Controls::TouchAndRear
                 if !routes.touch_irq
                     || !routes.rear
-                    || self.board.dedicated_touch_address().is_none() =>
+                    || self.board.i2c_route(crate::devices::TOUCH).is_none() =>
             {
-                Err(
-                    "touch and rear controls require a dedicated touch controller, IRQ and rear GPIO",
-                )
+                Err("touch and rear controls require the touch controller, IRQ and rear GPIO")
             }
             Controls::FourKeys
-                if !routes.shared_touch_reader || self.board.shared_touch_address().is_none() =>
+                if !routes.shared_touch_reader
+                    || self.board.i2c_route(crate::devices::CKS05T).is_none() =>
             {
-                Err("four-key controls require the CKS05T reader on the shared climate I2C bus")
+                Err("four-key controls require the CKS05T reader and its interrupt line")
             }
             Controls::ThreeKeys if routes.gpio < 3 || !gpio => {
                 Err("three-key controls require three scanned GPIO keys")

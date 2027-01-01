@@ -72,7 +72,7 @@ application's interpretation.
 | `0x02C0` | 16 | `0x55` | `COLA1` | M | "Cola1", opaque |
 | `0x1FE0` | 4 | `0x1D` | `BEEP_STATE` | H | Read at boot, shared with all parked slots |
 
-The [v17 settings adapter](../../../mcu/apps/purifier/src/storage/settings/v17.rs)
+The [settings record adapter](../../../mcu/apps/purifier/src/storage/settings/records.rs)
 keeps the original nominal RPM in storage and MIIO. The [calibration
 adapter](../../../mcu/apps/purifier/src/storage/settings/calibration.rs) applies
 validated values in RPM within the motor envelope. Level 0 supplies Sleep.

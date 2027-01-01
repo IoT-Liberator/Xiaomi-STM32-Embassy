@@ -6,10 +6,16 @@ Board: meb1 mb5 vb4 za1
 Suite: buzzer
 Fails: {board}::a_mode_key_uses_one_shared_acknowledgement_when_enabled: chirp despite disabled setting
 
+Board: mb4 mb4a rmb1
+Suite: segmented
+Fails: panel::muted::{board}: muted key chirped
+
 --- a/mcu/apps/purifier/src/power_and_tone.rs
 +++ b/mcu/apps/purifier/src/power_and_tone.rs
-@@ -47,3 +47,3 @@
-     pub(super) fn tone(&mut self, contacts: u8) -> Option<Tone> {
--        let now = self.ctl.settings();
-+        let now = purifier_core::Settings { buzzer: true, ..self.ctl.settings() };
-         let opened = contacts & !self.io.contacts != 0;
+@@ -10,5 +10,5 @@
+     key: bool,
+ ) -> Option<Tone> {
+-    if !now.buzzer {
++    if !now.buzzer && false {
+         return None;
+     }

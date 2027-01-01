@@ -201,12 +201,7 @@ impl<P: crate::PanelProfile> ProductPanel<P> {
         snap: &Snapshot,
     ) -> Status {
         self.service_requests(now_ms, link);
-        // The EEPROM-backed unit uses 0/1. Other wire profiles decode
-        // their unit property into the model state before presentation.
-        let fahrenheit = link
-            .eeprom_values()
-            .map_or(link.model_state.fahrenheit, |s| s.temp_unit == 1);
-        let unit = if fahrenheit {
+        let unit = if link.model_state.fahrenheit {
             TempUnit::Fahrenheit
         } else {
             TempUnit::Celsius

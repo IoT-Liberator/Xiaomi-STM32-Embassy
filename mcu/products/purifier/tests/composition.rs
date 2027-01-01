@@ -146,6 +146,64 @@ fn every_selector_agrees_with_its_declaration_and_control_projection() {
 }
 
 #[test]
+fn an_upper_lid_is_backed_by_a_pin_and_interrupt() {
+    use purifier_profiles::{Board, boards::Contacts, catalogue::rmb1};
+    const EXTRA: Board = Board {
+        contacts: Contacts {
+            lid: vb4::PRODUCT.board.contacts.lid,
+            ..rmb1::PRODUCT.board.contacts
+        },
+        ..*rmb1::PRODUCT.board
+    };
+    const MISSING: Board = Board {
+        contacts: Contacts {
+            lid: None,
+            ..vb4::PRODUCT.board.contacts
+        },
+        ..*vb4::PRODUCT.board
+    };
+    assert!(rmb1::PRODUCT.check_bindings().is_ok());
+    assert!(vb4::PRODUCT.check_bindings().is_ok());
+    for candidate in [
+        Product {
+            board: &EXTRA,
+            ..rmb1::PRODUCT
+        },
+        Product {
+            board: &MISSING,
+            ..vb4::PRODUCT
+        },
+    ] {
+        assert!(
+            candidate
+                .check_bindings()
+                .unwrap_err()
+                .contains("upper lid")
+        );
+    }
+}
+
+#[test]
+fn the_register_speaker_cannot_bind_a_note_sequencer() {
+    use purifier_profiles::{
+        Board, boards::Buzzer, catalogue::rmb1, outputs::OutputProfile, tone::SoundSet,
+    };
+    const SEQUENCED: Board = Board {
+        buzzer: Buzzer::Sequenced,
+        ..*rmb1::PRODUCT.board
+    };
+    let product = Product {
+        board: &SEQUENCED,
+        outputs: OutputProfile {
+            sounds: SoundSet::Melody,
+            ..rmb1::PRODUCT.outputs
+        },
+        ..rmb1::PRODUCT
+    };
+    assert!(product.check_bindings().unwrap_err().contains("speaker"));
+}
+
+#[test]
 fn the_polled_adapter_requires_an_exclusive_controller_for_each_i2c_owner() {
     use purifier_profiles::{Board, boards::Routing, catalogue::rmb1};
     const PINS: purifier_profiles::boards::segment_pins::SegmentPins = {
@@ -374,33 +432,62 @@ fn panel_gestures_require_the_physical_input_reader() {
 }
 
 #[test]
-fn the_input_driver_must_find_its_device_on_the_declared_bus() {
+fn the_input_driver_uses_the_declared_touch_route() {
+    use bus_config::{I2cBus, I2cRoute};
     use purifier_profiles::{Board, devices};
 
-    static NO_TOUCH: Board = Board {
+    static RELOCATED_TOUCH: Board = Board {
         buses: bus_config::Buses {
-            i2c: &[bus_config::I2cBus::standard(
-                1,
-                &[devices::EEPROM, devices::TOUCH],
-            )],
+            i2c: &[
+                I2cBus::standard(3, &[devices::RFID]),
+                I2cBus::standard(1, &[devices::SHT3X, devices::TOUCH, devices::EEPROM]),
+            ],
             ..mb3::PRODUCT.board.buses
         },
         ..*mb3::PRODUCT.board
     };
-    let wrong_touch_bus = Product {
+    let relocated = Product {
+        board: &RELOCATED_TOUCH,
+        ..mb3::PRODUCT
+    };
+    assert_eq!(relocated.check_bindings(), Ok(()));
+    assert_eq!(
+        relocated.board.i2c_route(devices::TOUCH),
+        Some(I2cRoute {
+            instance: 1,
+            address: 0x10
+        }),
+    );
+    assert_eq!(
+        relocated.board.i2c_route(devices::RFID),
+        Some(I2cRoute {
+            instance: 3,
+            address: 0x28
+        }),
+    );
+
+    static NO_TOUCH: Board = Board {
+        buses: bus_config::Buses {
+            i2c: &[
+                I2cBus::standard(1, &[devices::EEPROM, devices::SHT3X]),
+                I2cBus::standard(3, &[devices::RFID]),
+            ],
+            ..mb3::PRODUCT.board.buses
+        },
+        ..*mb3::PRODUCT.board
+    };
+    let absent_touch = Product {
         board: &NO_TOUCH,
         ..mb3::PRODUCT
     };
-    assert!(
-        wrong_touch_bus
-            .check_bindings()
-            .unwrap_err()
-            .contains("IRQ")
-    );
+    assert!(absent_touch.check_bindings().unwrap_err().contains("IRQ"));
 
     static NO_SHARED_TOUCH: Board = Board {
         buses: bus_config::Buses {
-            i2c: &[],
+            i2c: &[
+                I2cBus::standard(1, &[devices::EEPROM, devices::RFID]),
+                I2cBus::standard(3, &[devices::SHT4X, devices::GAS_PROBE]),
+            ],
             ..meb1::PRODUCT.board.buses
         },
         ..*meb1::PRODUCT.board

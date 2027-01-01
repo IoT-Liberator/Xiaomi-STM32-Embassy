@@ -15,3 +15,16 @@ macro_rules! share {
     };
 }
 pub(crate) use share;
+
+/// The HAL owns at most two physical controllers. Their positions do not
+/// identify a device; every client is bound by the controller number.
+pub(crate) fn controller(
+    buses: &[Option<(u8, &'static SharedBus)>; 2],
+    instance: u8,
+) -> &'static SharedBus {
+    buses
+        .iter()
+        .flatten()
+        .find_map(|&(number, bus)| (number == instance).then_some(bus))
+        .expect("declared I2C controller unavailable at runtime")
+}

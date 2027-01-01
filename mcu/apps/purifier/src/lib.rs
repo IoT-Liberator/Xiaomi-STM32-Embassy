@@ -19,6 +19,7 @@ mod numeric;
 mod outputs;
 mod polling;
 mod power_and_tone;
+pub use power_and_tone::audible_feedback;
 mod segment_display;
 pub use numeric::Numeric;
 pub use polling::Polling;

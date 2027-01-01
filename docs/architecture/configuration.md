@@ -31,6 +31,30 @@ flowchart TD
 | What is connected? | [Board](../../mcu/boards/purifier/ac_m6_b01.rs) lists devices. [Pin ownership](../../mcu/boards/purifier/ac_m6_b01/routing.rs) assigns signals to physical channels. |
 | What is derived? | [Bus clocks](clock-tree.md) and [memory layout](memory-layout.md) are shared by the build and inspection tools. |
 
+## From a device to its I²C controller
+
+A [board declaration](../../mcu/boards/purifier/ac_m6_b01.rs) lists devices
+by controller. Each installed part has a stable [role](../../mcu/crates/drivers/timing.rs),
+a seven-bit address and a human-readable label. The [route resolver](../../mcu/crates/bus-config/src/i2c.rs)
+returns the controller number and address together. Changing the label leaves
+the route intact. Two clients can use an address on different controllers.
+On one controller that address can belong to only one responder.
+
+The [buffered adapter](../../mcu/apps/purifier/src/runtime/ports.rs)
+owns one [shared bus](../../mcu/apps/purifier/src/runtime/shared_bus.rs)
+per physical controller. The EEPROM, tag reader, climate sensor, gas sensor
+and touch reader each receive the bus selected by their role. An interrupt
+wakes the touch sampler before it acquires the bus for a transfer.
+The [virtual assembly](../../sim/cortexsim/assembly/topology/attachments.rs)
+resolves the same roles. The [wiring fixtures](../../sim/cortexsim/wiring_reference.rs)
+independently check the fitted configurations.
+
+The register adapter drives EEPROM and climate transactions through
+separate state machines. They require separate controllers because they
+have no shared bus arbiter. The [product checks](../../mcu/products/purifier/catalogue.rs)
+reject conflicting owners, missing panel wires, incompatible speaker
+waveforms and upper contacts without a matching input.
+
 ## Building one selection
 
 The [selector registry](../../mcu/products/purifier/registry.rs) supplies

@@ -94,24 +94,17 @@ macro_rules! pinout {
                     + has_role(names, b"key3") as u8
             }
 
-            const fn key_bus(roles: &[(&str, u8)], role: &[u8]) -> Option<u8> {
-                let mut i = 0;
-                while i < roles.len() {
-                    if super::super::role_is(roles[i].0, role) {
-                        return Some(roles[i].1);
-                    }
-                    i += 1;
-                }
-                None
-            }
+            const LID_PIN: bool = has_role(&[$(stringify!($name)),+], b"lid");
+            const LID_IRQ: bool = <[&str]>::first(&[$(stringify!($lid))?]).is_some();
+            const _: () = assert!(LID_PIN == LID_IRQ, "upper lid needs both GPIO and interrupt");
 
-            pub const KEYS: super::super::KeyRoutes = super::super::KeyRoutes {
+            pub const HAL: super::super::HalRoutes = super::super::HalRoutes {
+                lid: LID_PIN,
                 gpio: key_gpio_count(&[$(stringify!($name)),+]),
                 rear: has_role(&[$(stringify!($name)),+], b"rear_button"),
                 touch_irq: <[&str]>::first(&[$(stringify!($touch_irq))?]).is_some(),
                 shared_touch_reader: matches!(super::super::KeyLine::$key_line, super::super::KeyLine::SharedInterrupt),
-                touch_bus: key_bus(&[$((stringify!($bus), instance(stringify!($controller)))),+], b"touch"),
-                climate_bus: key_bus(&[$((stringify!($bus), instance(stringify!($controller)))),+], b"climate"),
+                i2c: &[$(instance(stringify!($controller))),+],
                 gestures: <[u8]>::first(&[$(instance(stringify!($gestures)))?]).copied(),
             };
             $(
@@ -166,15 +159,15 @@ macro_rules! segment_buses {
     }};
 }
 
-/// Wiring consumed by the compiled HAL key readers.
+/// Available key inputs and I²C controllers of the compiled HAL adapter.
 #[derive(Clone, Copy)]
-pub(crate) struct KeyRoutes {
+pub(crate) struct HalRoutes {
+    pub(crate) lid: bool,
     pub(crate) gpio: u8,
     pub(crate) rear: bool,
     pub(crate) touch_irq: bool,
     pub(crate) shared_touch_reader: bool,
-    pub(crate) touch_bus: Option<u8>,
-    pub(crate) climate_bus: Option<u8>,
+    i2c: &'static [u8],
     pub(crate) gestures: Option<u8>,
 }
 
@@ -316,7 +309,7 @@ impl Board {
 
     /// Whether a key controller shares the climate I²C bus.
     pub const fn has_shared_touch_reader(&self) -> bool {
-        matches!(self.key_routes(), Some(routes) if routes.shared_touch_reader)
+        matches!(self.hal_routes(), Some(routes) if routes.shared_touch_reader)
     }
 }
 
@@ -438,74 +431,67 @@ impl Routing {
 }
 
 impl Board {
-    pub(crate) const fn key_routes(&self) -> Option<KeyRoutes> {
+    pub(crate) const fn hal_routes(&self) -> Option<HalRoutes> {
         let Routing::Hal(wiring) = self.routing else {
             return None;
         };
         match wiring {
             #[cfg(any(full_catalogue, feature = "wiring-ac-m6-b01"))]
-            crate::Hardware::AcM6B01 => Some(ac_m6_b01::routes::KEYS),
+            crate::Hardware::AcM6B01 => Some(ac_m6_b01::routes::HAL),
             #[cfg(any(full_catalogue, feature = "wiring-meb1"))]
-            crate::Hardware::Meb1Board => Some(meb1_board::routes::KEYS),
+            crate::Hardware::Meb1Board => Some(meb1_board::routes::HAL),
             #[cfg(any(full_catalogue, feature = "wiring-mb5"))]
-            crate::Hardware::Mb5Board => Some(mb5_board::routes::KEYS),
+            crate::Hardware::Mb5Board => Some(mb5_board::routes::HAL),
             #[cfg(any(full_catalogue, feature = "wiring-ac-m15-sc-b01"))]
-            crate::Hardware::AcM15ScB01 => Some(ac_m15_sc_b01::routes::KEYS),
+            crate::Hardware::AcM15ScB01 => Some(ac_m15_sc_b01::routes::HAL),
             #[cfg(any(full_catalogue, feature = "wiring-za1"))]
-            crate::Hardware::Za1Board => Some(za1_board::routes::KEYS),
+            crate::Hardware::Za1Board => Some(za1_board::routes::HAL),
+        }
+    }
+
+    /// Controller and address of the uniquely installed device with this role.
+    pub const fn i2c_route(&self, device: bus_config::I2cDevice) -> Option<bus_config::I2cRoute> {
+        match bus_config::I2cBus::route(self.buses.i2c, device.role, None) {
+            Ok(route) => route,
+            Err(_) => panic!("ambiguous I2C device role in board wiring"),
         }
     }
 
     /// Address of the uniquely installed device with this role.
-    pub const fn i2c_address(&self, role: bus_config::I2cDevice) -> Option<u8> {
-        self.find_i2c_address(None, role)
+    pub const fn i2c_address(&self, device: bus_config::I2cDevice) -> Option<u8> {
+        match self.i2c_route(device) {
+            Some(route) => Some(route.address),
+            None => None,
+        }
     }
 
-    /// All bound devices in this assembly must have unique roles.
+    /// Check declared devices against the controllers provided by the adapter.
     pub(crate) const fn check_i2c_roles(&self) -> Result<(), &'static str> {
-        match bus_config::I2cBus::check_roles(self.buses.i2c) {
-            Ok(()) => Ok(()),
-            Err(_) => Err("ambiguous I2C device role: declare the role once per board"),
+        use bus_config::I2cBus;
+        if I2cBus::check_roles(self.buses.i2c).is_err() {
+            return Err("ambiguous I2C device role: declare the role once per board");
         }
-    }
-
-    /// Address of the IRQ-driven controller on the dedicated touch bus.
-    pub const fn dedicated_touch_address(&self) -> Option<u8> {
-        match self.key_routes() {
-            Some(routes) => self.key_i2c_address(routes.touch_bus, crate::devices::TOUCH),
-            None => None,
+        if let Err(error) = I2cBus::check_addresses(self.buses.i2c) {
+            return Err(error);
         }
-    }
-
-    /// Address of the shared touch controller on the climate bus.
-    pub const fn shared_touch_address(&self) -> Option<u8> {
-        match self.key_routes() {
-            Some(routes) => self.key_i2c_address(routes.climate_bus, crate::devices::CKS05T),
-            None => None,
+        if let Some(routes) = self.hal_routes() {
+            let buses = self.buses.i2c;
+            let mut i = 0;
+            while i < buses.len() {
+                let mut j = 0;
+                while j < routes.i2c.len() && routes.i2c[j] != buses[i].instance {
+                    j += 1;
+                }
+                if j == routes.i2c.len() {
+                    return Err("declared I2C controller is unavailable in the HAL pin routing");
+                }
+                i += 1;
+            }
+            if buses.len() != routes.i2c.len() {
+                return Err("a routed HAL I2C controller has no bus declaration");
+            }
         }
-    }
-
-    const fn key_i2c_address(
-        &self,
-        instance: Option<u8>,
-        role: bus_config::I2cDevice,
-    ) -> Option<u8> {
-        match instance {
-            Some(instance) => self.find_i2c_address(Some(instance), role),
-            None => None,
-        }
-    }
-
-    const fn find_i2c_address(
-        &self,
-        instance: Option<u8>,
-        role: bus_config::I2cDevice,
-    ) -> Option<u8> {
-        match bus_config::I2cBus::route(self.buses.i2c, role.role, instance) {
-            Ok(Some(route)) => Some(route.address),
-            Ok(None) => None,
-            Err(_) => panic!("ambiguous I2C device role in board wiring"),
-        }
+        Ok(())
     }
 
     pub(crate) const fn has_gesture_uart(&self, instance: Option<u8>) -> bool {
@@ -584,7 +570,7 @@ mod tests {
 
     #[test]
     fn installation_supplies_the_address_without_changing_the_device_role() {
-        use crate::devices::{EEPROM, TOUCH};
+        use crate::devices::{EEPROM, RFID, SHT3X, TOUCH};
         use bus_config::{I2cBus, I2cDevice};
 
         const STORAGE: I2cDevice = I2cDevice {
@@ -598,8 +584,8 @@ mod tests {
             ..TOUCH
         };
         const BUSES: &[I2cBus] = &[
-            I2cBus::standard(ac_m6_b01::routes::storage, &[STORAGE]),
-            I2cBus::standard(ac_m6_b01::routes::touch, &[CONTROLLER]),
+            I2cBus::standard(ac_m6_b01::routes::touch, &[RFID, CONTROLLER]),
+            I2cBus::standard(ac_m6_b01::routes::storage, &[SHT3X, STORAGE]),
         ];
         let alternate = Board {
             buses: Buses {
@@ -608,11 +594,26 @@ mod tests {
             },
             ..AC_M6_B01
         };
+        assert_eq!(alternate.check_i2c_roles(), Ok(()));
+        assert_eq!(
+            alternate.i2c_route(RFID),
+            Some(bus_config::I2cRoute {
+                instance: 3,
+                address: 0x28
+            })
+        );
+        assert_eq!(
+            AC_M6_B01.i2c_route(RFID),
+            Some(bus_config::I2cRoute {
+                instance: 1,
+                address: 0x28
+            })
+        );
         assert_eq!(alternate.i2c_address(EEPROM), Some(0x51));
-        assert_eq!(alternate.dedicated_touch_address(), Some(0x11));
+        assert_eq!(alternate.i2c_address(TOUCH), Some(0x11));
         assert_eq!(AC_M6_B01.i2c_address(EEPROM), Some(0x50));
-        assert_eq!(AC_M6_B01.dedicated_touch_address(), Some(0x10));
-        assert_eq!(MEB1_BOARD.shared_touch_address(), Some(0x15));
+        assert_eq!(AC_M6_B01.i2c_address(TOUCH), Some(0x10));
+        assert_eq!(MEB1_BOARD.i2c_address(crate::devices::CKS05T), Some(0x15));
     }
 
     #[test]
@@ -648,6 +649,63 @@ mod tests {
         assert_eq!(
             product.check_bindings(),
             Err("ambiguous I2C device role: declare the role once per board"),
+        );
+    }
+
+    #[test]
+    fn rejects_address_collision_on_one_controller() {
+        use crate::devices::{EEPROM, RFID, SHT3X, TOUCH};
+        use bus_config::I2cBus;
+
+        const PRODUCT: &crate::Product = crate::Model::Mb3.product();
+        static BOARD: Board = Board {
+            buses: Buses {
+                i2c: &[
+                    I2cBus::standard(
+                        1,
+                        &[
+                            EEPROM,
+                            SHT3X,
+                            bus_config::I2cDevice {
+                                address: EEPROM.address,
+                                ..RFID
+                            },
+                        ],
+                    ),
+                    I2cBus::standard(3, &[TOUCH]),
+                ],
+                ..AC_M6_B01.buses
+            },
+            ..AC_M6_B01
+        };
+        let product = crate::Product {
+            board: &BOARD,
+            ..*PRODUCT
+        };
+        assert_eq!(
+            product.check_bindings(),
+            Err("two I2C devices use the same address on one controller"),
+        );
+    }
+
+    #[test]
+    fn rejects_controller_without_hal_pins() {
+        use crate::devices::{EEPROM, RFID, SHT3X, TOUCH};
+        use bus_config::I2cBus;
+
+        static BOARD: Board = Board {
+            buses: Buses {
+                i2c: &[
+                    I2cBus::standard(1, &[EEPROM, SHT3X]),
+                    I2cBus::standard(2, &[RFID, TOUCH]),
+                ],
+                ..AC_M6_B01.buses
+            },
+            ..AC_M6_B01
+        };
+        assert_eq!(
+            BOARD.check_i2c_roles(),
+            Err("declared I2C controller is unavailable in the HAL pin routing"),
         );
     }
 

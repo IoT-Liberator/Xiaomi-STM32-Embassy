@@ -242,6 +242,11 @@ impl<B: Projection> Appliance<Numeric<B>> {
         self.io.brightness_limit().is_some()
     }
 
+    /// Last contact level observed by the control pass.
+    pub fn contact_open(&self) -> bool {
+        self.io.motor.open
+    }
+
     /// An opening cancels the last power request even with locked controls.
     pub fn contact(&mut self, open: bool) {
         if open && !self.io.motor.open {

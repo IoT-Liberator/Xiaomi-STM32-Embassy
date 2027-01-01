@@ -1,5 +1,5 @@
 //! Contact, power and tone policy for the operator panel.
-use super::{Appliance, Request, Tone};
+use super::{Appliance, Numeric, Request, Tone};
 use purifier_core::Settings;
 
 fn transition(
@@ -34,6 +34,48 @@ fn transition(
         Some(Tone::Key)
     } else {
         None
+    }
+}
+
+fn startup_feedback(settings: Settings) -> Option<Tone> {
+    settings
+        .buzzer
+        .then_some(if settings.power { Tone::Up } else { Tone::Down })
+}
+
+impl Appliance<Numeric> {
+    /// Select feedback after the polled pass. The snapshot follows EEPROM
+    /// restore so replaying a preference cannot resemble an operator action.
+    pub fn feedback(
+        &mut self,
+        before: Settings,
+        was_open: bool,
+        ready: bool,
+        first_settled: bool,
+        key: bool,
+    ) -> Option<Tone> {
+        let now = self.settings();
+        let cue = if first_settled {
+            startup_feedback(now)
+        } else if ready {
+            let open = self.contact_open();
+            transition(before, now, open && !was_open, !open && was_open, key)
+        } else {
+            (key && now.buzzer).then_some(Tone::Key)
+        };
+        // This loader contract refuses in-application update requests.
+        audible_feedback(cue, self.take_identify_chirp(), false)
+    }
+}
+
+/// Identify bypasses the key preference. An update hold suppresses both inputs.
+pub fn audible_feedback(cue: Option<Tone>, identify: bool, update: bool) -> Option<Tone> {
+    if update {
+        None
+    } else if identify {
+        Some(Tone::Key)
+    } else {
+        cue
     }
 }
 
@@ -99,9 +141,7 @@ impl Appliance {
         }
         let tone = match before {
             Some(before) => transition(before, now, opened, closed, key),
-            None => now
-                .buzzer
-                .then_some(if now.power { Tone::Up } else { Tone::Down }),
+            None => startup_feedback(now),
         };
         // Open also acknowledges the scheduled shutdown. Count that OFF
         // once in the feedback snapshot so Down cannot interrupt the chime.
@@ -119,6 +159,16 @@ impl Appliance {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn identify_overrides_an_ordinary_cue_but_respects_update_hold() {
+        for cue in [None, Some(Tone::Open)] {
+            assert_eq!(audible_feedback(cue, true, false), Some(Tone::Key));
+            assert_eq!(audible_feedback(cue, false, false), cue);
+            assert_eq!(audible_feedback(cue, true, true), None);
+            assert_eq!(audible_feedback(cue, false, true), None);
+        }
+    }
+
     #[test]
     fn mute_suppresses_lock_contacts_and_key_acknowledgements() {
         let start = Settings {

@@ -41,7 +41,7 @@ impl Panel {
     pub(crate) fn start(
         spawner: Spawner,
         ports: &mut Ports,
-        climate_bus: &'static SharedBus,
+        touch_bus: Option<&'static SharedBus>,
     ) -> Self {
         let state = ProductPanel::new(Installed);
         #[cfg(oled)]
@@ -52,7 +52,7 @@ impl Panel {
             spawner.spawn(display::display(oled).expect("OLED transport"));
             state
         };
-        keys::start(spawner, ports.take_keys(), climate_bus);
+        keys::start(spawner, ports.take_keys(), touch_bus);
         Self {
             state,
             gestures: product_inputs::Gestures::new(),

@@ -182,19 +182,35 @@ const fn buffered(
     let wiring = source.board;
     let loader = source.loader;
     let routing = wiring.host_routing.expect("HAL topology");
-    let storage = routing.bus("storage").expect("storage I²C route") as usize;
-    let climate_bus = match routing.bus("climate") {
-        Some(instance) => instance as usize,
+    use purifier_profiles::{
+        devices::{CKS05T, EEPROM, SHT3X, SHT4X, TOUCH},
+        sensors::Climate,
+    };
+    let storage = wiring.i2c_route(EEPROM).expect("EEPROM I²C route").instance as usize;
+    let climate_bus = match wiring.climate {
+        Some(climate) => {
+            let device = match climate {
+                Climate::Periodic => SHT3X,
+                Climate::MilliUnits | Climate::WholePercent => SHT4X,
+            };
+            wiring
+                .i2c_route(device)
+                .expect("climate I²C route")
+                .instance as usize
+        }
         None => storage,
     };
     let touch_device = if matches!(routing.key_line, KeyLine::DedicatedInterrupt) {
         Some(TouchDevice::Dedicated {
-            bus: routing.bus("touch").expect("dedicated touch I²C route") as usize,
+            bus: wiring
+                .i2c_route(TOUCH)
+                .expect("IRQ touch I²C route")
+                .instance as usize,
             interrupt: pin(routing, "key"),
         })
     } else if matches!(routing.key_line, KeyLine::SharedInterrupt) {
         Some(TouchDevice::SharedReader {
-            bus: climate_bus,
+            bus: wiring.i2c_route(CKS05T).expect("CKS05T I²C route").instance as usize,
             interrupt: pin(routing, "key"),
         })
     } else {

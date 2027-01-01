@@ -1,7 +1,25 @@
-//! Restore and stage the original v17 MIIO settings and lifetime counters.
+//! Adapt the full settings records to the host view and normalize updates.
 use super::eeprom::{record_value, stage_record, usage_counter};
 use link_service::{EepromValues, HostLink};
-use purifier_storage::layout::{UsageCounter, full_records::Cell};
+use purifier_storage::layout::{Layout, UsageCounter, full_records::Cell};
+
+/// Decode the region's stored display unit. The full record treats every
+/// raw value except 1 as Celsius, including erased or invalid data.
+pub(super) fn temperature_unit(layout: Layout, raw: Option<u32>) -> Option<bool> {
+    if layout.record_slot(Cell::TEMP_UNIT).is_some() {
+        raw.map(|value| value == 1)
+    } else {
+        match raw {
+            Some(1) => Some(false),
+            Some(2) => Some(true),
+            _ => None,
+        }
+    }
+}
+
+pub(super) fn encode_temperature_unit(layout: Layout, fahrenheit: bool) -> u32 {
+    u32::from(fahrenheit) + u32::from(layout.record_slot(Cell::TEMP_UNIT).is_none())
+}
 
 /// The stock values of a recognised EEPROM image.
 pub(super) fn load(image: &[u8]) -> Option<EepromValues> {
@@ -34,9 +52,9 @@ pub(super) fn load(image: &[u8]) -> Option<EepromValues> {
 }
 
 pub(super) struct Changes {
-    pub values: EepromValues,
     pub levels: bool,
     pub filter_max: bool,
+    pub temperature_unit: bool,
 }
 
 /// Fold MIIO updates into the same desired slots as controller requests.
@@ -68,14 +86,24 @@ pub(super) fn observe(link: &mut HostLink) -> Option<Changes> {
     let filter_max = stage_record(Cell::FILTER_MAX, values.filter_max_h);
     stage_record(Cell::AQI_GOOD, values.aqi_good);
     stage_record(Cell::APP_EXTRA, word(values.app_extra));
-    stage_record(Cell::COUNTRY, word(values.country));
-    stage_record(Cell::TEMP_UNIT, word(values.temp_unit));
+    // The local preferences own these requests after wire validation.
+    // Compare each raw record independently: an unrelated wire edit
+    // must not erase a local preference or rewrite an erased sentinel.
+    if record_value(Cell::COUNTRY).is_some_and(|raw| raw != word(values.country)) {
+        link.model_state.country = Some(values.country);
+    }
+    let temperature_unit =
+        record_value(Cell::TEMP_UNIT).is_some_and(|raw| raw != word(values.temp_unit));
+    if temperature_unit {
+        link.model_state.fahrenheit = values.temp_unit == 1;
+        link.model_state.unit_unset = false;
+    }
     for (i, bytes) in values.cola.as_chunks::<4>().0.iter().enumerate() {
         stage_record(Cell::cola(i), u32::from_le_bytes(*bytes));
     }
     Some(Changes {
-        values,
         levels,
         filter_max,
+        temperature_unit,
     })
 }

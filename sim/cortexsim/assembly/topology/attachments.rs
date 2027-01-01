@@ -16,7 +16,8 @@ impl I2cDevices {
     }
 
     pub(crate) fn validate(self) -> Result<(), String> {
-        I2cBus::check_roles(self.0).map_err(ambiguous)
+        I2cBus::check_roles(self.0).map_err(ambiguous)?;
+        I2cBus::check_addresses(self.0).map_err(str::to_owned)
     }
 
     pub(crate) fn route(self, kind: I2cDevice) -> Result<Option<(usize, u8)>, String> {
@@ -63,6 +64,26 @@ fn ambiguous(error: AmbiguousI2cRole) -> String {
 mod tests {
     use super::*;
     use purifier_profiles::devices::{RFID, SHT3X};
+
+    #[test]
+    fn address_conflict_is_rejected_even_without_a_probe_responder() {
+        use purifier_profiles::devices::GAS_PROBE;
+
+        const DEVICES: &[I2cBus] = &[I2cBus::standard(
+            3,
+            &[
+                GAS_PROBE,
+                I2cDevice {
+                    address: GAS_PROBE.address,
+                    ..SHT3X
+                },
+            ],
+        )];
+        assert_eq!(
+            I2cDevices::resolve(DEVICES).validate().unwrap_err(),
+            "two I2C devices use the same address on one controller",
+        );
+    }
 
     #[test]
     fn duplicate_roles_are_ambiguous_even_with_distinct_labels_and_addresses() {

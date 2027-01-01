@@ -27,6 +27,8 @@ pub struct BoardProfile {
     pub pins: SegmentPins,
     /// Electrical assertion level of the filter compartment contact.
     pub door_open_level: purifier_profiles::boards::OpenLevel,
+    /// Fixed gate waveform selected by the fitted speaker and product output.
+    pub tone: purifier_profiles::tone::Note,
     /// Clocks used by the selected PCB and every register adapter.
     pub clocks: bus_config::Clocks,
 }
@@ -81,6 +83,9 @@ impl BoardProfile {
             product.board.contacts.lid.is_none(),
             "segment adapter has no upper lid route"
         );
+        let tone = product
+            .gate_note()
+            .expect("register speaker requires a fixed gate waveform");
         Self {
             door_open_level: product.board.contacts.door,
             key_layout,
@@ -93,6 +98,7 @@ impl BoardProfile {
             storage,
             pins: *pins,
             clocks: product.board.clocks,
+            tone,
         }
     }
 }

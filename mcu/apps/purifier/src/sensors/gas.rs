@@ -25,7 +25,7 @@ const _: () = {
     let board = crate::MODEL.product().board;
     let address = match (board.i2c_address(SGP30), board.i2c_address(GAS_PROBE)) {
         (Some(address), None) | (None, Some(address)) => address,
-        _ => panic!("declare one SGP30 or optional gas probe on the climate bus"),
+        _ => panic!("declare one SGP30 or optional gas probe"),
     };
     assert!(
         address == gas::ADDRESS,

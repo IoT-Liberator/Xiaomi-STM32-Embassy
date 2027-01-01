@@ -176,7 +176,7 @@ pub fn init() -> Ports {
     crate::drivers::io::retime();
     #[cfg(any(feature = "wiring-meb1", not(stm32f4)))]
     crate::drivers::io::finish_pins();
-    let storage = storage.activate();
+    let primary_i2c = Some((storage.0, storage.1.activate()));
     let motor = Some(Motor {
         fan,
         previous_pulses: 0,
@@ -199,6 +199,14 @@ pub fn init() -> Ports {
     #[cfg(not(fixed_buzzer_gate))]
     buzzer::init();
     let (pm_tx, pm_rx) = pm.split();
+    #[cfg(any(feature = "wiring-meb1", feature = "wiring-za1"))]
+    let secondary_i2c = Some((climate.0, climate.1.activate()));
+    #[cfg(not(any(
+        feature = "wiring-meb1",
+        feature = "wiring-za1",
+        feature = "wiring-ac-m6-b01"
+    )))]
+    let secondary_i2c = None;
     Ports {
         motor,
         oled,
@@ -206,21 +214,22 @@ pub fn init() -> Ports {
         miio: Some(miio),
         pm_rx: Some(pm_rx),
         pm_tx: Some(pm_tx),
-        storage: Some(storage),
         sensor,
 
-        #[cfg(any(feature = "wiring-meb1", feature = "wiring-za1"))]
-        climate: Some(climate.activate()),
         speaker: Speaker {
             #[cfg(feature = "wiring-ac-m15-sc-b01")]
             enable: buzzer_enable,
             #[cfg(fixed_buzzer_gate)]
             gate: buzzer::Buzzer::new(p.buzzer_timer, p.buzzer),
         },
+        i2c: [primary_i2c, {
+            #[cfg(feature = "wiring-ac-m6-b01")]
+            let secondary_i2c = Some((touch.0, touch.1.activate()));
+            secondary_i2c
+        }],
         _reserved: p.reserved,
         #[cfg(feature = "wiring-ac-m6-b01")]
         keys: Some(KeyInputs {
-            touch_i2c: touch.activate(),
             touch_irq: TouchInput(key),
             button: embassy_stm32::gpio::Input::new(p.rear_button, embassy_stm32::gpio::Pull::None),
         }),

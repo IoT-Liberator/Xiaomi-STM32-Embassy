@@ -9,6 +9,7 @@ use purifier_core::panel::{Effect, Event, Press};
 impl Appliance<Numeric> {
     /// Sample after checking the contact and the retained stall latch. A press spanning
     /// a stop cannot count as a fresh acknowledgement, even after closure.
+    /// Returns whether a gesture was accepted, independently of mute.
     pub fn sample_keys(&mut self, now_ms: u64, down: [bool; 2]) -> bool {
         // A two-key gesture must not become an unlock when Power is
         // released first. Require a new Mode edge after any such overlap.
@@ -44,7 +45,7 @@ impl Appliance<Numeric> {
                 _ => {}
             }
         }
-        accepted && self.settings().buzzer
+        accepted
     }
 
     /// Combined uses the same key for power and mode. ModeWithLock

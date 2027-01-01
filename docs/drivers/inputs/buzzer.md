@@ -10,12 +10,12 @@ previous one. At firmware update entry the control pass stops the
 speaker before it requests a motor stop. It suppresses new cues
 throughout update hold. The independent motor interlock remains active.
 
-## Shared OLED feedback
+## Choosing a cue
 
 The [application](../../../mcu/apps/purifier/src/power_and_tone.rs) emits
-one cue per control pass in priority order: contact opening, contact closure,
-power change, lock change, then an acknowledged key or changed mode, level,
-or brightness. Only explicit key acknowledgements can sound before settings
+at most one ordinary cue per control pass. Opening a contact comes first,
+followed by closing it, changing power, changing the lock, and finally
+acknowledging a key or a change to the mode, level or brightness. Only explicit key acknowledgements can sound before settings
 are ready. The first settled pass plays the power-on or power-off cue.
 The buzzer preference mutes all these cues, including lock changes.
 
@@ -66,9 +66,10 @@ not require a model setting to enter update hold or honor mute.
 
 The [polled runtime](../../../mcu/apps/purifier/src/runtime/segments/mod.rs) uses
 TIM14 CH1 on PA7 for both 3C revisions and TIM3 CH4 on PB1 for 4 Lite.
-Accepted keys request the [shared 2445 Hz tone](../../../mcu/products/purifier/tone.rs)
-for 100 ms when sounds are enabled. A positive `91:21` identify request
-also plays it when muted. Only the [dashes](../../protocols/service-91/README.md#4a-identify)
+The [board binding](../../../mcu/boards/purifier-boards/src/board/profile.rs)
+selects the [2445 Hz, 100 ms pulse](../../../mcu/products/purifier/tone.rs)
+from the installed gate's sound profile. It renders all accepted cues
+with this pulse. A positive `91:21` Identify request plays it even when muted. Only the [dashes](../../protocols/service-91/README.md#4a-identify)
 repeat. [Panel tests](../../../sim/cortexsim/tests/segmented/panel.rs) observe
 simulated timer activity. Acoustic output remains unmeasured.
 

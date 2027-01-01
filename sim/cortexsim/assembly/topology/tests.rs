@@ -210,3 +210,38 @@ fn moved_reader_uses_its_own_controller_and_address() {
         assert_eq!(p.fan_clock, MB3.fan_clock);
     }
 }
+
+#[test]
+fn metadata_tracks_the_device_roles_after_a_controller_swap() {
+    use bus_config::I2cBus;
+    use purifier_profiles::devices::{EEPROM, RFID, SHT3X, TOUCH};
+
+    const SOURCE: &purifier_profiles::Product = purifier_profiles::Model::Mb3.product();
+    static WIRING: PhysicalBoard = PhysicalBoard {
+        buses: bus_config::Buses {
+            i2c: &[
+                I2cBus::standard(3, &[SHT3X, EEPROM]),
+                I2cBus::standard(1, &[RFID, TOUCH]),
+            ],
+            ..SOURCE.board.buses
+        },
+        ..*SOURCE.board
+    };
+    static PRODUCT: purifier_profiles::Product = purifier_profiles::Product {
+        board: &WIRING,
+        ..*SOURCE
+    };
+    static OUTPUTS: declarations::Outputs = declarations::Outputs::new(&PRODUCT);
+    static WIRED: Product = declarations::resolve(&PRODUCT, &OUTPUTS);
+
+    assert_eq!(PRODUCT.check_bindings(), Ok(()));
+    assert_eq!(WIRED.storage, 3);
+    assert_eq!(WIRED.climate_bus, 3);
+    assert_eq!(
+        WIRED.touch_device,
+        Some(TouchDevice::Dedicated {
+            bus: 1,
+            interrupt: (C, 7),
+        })
+    );
+}

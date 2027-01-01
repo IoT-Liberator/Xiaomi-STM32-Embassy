@@ -17,7 +17,6 @@ use embassy_time::{Duration, Timer};
 use embedded_io_async::{Read, Write};
 use purifier_boards::retained_state::note_step;
 use purifier_core::boot::step;
-use purifier_profiles::tone::Tone;
 
 fn ms() -> u64 {
     embassy_time::Instant::now().as_millis()
@@ -332,13 +331,8 @@ impl<R: Radio> purifier_runtime::pass::Adapter for BufferedPass<'_, R> {
             ..decision.snapshot
         };
         let identify = self.panel.publish(app.link_mut(), settings, &snap, now_ms);
-        let cue = if identify {
-            Some(Tone::Key)
-        } else {
-            decision.outputs.tone
-        };
-        if let Some(tone) = cue
-            && !app.link().update_hold()
+        if let Some(tone) =
+            purifier::audible_feedback(decision.outputs.tone, identify, app.link().update_hold())
         {
             self.ports
                 .speaker

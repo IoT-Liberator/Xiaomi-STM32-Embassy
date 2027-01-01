@@ -244,26 +244,23 @@ fn all_panels_render_the_selected_temperature_unit() {
         let mut panel = panel(product);
         for (now, unit, expected) in [(0, TempUnit::Fahrenheit, 72), (100, TempUnit::Celsius, 22)] {
             let fahrenheit = unit == TempUnit::Fahrenheit;
-            if product.wire.model == MB3.wire.model {
-                link.set_eeprom_values(Some(link_service::EepromValues {
-                    speeds: [0; 7],
-                    filter_max_h: 0,
-                    aqi_good: 0,
-                    app_extra: 0,
-                    country: 1,
-                    temp_unit: i32::from(fahrenheit),
-                    cola: [0; 32],
-                    hw_version: 0,
-                    i2c_errors: 0,
-                    use_time_s: 0,
-                    purify_volume: 0,
-                    aqi_sum: 0,
-                    aqi_samples: 0,
-                }));
-                link.model_state.fahrenheit = !fahrenheit;
-            } else {
-                link.model_state.fahrenheit = fahrenheit;
-            }
+            // A raw wire projection can lag the decoded local preference.
+            link.set_eeprom_values(Some(link_service::EepromValues {
+                speeds: [0; 7],
+                filter_max_h: 0,
+                aqi_good: 0,
+                app_extra: 0,
+                country: 1,
+                temp_unit: i32::from(!fahrenheit),
+                cola: [0; 32],
+                hw_version: 0,
+                i2c_errors: 0,
+                use_time_s: 0,
+                purify_volume: 0,
+                aqi_sum: 0,
+                aqi_samples: 0,
+            }));
+            link.model_state.fahrenheit = fahrenheit;
             let st = panel.status_from_link(now, &mut link, ctl.settings(), &sample);
             assert_eq!((st.temp_unit, st.temp), (unit, Some(expected)));
         }

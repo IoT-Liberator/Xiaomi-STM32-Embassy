@@ -81,6 +81,105 @@ fn muted(id: &str) {
     );
 }
 
+profile_tests!(settled_startup_feedback);
+fn settled_startup_feedback(id: &str) {
+    for audible in [false, true] {
+        let mut b = start(id);
+        let mut eeprom = vec![0; 8192];
+        if indexed(id) {
+            for (address, value) in [
+                (11, 1),
+                (12, u8::from(audible)),
+                (17, 1),
+                (18, 7),
+                (21, 0),
+                (24, 2),
+            ] {
+                eeprom[address] = value;
+            }
+        } else {
+            // Valid records from the sparse storage fixture. A CRC-16/XMODEM
+            // of 0x1021 follows the enabled buzzer byte in little-endian order.
+            if audible {
+                eeprom[32..35].copy_from_slice(&[1, 0x21, 0x10]);
+            }
+            eeprom[96..99].copy_from_slice(&[6, 198, 96]);
+            eeprom[160..163].copy_from_slice(&[1, 33, 16]);
+            eeprom[256..260].copy_from_slice(&[105, 6, 116, 209]); // 1641 RPM
+        }
+        b.ee.borrow_mut().load(&eeprom);
+
+        let from = b.now_ps();
+        // Catch any tone prior to the second EEPROM read, independent of how
+        // quickly the controller clocks settle.
+        let expected_reads = if indexed(id) { 14 } else { 10 };
+        for _ in 0..300 {
+            if b.ee.borrow().reads >= expected_reads {
+                break;
+            }
+            assert!(
+                !b.buzzer.borrow().toggling(),
+                "startup sounded before verified settings"
+            );
+            run(&mut b, 1);
+        }
+        assert_eq!(b.ee.borrow().reads, expected_reads);
+        run(&mut b, 3000);
+        let duration_us = b.buzzer.borrow().toggling_ps(from, b.now_ps()) / 1_000_000;
+        if audible {
+            assert!(
+                (97_000..=103_000).contains(&duration_us),
+                "startup cue lasted {duration_us} µs"
+            );
+        } else {
+            assert_eq!(duration_us, 0, "muted startup sounded");
+        }
+        assert_eq!(b.fan.borrow().run_episodes, 0);
+    }
+}
+
+profile_tests!(remote_and_contact_feedback);
+fn remote_and_contact_feedback(id: &str) {
+    let mut b = boot(id);
+    assert!(
+        !b.buzzer.borrow().toggling(),
+        "startup sounded a settings change"
+    );
+    ask(&mut b, "set_properties 6 1 true", "result 6 1 0");
+    assert!(!b.buzzer.borrow().toggling(), "enabling feedback sounded");
+    ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
+    assert!(
+        (b.buzzer.borrow().freq_hz() - 2445.).abs() < 5.,
+        "remote ON cue missing"
+    );
+    run(&mut b, 150);
+    assert!(!b.buzzer.borrow().toggling());
+    b.set_guard(true);
+    run(&mut b, 20);
+    assert_eq!(b.fan.borrow().clock_hz(), 0);
+    assert!(
+        (b.buzzer.borrow().freq_hz() - 2445.).abs() < 5.,
+        "opening cue missing"
+    );
+    run(&mut b, 120);
+    b.set_guard(false);
+    run(&mut b, 20);
+    assert!(
+        (b.buzzer.borrow().freq_hz() - 2445.).abs() < 5.,
+        "closing cue missing"
+    );
+    run(&mut b, 120);
+    assert_eq!(b.fan.borrow().run_episodes, 1);
+    ask(&mut b, "set_properties 6 1 false", "result 6 1 0");
+    ask(&mut b, "set_properties 2 1 true", "result 2 1 0");
+    b.set_guard(true);
+    run(&mut b, 20);
+    assert_eq!(b.fan.borrow().clock_hz(), 0);
+    b.set_guard(false);
+    run(&mut b, 20);
+    assert!(!b.buzzer.borrow().toggling(), "muted events sounded");
+}
+
 profile_tests!(chirp_on_release);
 fn chirp_on_release(id: &str) {
     let mut b = start(id);

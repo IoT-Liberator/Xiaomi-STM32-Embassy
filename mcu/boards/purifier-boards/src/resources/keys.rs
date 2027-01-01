@@ -28,12 +28,12 @@ pub const TOUCH: purifier_core::button::ButtonConfig = purifier_core::button::Bu
 };
 
 /// The application supplies the executor and the queue. Wiring determines
-/// which readers run and whether independent tasks may own the two buses.
+/// which readers run. The application shares the declared controllers.
 pub trait KeyTasks {
     /// Start the rear button sampler on its own GPIO.
     fn button(&self, pin: Input<'static>);
-    /// Move the entire touch bus to the task that rearms its interrupt.
-    fn touch(&self, bus: super::Bus, irq: TouchInput);
+    /// Start the task that rearms the touch controller interrupt.
+    fn touch(&self, irq: TouchInput);
     /// Sample lines, the optional shared-bus controller and gesture UART.
     fn scan(&self, input: Scanned);
 }
@@ -41,7 +41,6 @@ pub trait KeyTasks {
 /// The interrupt belongs to a dedicated controller. The rear key remains
 /// responsive even while that controller is being recovered.
 pub struct DedicatedTouch {
-    pub(crate) touch_i2c: super::Bus,
     pub(crate) touch_irq: TouchInput,
     pub(crate) button: Input<'static>,
 }
@@ -50,7 +49,7 @@ impl DedicatedTouch {
     /// Spawn both readers without blocking the button on a touch read.
     pub fn start(self, tasks: impl KeyTasks) {
         tasks.button(self.button);
-        tasks.touch(self.touch_i2c, self.touch_irq);
+        tasks.touch(self.touch_irq);
     }
 }
 

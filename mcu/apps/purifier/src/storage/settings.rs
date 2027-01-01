@@ -5,7 +5,7 @@
 //! ownership per record. `Settings::observe` tracks submitted requests.
 //! `eeprom::writer` owns EEPROM confirmation.
 mod calibration;
-mod v17;
+mod records;
 
 use super::eeprom::{self, LAYOUT, NvState, want_slot};
 use crate::{MODEL, runtime::shared_bus::SharedBus};
@@ -156,9 +156,7 @@ impl Settings {
         if LAYOUT.favorite() == Favorite::RawRpm {
             self.raw_favorite = eeprom::record_value(Cell::FAVORITE_SPEED);
         }
-        if product.wire.dialect == miio_device::profile::Dialect::V17 {
-            app.link_mut().set_eeprom_values(v17::load(image));
-        }
+        app.link_mut().set_eeprom_values(records::load(image));
         {
             // Only a verified, erased field carries a wire sentinel.
             let extra = &mut app.link_mut().model_state;
@@ -166,8 +164,8 @@ impl Settings {
             extra.favorite_unset = self.favorite_unset && !favorite_requested;
             let unit = word(Property::TemperatureUnit);
             extra.unit_unset = unit == Some(u32::MAX);
-            if let Some(unit @ 1..=2) = unit {
-                extra.fahrenheit = unit == 2;
+            if let Some(fahrenheit) = records::temperature_unit(LAYOUT, unit) {
+                extra.fahrenheit = fahrenheit;
             }
             self.fahrenheit = (!extra.unit_unset).then_some(extra.fahrenheit);
             if let Some(code) = word(Property::Country) {
@@ -268,37 +266,50 @@ impl Settings {
         if LAYOUT.favorite() == Favorite::RawRpm {
             self.observe_raw_favorite(app);
         }
-        if app.link().eeprom_values().is_some() {
-            if let Some(changes) = v17::observe(app.link_mut()) {
-                if changes.levels {
-                    calibration::apply_levels(app.controller_mut(), changes.values.level_speeds());
-                }
-                if changes.filter_max {
-                    app.set_filter_max(changes.values.filter_max_h);
-                }
-            }
-        } else {
-            let extra = &app.link().model_state;
-            if self.favorite_unset
-                && !extra.favorite_unset
-                && let Some((slot, value)) = next.favorite_slot(MODEL)
+        let record_changes = records::observe(app.link_mut());
+        if let Some(changes) = &record_changes {
+            if changes.levels
+                && purifier::product(MODEL).speeds.per_unit_calibration
+                && let Some(levels) = eeprom::level_speeds()
             {
-                want_slot(slot, value);
-                self.favorite_unset = false;
+                calibration::apply_levels(app.controller_mut(), levels);
             }
-            if !extra.unit_unset && Some(extra.fahrenheit) != self.fahrenheit {
-                stage(
-                    Property::TemperatureUnit,
-                    if extra.fahrenheit { 2 } else { 1 },
-                );
-                self.fahrenheit = Some(extra.fahrenheit);
-            }
-            if let Some(code) = extra.country
-                && Some(code) != self.country
+            if changes.filter_max
+                && let Some(hours) = eeprom::filter_max_hours()
             {
-                stage(Property::Country, code.cast_unsigned());
-                self.country = Some(code);
+                app.set_filter_max(hours);
             }
+        }
+        let link = app.link_mut();
+        let extra = &link.model_state;
+        if self.favorite_unset
+            && !extra.favorite_unset
+            && let Some((slot, value)) = next.favorite_slot(MODEL)
+        {
+            want_slot(slot, value);
+            self.favorite_unset = false;
+        }
+        let fahrenheit = (!extra.unit_unset).then_some(extra.fahrenheit);
+        let country = extra.country;
+        if let Some(fahrenheit) = fahrenheit
+            && (Some(fahrenheit) != self.fahrenheit
+                || record_changes.is_some_and(|changes| changes.temperature_unit))
+        {
+            let raw = records::encode_temperature_unit(LAYOUT, fahrenheit);
+            stage(Property::TemperatureUnit, raw);
+            if let Some(values) = link.eeprom_values_mut() {
+                values.temp_unit = raw.cast_signed();
+            }
+            self.fahrenheit = Some(fahrenheit);
+        }
+        if let Some(code) = country
+            && Some(code) != self.country
+        {
+            stage(Property::Country, code.cast_unsigned());
+            if let Some(values) = link.eeprom_values_mut() {
+                values.country = code;
+            }
+            self.country = Some(code);
         }
         if TRACKS_PM25
             && let Some(stats) = app.stats()

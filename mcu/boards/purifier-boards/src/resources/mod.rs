@@ -30,10 +30,7 @@ pub struct Ports {
     pub(crate) pm_tx: Option<BufferedUartTx<'static>>,
     /// Sensor supply or SET line.
     pub(crate) sensor: Output<'static>,
-    /// EEPROM and tag reader, also climate on boards with one shared bus.
-    pub(crate) storage: Option<Bus>,
-    #[cfg(any(feature = "wiring-meb1", feature = "wiring-za1"))]
-    pub(crate) climate: Option<Bus>,
+    pub(crate) i2c: [Option<i2c::RoutedBus>; 2],
     pub(crate) keys: Option<KeyInputs>,
     /// The control pass starts and stops notes. The timer plays them.
     pub speaker: Speaker,
@@ -73,19 +70,9 @@ impl Ports {
         self.oled.take()
     }
 
-    /// Transfer the bus of the EEPROM and the tag reader once. On 3H, 4 and 4 Pro the climate
-    /// sensor is on it too.
-    pub fn take_storage(&mut self) -> Bus {
-        self.storage.take().expect("storage bus already claimed")
-    }
-
-    /// Return the independent bus when present. Otherwise the climate
-    /// task shares storage. The touch or gas controller can share climate.
-    pub fn take_climate(&mut self) -> Option<Bus> {
-        #[cfg(any(feature = "wiring-meb1", feature = "wiring-za1"))]
-        return Some(self.climate.take().expect("climate bus already claimed"));
-        #[cfg(not(any(feature = "wiring-meb1", feature = "wiring-za1")))]
-        None
+    /// Transfer each physical I2C controller once, identified by its instance.
+    pub fn take_i2c(&mut self) -> [Option<i2c::RoutedBus>; 2] {
+        core::mem::take(&mut self.i2c)
     }
 
     /// Hand the particle transmitter to the same task as the receiver.

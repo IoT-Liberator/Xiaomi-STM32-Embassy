@@ -149,6 +149,38 @@ impl I2cBus {
         Ok(())
     }
 
+    /// Reject duplicate controllers and addresses before timing or routing.
+    pub const fn check_addresses(buses: &[Self]) -> Result<(), &'static str> {
+        let mut i = 0;
+        while i < buses.len() {
+            let bus = buses[i];
+            let mut j = 0;
+            while j < i {
+                if buses[j].instance == bus.instance {
+                    return Err("I2C controller declared more than once");
+                }
+                j += 1;
+            }
+            j = 0;
+            while j < bus.devices.len() {
+                let address = bus.devices[j].address;
+                if address >= 128 {
+                    return Err("I2C address exceeds seven bits");
+                }
+                let mut k = 0;
+                while k < j {
+                    if bus.devices[k].address == address {
+                        return Err("two I2C devices use the same address on one controller");
+                    }
+                    k += 1;
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+        Ok(())
+    }
+
     const fn resolve(self) -> (u32, &'static str) {
         assert!(!self.devices.is_empty(), "I2C bus has no participants");
         let mut cap = (self.board_max_hz, "board wiring");

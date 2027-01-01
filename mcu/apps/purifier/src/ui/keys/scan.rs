@@ -9,7 +9,7 @@ use purifier_sensors::bus::Shared;
 use purifier_ui::panel::Input;
 
 #[embassy_executor::task]
-pub(crate) async fn sample(mut ports: Scanned, bus: &'static SharedBus) {
+pub(crate) async fn sample(mut ports: Scanned, bus: Option<&'static SharedBus>) {
     let mut touch = Touch::new(bus);
     loop {
         purifier_boards::retained_state::note_step(purifier_core::boot::step::KEYS);
@@ -29,11 +29,11 @@ pub(crate) async fn sample(mut ports: Scanned, bus: &'static SharedBus) {
 /// models have lines of their own.
 struct Touch {
     keys: product_inputs::EliteTouch,
-    bus: &'static SharedBus,
+    bus: Option<&'static SharedBus>,
 }
 
 impl Touch {
-    const fn new(bus: &'static SharedBus) -> Self {
+    const fn new(bus: Option<&'static SharedBus>) -> Self {
         Self {
             keys: product_inputs::EliteTouch::new(),
             bus,
@@ -51,13 +51,13 @@ async fn sample_keys(ports: &mut Scanned, touch: &mut Touch) -> Option<u8> {
         return Some(0);
     }
     let mut raw = [0];
-    let status = Shared(touch.bus)
+    let status = Shared(touch.bus.expect("declared shared touch bus"))
         .write_read(
             crate::MODEL
                 .product()
                 .board
-                .shared_touch_address()
-                .expect("shared touch controller must be declared on the climate bus"),
+                .i2c_address(purifier_profiles::devices::CKS05T)
+                .expect("shared touch controller must be declared"),
             &[product_inputs::ELITE_TOUCH_STATUS],
             &mut raw,
         )

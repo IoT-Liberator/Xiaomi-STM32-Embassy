@@ -61,7 +61,7 @@ requests zero speed until this finishes. A host or panel command accepted
 during the read takes precedence over the corresponding stored field.
 The first persistence pass compares the resulting settings with the boot
 image. A recognised image supplies the
-[v17 settings and counters](../../../mcu/apps/purifier/src/storage/settings/v17.rs).
+[settings records and counters](../../../mcu/apps/purifier/src/storage/settings/records.rs).
 The [layout](../../../mcu/crates/purifier-storage/src/layout.rs) defines which
 record supports those fields. The [calibration adapter](../../../mcu/apps/purifier/src/storage/settings/calibration.rs)
 applies accepted speeds to the motor controller in nominal RPM.

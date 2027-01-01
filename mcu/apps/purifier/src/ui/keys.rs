@@ -6,8 +6,8 @@ use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channe
 use purifier_boards::KeyInputs;
 use purifier_ui::panel::Input;
 
-// A dedicated touch interrupt and I2C bus allow an independent rear button
-// scan. A shared touch bus or directly wired keys use the board's mask.
+// The IRQ-driven touch task runs independently of the rear button scanner.
+// Scanned inputs use the board's mask or the CKS05T status register.
 mod button;
 mod scan;
 mod touch;
@@ -34,16 +34,13 @@ impl Sample {
 
 static INPUTS: Channel<CriticalSectionRawMutex, (u64, Sample), 32> = Channel::new();
 
-pub(super) fn start(spawner: Spawner, keys: KeyInputs, climate_bus: &'static SharedBus) {
-    keys.start(Readers {
-        spawner,
-        climate_bus,
-    });
+pub(super) fn start(spawner: Spawner, keys: KeyInputs, touch_bus: Option<&'static SharedBus>) {
+    keys.start(Readers { spawner, touch_bus });
 }
 
 struct Readers {
     spawner: Spawner,
-    climate_bus: &'static SharedBus,
+    touch_bus: Option<&'static SharedBus>,
 }
 
 impl purifier_boards::keys::KeyTasks for Readers {
@@ -51,13 +48,15 @@ impl purifier_boards::keys::KeyTasks for Readers {
         self.spawner
             .spawn(button::button_task(pin).expect("rear button"));
     }
-    fn touch(&self, bus: purifier_boards::Bus, irq: purifier_boards::keys::TouchInput) {
-        self.spawner
-            .spawn(touch::touch_task(bus, irq).expect("touch controller"));
+    fn touch(&self, irq: purifier_boards::keys::TouchInput) {
+        self.spawner.spawn(
+            touch::touch_task(self.touch_bus.expect("declared IRQ touch bus"), irq)
+                .expect("touch controller"),
+        );
     }
     fn scan(&self, input: purifier_boards::keys::Scanned) {
         self.spawner
-            .spawn(scan::sample(input, self.climate_bus).expect("key sampler"));
+            .spawn(scan::sample(input, self.touch_bus).expect("key sampler"));
     }
 }
 

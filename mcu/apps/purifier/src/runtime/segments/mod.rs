@@ -15,9 +15,10 @@ mod settings;
 use crate::stm32f030::uart::Uart;
 use miot_session::Reports;
 use purifier::{Appliance, Numeric, Polling};
+use purifier_core::Settings;
+use purifier_profiles::tone::Tone;
 
 const BOARD: &purifier_boards::BoardProfile = Numeric::SELECTED_BOARD;
-use purifier_profiles::tone::{KEY_CHIRP_HZ, KEY_CHIRP_MS};
 use registers::{high, ticks, waveform};
 
 #[inline(never)]
@@ -29,6 +30,7 @@ fn run() -> ! {
     waveform(BOARD.pins.fan_clock, 0);
     waveform(BOARD.pins.buzzer, 0);
     let mut chirp_end = None;
+    let mut feedback_settled = false;
     for key in BOARD.pins.keys {
         registers::input(key, true);
     }
@@ -72,7 +74,7 @@ fn run() -> ! {
         if let Some((length, crc)) = image.advance() {
             state.set_running_image(length, crc);
         }
-        let (demand, chirp) = purifier_runtime::pass::run(&mut PolledPass {
+        let (demand, cue) = purifier_runtime::pass::run(&mut PolledPass {
             now,
             state: &mut state,
             inputs: &mut inputs,
@@ -82,7 +84,10 @@ fn run() -> ! {
             settings: &mut settings,
             particles: &particle_uart,
             climate: sensor.as_mut(),
-            chirp: false,
+            key: false,
+            before: Settings::FACTORY,
+            was_open: false,
+            feedback_settled: &mut feedback_settled,
         });
         if latched != state.motor_latched() {
             latched = state.motor_latched();
@@ -92,9 +97,10 @@ fn run() -> ! {
             hz = demand;
             waveform(BOARD.pins.fan_clock, hz);
         }
-        if state.take_identify_chirp() || chirp {
-            waveform(BOARD.pins.buzzer, KEY_CHIRP_HZ);
-            chirp_end = Some(now + u64::from(KEY_CHIRP_MS));
+        if cue.is_some() {
+            let (pitch, length) = BOARD.tone;
+            waveform(BOARD.pins.buzzer, pitch);
+            chirp_end = Some(now + u64::from(length));
         } else if chirp_end.is_some_and(|end| now >= end) {
             waveform(BOARD.pins.buzzer, 0);
             chirp_end = None;
@@ -124,14 +130,19 @@ struct PolledPass<'a> {
     settings: &'a mut settings::Memory,
     particles: &'a Uart,
     climate: Option<&'a mut climate::Sensor>,
-    chirp: bool,
+    key: bool,
+    before: Settings,
+    was_open: bool,
+    feedback_settled: &'a mut bool,
 }
 
 impl purifier_runtime::pass::Adapter for PolledPass<'_> {
-    type Output = (u16, bool);
+    type Output = (u16, Option<Tone>);
 
     fn restore(&mut self) {
         self.settings.step(self.now, self.state, self.reports);
+        self.before = self.state.settings();
+        self.was_open = self.state.contact_open();
     }
 
     fn contacts(&mut self) -> u8 {
@@ -168,20 +179,20 @@ impl purifier_runtime::pass::Adapter for PolledPass<'_> {
 
     fn operator(&mut self, open: u8) {
         self.state.contact(open != 0);
-        self.chirp = self
+        self.key = self
             .state
             .sample_keys(self.now, BOARD.pins.keys.map(|pin| !high(pin)));
     }
 
     fn apply(&mut self, _: u8) -> Self::Output {
+        let ready = self.settings.startup_resolved();
+        let first_settled = ready && !*self.feedback_settled;
+        *self.feedback_settled = ready;
         (
-            self.inputs.drive_hz(
-                self.state,
-                self.now,
-                high(BOARD.pins.fg),
-                self.settings.startup_resolved(),
-            ),
-            self.chirp,
+            self.inputs
+                .drive_hz(self.state, self.now, high(BOARD.pins.fg), ready),
+            self.state
+                .feedback(self.before, self.was_open, ready, first_settled, self.key),
         )
     }
 }

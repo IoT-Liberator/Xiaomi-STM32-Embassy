@@ -11,6 +11,9 @@ use embassy_stm32::{
 /// The blocking I2C master, retaining the HAL peripheral for its lifetime.
 pub type Bus = drv_i2c_v1::Master<Wires>;
 
+/// A physical controller and its exclusively owned bus.
+pub type RoutedBus = (u8, Bus);
+
 #[cfg(stm32f4)]
 fn by_hand(port: Gpio, pin: usize, on: bool) {
     use embassy_stm32::pac::gpio::vals::Moder;
@@ -125,10 +128,10 @@ impl Controller for embassy_stm32::peripherals::I2C3 {
 /// the discovery participants and electrical constraints out of flash.
 pub(crate) fn timing<T: Controller + embassy_stm32::PeripheralType>(
     _: &embassy_stm32::Peri<'_, T>,
-) -> (u32, (u8, u16, u8)) {
+) -> (u8, u32, (u8, u16, u8)) {
     const {
         let bus = crate::clocks::timing::BUSES.i2c_port(T::NUMBER);
-        (bus.hz(), bus.v1(crate::clocks::CLOCKS))
+        (T::NUMBER, bus.hz(), bus.v1(crate::clocks::CLOCKS))
     }
 }
 
@@ -140,9 +143,9 @@ macro_rules! configure {
         let (port, regs) = $bus;
         let scl = i2c::pin(&mut $scl);
         let sda = i2c::pin(&mut $sda);
-        let (hz, timing) = i2c::timing(&port);
+        let (number, hz, timing) = i2c::timing(&port);
         let hal = embassy_stm32::i2c::I2c::new_blocking(port, $scl, $sda, i2c::config(hz));
-        i2c::configured(hal, regs, scl, sda, timing)
+        (number, i2c::configured(hal, regs, scl, sda, timing))
     }};
 }
 pub(crate) use configure;

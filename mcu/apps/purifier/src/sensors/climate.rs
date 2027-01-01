@@ -1,4 +1,4 @@
-//! Temperature and humidity plus any gas sensor on the same bus.
+//! Temperature and humidity plus gas sensing when fitted.
 //! The control loop takes the latest values from here.
 use crate::runtime::shared_bus::SharedBus;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
@@ -32,7 +32,12 @@ const SENSOR: purifier_sensors::climate::Sht4x = purifier_sensors::climate::Sht4
 const PERIOD: Duration = Duration::from_secs(1);
 
 #[embassy_executor::task]
-pub async fn climate_task(bus: &'static SharedBus, #[cfg(sgp30)] mut gas: super::gas::GasSensor) {
+pub async fn climate_task(
+    bus: &'static SharedBus,
+    #[cfg(sgp30)] gas: (&'static SharedBus, super::gas::GasSensor),
+) {
+    #[cfg(sgp30)]
+    let (gas_bus, mut gas) = gas;
     let mut sensor = Climate::new(SENSOR);
     let mut errors = 0u32;
     let mut first = true;
@@ -76,7 +81,7 @@ pub async fn climate_task(bus: &'static SharedBus, #[cfg(sgp30)] mut gas: super:
         let climate_deadline = Instant::now() + PERIOD;
         #[cfg(sgp30)]
         {
-            gas.step(bus, fresh).await;
+            gas.step(gas_bus, fresh).await;
             if gas.active() {
                 // Charge conversion waits to the current period rather than
                 // letting them accumulate in the IAQ baseline clock.

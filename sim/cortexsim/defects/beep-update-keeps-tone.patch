@@ -8,8 +8,7 @@ Fails: meb1::an_update_silences_a_running_tone: buzzer still active after update
 
 --- a/mcu/apps/purifier/src/runtime/control.rs
 +++ b/mcu/apps/purifier/src/runtime/control.rs
-@@ -286,6 +286,6 @@
-         if app.link_mut().take_update_silence() {
+@@ -286,5 +286,5 @@
              // Silence the timer before publishing the stop request to the
              // motor interrupt. An executor wakeup can land after the stop.
 -            self.ports.speaker.stop();

@@ -4,6 +4,10 @@
 use super::{control, shared_bus};
 use crate::{health, sensors::climate, storage};
 use embassy_executor::Spawner;
+use purifier_profiles::{
+    catalogue::{Controls, Inputs},
+    devices::{CKS05T, EEPROM, RFID, TOUCH},
+};
 
 pub(crate) async fn start(spawner: Spawner) {
     // SAFETY: pre-init left interrupts masked. RAM is ready and no driver exists.
@@ -18,11 +22,33 @@ pub(crate) async fn start(spawner: Spawner) {
     let rx = ports.take_particle_rx();
     let tx = ports.take_particle_tx();
     let reset = ports.take_reader_reset();
-    let bus = shared_bus::share!(ports.take_storage());
-    let climate_bus = match ports.take_climate() {
-        Some(own) => shared_bus::share!(own),
-        None => bus,
+    let [first, second] = ports.take_i2c();
+    let buses = [
+        first.map(|(instance, bus)| (instance, shared_bus::share!(bus))),
+        second.map(|(instance, bus)| (instance, shared_bus::share!(bus))),
+    ];
+    let product = crate::MODEL.product();
+    let board = product.board;
+    let device_bus = |device| {
+        board
+            .i2c_route(device)
+            .map(|route| shared_bus::controller(&buses, route.instance))
     };
+    let storage_bus = device_bus(EEPROM).expect("declared EEPROM bus");
+    let reader_bus = device_bus(RFID).expect("declared RFID bus");
+    let touch_bus = match product.inputs {
+        Inputs::Panel(Controls::TouchAndRear) => device_bus(TOUCH),
+        Inputs::Panel(Controls::FourKeys) => device_bus(CKS05T),
+        _ => None,
+    };
+    #[cfg(climate_sensor = "sht3x")]
+    let climate_bus = device_bus(purifier_profiles::devices::SHT3X).expect("declared SHT3x bus");
+    #[cfg(climate_sensor = "sht4x")]
+    let climate_bus = device_bus(purifier_profiles::devices::SHT4X).expect("declared SHT4x bus");
+    #[cfg(sgp30)]
+    let gas_bus = device_bus(purifier_profiles::devices::SGP30)
+        .or_else(|| device_bus(purifier_profiles::devices::GAS_PROBE))
+        .expect("declared gas sensor bus");
 
     let mut app = purifier::Appliance::stopped(
         crate::MODEL,
@@ -40,15 +66,15 @@ pub(crate) async fn start(spawner: Spawner) {
     spawner.spawn(crate::sensors::particles::uart(rx, tx).expect("particle UART"));
 
     health::step();
-    let mut store = storage::Settings::start(spawner, bus, &mut app).await;
-    let mut panel = crate::ui::panel::Panel::start(spawner, &mut ports, climate_bus);
+    let mut store = storage::Settings::start(spawner, storage_bus, &mut app).await;
+    let mut panel = crate::ui::panel::Panel::start(spawner, &mut ports, touch_bus);
     spawner.spawn(health::healthy_task().expect("health"));
-    spawner.spawn(storage::tag_task::reader(bus, reset).expect("tag reader"));
+    spawner.spawn(storage::tag_task::reader(reader_bus, reset).expect("tag reader"));
     spawner.spawn(
         climate::climate_task(
             climate_bus,
             #[cfg(sgp30)]
-            crate::sensors::gas::GasSensor::new(store.gas()),
+            (gas_bus, crate::sensors::gas::GasSensor::new(store.gas())),
         )
         .expect("climate"),
     );
