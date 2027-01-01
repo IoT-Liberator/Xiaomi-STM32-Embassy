@@ -1,11 +1,11 @@
 //! Buffered serial ports, display DMA and pin setup. I2C owns its own IRQ policy.
 use crate::clocks::{CLOCKS, timing::BUSES};
 use embassy_stm32::{self as hal, peripherals, usart};
-#[cfg(feature = "wiring-za1")]
+#[cfg(wired = "gestures_tx")]
 use embedded_io::{Read, ReadReady};
 pub(crate) type Serial = usart::BufferedUart<'static>;
 
-#[cfg(feature = "wiring-za1")]
+#[cfg(wired = "gestures_tx")]
 pub(crate) fn byte(uart: &mut Serial) -> Option<u8> {
     if !uart.read_ready().ok()? {
         return None;

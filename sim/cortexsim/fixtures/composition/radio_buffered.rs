@@ -1,6 +1,9 @@
 //! Buffered DirectRpm property binding for the synthetic controller.
 use super::{Protocol, numeric};
 
+#[cfg(full_catalogue)]
+use crate::catalogue::mb4::protocol;
+#[cfg(not(full_catalogue))]
 #[path = "../mb4/protocol.rs"]
 mod protocol;
 

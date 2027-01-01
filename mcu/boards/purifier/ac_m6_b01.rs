@@ -15,7 +15,7 @@ pinout! {
     serial {
         USART1 (tx: PA9, rx: PA10) radio pads Hal,
         USART6 (tx: PA11, rx: PA12) particle_sensor pads Hal {
-            control: PA15 initial High,
+            control: PA15 initial High AfterI2c,
             // Possible auxiliary connection. Keep the line high.
             auxiliary: PC10 initial High,
         },
@@ -26,7 +26,7 @@ pinout! {
         I2C1 (scl: PB6, sda: PB7) standard slew Medium internal_pullups true [
             EEPROM at 0x50,
             SHT3X at 0x44,
-            RFID at 0x28 { reset: PB8 initial High probe Clrc663 },
+            RFID at 0x28 { reset: PB8 initial High probe Clrc663 BeforeDisplay },
         ],
         I2C3 (scl: PA8, sda: PC9) standard slew Medium internal_pullups true [
             TOUCH at 0x10 { interrupt: PC7 },
@@ -36,9 +36,8 @@ pinout! {
         buzzer: TIM8, PC8, 3,
         reserve(p, tone_pin) (),
         key_line: DedicatedInterrupt,
-        edges { tach: EXTI0, contact: EXTI4, key: EXTI7 }
         deadline: TIM4, timebase: TIM2,
-        motor_executor: SPI4, motor_tick: SDIO, touch_irq: EXTI9_5,
+        motor_executor: SPI4, motor_tick: SDIO,
         pins {
             idle_high: PB9,
             tach: PA0,

@@ -14,7 +14,6 @@ pub(crate) const KEY_PULL: Pull = Pull::Up;
 
 pub(crate) use super::idle::PC13 as IONIZER;
 
-pub use crate::resources::keys::Scanned as KeyInputs;
 pub(crate) const HOST_BUFFER: usize = 512;
 pub(crate) const FAN_START_HZ: u32 = 225;
 pub(crate) const FAN_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::Low;

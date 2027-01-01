@@ -10,7 +10,6 @@ use embassy_stm32::gpio::Pull;
 pub(crate) const CONTACT_PULL: Pull = Pull::None;
 pub(crate) const KEY_PULL: Pull = Pull::None;
 
-pub use crate::resources::keys::Scanned as KeyInputs;
 pub(crate) const HOST_BUFFER: usize = 512;
 pub(crate) const FAN_START_HZ: u32 = 225;
 pub(crate) const FAN_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::Low;

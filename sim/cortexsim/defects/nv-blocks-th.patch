@@ -2,6 +2,14 @@ Board: mb3
 Suite: settings_memory
 Fails: an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_stays_in_use: T/RH polling waited for the read-out
 
+--- a/mcu/apps/purifier/src/storage/mod.rs
++++ b/mcu/apps/purifier/src/storage/mod.rs
+@@ -13,4 +13,4 @@
+ #[cfg(not(sparse_storage))]
+-mod eeprom;
++pub(crate) mod eeprom;
+ #[cfg(not(sparse_storage))]
+ mod filter_mirror;
 --- a/mcu/apps/purifier/src/sensors/climate.rs
 +++ b/mcu/apps/purifier/src/sensors/climate.rs
 @@ -49,6 +49,10 @@

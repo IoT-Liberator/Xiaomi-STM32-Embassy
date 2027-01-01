@@ -1,6 +1,6 @@
 //! Initialize every board through its pin map. Power and reset transitions
 //! keep their board-specific order before the shared Ports value is returned.
-#[cfg(feature = "wiring-ac-m6-b01")]
+#[cfg(dedicated_touch)]
 use crate::drivers::contacts::TouchInput;
 use crate::{
     board::{
@@ -17,13 +17,9 @@ use crate::{
     },
     resources::*,
 };
-#[cfg(feature = "wiring-ac-m6-b01")]
+#[cfg(any(wired = "sensor_aux", wired = "idle_high"))]
 use core::mem::ManuallyDrop;
-#[cfg(any(
-    feature = "wiring-ac-m6-b01",
-    feature = "wiring-ac-m15-sc-b01",
-    feature = "wiring-meb1"
-))]
+#[cfg(any(wired = "idle_high", wired = "buzzer_enable", wired = "release"))]
 use embassy_stm32::gpio::Level;
 use embassy_stm32::{
     exti::TriggerEdge,
@@ -43,22 +39,13 @@ const fn opening_edge(level: purifier_profiles::boards::OpenLevel) -> TriggerEdg
 pub fn init() -> Ports {
     let mut p = wiring::pins(clocks::take());
     let finish_pins = wiring::pad_setup(&mut p);
-    #[cfg(any(
-        feature = "wiring-mb5",
-        feature = "wiring-ac-m15-sc-b01",
-        feature = "wiring-meb1",
-        feature = "wiring-za1"
-    ))]
+    #[cfg(not(sensor_after_i2c))]
     let sensor = Output::new(p.sensor, wiring::SENSOR_START, Speed::Low);
-    #[cfg(any(
-        feature = "wiring-mb5",
-        feature = "wiring-ac-m15-sc-b01",
-        feature = "wiring-meb1"
-    ))]
+    #[cfg(wired = "rail")]
     let rail = Output::new(p.rail, wiring::RAIL_START, Speed::Low);
-    #[cfg(feature = "wiring-meb1")]
+    #[cfg(wired = "release")]
     let release = Output::new(p.release, Level::High, Speed::Low);
-    #[cfg(feature = "wiring-ac-m15-sc-b01")]
+    #[cfg(wired = "buzzer_enable")]
     let buzzer_enable = Output::new(p.buzzer_enable, Level::Low, Speed::Low);
 
     let fan = fan::new(p.fan_timer, p.fan_pwm);
@@ -75,60 +62,42 @@ pub fn init() -> Ports {
         wiring::CONTACT_PULL,
         opening_edge(ACTIVE_CONTACTS.door),
     );
-    #[cfg(any(feature = "wiring-mb5", feature = "wiring-ac-m15-sc-b01"))]
+    #[cfg(wired = "lid")]
     let lid = Some(Line::new_blocking(
         p.lid,
         p.lid_irq,
         embassy_stm32::gpio::Pull::Up,
         opening_edge(const { ACTIVE_CONTACTS.lid.expect("upper lid route") }),
     ));
-    #[cfg(any(
-        feature = "wiring-meb1",
-        feature = "wiring-za1",
-        feature = "wiring-ac-m6-b01"
-    ))]
-    let lid = {
-        const { assert!(ACTIVE_CONTACTS.lid.is_none(), "unrouted upper lid contact") };
-        None
-    };
+    #[cfg(not(wired = "lid"))]
+    let lid = None;
     let key = Line::new_blocking(p.key, p.key_irq, wiring::KEY_PULL, wiring::KEY_EDGE);
-    #[cfg(any(
-        feature = "wiring-mb5",
-        feature = "wiring-ac-m15-sc-b01",
-        feature = "wiring-za1"
-    ))]
+    #[cfg(wired = "key2")]
     let key2 = embassy_stm32::gpio::Input::new(p.key2, wiring::KEY_PULL);
-    #[cfg(any(feature = "wiring-mb5", feature = "wiring-ac-m15-sc-b01"))]
+    #[cfg(wired = "key3")]
     let key3 = embassy_stm32::gpio::Input::new(p.key3, wiring::KEY_PULL);
 
     let [first_i2c, second_i2c] = wiring::configure_i2c(p.i2c);
+    #[cfg(sensor_after_i2c)]
+    let sensor = Output::new(p.sensor, wiring::SENSOR_START, Speed::Low);
+    #[cfg(wired = "sensor_aux")]
+    let sensor_aux = ManuallyDrop::new(Output::new(
+        p.sensor_aux,
+        wiring::SENSOR_AUX_START,
+        Speed::Low,
+    ));
 
-    #[cfg(feature = "wiring-ac-m6-b01")]
-    let (sensor, idle_high, rfid_rst) = {
-        // The SET line is driven only after the touch and storage buses are configured.
-        // PC10 and PB9 have no task owner. Dropping their pins would float the lines.
-        let sensor = Output::new(p.sensor, wiring::SENSOR_START, Speed::Low);
-        let aux = ManuallyDrop::new(Output::new(
-            p.sensor_aux,
-            wiring::SENSOR_AUX_START,
-            Speed::Low,
-        ));
-        let reset = p
-            .reader_reset
-            .map(|(pin, level)| Output::new(pin, level, Speed::Low));
-        let idle = ManuallyDrop::new(Output::new(p.idle_high, Level::High, Speed::Low));
-        (sensor, [aux, idle], reset)
+    let reader = || {
+        p.reader_reset
+            .map(|(pin, level)| Output::new(pin, level, Speed::Low))
     };
+    #[cfg(reader_before_display)]
+    let rfid_rst = reader();
+    #[cfg(wired = "idle_high")]
+    let idle_high = ManuallyDrop::new(Output::new(p.idle_high, Level::High, Speed::Low));
     let prepared_display = wiring::prepare_display(p.display);
-    #[cfg(any(
-        feature = "wiring-mb5",
-        feature = "wiring-ac-m15-sc-b01",
-        feature = "wiring-meb1",
-        feature = "wiring-za1"
-    ))]
-    let rfid_rst = p
-        .reader_reset
-        .map(|(pin, level)| Output::new(pin, level, Speed::Low));
+    #[cfg(not(reader_before_display))]
+    let rfid_rst = reader();
     let oled = wiring::enable_display(prepared_display);
 
     const HOST: usize = wiring::HOST_BUFFER;
@@ -150,7 +119,7 @@ pub fn init() -> Ports {
     )
     .unwrap();
     let pm = Serial::new(p.pm, p.pm_rx, p.pm_tx, pm_tx, pm_rx, UartIrqs, pm_config).unwrap();
-    #[cfg(feature = "wiring-za1")]
+    #[cfg(wired = "gestures_tx")]
     let gestures = {
         let (gtx, grx) = cortex_m::singleton!(: ([u8;8],[u8;64]) = ([0;8],[0;64])).unwrap();
         let gestures_config = serial_config(&p.gestures);
@@ -174,15 +143,11 @@ pub fn init() -> Ports {
         fan,
         previous_pulses: 0,
         deadline: crate::drivers::supervisor_timer::SupervisorTimer::new(p.deadline),
-        #[cfg(any(
-            feature = "wiring-meb1",
-            feature = "wiring-mb5",
-            feature = "wiring-ac-m15-sc-b01"
-        ))]
+        #[cfg(wired = "rail")]
         rail,
-        #[cfg(feature = "wiring-meb1")]
+        #[cfg(wired = "release")]
         release,
-        #[cfg(feature = "wiring-meb1")]
+        #[cfg(wired = "release")]
         supply: Default::default(),
         _tach: tach,
         contact,
@@ -202,7 +167,7 @@ pub fn init() -> Ports {
         sensor,
 
         speaker: Speaker {
-            #[cfg(feature = "wiring-ac-m15-sc-b01")]
+            #[cfg(wired = "buzzer_enable")]
             enable: buzzer_enable,
             #[cfg(fixed_buzzer_gate)]
             gate: buzzer::Buzzer::new(p.buzzer_timer, p.buzzer),
@@ -212,31 +177,33 @@ pub fn init() -> Ports {
             second_i2c.map(|(instance, bus)| (instance, bus.activate())),
         ],
         _reserved: p.reserved,
-        #[cfg(feature = "wiring-ac-m6-b01")]
+        #[cfg(dedicated_touch)]
         keys: Some(KeyInputs {
             touch_irq: TouchInput(key),
             button: embassy_stm32::gpio::Input::new(p.rear_button, embassy_stm32::gpio::Pull::None),
         }),
-        #[cfg(feature = "wiring-meb1")]
+        #[cfg(not(dedicated_touch))]
         keys: Some(KeyInputs {
             key,
-            other_keys: [None, None],
-        }),
-        #[cfg(any(feature = "wiring-mb5", feature = "wiring-ac-m15-sc-b01"))]
-        keys: Some(KeyInputs {
-            key,
-            other_keys: [Some(key2), Some(key3)],
-        }),
-        #[cfg(feature = "wiring-za1")]
-        keys: Some(KeyInputs {
-            key,
-            other_keys: [Some(key2), None],
+            other_keys: [
+                #[cfg(wired = "key2")]
+                Some(key2),
+                #[cfg(not(wired = "key2"))]
+                None,
+                #[cfg(wired = "key3")]
+                Some(key3),
+                #[cfg(not(wired = "key3"))]
+                None,
+            ],
+            #[cfg(wired = "gestures_tx")]
             gestures,
         }),
-        #[cfg(feature = "wiring-ac-m6-b01")]
+        #[cfg(wired = "idle_high")]
         _idle_high: idle_high,
+        #[cfg(wired = "sensor_aux")]
+        _sensor_aux: sensor_aux,
         light: lights::Light::new(
-            #[cfg(feature = "wiring-ac-m6-b01")]
+            #[cfg(wired = "red_timer")]
             lights::Channels {
                 _timers: (p.red_timer, p.green_timer, p.orange_timer),
                 _pins: (p.green, p.orange, p.red),

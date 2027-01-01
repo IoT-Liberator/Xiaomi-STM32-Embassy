@@ -2,33 +2,9 @@
 //! Channel numbers in the maps are one-based as in the peripheral manual.
 //! The board reads bus instances from the same routing declaration. The HAL
 //! checks pin routing when `purifier-boards/src/init.rs` consumes Pins.
-macro_rules! exti_mask {
-    () => {
-        0
-    };
-    (EXTI0) => {
-        1 << 0
-    };
-    (EXTI2) => {
-        1 << 2
-    };
-    (EXTI4) => {
-        1 << 4
-    };
-    (EXTI5) => {
-        1 << 5
-    };
-    (EXTI7) => {
-        1 << 7
-    };
-    (EXTI9) => {
-        1 << 9
-    };
-    (EXTI10) => {
-        1 << 10
-    };
-}
-pub(super) use exti_mask;
+// build/exti.rs supplies the PAC channel for each declared input.
+include!(concat!(env!("OUT_DIR"), "/exti.rs"));
+pub(crate) use pinout;
 
 // Early faults can precede timer initialization. Only touch a clocked timer.
 macro_rules! enabled {
@@ -224,8 +200,10 @@ macro_rules! display_binding {
 }
 pub(crate) use display_binding;
 
-macro_rules! pinout {
+macro_rules! bind_board {
     (
+     tach: $tach:ident = $fg_mask:literal, contact: $contact:ident = $contact_mask:literal,
+     key: $key:ident = $key_mask:literal $(, lid: $lid:ident = $lid_mask:literal)?;
      fan: $timer:ident, $pwm:ident, $channel:tt, $trigger:ident,
      $(
          spi {
@@ -238,7 +216,7 @@ macro_rules! pinout {
          $(@reserved $diag:ident (tx: $dtx:ident, rx: $drx:ident) diagnostic $idle:ident,)?
          $uart:ident (tx: $radio_tx:ident, rx: $radio_rx:ident) radio pads $radio_pads:ident,
          $pm:ident (tx: $pm_tx:ident, rx: $pm_rx:ident) particle_sensor pads $pm_pads:ident {
-             control: $sensor:ident initial $sensor_start:ident,
+             control: $sensor:ident initial $sensor_start:ident $sensor_order:ident,
              $(auxiliary: $sensor_aux:ident initial $aux_start:ident,)?
          },
          $($gestures:ident (tx: $gestures_tx:ident, rx: $gestures_rx:ident) $gesture_device:ident pads $gesture_pads:ident,)?
@@ -246,7 +224,7 @@ macro_rules! pinout {
      i2c {
          $($controller:ident (scl: $scl:ident, sda: $sda:ident) $mode:ident slew $slew:ident internal_pullups $pullups:literal [
              $($device:ident at $address:literal $({
-                 $(reset: $rfid_reset:ident initial $rfid_start:ident probe $rfid_probe:ident)?
+                 $(reset: $rfid_reset:ident initial $rfid_start:ident probe $rfid_probe:ident $reset_order:ident)?
                  $(interrupt: $touch_key:ident)?
              })?),+ $(,)?
          ]),+ $(,)?
@@ -255,14 +233,18 @@ macro_rules! pinout {
          buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal,
          reserve($p:ident, $tone:ident) $reserved:tt,
          key_line: $key_line:ident,
-         edges { tach: $tach:ident, contact: $contact:ident, key: $key:ident $(, lid: $lid:ident)? }
-         deadline: $deadline:ident, timebase: $timebase:ident,
-         motor_executor: $executor:ident, motor_tick: $tick:ident, $(touch_irq: $touch_irq:ident,)?
+             deadline: $deadline:ident, timebase: $timebase:ident,
+         motor_executor: $executor:ident, motor_tick: $tick:ident,
          pins { $($name:ident: $pin:ident),+ $(,)? }
      }
     ) => {
         use embassy_stm32::{Peri, interrupt, pac, peripherals};
         use embassy_stm32::interrupt::{Priority, typelevel::Interrupt as _};
+
+        #[cfg(dedicated_touch)]
+        pub use crate::resources::keys::DedicatedTouch as KeyInputs;
+        #[cfg(not(dedicated_touch))]
+        pub use crate::resources::keys::Scanned as KeyInputs;
 
         pub(crate) const KEY_LINE: crate::KeyLine = crate::KeyLine::$key_line;
         pub(crate) const KEY_EDGE: embassy_stm32::exti::TriggerEdge = if KEY_LINE.asserted(true) {
@@ -293,7 +275,8 @@ macro_rules! pinout {
             irq::$uart::set_priority(Priority::P7);
             irq::$pm::set_priority(Priority::P7);
             $(irq::$gestures::set_priority(Priority::P7);)?
-            $(irq::$touch_irq::set_priority(Priority::P7);)?
+            #[cfg(dedicated_touch)]
+            <peripherals::$key as embassy_stm32::exti::Channel>::IRQ::set_priority(Priority::P7);
             irq::$tick::set_priority(Priority::P5);
             irq::$executor::set_priority(Priority::P6);
         }
@@ -326,10 +309,9 @@ macro_rules! pinout {
         }
 
 
-        use super::pinout::exti_mask;
         pub(crate) const LINES: crate::drivers::contacts::Lines = crate::drivers::contacts::Lines {
-            fg: exti_mask!($tach), door: exti_mask!($contact),
-            key: exti_mask!($key), lid: exti_mask!($($lid)?),
+            fg: $fg_mask, door: $contact_mask,
+            key: $key_mask, lid: 0 $(| $lid_mask)?,
         };
         super::pinout::fan_route!($channel);
         pub(crate) const FAN_CHANNEL: usize = $channel - 1;
@@ -498,4 +480,4 @@ macro_rules! pinout {
         }
     };
 }
-pub(crate) use pinout;
+pub(crate) use bind_board;

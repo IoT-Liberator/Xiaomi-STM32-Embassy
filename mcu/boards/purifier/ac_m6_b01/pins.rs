@@ -4,7 +4,6 @@ use embassy_stm32::gpio::Pull;
 pub(crate) const CONTACT_PULL: Pull = Pull::None;
 pub(crate) const KEY_PULL: Pull = Pull::None;
 
-pub use crate::resources::keys::DedicatedTouch as KeyInputs;
 pub(crate) const HOST_BUFFER: usize = 1024;
 pub(crate) const FAN_START_HZ: u32 = 1000;
 pub(crate) const FAN_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::VeryHigh;

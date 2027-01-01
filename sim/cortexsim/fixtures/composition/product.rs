@@ -1,10 +1,16 @@
 //! Synthetic composition. This file is registered only in a private trial.
 use super::*;
 
+// Host tools already have the fitted product. The selected ARM build
+// includes only these data modules from it.
+#[cfg(full_catalogue)]
+use crate::catalogue::mb3::{motor, outputs};
+#[cfg(not(full_catalogue))]
 #[path = "../mb3/motor.rs"]
-pub mod motor;
+mod motor;
+#[cfg(not(full_catalogue))]
 #[path = "../mb3/outputs.rs"]
-pub(crate) mod outputs;
+mod outputs;
 mod radio;
 
 /// Source declaration used only in the isolated simulator trial.

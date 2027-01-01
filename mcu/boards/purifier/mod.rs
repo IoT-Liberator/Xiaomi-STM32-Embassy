@@ -43,7 +43,7 @@ macro_rules! pinout {
             $(@reserved $diag:ident (tx: $dtx:ident, rx: $drx:ident) diagnostic $idle:ident,)?
             $uart:ident (tx: $radio_tx:ident, rx: $radio_rx:ident) radio pads $radio_pads:ident,
             $pm:ident (tx: $pm_tx:ident, rx: $pm_rx:ident) particle_sensor pads $pm_pads:ident {
-                control: $sensor:ident initial $sensor_start:ident,
+                control: $sensor:ident initial $sensor_start:ident $sensor_order:ident,
                 $(auxiliary: $sensor_aux:ident initial $aux_start:ident,)?
             },
             $($gestures:ident (tx: $gestures_tx:ident, rx: $gestures_rx:ident) $gesture_device:ident pads $gesture_pads:ident,)?
@@ -51,7 +51,7 @@ macro_rules! pinout {
         i2c {
             $($controller:ident (scl: $scl:ident, sda: $sda:ident) $mode:ident slew $slew:ident internal_pullups $pullups:literal [
                 $($device:ident at $address:literal $({
-                    $(reset: $rfid_reset:ident initial $rfid_start:ident probe $rfid_probe:ident)?
+                    $(reset: $rfid_reset:ident initial $rfid_start:ident probe $rfid_probe:ident $reset_order:ident)?
                     $(interrupt: $touch_key:ident)?
                 })?),+ $(,)?
             ]),+ $(,)?
@@ -60,9 +60,8 @@ macro_rules! pinout {
             buzzer: $tone_timer:ident, $tone_pin:ident, $tone_channel:literal,
             reserve($p:ident, $tone:ident) $reserved:tt,
             key_line: $key_line:ident,
-            edges { tach: $tach:ident, contact: $contact:ident, key: $key:ident $(, lid: $lid:ident)? }
             deadline: $deadline:ident, timebase: $timebase:ident,
-            motor_executor: $executor:ident, motor_tick: $tick:ident, $(touch_irq: $touch_irq:ident,)?
+            motor_executor: $executor:ident, motor_tick: $tick:ident,
             pins { $($name:ident: $pin:ident),+ $(,)? }
         }
     ) => {
@@ -86,6 +85,10 @@ macro_rules! pinout {
             const _: () = assert!(instance("TIM12") == 12);
             #[cfg(not(target_arch = "arm"))]
             pub const HOST: super::super::HostRouting = super::super::HostRouting {
+                sensor_after_i2c: matches!(super::super::SensorStart::$sensor_order, super::super::SensorStart::AfterI2c),
+                reader_before_display: matches!(<[super::super::ReaderStart]>::first(&[
+                    $($($($(super::super::ReaderStart::$reset_order,)?)?)+)+
+                ]), Some(super::super::ReaderStart::BeforeDisplay)),
                 diagnostic: <[&str]>::first(&[$(stringify!($diag))?]).copied(),
                 radio: RADIO,
                 particles: PARTICLES,
@@ -166,7 +169,7 @@ macro_rules! pinout {
                 ],
                 reserved_pads: host_reserved_pads!($reserved),
                 key_line: super::super::KeyLine::$key_line,
-                touch_irq: <[&str]>::first(&[$(stringify!($touch_irq))?]).is_some(),
+                touch_irq: super::super::KeyLine::$key_line.rearm_after_read(),
                 gestures: <[u8]>::first(&[$(instance(stringify!($gestures)))?]).copied(),
             };
 
@@ -212,8 +215,6 @@ macro_rules! pinout {
             }
 
             const LID_PIN: bool = has_role(&[$(stringify!($name)),+], b"lid");
-            const LID_IRQ: bool = <[&str]>::first(&[$(stringify!($lid))?]).is_some();
-            const _: () = assert!(LID_PIN == LID_IRQ, "upper lid needs both GPIO and interrupt");
 
             const ATTACHED_KEY: &[&str] = &[
                 $($($($(stringify!($touch_key),)?)?)+)+
@@ -255,7 +256,7 @@ macro_rules! pinout {
                 gpio: key_gpio_count(&[$(stringify!($name)),+])
                     + (!ATTACHED_KEY.is_empty()) as u8,
                 rear: has_role(&[$(stringify!($name)),+], b"rear_button"),
-                touch_irq: <[&str]>::first(&[$(stringify!($touch_irq))?]).is_some(),
+                touch_irq: super::super::KeyLine::$key_line.rearm_after_read(),
                 shared_touch_reader: matches!(super::super::KeyLine::$key_line, super::super::KeyLine::SharedInterrupt),
                 i2c: &[$(instance(stringify!($controller))),+],
                 gestures: <[u8]>::first(&[$(instance(stringify!($gestures)))?]).copied(),
@@ -435,6 +436,20 @@ pub struct HostUart {
     pub control: &'static [(&'static str, &'static str)],
 }
 
+// Only build tools need the ordering. The MCU compiles one sequence.
+#[cfg(not(target_arch = "arm"))]
+#[allow(dead_code)]
+enum SensorStart {
+    BeforeI2c,
+    AfterI2c,
+}
+#[cfg(not(target_arch = "arm"))]
+#[allow(dead_code)]
+enum ReaderStart {
+    BeforeDisplay,
+    AfterDisplayPins,
+}
+
 /// Host-only inspection of the named pins in the HAL routing declaration.
 #[cfg(not(target_arch = "arm"))]
 #[derive(Clone, Copy, Debug)]
@@ -443,6 +458,10 @@ pub struct HostRouting {
     pub display_pulls: Option<(&'static str, &'static str)>,
     /// Interrupt bound by the fitted OLED DMA, if any.
     pub display_dma_irq: Option<&'static str>,
+    /// Wait for both I²C controllers before driving the particle control.
+    pub sensor_after_i2c: bool,
+    /// Drive RFID reset before preparing the display pins.
+    pub reader_before_display: bool,
     /// Reserved pads of the unstarted diagnostic port.
     pub diagnostic: Option<&'static str>,
     /// Radio link UART.

@@ -3,46 +3,23 @@
 //! invalidates old authorizations before applying input, advances the
 //! controller once, then publishes outputs and replies. The motor interrupt
 //! enforces the interlocks even while the host UART is stalled.
-//! See `../miio/mod.rs` for both UART inputs and `send_reply` below for
-//! the buffered write after the control decision.
+//! The transport selected in mod.rs consumes the host input and sends
+//! one reply in radio/queued.rs or radio/timed.rs.
+use super::radio::Radio;
 use crate::{
     motor,
     sensors::{climate::TH_READING, particles},
     status, storage,
     ui::{keys, panel::Panel},
 };
-use core::sync::atomic::Ordering;
 use embassy_futures::select::{Either3, Either4};
 use embassy_time::{Duration, Timer};
-use embedded_io_async::{Read, Write};
+use embedded_io_async::Read;
 use purifier_boards::retained_state::note_step;
 use purifier_core::boot::step;
 
 fn ms() -> u64 {
     embassy_time::Instant::now().as_millis()
-}
-
-trait Radio {
-    fn factory(&mut self) -> Option<&mut purifier::FactoryHal>;
-}
-
-#[cfg(not(factory_hal))]
-struct PropertiesRadio;
-
-#[cfg(not(factory_hal))]
-impl Radio for PropertiesRadio {
-    #[inline(always)]
-    fn factory(&mut self) -> Option<&mut purifier::FactoryHal> {
-        None
-    }
-}
-
-#[cfg(factory_hal)]
-impl Radio for purifier::FactoryHal {
-    #[inline(always)]
-    fn factory(&mut self) -> Option<&mut purifier::FactoryHal> {
-        Some(self)
-    }
 }
 
 pub(super) async fn run(
@@ -52,16 +29,10 @@ pub(super) async fn run(
     store: &mut storage::Settings,
     panel: &mut Panel,
 ) {
-    #[cfg(factory_hal)]
-    let mut radio = purifier::FactoryHal::for_selected_product(app);
-    #[cfg(not(factory_hal))]
-    let mut radio = PropertiesRadio;
+    let mut radio = Radio::new(app);
     let mut input = [0u8; 128];
-    let mut output = [0u8; link_service::LINE_OUT];
     let mut read_errors = 0u32;
     let mut previous_contacts = 0;
-    let mut pending = 0;
-    let mut transmit_boundary_lost = false;
 
     loop {
         let now = purifier_core::Instant::from_millis(ms());
@@ -79,6 +50,7 @@ pub(super) async fn run(
             Timer::at(embassy_time::Instant::from_millis(deadline)).await;
             core::future::ready(())
         };
+        let pending = radio.pending();
         let event = if pending != 0 {
             Either4::First(Ok(pending))
         } else {
@@ -97,11 +69,7 @@ pub(super) async fn run(
         let bytes = match event {
             Either4::First(Ok(n)) => Some(&input[..n]),
             Either4::First(Err(_)) => {
-                if let Some(factory) = radio.factory() {
-                    factory.receive_error(app);
-                } else {
-                    app.link_mut().receive_error();
-                }
+                radio.receive_error(app);
                 read_errors = read_errors.saturating_add(1);
                 if read_errors.is_power_of_two() {
                     defmt::warn!("host UART read errors: {}", read_errors);
@@ -115,8 +83,6 @@ pub(super) async fn run(
             }
             _ => None,
         };
-        let mut frame = None;
-        let mut consumed = 0;
         let snap = purifier_runtime::pass::run(&mut BufferedPass {
             now_ms: ms(),
             app,
@@ -125,67 +91,33 @@ pub(super) async fn run(
             panel,
             bytes,
             radio: &mut radio,
-            factory_frame: &mut frame,
-            consumed: &mut consumed,
             climate,
             previous_contacts: &mut previous_contacts,
             refusal: false,
             powered_before_input: false,
         });
-        if let Some(factory) = radio.factory() {
-            factory.set_snapshot(snap);
-            pending = bytes.map_or(0, |bytes| bytes.len().saturating_sub(consumed));
-            if let Some(frame) = frame {
-                note_step(step::HOST);
-                let transmit = async {
-                    if transmit_boundary_lost {
-                        // Close an incomplete outgoing line before a new frame.
-                        uart.write_all(b"\r").await?;
-                    }
-                    uart.write_all(frame.as_bytes()).await
-                };
-                transmit_boundary_lost = !matches!(
-                    embassy_time::with_timeout(Duration::from_millis(60), transmit).await,
-                    Ok(Ok(())),
-                );
-                if transmit_boundary_lost {
-                    // The peer must start another exchange. Never replay a
-                    // command that may already have changed the appliance.
-                    factory.receive_error(app);
-                    pending = 0;
-                }
-            }
-            if pending != 0 {
-                input.copy_within(consumed..consumed + pending, 0);
-            }
-        } else {
-            let settings = app.settings();
-            send_reply(&mut uart, app.link_mut(), settings, snap, &mut output).await;
-            super::update::handover(app.link_mut(), &mut uart).await;
-        }
+        radio.finish(&mut uart, app, snap, &mut input).await;
         note_step(step::IDLE);
     }
 }
 
 /// Borrows the task's resources for one synchronous pass. No queues or
 /// peripheral buffers are copied into a per-event snapshot.
-struct BufferedPass<'a, R> {
+struct BufferedPass<'a> {
     now_ms: u64,
     app: &'a mut purifier::Appliance,
     ports: &'a mut purifier_boards::Ports,
     store: &'a mut storage::Settings,
     panel: &'a mut Panel,
     bytes: Option<&'a [u8]>,
-    radio: &'a mut R,
-    factory_frame: &'a mut Option<miot_session::Frame>,
-    consumed: &'a mut usize,
+    radio: &'a mut Radio,
     climate: Option<purifier_sensors::climate::Sample>,
     previous_contacts: &'a mut u8,
     refusal: bool,
     powered_before_input: bool,
 }
 
-impl<R: Radio> purifier_runtime::pass::Adapter for BufferedPass<'_, R> {
+impl purifier_runtime::pass::Adapter for BufferedPass<'_> {
     type Output = link_service::Snapshot;
 
     fn restore(&mut self) {
@@ -207,30 +139,8 @@ impl<R: Radio> purifier_runtime::pass::Adapter for BufferedPass<'_, R> {
         self.refusal = motor::door_confirmed_open();
         self.powered_before_input = app.settings().power;
         app.link_mut().model_state.power_refused = self.refusal || app.refuses_power(open);
-        if let Some(factory) = self.radio.factory() {
-            let current = storage::tag_task::observation(app).is_some_and(|tag| tag.use_readable);
-            let refused = self.refusal || open != 0 || app.refuses_power(open);
-            (*self.consumed, *self.factory_frame) = factory.service(
-                self.now_ms,
-                app,
-                purifier::FactoryHalInputs {
-                    doors_open: open != 0 || self.refusal,
-                    motor_latched: status::latched(),
-                    refuses_power: refused,
-                    current_tag_readable: current,
-                },
-                self.bytes.unwrap_or_default(),
-            );
-            app.link_mut().model_state.fahrenheit = factory.fahrenheit();
-        } else if let Some(bytes) = self.bytes {
-            let current = storage::tag_task::observation(app).is_some_and(|tag| tag.use_readable);
-            app.link_mut()
-                .observe_interlocks(open != 0 || self.refusal, crate::status::latched());
-            app.link_mut()
-                .observe_standstill(motor::STANDSTILL.load(Ordering::Relaxed));
-            app.link_mut().observe_filter_tag(open != 0, current);
-            app.receive(self.now_ms, bytes);
-        }
+        self.radio
+            .receive(self.now_ms, app, open, self.refusal, self.bytes);
     }
 
     fn sensors(&mut self) {
@@ -311,11 +221,7 @@ impl<R: Radio> purifier_runtime::pass::Adapter for BufferedPass<'_, R> {
             self.store.checkpoint_filter(app);
         }
         let mut settings = app.settings();
-        if self
-            .radio
-            .factory()
-            .is_some_and(|factory| !factory.display_enabled())
-        {
+        if !self.radio.display_enabled() {
             settings.brightness = 0;
         }
         let snap = link_service::Snapshot {
@@ -331,30 +237,5 @@ impl<R: Radio> purifier_runtime::pass::Adapter for BufferedPass<'_, R> {
                 .start(tone.notes(purifier::sounds(crate::MODEL)));
         }
         snap
-    }
-}
-
-/// Sending a line arms the peer wait in miio-device/src/device/send.rs.
-/// Return to input and handover after one write, even on a congested link.
-async fn send_reply(
-    uart: &mut impl Write,
-    link: &mut link_service::HostLink,
-    settings: purifier_core::Settings,
-    snap: link_service::Snapshot,
-    output: &mut [u8; link_service::LINE_OUT],
-) {
-    if let Some(frame) = link.poll_tx(
-        embassy_time::Instant::now().as_millis(),
-        settings,
-        snap,
-        output,
-    ) {
-        note_step(step::HOST);
-        if !matches!(
-            embassy_time::with_timeout(Duration::from_millis(60), uart.write_all(frame)).await,
-            Ok(Ok(()))
-        ) {
-            Timer::after(Duration::from_millis(10)).await;
-        }
     }
 }

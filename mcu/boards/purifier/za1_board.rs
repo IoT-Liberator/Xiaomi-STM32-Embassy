@@ -10,14 +10,14 @@ pinout! {
     serial {
         USART2 (tx: PA2, rx: PA3) radio pads Tx2MHz,
         UART4 (tx: PC10, rx: PC11) particle_sensor pads Tx50MHz {
-            control: PA15 initial Low,
+            control: PA15 initial Low BeforeI2c,
         },
         USART1 (tx: PA9, rx: PA10) GESTURES pads Tx50MHz,
     }
     i2c {
         I2C1 (scl: PB6, sda: PB7) standard slew Low internal_pullups false [
             EEPROM at 0x50,
-            RFID at 0x28 { reset: PB8 initial Low probe Clrc663 },
+            RFID at 0x28 { reset: PB8 initial Low probe Clrc663 AfterDisplayPins },
         ],
         I2C2 (scl: PB10, sda: PB11) standard slew Low internal_pullups false [
             SHT3X at 0x44,
@@ -36,7 +36,6 @@ pinout! {
             latch(p.PC12, High),
         ],
         key_line: ActiveHigh,
-        edges { tach: EXTI0, contact: EXTI4, key: EXTI7 }
         deadline: TIM4, timebase: TIM5,
         motor_executor: SPI3, motor_tick: SDIO,
         pins {

@@ -51,7 +51,10 @@ for variant in oled headless factory-direct factory-indexed sparse-crc sparse-by
     case "$variant" in
         oled|headless|without-panel-and-reader) cp "$fixtures/radio_buffered.rs" "$radio" ;;
         factory-direct|sparse-crc) cp "$fixtures/radio_factory.rs" "$radio" ;;
-        factory-indexed|sparse-bytes) sed 's@../mb4/protocol.rs@../rmb1/protocol.rs@' "$fixtures/radio_factory.rs" > "$radio" ;;
+        factory-indexed|sparse-bytes)
+            sed -e 's/::mb4::/::rmb1::/' -e 's@../mb4/protocol.rs@../rmb1/protocol.rs@' \
+                "$fixtures/radio_factory.rs" > "$radio"
+            ;;
     esac
 
     if [ "$variant" = without-panel-and-reader ]; then

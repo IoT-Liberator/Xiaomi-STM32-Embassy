@@ -16,7 +16,6 @@ pub(crate) const KEY_PULL: Pull = Pull::None;
 
 pub(crate) use super::idle::{PA1 as CHIME_STRIKE, PB3 as UV, PC11 as PLASMA};
 
-pub use crate::resources::keys::Scanned as KeyInputs;
 pub(crate) const HOST_BUFFER: usize = 512;
 pub(crate) const FAN_START_HZ: u32 = 225;
 pub(crate) const FAN_SLEW: embassy_stm32::gpio::Speed = embassy_stm32::gpio::Speed::Low;

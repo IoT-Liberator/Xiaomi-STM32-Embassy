@@ -19,10 +19,9 @@ mod oled;
 pub use oled::{Oled, TransferError};
 pub mod supervisor_timer;
 
-#[cfg(any(
-    feature = "wiring-meb1",
-    feature = "wiring-mb5",
-    feature = "wiring-ac-m15-sc-b01"
+#[cfg(all(
+    feature = "hal",
+    any(wired = "ionizer", wired = "plasma", wired = "uv")
 ))]
 pub(crate) mod air_treatment;
 #[cfg(feature = "hal")]

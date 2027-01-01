@@ -12,7 +12,10 @@ directory. Each variant starts from AC-M6-B01 with the same motor drive,
 keys, buzzer and UART identity `example.airpurifier.synth`. The first
 four use the full EEPROM layout and unchanged wiring. The remaining
 variants remove specific components from the scratch board declaration.
-Signed release product kinds and eligibility stay unchanged.
+Host tools reuse the donor modules already in the full catalogue. The
+private ARM build includes only the donor motor, outputs and the radio
+profile needed for that variant. Signed release product kinds and
+eligibility stay unchanged.
 
 | Variant | Presentation | Radio binding | Main observations |
 |---|---|---|---|

@@ -11,13 +11,13 @@ pinout! {
         @reserved USART6 (tx: PA11, rx: PA12) diagnostic very_high_af8,
         USART1 (tx: PB6, rx: PB7) radio pads VeryHighBoth,
         USART2 (tx: PA2, rx: PA3) particle_sensor pads VeryHighBoth {
-            control: PA0 initial Low,
+            control: PA0 initial Low BeforeI2c,
         },
     }
     i2c {
         I2C1 (scl: PB8, sda: PB9) fast slew Low internal_pullups true [
             EEPROM at 0x50,
-            RFID at 0x28 { reset: PC12 initial Low probe AlternateThenClrc663 },
+            RFID at 0x28 { reset: PC12 initial Low probe AlternateThenClrc663 AfterDisplayPins },
         ],
         // The gas address is probed. A fitted sensor is optional.
         I2C3 (scl: PA8, sda: PC9) standard slew Low internal_pullups true [
@@ -44,7 +44,6 @@ pinout! {
             @plasma: PC11 => PLASMA.claim(plasma),
         ],
         key_line: SharedInterrupt,
-        edges { tach: EXTI4, contact: EXTI5, key: EXTI10 }
         deadline: TIM4, timebase: TIM5,
         motor_executor: SPI4, motor_tick: SDIO,
         pins {

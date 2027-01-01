@@ -20,7 +20,7 @@ impl Ports {
 
 /// A timer-driven speaker.
 pub struct Speaker {
-    #[cfg(feature = "wiring-ac-m15-sc-b01")]
+    #[cfg(wired = "buzzer_enable")]
     pub(crate) enable: embassy_stm32::gpio::Output<'static>,
     #[cfg(fixed_buzzer_gate)]
     pub(crate) gate: buzzer::Buzzer,
@@ -36,7 +36,7 @@ impl Speaker {
         self.gate.play(notes);
         #[cfg(not(fixed_buzzer_gate))]
         {
-            #[cfg(feature = "wiring-ac-m15-sc-b01")]
+            #[cfg(wired = "buzzer_enable")]
             self.enable.set_high();
             buzzer::play(notes);
         }

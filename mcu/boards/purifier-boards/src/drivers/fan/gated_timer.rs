@@ -81,11 +81,7 @@ impl FanHw for Fan {
 /// so the supervisor learns of a stop even after a short pulse.
 pub fn emergency_stop() {
     stop_clock();
-    #[cfg(any(
-        feature = "wiring-meb1",
-        feature = "wiring-mb5",
-        feature = "wiring-ac-m15-sc-b01"
-    ))]
+    #[cfg(any(wired = "ionizer", wired = "plasma", wired = "uv"))]
     crate::drivers::air_treatment::off();
 }
 

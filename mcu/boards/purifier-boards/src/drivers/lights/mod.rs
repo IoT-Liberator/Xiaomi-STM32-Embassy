@@ -1,13 +1,13 @@
 //! Timer channels for air-quality and key lights. Every panel publishes
 //! up to five levels. Each timer below uses only its routed channels.
 use super::pwm::{self, Word};
-#[cfg(not(feature = "wiring-ac-m6-b01"))]
+#[cfg(not(wired = "red_timer"))]
 use crate::clocks::CLOCKS;
 use embassy_stm32::pac::{self, RCC};
 
-#[cfg(feature = "wiring-ac-m6-b01")]
+#[cfg(wired = "red_timer")]
 mod indicator;
-#[cfg(feature = "wiring-ac-m6-b01")]
+#[cfg(wired = "red_timer")]
 pub(crate) use indicator::Channels;
 
 // The dedicated TIM13/TIM14/TIM3 indicators start dark before connecting
@@ -23,7 +23,7 @@ macro_rules! channels {
         fn configure() {
             $(
                 let timer = pac::$timer;
-                #[cfg(feature = "wiring-ac-m6-b01")]
+                #[cfg(wired = "red_timer")]
                 {
                     timer.cr1().write(|_| {});
                     timer.dier().write(|_| {});
@@ -49,7 +49,7 @@ macro_rules! channels {
 
 // Separate counters on PA6, PA7 and PB0. The selected counter gives 10 kHz
 // PWM and the duty calculation scales by the reload value.
-#[cfg(feature = "wiring-ac-m6-b01")]
+#[cfg(wired = "red_timer")]
 channels! {
     period: indicator::STEPS, full: indicator::STEPS - 1, access: write;
     TIM13(indicator::PSC) [0 => 0];
@@ -84,7 +84,7 @@ channels! {
 }
 
 fn enable_clocks() {
-    #[cfg(feature = "wiring-ac-m6-b01")]
+    #[cfg(wired = "red_timer")]
     {
         RCC.apb1enr().modify(|w| {
             w.set_tim3en(true);
@@ -111,21 +111,21 @@ fn enable_clocks() {
 }
 
 pub(crate) struct Light {
-    #[cfg(feature = "wiring-ac-m6-b01")]
+    #[cfg(wired = "red_timer")]
     _channels: indicator::Channels,
     shown: [u8; LAMPS],
 }
 
 impl Light {
-    pub(crate) fn new(#[cfg(feature = "wiring-ac-m6-b01")] channels: indicator::Channels) -> Self {
+    pub(crate) fn new(#[cfg(wired = "red_timer")] channels: indicator::Channels) -> Self {
         enable_clocks();
         configure();
         let shown = [0; LAMPS];
-        // Keep the three channels dark before connecting the 3H pins.
-        #[cfg(feature = "wiring-ac-m6-b01")]
+        // Keep the three channels dark before connecting their pins.
+        #[cfg(wired = "red_timer")]
         apply(shown);
         Self {
-            #[cfg(feature = "wiring-ac-m6-b01")]
+            #[cfg(wired = "red_timer")]
             _channels: channels.connect(),
             shown,
         }

@@ -1,14 +1,19 @@
 //! Select the product's image contract and the board's compatible PAC.
 #[path = "build/boot.rs"]
 mod boot;
+#[path = "build/exti.rs"]
+mod exti;
 #[path = "build/retention.rs"]
 mod retention;
+#[path = "build/wiring.rs"]
+mod wiring;
 use processors::PeripheralMap;
 use std::env;
 #[path = "../../products/purifier/selection.rs"]
 mod selection;
 
 fn main() {
+    wiring::register();
     let target = selection::select().and_then(purifier_profiles::Target::selected);
     println!("cargo:rustc-check-cfg=cfg(stm32f4)");
     println!("cargo:rustc-check-cfg=cfg(fixed_buzzer_gate)");
@@ -52,7 +57,11 @@ fn main() {
     let Some(purifier_profiles::Target::Buffered(model)) = target else {
         panic!("HAL pin handles require a product with buffered peripheral bindings")
     };
-    let processor = model.product().board.processor;
+    let board = model.product().board;
+    let routes = board.host_routing.expect("HAL target requires a pin map");
+    wiring::emit(&routes);
+    exti::emit(&routes);
+    let processor = board.processor;
     match processor.hal {
         PeripheralMap::Stm32f412re => println!("cargo:rustc-cfg=stm32f4"),
         PeripheralMap::Stm32f103rc | PeripheralMap::Stm32f103re => {}

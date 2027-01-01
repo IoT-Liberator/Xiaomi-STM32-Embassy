@@ -7,7 +7,14 @@
 //! the 3H application is a separate path in `../boot/slot_entry.rs`.
 use link_service::{FwVersion, Identity, LastStop};
 
+// Only the queued session accepts a firmware handover. The timed OEM
+// session owns its polling schedule, including acknowledgement of notices.
+#[cfg(not(factory_hal))]
 pub(crate) mod update;
+
+#[cfg_attr(factory_hal, path = "radio/timed.rs")]
+#[cfg_attr(not(factory_hal), path = "radio/queued.rs")]
+mod radio;
 
 mod control;
 pub(crate) mod ports;

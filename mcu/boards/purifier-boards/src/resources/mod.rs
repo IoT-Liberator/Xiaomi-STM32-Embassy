@@ -38,10 +38,11 @@ pub struct Ports {
     pub(crate) light: lights::Light,
     pub(crate) _reserved: crate::board::wiring::Reserved,
 
-    /// PC10 (possible second sensor line) and PB9 (function unknown).
-    /// Both stay high for the lifetime of the firmware.
-    #[cfg(feature = "wiring-ac-m6-b01")]
-    pub(crate) _idle_high: [core::mem::ManuallyDrop<Output<'static>>; 2],
+    // Keep unowned levels stable when the other ports move into tasks.
+    #[cfg(wired = "sensor_aux")]
+    pub(crate) _sensor_aux: core::mem::ManuallyDrop<Output<'static>>,
+    #[cfg(wired = "idle_high")]
+    pub(crate) _idle_high: core::mem::ManuallyDrop<Output<'static>>,
 }
 
 impl Ports {

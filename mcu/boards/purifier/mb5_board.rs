@@ -13,14 +13,14 @@ pinout! {
         @reserved USART2 (tx: PA2, rx: PA3) diagnostic low_tx_floating_rx,
         USART1 (tx: PA9, rx: PA10) radio pads Tx2MHz,
         UART4 (tx: PC10, rx: PC11) particle_sensor pads Tx2MHz {
-            control: PA15 initial Low,
+            control: PA15 initial Low BeforeI2c,
         },
     }
     i2c {
         I2C1 (scl: PB6, sda: PB7) standard slew Low internal_pullups false [
             EEPROM at 0x50,
             SHT4X at 0x44,
-            RFID at 0x28 { reset: PB8 initial Low probe Clrc663 },
+            RFID at 0x28 { reset: PB8 initial Low probe Clrc663 AfterDisplayPins },
         ],
     }
     hal {
@@ -36,7 +36,6 @@ pinout! {
             @ionizer: PC13 => IONIZER.claim(ionizer),
         ],
         key_line: ActiveLow,
-        edges { tach: EXTI0, contact: EXTI4, key: EXTI10, lid: EXTI2 }
         deadline: TIM4, timebase: TIM5,
         motor_executor: SPI3, motor_tick: SDIO,
         pins {

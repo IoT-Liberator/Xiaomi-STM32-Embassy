@@ -4,7 +4,7 @@
 //! `mcu/boards/purifier-boards/src/boot/`.
 //!
 //! `mcu/crates/link-service/src/host_link.rs` defines `HostLink::update_hold`
-//! and `HostLink::handover_due`. Here `control.rs` calls handover after the
+//! and `HostLink::handover_due`. Here `radio/queued.rs` calls handover after the
 //! last reply. Elite stops the motor in `../motor/outputs.rs` before receiving.
 //!
 //! | Hardware | Receiver | Board code | CortexSim test in sim/cortexsim/tests |
