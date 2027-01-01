@@ -232,9 +232,15 @@ mod tests {
             .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
             .collect();
         files.sort();
-        // Run through explicit family or diagnostic entry points.
+        // The loader, radio and probe suites run outside the single-firmware pass.
         let mut registered: Vec<_> = SUITES.iter().map(|s| s.0).collect();
-        registered.extend(["fan_humidifier", "particle_diagnostics"]);
+        registered.extend([
+            "cosim_server",
+            "cosim_update",
+            "fan_humidifier",
+            "particle_diagnostics",
+            "vb4_loader",
+        ]);
         registered.sort_unstable();
         assert_eq!(files, registered);
     }

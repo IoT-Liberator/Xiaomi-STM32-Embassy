@@ -1,6 +1,5 @@
 //! The motor safety scenarios, with the fan of a 3H on a bench.
 //! The host answers so the scenarios can also check observed contact and stall state.
-
 //!
 //! A healthy start waits up to 3000 ms for the first clock. The firmware reads the
 //! whole 8 KiB EEPROM twice before it runs the motor; at the
@@ -47,6 +46,7 @@ pub fn fan_starts_with_door_closed() {
     let before = s.pulses();
     s.run(300);
     assert!(s.pulses() > before);
+    assert_auxiliary_output_unused(&s);
 }
 
 pub fn an_open_door_stops_the_fan_clock_within_50_ms() {
@@ -65,6 +65,7 @@ pub fn an_open_door_stops_the_fan_clock_within_50_ms() {
     // supervisor ignores the contact. Check its observation as well.
     s.establish();
     assert_eq!(s.get(15, 5), "true", "supervisor missed the open door");
+    assert_auxiliary_output_unused(&s);
 }
 
 pub fn the_fan_never_starts_with_the_door_open_at_boot() {
@@ -72,6 +73,7 @@ pub fn the_fan_never_starts_with_the_door_open_at_boot() {
     s.b.set_guard(true);
     s.run(5000);
     assert_eq!(s.episodes(), 0);
+    assert_auxiliary_output_unused(&s);
 }
 
 pub fn a_closed_door_restarts_the_fan_only_after_the_debounce_and_rate_limit() {
@@ -85,6 +87,7 @@ pub fn a_closed_door_restarts_the_fan_only_after_the_debounce_and_rate_limit() {
     assert_eq!(s.episodes(), before);
     assert_eq!(s.clock(), 0);
     s.wait_for_clock(DEMAND_HZ, 1000).unwrap();
+    assert_auxiliary_output_unused(&s);
 }
 
 /// The 3H reports OFF for a sustained opening and stays off after closure.
@@ -149,6 +152,7 @@ pub fn a_lasting_stall_stops_the_motor_which_retries_twice_and_then_latches() {
     assert_eq!(s.clock(), 0);
     assert_eq!(s.episodes(), 3);
     assert!(s.log_contains("stall=2"), "log: {:?}", s.log());
+    assert_auxiliary_output_unused(&s);
 }
 
 pub fn latch_survives_the_fault_going_away() {
@@ -160,6 +164,7 @@ pub fn latch_survives_the_fault_going_away() {
     s.run(BACKOFF_MS + 5_000);
     assert_eq!(s.episodes(), 3);
     assert_eq!(s.clock(), 0);
+    assert_auxiliary_output_unused(&s);
 }
 
 pub fn the_motor_recovers_from_a_transient_stall() {
@@ -171,6 +176,7 @@ pub fn the_motor_recovers_from_a_transient_stall() {
     s.run(15_000);
     assert_eq!(s.clock(), DEMAND_HZ);
     assert_eq!(s.episodes(), 2);
+    assert_auxiliary_output_unused(&s);
 }
 
 pub fn healthy_fan_runs_for_30_s_without_a_stop() {
@@ -179,6 +185,7 @@ pub fn healthy_fan_runs_for_30_s_without_a_stop() {
     s.run(30_000);
     assert_eq!(s.episodes(), 1, "unexpected run episodes");
     assert_eq!(s.clock(), DEMAND_HZ);
+    assert_auxiliary_output_unused(&s);
 }
 
 pub fn an_open_door_is_caught_by_the_poll_without_an_edge_interrupt() {
@@ -207,6 +214,7 @@ pub fn an_open_door_is_caught_by_the_poll_without_an_edge_interrupt() {
         "the door edge never reached the NVIC"
     );
     assert_eq!(s.episodes(), before);
+    assert_auxiliary_output_unused(&s);
 }
 
 pub fn the_fan_stays_stopped_when_the_door_opens_during_backoff_or_latch() {
@@ -227,6 +235,7 @@ pub fn the_fan_stays_stopped_when_the_door_opens_during_backoff_or_latch() {
     s.run(BACKOFF_MS + 5_000);
     assert_eq!(s.clock(), 0);
     assert_eq!(s.episodes(), 3);
+    assert_auxiliary_output_unused(&s);
 }
 
 pub fn the_motor_stops_and_retries_after_a_stall_in_healthy_running() {
@@ -248,6 +257,7 @@ pub fn the_motor_stops_and_retries_after_a_stall_in_healthy_running() {
     assert_eq!(s.clock(), 0);
     s.run(BACKOFF_MS + 5_000);
     assert_eq!(s.episodes(), 1 + MAX_RETRIES);
+    assert_auxiliary_output_unused(&s);
 }
 
 pub fn noise_pulses_while_stopped_do_not_start_or_unlatch_the_motor() {
@@ -260,6 +270,7 @@ pub fn noise_pulses_while_stopped_do_not_start_or_unlatch_the_motor() {
     s.run(BACKOFF_MS + 5_000);
     assert_eq!(s.episodes(), 1 + MAX_RETRIES);
     assert_eq!(s.clock(), 0);
+    assert_auxiliary_output_unused(&s);
 }
 
 pub fn the_line_of_an_unknown_brake_is_never_driven() {
@@ -269,6 +280,12 @@ pub fn the_line_of_an_unknown_brake_is_never_driven() {
     s.wait_for_clock(0, 1000).unwrap();
     s.b.set_guard(false);
     s.wait_for_clock(DEMAND_HZ, 1000).unwrap();
-    assert_eq!(s.b.fan.borrow().brake_edges, 0);
+    assert_auxiliary_output_unused(&s);
+}
+
+fn assert_auxiliary_output_unused(s: &Sim) {
+    let fan = s.b.fan.borrow();
+    assert_eq!(fan.brake_edges, 0, "unqualified PC2 changed level");
+    assert_eq!(fan.brake_order_violations, 0, "drive/brake order violation");
     assert_eq!((s.read32(0x4002_0800) >> 4) & 3, 0, "PC2 is configured");
 }

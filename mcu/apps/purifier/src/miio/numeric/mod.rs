@@ -6,6 +6,7 @@
 mod air;
 mod range;
 pub(crate) mod telemetry;
+use crate::numeric::Projection;
 use crate::{Appliance, Numeric};
 use Value::{Bool, Int};
 use miio_device::{EXTENSION_SERVICE, EXTENSION_VERSION, PEER_LOST_MS, Service91Identity};
@@ -23,28 +24,18 @@ const fn display_property(id: (u16, u16)) -> bool {
     )
 }
 
-impl Properties for Appliance<Numeric> {
+impl<B: Projection> Properties for Appliance<Numeric<B>> {
     fn read_numeric(&self, s: u16, p: u16) -> Result<Value, i32> {
         if !self.has_display() && display_property((s, p)) {
             return Err(code::NOT_FOUND);
         }
         #[cfg(any(feature = "board", test))]
-        if self.io.factory.is_some()
-            && s == EXTENSION_SERVICE
-            && p != miio_device::FIRMWARE_VERSION_PIID
-        {
+        if B::FACTORY && s == EXTENSION_SERVICE && p != miio_device::FIRMWARE_VERSION_PIID {
             return Err(code::NOT_FOUND);
         }
         let settings = self.settings();
         let indexed = self.indexed();
-        #[cfg(any(feature = "board", test))]
-        if self.io.factory.is_some()
-            && !self.io.usage.available()
-            && (matches!((s, p), address::FILTER_LIFE | address::FILTER_HOURS)
-                || (indexed && (s, p) == address::FILTER_DAYS))
-        {
-            return Err(code::FAILED);
-        }
+
         Ok(match (s, p) {
             (EXTENSION_SERVICE, 1) => Int(EXTENSION_VERSION.into()),
             (EXTENSION_SERVICE, 2) => Int(i32::from(
@@ -102,10 +93,14 @@ impl Properties for Appliance<Numeric> {
             address::TEMPERATURE if indexed => {
                 Int(self.io.sensors.climate.ok_or(code::FAILED)?.0.into())
             }
-            address::FILTER_LIFE => Int(self.io.usage.remaining(self.io.filter_lifetime())),
-            address::FILTER_HOURS => Int(self.io.usage.elapsed(indexed)),
+            address::FILTER_LIFE => Int(i32::from(
+                self.io
+                    .filter_lifetime()
+                    .remaining_percent(self.filter_seconds()?),
+            )),
+            address::FILTER_HOURS => Int(self.filter_elapsed(indexed)?),
             address::FILTER_DAYS if indexed => {
-                Int((i32::from(INDEXED_FILTER_DAYS) - self.io.usage.elapsed(true)).max(0))
+                Int((i32::from(INDEXED_FILTER_DAYS) - self.filter_elapsed(true)?).max(0))
             }
             address::BUZZER => Bool(settings.buzzer),
             address::DISPLAY_ENABLE if !indexed => Bool(self.io.panel.display_enabled),
@@ -157,7 +152,7 @@ impl Properties for Appliance<Numeric> {
 
     fn read_completed(&mut self, ids: &[(u16, u16)]) {
         #[cfg(any(feature = "board", test))]
-        if self.io.factory.is_some() {
+        if B::FACTORY {
             return;
         }
         if ids.contains(&(EXTENSION_SERVICE, 1)) {
@@ -191,7 +186,7 @@ impl Properties for Appliance<Numeric> {
     }
     fn write_text(&mut self, s: u16, p: u16, text: &[u8]) -> Result<(), i32> {
         #[cfg(any(feature = "board", test))]
-        if self.io.factory.is_some() {
+        if B::FACTORY {
             return Err(code::NOT_FOUND);
         }
         if s != EXTENSION_SERVICE || !(31..=33).contains(&p) {
@@ -224,11 +219,11 @@ impl Properties for Appliance<Numeric> {
 
     fn write_numeric(&mut self, s: u16, p: u16, value: Value) -> Result<(), i32> {
         #[cfg(any(feature = "board", test))]
-        if self.io.factory.is_some() {
+        if B::FACTORY {
             if s == EXTENSION_SERVICE {
                 return Err(code::NOT_FOUND);
             }
-            if (s, p) == address::POWER && value == Bool(true) && self.io.factory_refuses_power {
+            if (s, p) == address::POWER && value == Bool(true) && self.io.binding.refuses_power() {
                 return Err(code::FAILED);
             }
         }
@@ -320,17 +315,17 @@ impl Properties for Appliance<Numeric> {
             (2, 1) => {
                 let on = !self.settings().power;
                 #[cfg(any(feature = "board", test))]
-                if self.io.factory.is_some() && on && self.io.factory_refuses_power {
+                if B::FACTORY && on && self.io.binding.refuses_power() {
                     return Err(code::FAILED);
                 }
                 self.power(on);
             }
             (4, 1) => {
                 #[cfg(any(feature = "board", test))]
-                if self.io.factory.is_some() && !self.io.factory_can_reset {
+                if B::FACTORY && !self.io.binding.can_reset_filter() {
                     return Err(code::FAILED);
                 }
-                self.io.usage.reset();
+                self.io.binding.reset_filter();
             }
             (9, 1) => self.cycle_mode(),
             _ => return Err(code::UNKNOWN),
@@ -339,7 +334,20 @@ impl Properties for Appliance<Numeric> {
     }
 }
 
-impl Appliance<Numeric> {
+impl<B: Projection> Appliance<Numeric<B>> {
+    fn filter_seconds(&self) -> Result<u32, i32> {
+        self.io.binding.filter_seconds().ok_or(code::FAILED)
+    }
+
+    fn filter_elapsed(&self, indexed: bool) -> Result<i32, i32> {
+        let seconds = self.filter_seconds()?;
+        Ok(if indexed {
+            (seconds / 86_400).min(1000) as i32
+        } else {
+            (seconds / 3600) as i32
+        })
+    }
+
     fn particle_words(&self) -> miio_device::ParticleWords {
         self.io
             .sensors

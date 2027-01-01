@@ -1,12 +1,13 @@
 //! Domains come from the segment panel's wire values and write validators.
 //! Querying a SET domain never attempts the write.
 use super::{Appliance, Numeric, code};
+use crate::numeric::Projection;
 use drv_pms::Kind;
 use miio_device::range::{self, Domain, Query};
 use miot_session::{Frame, wire::Line};
 use purifier_profiles::numeric::{DIRECT_FAVORITE_RPM, address};
 
-impl Appliance<Numeric> {
+impl<B: Projection> Appliance<Numeric<B>> {
     #[inline(never)]
     pub(in crate::miio) fn range_reply(&self, query: Result<Query, i32>) -> Option<Frame> {
         let mut reply = Line::new();

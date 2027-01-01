@@ -49,7 +49,7 @@ impl Polling {
                 .band()
             })
         {
-            app.io.usage.second(wear);
+            app.io.binding.usage.second(wear);
         }
         match applied {
             Drive::Run(rpm) => rpm.whole_hz(),

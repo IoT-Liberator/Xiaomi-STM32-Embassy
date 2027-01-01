@@ -1,10 +1,11 @@
 //! Preferences shared by the sparse EEPROM and numeric radio. Each adapter
 //! decodes its own input. Neither needs the other adapter's address map.
+use crate::numeric::Projection;
 use crate::{Appliance, Mode, Numeric, Request};
 use purifier_core::Setting;
 use purifier_profiles::storage::Preference;
 
-impl Appliance<Numeric> {
+impl<B: Projection> Appliance<Numeric<B>> {
     /// Reuse the same per-field ownership as Controller::restore_untouched.
     pub fn can_restore_setting(&self, setting: Setting) -> bool {
         self.ctl.untouched(setting)

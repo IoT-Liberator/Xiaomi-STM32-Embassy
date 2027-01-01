@@ -1,18 +1,44 @@
 //! Factory wire transaction over the buffered UART. The OLED appliance owns
 //! the controller. Numeric snapshots are temporary candidates and ACK baselines.
-use crate::{Appliance, Numeric, filter::NumericUsage, miio::Telemetry};
+use crate::{
+    Appliance, Numeric,
+    numeric::{Configuration, Projection},
+};
 use link_service::Snapshot;
 use miot_session::{Frame, Link, Reports};
-use purifier_profiles::numeric::ProtocolProfile;
 
 #[derive(Clone, Copy)]
-pub(crate) struct Configuration {
-    pub protocol: &'static ProtocolProfile,
-    pub brightness_limit: Option<u8>,
-    pub speeds: &'static purifier_core::profile::SpeedProfile,
-    pub filter_lifetime: purifier_core::filter::Lifetime,
-    pub has_climate: bool,
+struct Factory {
+    configuration: &'static Configuration,
+    filter_use: Option<u32>,
+    reset_requested: bool,
+    refuses_power: bool,
 }
+
+impl Projection for Factory {
+    const FACTORY: bool = true;
+
+    fn configuration(&self) -> Configuration {
+        *self.configuration
+    }
+    fn filter_seconds(&self) -> Option<u32> {
+        self.filter_use
+    }
+
+    fn reset_filter(&mut self) {
+        self.filter_use = Some(0);
+        self.reset_requested = true;
+    }
+
+    fn refuses_power(&self) -> bool {
+        self.refuses_power
+    }
+    fn can_reset_filter(&self) -> bool {
+        self.filter_use.is_some()
+    }
+}
+
+type FactoryWire = Numeric<Factory>;
 
 /// Current interlock and filter authorization from the control pass.
 pub struct Inputs {
@@ -26,66 +52,59 @@ pub struct Inputs {
     pub current_tag_readable: bool,
 }
 
-#[cfg(feature = "board")]
-static FACTORY_CONFIGURATION: Option<Configuration> = FactoryHal::configuration();
+#[cfg(factory_hal)]
+static FACTORY_CONFIGURATION: Configuration = FactoryHal::configuration();
 
 /// One timed Factory session bound to the buffered control pass.
 pub struct FactoryHal {
     link: Link,
-    reports: Reports<Appliance<Numeric>>,
-    wire: Numeric,
+    reports: Reports<Appliance<FactoryWire>>,
+    wire: FactoryWire,
     snapshot: Snapshot,
     previous_power: bool,
 }
 
 impl FactoryHal {
-    /// Whether this build binds the original Factory schedule to the HAL port.
-    #[cfg(feature = "board")]
-    pub const SELECTED: bool = matches!(
-        crate::model::MODEL.product().protocol,
-        purifier_profiles::catalogue::Protocol::Numeric(
-            purifier_profiles::numeric::Session::Factory(_)
-        ),
-    );
-
-    #[cfg(feature = "board")]
-    const fn configuration() -> Option<Configuration> {
+    #[cfg(factory_hal)]
+    const fn configuration() -> Configuration {
         use purifier_profiles::{
             catalogue::{Protocol, Ui},
             numeric::Session,
         };
         let product = crate::model::MODEL.product();
         let Protocol::Numeric(Session::Factory(protocol)) = product.protocol else {
-            return None;
+            panic!("Factory HAL requires the Factory product protocol");
         };
         let brightness_limit = match product.ui {
             Ui::Oled(_) => Some(purifier_core::BRIGHTNESS_MAX),
             _ => None,
         };
-        Some(Configuration {
+        Configuration {
             protocol,
             brightness_limit,
             speeds: product.motor,
             filter_lifetime: product.filter_lifetime,
             has_climate: product.board.climate.is_some(),
-        })
+        }
     }
 
     /// Initialize only the compiled factory session.
-    #[inline]
-    #[cfg(feature = "board")]
-    pub fn selected(app: &Appliance) -> Option<Self> {
-        Some(Self::configured(app, FACTORY_CONFIGURATION.as_ref()?))
+    #[cfg(factory_hal)]
+    pub fn for_selected_product(app: &Appliance) -> Self {
+        Self::configured(app, &FACTORY_CONFIGURATION)
     }
 
+    #[cfg(any(factory_hal, test))]
     fn configured(app: &Appliance, config: &'static Configuration) -> Self {
-        let mut wire = Numeric::initial(
-            None,
-            config.brightness_limit,
-            Telemetry::new(config.protocol, 1),
-            NumericUsage::initial(purifier_profiles::storage::FilterRecord::Seconds),
+        let wire = Numeric::initial(
+            Factory {
+                configuration: config,
+                filter_use: None,
+                reset_requested: false,
+                refuses_power: false,
+            },
+            1,
         );
-        wire.factory = Some(config);
         let unit = Appliance {
             ctl: app.ctl.clone(),
             io: wire,
@@ -142,7 +161,7 @@ impl FactoryHal {
             }
         }
 
-        if unit.io.usage.take_reset() {
+        if core::mem::take(&mut unit.io.binding.reset_requested) {
             app.reset_filter();
         }
         app.ctl = unit.ctl;
@@ -150,13 +169,13 @@ impl FactoryHal {
         self.wire = unit.io;
         (used, frame)
     }
-    fn project(&self, now: u64, app: &Appliance, inputs: Inputs) -> Appliance<Numeric> {
+    fn project(&self, now: u64, app: &Appliance, inputs: Inputs) -> Appliance<FactoryWire> {
         let snapshot = self.snapshot;
         let mut unit = Appliance {
             ctl: app.ctl.clone(),
             io: self.wire.clone(),
         };
-        unit.io.factory_refuses_power = inputs.refuses_power || inputs.motor_latched;
+        unit.io.binding.refuses_power = inputs.refuses_power || inputs.motor_latched;
         unit.advance_telemetry(now);
         unit.contact(inputs.doors_open);
         if inputs.motor_latched && !unit.motor_latched() {
@@ -183,8 +202,7 @@ impl FactoryHal {
         } else {
             None
         };
-        unit.io.factory_can_reset = use_s.is_some();
-        unit.io.usage.project(use_s);
+        unit.io.binding.filter_use = use_s;
         // Power may have changed through the local keys or boot restore.
         if self.previous_power != unit.settings().power {
             unit.schedule_power_report(unit.settings().power);
@@ -237,7 +255,7 @@ mod tests {
         )
     }
 
-    fn expect_unavailable(wire: &Appliance<Numeric>, fields: &[(u16, u16)]) {
+    fn expect_unavailable(wire: &Appliance<FactoryWire>, fields: &[(u16, u16)]) {
         for &(s, p) in fields {
             assert_eq!(wire.read_numeric(s, p), Err(code::FAILED), "{s}:{p}");
         }

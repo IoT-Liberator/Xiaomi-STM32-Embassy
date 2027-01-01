@@ -37,37 +37,13 @@ impl NumericUsage {
         }
     }
 
-    #[cfg(any(feature = "board", test))]
-    pub(crate) const fn available(self) -> bool {
-        self.half_seconds != UNKNOWN
-    }
-
-    #[cfg(any(feature = "board", test))]
-    pub(crate) fn project(&mut self, seconds: Option<u32>) {
-        self.half_seconds =
-            seconds.map_or(UNKNOWN, |value| value.saturating_mul(2).min(UNKNOWN - 1));
-    }
-
-    #[cfg(any(feature = "board", test))]
-    pub(crate) fn take_reset(&mut self) -> bool {
-        core::mem::take(&mut self.reset_pending)
-    }
-
     pub(crate) fn reset(&mut self) {
         self.half_seconds = 0;
         self.reset_pending = true;
     }
 
-    pub(crate) fn remaining(self, rating: purifier_core::filter::Lifetime) -> i32 {
-        i32::from(rating.remaining_percent(self.half_seconds / 2))
-    }
-
-    pub(crate) fn elapsed(self, indexed: bool) -> i32 {
-        if indexed {
-            (self.half_seconds / (2 * DAY)).min(1000) as i32
-        } else {
-            (self.half_seconds / (2 * HOUR)) as i32
-        }
+    pub(crate) const fn report_seconds(self) -> u32 {
+        self.half_seconds / 2
     }
 }
 
@@ -75,8 +51,8 @@ impl Appliance<Numeric> {
     /// A reset accepted while the bus was busy takes precedence. Treat a
     /// seconds counter at the 1000-day reporting ceiling as exhausted.
     pub fn restore_filter(&mut self, seconds: u32) {
-        if !self.io.usage.reset_pending {
-            self.io.usage.half_seconds = match self.io.board().storage.filter {
+        if !self.io.binding.usage.reset_pending {
+            self.io.binding.usage.half_seconds = match self.io.board().storage.filter {
                 FilterRecord::Seconds if seconds >= 1000 * DAY => UNKNOWN,
                 _ => seconds.saturating_mul(2).min(UNKNOWN - 1),
             };
@@ -86,14 +62,14 @@ impl Appliance<Numeric> {
     /// Checkpoint after an hour of wear or a completed minute on power-off.
     /// Always persist an explicit reset, even when replacing an erased record.
     pub fn filter_checkpoint(&mut self, saved: u32) -> Option<u32> {
-        let used = self.io.usage.half_seconds;
+        let used = self.io.binding.usage.half_seconds;
         if used == UNKNOWN {
             return None;
         }
         let seconds = used / 2;
         // Consume once, even if wear already equals the saved value. A large
         // counter saturating our clock never authorizes a reduction.
-        if core::mem::take(&mut self.io.usage.reset_pending) {
+        if core::mem::take(&mut self.io.binding.usage.reset_pending) {
             return (seconds != saved).then_some(seconds);
         }
         let checkpoint = seconds.checked_sub(saved)? >= HOUR

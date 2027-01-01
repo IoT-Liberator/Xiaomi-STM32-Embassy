@@ -172,26 +172,65 @@ fn the_back_button_held_five_seconds_behind_an_open_door_and_a_tap_reset_the_fil
     let mut s = slot_with_host();
     seed_filter_use(&mut s, 6_300_000);
     s.establish();
+    confirm_filter_reset(&mut s);
+}
+
+fn confirm_filter_reset(s: &mut Sim) {
     s.b.set_guard(true);
     s.run(300);
-    back(&mut s, 5300);
+    back(s, 5300);
     s.run(500);
-    touch(&mut s, 150);
+    touch(s, 150);
     s.run(3000);
     should_become(
-        &mut s,
+        s,
         4,
         3,
         "100",
         "filter life not reset after the confirming tap",
     );
     should_become(
-        &mut s,
+        s,
         4,
         5,
         "0",
         "filter hours not reset after the confirming tap",
     );
+}
+
+#[test]
+fn an_open_door_allows_a_local_filter_reset_but_no_tag_write() {
+    use firmware_scenarios::devices::{Ntag, Password};
+
+    const USED_SECONDS: u32 = 6_300_000;
+    let mut s = harness::image::slot_with(|options| options.filter_tag = true);
+    seed_filter_use(&mut s, USED_SECONDS);
+    let mut tag = Ntag::new([0x04, 0x31, 0x41, 0x59, 0x26, 0x53, 0x58], Password::Any);
+    tag.set_word(8, USED_SECONDS);
+    let rfid = s.b.rfid.clone().expect("reader on the test board");
+    rfid.borrow_mut().tag = Some(tag);
+    s.establish();
+    for _ in 0..400 {
+        if rfid.borrow().tag.as_ref().unwrap().reads >= 2 {
+            break;
+        }
+        s.run(10);
+    }
+    assert!(
+        rfid.borrow().tag.as_ref().unwrap().reads >= 2,
+        "tag not read"
+    );
+    s.wait_value(4, 5, "1750", 5000, 100)
+        .expect("used filter precondition missing");
+    let writes_before = rfid.borrow().tag.as_ref().unwrap().writes.len();
+    confirm_filter_reset(&mut s);
+
+    // The local reset stays available while the open contact removes
+    // permission to write to the tag.
+    let reader = rfid.borrow();
+    let tag = reader.tag.as_ref().unwrap();
+    assert_eq!(tag.writes.len(), writes_before);
+    assert_eq!(tag.word(8), USED_SECONDS);
 }
 
 #[test]

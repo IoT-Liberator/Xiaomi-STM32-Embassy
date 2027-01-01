@@ -23,6 +23,29 @@ fn ms() -> u64 {
     embassy_time::Instant::now().as_millis()
 }
 
+trait Radio {
+    fn factory(&mut self) -> Option<&mut purifier::FactoryHal>;
+}
+
+#[cfg(not(factory_hal))]
+struct PropertiesRadio;
+
+#[cfg(not(factory_hal))]
+impl Radio for PropertiesRadio {
+    #[inline(always)]
+    fn factory(&mut self) -> Option<&mut purifier::FactoryHal> {
+        None
+    }
+}
+
+#[cfg(factory_hal)]
+impl Radio for purifier::FactoryHal {
+    #[inline(always)]
+    fn factory(&mut self) -> Option<&mut purifier::FactoryHal> {
+        Some(self)
+    }
+}
+
 pub(super) async fn run(
     mut uart: embassy_stm32::usart::BufferedUart<'static>,
     app: &mut purifier::Appliance,
@@ -30,12 +53,15 @@ pub(super) async fn run(
     store: &mut storage::Settings,
     panel: &mut Panel,
 ) {
+    #[cfg(factory_hal)]
+    let mut radio = purifier::FactoryHal::for_selected_product(app);
+    #[cfg(not(factory_hal))]
+    let mut radio = PropertiesRadio;
     let mut input = [0u8; 128];
     let mut output = [0u8; link_service::LINE_OUT];
     let mut read_errors = 0u32;
     let mut restored = false;
     let mut previous_contacts = 0;
-    let mut factory = purifier::FactoryHal::selected(app);
     let mut pending = 0;
     let mut transmit_boundary_lost = false;
 
@@ -73,8 +99,7 @@ pub(super) async fn run(
         let bytes = match event {
             Either4::First(Ok(n)) => Some(&input[..n]),
             Either4::First(Err(_)) => {
-                if purifier::FactoryHal::SELECTED {
-                    let factory = factory.as_mut().expect("selected Factory session");
+                if let Some(factory) = radio.factory() {
                     factory.receive_error();
                 } else {
                     app.link_mut().receive_error();
@@ -101,7 +126,7 @@ pub(super) async fn run(
             store,
             panel,
             bytes,
-            factory: factory.as_mut(),
+            radio: &mut radio,
             factory_frame: &mut frame,
             consumed: &mut consumed,
             climate,
@@ -110,8 +135,7 @@ pub(super) async fn run(
             refusal: false,
             powered_before_input: false,
         });
-        if purifier::FactoryHal::SELECTED {
-            let factory = factory.as_mut().expect("selected Factory session");
+        if let Some(factory) = radio.factory() {
             factory.set_snapshot(snap);
             pending = bytes.map_or(0, |bytes| bytes.len().saturating_sub(consumed));
             if let Some(frame) = frame {
@@ -148,14 +172,14 @@ pub(super) async fn run(
 
 /// Borrows the task's resources for one synchronous pass. No queues or
 /// peripheral buffers are copied into a per-event snapshot.
-struct BufferedPass<'a> {
+struct BufferedPass<'a, R> {
     now_ms: u64,
     app: &'a mut purifier::Appliance,
     ports: &'a mut purifier_boards::Ports,
     store: &'a mut storage::Settings,
     panel: &'a mut Panel,
     bytes: Option<&'a [u8]>,
-    factory: Option<&'a mut purifier::FactoryHal>,
+    radio: &'a mut R,
     factory_frame: &'a mut Option<miot_session::Frame>,
     consumed: &'a mut usize,
     climate: Option<purifier_sensors::climate::Sample>,
@@ -165,7 +189,7 @@ struct BufferedPass<'a> {
     powered_before_input: bool,
 }
 
-impl purifier_runtime::pass::Adapter for BufferedPass<'_> {
+impl<R: Radio> purifier_runtime::pass::Adapter for BufferedPass<'_, R> {
     type Output = link_service::Snapshot;
 
     fn restore(&mut self) {
@@ -190,8 +214,7 @@ impl purifier_runtime::pass::Adapter for BufferedPass<'_> {
         self.refusal = motor::door_confirmed_open();
         self.powered_before_input = app.settings().power;
         app.link_mut().model_state.power_refused = self.refusal || app.refuses_power(open);
-        if purifier::FactoryHal::SELECTED {
-            let factory = self.factory.as_mut().expect("selected Factory session");
+        if let Some(factory) = self.radio.factory() {
             let current = storage::tag_task::observation(app).is_some_and(|tag| tag.use_readable);
             let refused = self.refusal || open != 0 || app.refuses_power(open);
             (*self.consumed, *self.factory_frame) = factory.service(
@@ -296,8 +319,8 @@ impl purifier_runtime::pass::Adapter for BufferedPass<'_> {
         }
         let mut settings = app.settings();
         if self
-            .factory
-            .as_ref()
+            .radio
+            .factory()
             .is_some_and(|factory| !factory.display_enabled())
         {
             settings.brightness = 0;

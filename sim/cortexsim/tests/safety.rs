@@ -71,8 +71,8 @@ fn the_motor_executor_is_preempted_if_it_stalls() {
 #[path = "safety/contact_and_stall.rs"]
 mod contact_and_stall;
 
-// These products withdraw the demand after an opening. The 3H resumes instead,
-// and has its own recovery checks in fan_interlock.
+// Receiver assemblies use the contact and status fixtures below. Both paths
+// cancel power on a sustained opening. Brief edges are covered separately.
 mod transfer {
     crate::scenarios! { [meb1, mb5, vb4, za1] {
         contact_and_stall::saved_power_cannot_start_the_fan_behind_an_open_contact,

@@ -1,5 +1,6 @@
 //! Radio timing and report policy. A warmup value belongs only on the
 //! notification channel. The display, control loop and GET use actual samples.
+use crate::numeric::Projection;
 use crate::{Appliance, Numeric};
 use miot_session::{
     Fields, FollowUpPlan, FollowUpTiming, Link, MetadataCadence, PollConfirmation, Query,
@@ -66,7 +67,7 @@ impl Telemetry {
     }
 }
 
-impl Appliance<Numeric> {
+impl<B: Projection> Appliance<Numeric<B>> {
     /// Bind the board's radio requests without changing the common session defaults.
     pub fn radio_link(&self) -> Link {
         let profile = self.io.protocol();

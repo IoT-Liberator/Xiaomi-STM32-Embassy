@@ -136,7 +136,15 @@ pub fn sensor_silence_falls_back_to_the_no_reading_speed() {
     }
     s.wait_value(3, 6, "-4004", 3000, 100)
         .expect("3:6 still has a value");
-    wait_for_clock_near(&mut s, 97, RAMP_DOWN_MS, "no-reading speed not reached");
+    // Expiration must change the motor command promptly. The motor reaches
+    // the fallback gradually under the current down-ramp policy.
+    let expired = s.now_ms();
+    while s.now_ms() - expired < 3000 && s.clock().abs_diff(537) <= 1 {
+        s.run(50);
+    }
+    assert!(s.clock() < 536, "motor did not ramp down after expiry");
+    let remaining = RAMP_DOWN_MS.saturating_sub(s.now_ms() - expired);
+    wait_for_clock_near(&mut s, 97, remaining, "no-reading speed not reached");
     s.b.pms.borrow_mut().enabled = true;
     wait_for_clock_near(&mut s, 537, RAMP_UP_MS, "sensor did not recover");
 }
