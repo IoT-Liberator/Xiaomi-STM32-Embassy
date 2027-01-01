@@ -106,16 +106,30 @@ fn buzzer_setting_suppresses_chirps_but_not_presses() {
         !key_events_between(before, s.key_counts()).is_empty(),
         "the press was not recognised"
     );
+
+    s.run(BOOT_EXTRA_MS);
+    assert_eq!(
+        s.get(5, 1),
+        "false",
+        "restoring settings lost the mute preference"
+    );
+    let before = s.key_counts();
+    assert!(
+        !press_back_and_sample(&mut s).contains(&true),
+        "chirp despite disabled setting after EEPROM restoration"
+    );
+    assert!(
+        !key_events_between(before, s.key_counts()).is_empty(),
+        "the press after EEPROM restoration was not recognised"
+    );
 }
 
 #[test]
 fn update_hold_silences_the_panel() {
     let mut s = slot_with_host();
     s.establish();
-    // The EEPROM read-out (blocking, at the 100 kHz bus rate, the first
-    // ~2 s) and the frames of the boot logo (blocking SPI, the first ~3.4 s)
-    // keep the control task from the line, past the first silent sample:
-    // start after both (sim/cortexsim/docs/SCENARIO_TIMING.md).
+    // Exercise update hold from normal operation, after startup restoration
+    // and the boot presentation have finished.
     s.run(BOOT_EXTRA_MS);
     s.change(5, 1, "true");
     s.host_silent(true);
@@ -123,9 +137,8 @@ fn update_hold_silences_the_panel() {
     s.wait_line("get_down", 2000, now).unwrap();
     s.button(true);
     let mut sounding = false;
-    // The press is seen after the 30 ms debounce at a
-    // 10 ms poll, so the chirp starts 30-40 ms after the press plus the
-    // panel's reaction, 43 ms (sim/cortexsim/docs/SCENARIO_TIMING.md).
+    // Allow time for key sampling and debounce, then send update_fw while
+    // the tone is active. The display has its own transport.
     for _ in 0..30 {
         s.run(2);
         sounding = s.buzzer_sounding();
@@ -135,10 +148,7 @@ fn update_hold_silences_the_panel() {
     }
     assert!(sounding, "the press did not chirp");
     s.host_write_raw("down update_fw");
-    // The press redraws the panel, a 6 KiB frame sent with
-    // blocking SPI at 7 MHz (SPI2 BR=/4 of 28 MHz), which holds the beep
-    // task for ~10 ms; the tone stops ~14.4 ms after the line
-    // (sim/cortexsim/docs/SCENARIO_TIMING.md).
+    // Give control 20 ms to enter update hold before sampling for silence.
     s.run(20);
     silent(&mut s, 30, 2, "tone during update hold");
     s.button(false);
