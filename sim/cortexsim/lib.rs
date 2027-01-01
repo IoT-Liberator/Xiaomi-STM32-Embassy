@@ -9,6 +9,7 @@ pub mod devices;
 #[path = "hosts/miio.rs"]
 pub mod miio;
 pub mod runner;
+pub mod wiring_reference;
 pub use cortexsim_purifier::{cosim, defmt, elf};
 
 /// Inspect the first response to the pending command. The simulator's results

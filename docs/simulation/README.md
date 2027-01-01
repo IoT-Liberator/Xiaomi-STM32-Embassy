@@ -66,8 +66,10 @@ Motor motion, electrical timing and EEPROM behaviour require physical validation
 [CortexSim](https://github.com/IoT-Liberator/CortexSim) runs the linked
 image on a chip model. The [virtual assembly](../../sim/cortexsim/assembly/mod.rs)
 connects devices using the [board declarations](../../mcu/boards/purifier/mod.rs).
-Independent [wiring expectations](../../sim/cortexsim/assembly/topology/tests.rs)
-catch differences in routes, pin assignments and polarity. Clock
+Independent [wiring expectations](../../sim/cortexsim/wiring_reference.rs)
+check routes, pin assignments and key polarity before either side of a
+UART comparison. A [separate suite](../../sim/cortexsim/assembly/topology/tests.rs)
+checks the mounted devices, transfer layouts and reset state. Clock
 frequencies follow from the firmware's RCC writes, pins from its GPIO
 configuration, and interrupts from the EXTI and peripheral registers. The Rust
 application scenarios reject accesses to unmodelled registers or addresses.

@@ -99,7 +99,7 @@ accesses on the OLED profiles. [Unit](tests/harness/unit.rs) exposes the common
 operations. [Image setup](tests/harness/image.rs) passes both slot and transfer
 files to [ProductBoard](assembly/mod.rs). Each loader checks its own native
 format before the simulator executes the bytes. A deliberate fault build
-runs from its ELF instead. The [topology tests](assembly/topology/tests.rs)
+runs from its ELF instead. The [wiring checks](wiring_reference.rs)
 keep the expected pins and UARTs independent of the product declarations.
 The [peripheral probes](tests/harness/peripherals.rs) expose hardware-specific
 operations and the [RTT reader](tests/harness/log.rs) collects firmware logs

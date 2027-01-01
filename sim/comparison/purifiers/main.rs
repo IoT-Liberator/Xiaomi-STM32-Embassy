@@ -38,9 +38,11 @@ impl Profile {
                 (product.model_line, Some(product.board))
             }
         };
+        let assembly = Product::by_id(selector).expect("missing simulator profile");
+        firmware_scenarios::wiring_reference::assert_matches(selector, assembly);
         Self {
             selector,
-            assembly: Product::by_id(selector).expect("missing simulator profile"),
+            assembly,
             model_line,
             oled_reference_board,
             expectations: profiles::for_selector(selector),
@@ -203,7 +205,7 @@ macro_rules! stock_images {
     };
 }
 // Register the exact selector from purifiers.txt and profiles.rs. For a
-// transfer image, the pinned CortexSim Product registry must contain that
+// transfer image, the virtual assembly registry must contain that
 // selector even when the packed-image scenarios reuse another board.
 stock_images! { mb3, meb1, mb5, vb4, za1, mb4, mb4a, rmb1 }
 
