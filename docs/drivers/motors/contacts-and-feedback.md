@@ -37,14 +37,14 @@ pulses-per-turn calibration.
 
 ## 3C and 4 Lite
 
-[3C](../../boards/purifier/mb4-board.md) and [its second revision](../../boards/purifier/mb4a-board.md) use TIM3 CH3
+[3C mb4](../../boards/purifier/mb4-board.md) and [3C mb4a](../../boards/purifier/mb4a-board.md) use TIM3 CH3
 on PB0 with feedback on PA5 and a contact on PB12. [4 Lite](../../boards/purifier/rmb1-board.md)
 uses TIM14 CH1 on PA4 with feedback on PA6 and a contact on PB4.
 The [polling adapter](../../../mcu/apps/purifier/src/motor/polled.rs) counts rising
 edges and samples the contact on every pass. A high level cancels power.
-Without feedback the supervisor latches a stop after six seconds with
-zero retries. A new local power press can clear the latch. A request
-received over UART cannot.
+Without feedback the supervisor latches a stop at the first check at or beyond
+[6,001 ms](../../../mcu/products/purifier/motor.rs) of drive, with zero retries.
+A new local power press can clear the latch. A request received over UART cannot.
 
 The [timer adapter](../../../mcu/apps/purifier/src/runtime/segments/registers.rs)
 rounds the period to the nearest microsecond and buffers running changes

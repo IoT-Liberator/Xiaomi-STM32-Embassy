@@ -17,7 +17,7 @@ five OLED boards.
    validated IDs. Disabling gestures clears the gesture state.
 2. The [control task](../../apps/purifier/src/runtime/control.rs) calls
    [ProductPanel::input](src/panel/product.rs) for each queued input.
-   [Controls::sample](src/keys/panel.rs) uses the [key map](src/keys/layout.rs)
+   [Controls::sample_with_display](src/keys/panel.rs) uses the [key map](src/keys/layout.rs)
    for the allowed pair and the action of each key. The
    [press clock](../purifier-core/src/panel/tracker.rs) measures holds
    from sample times. The [segment key adapter](../../apps/purifier/src/segment_keys.rs)
@@ -37,7 +37,8 @@ five OLED boards.
    Without a reading the bar disappears. `take_chirp` delivers each Identify
    tone once to the [control pass](../../apps/purifier/src/runtime/control.rs).
    It starts the [speaker timer](../../boards/purifier-boards/src/resources/control.rs)
-   directly and stops it before requesting a firmware update.
+   directly. During an MCU update handoff the control task silences the
+   speaker before sending the stop request to the motor interrupt.
 5. `snapshot` copies the complete logical display to a signal. Only the
    latest pending picture matters. The [display task](../../apps/purifier/src/ui/display.rs)
    owns the framebuffer and transfer history. Key input and sound requests
@@ -57,9 +58,10 @@ borrowed until DMA completes and supplies the controller delays.
 [Screen::tick](src/panel/screen.rs) holds one 6144-byte frame and twelve
 hashes, one for each band of eight rows. It sends a full frame on wake or
 recovery. Otherwise it sends one window from the first changed band to the
-last. A failed initialization or transfer delays reinitialization by one
-second. The control task continues to time holds and expire pairing during
-the pause. At the [configured SPI clocks](../../../docs/architecture/clock-tree.md#worked-example)
+last. The one-second retry delay runs from the start of a failed
+initialization or from the end of a failed transfer. The control task
+continues to time holds and expire pairing during the pause.
+At the [configured SPI clocks](../../../docs/architecture/clock-tree.md#worked-example)
 the full-frame pixel payload alone takes about 6.55–14.04 ms. The 50 ms
 publication interval permits a later snapshot to replace a pending one.
 

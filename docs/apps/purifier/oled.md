@@ -10,9 +10,11 @@ the same drawing code.
 
 ## Product differences
 
-[Profile](../../../mcu/crates/ui/src/profile.rs) selects modes, function icons
-and [pictures](../../../mcu/crates/ui/src/art.rs). The active sensor supplies
-the bar reading. An image links only the pictures for its enclosure.
+[Profile](../../../mcu/crates/ui/src/profile.rs) selects modes and
+[pictures](../../../mcu/crates/ui/src/art.rs). The
+[panel](../../../mcu/crates/ui/src/panel/product.rs) derives treatment icons
+from the fitted stages and the requests for the current mode. The active
+sensor supplies the bar reading. An image links only the pictures for its enclosure.
 
 | Product | Function icons | Pictures |
 |---|---|---|
@@ -93,8 +95,10 @@ everything else an exclamation mark.
 
 The [main screen](../../gallery/walkthrough/README.md#readings) has PM2.5 in large digits, a bar of
 four segments, and below the line temperature, relative humidity, Wi-Fi and the
-symbol of the mode. The icons beside the PM2.5 label show the ionizer, plasma or
-UV while they are on, and the child lock. Dashes replace the PM2.5 digits when
+symbol of the mode. The icons beside PM2.5 show child lock and the
+[treatment requests](../../../mcu/crates/link-service/src/host_link.rs) for
+ionization, plasma or UV. The [interlocks](../../../mcu/apps/purifier/src/lib.rs)
+can still hold those outputs off. Dashes replace the PM2.5 digits when
 PM2.5 is unavailable. The [local bar](../../../mcu/crates/ui/src/panel/product.rs)
 uses the first available reading among the H44 coarse index, the local gas
 index, H42 PM10 and PM2.5. It disappears when none is available. The
@@ -120,9 +124,11 @@ ordinary sensor properties continue to report local measurements.
 
 These four-segment boundaries are specific to the OLED. Lamps and filter
 wear use [local air quality](../../protocols/miio/properties.md#additional-product-properties).
-[Auto](auto-curve.md) interpolates between six speed targets.
-Temperature is converted from tenths of a degree Celsius and rounded once to whole
-degrees in the chosen unit. Humidity is rounded to a whole percent.
+The [Auto presets](auto-curve.md#anchored-response) interpolate between six speed
+targets. [Custom](auto-curve.md#custom-response) uses one quintic Bézier for PM2.5.
+[TempUnit](../../../mcu/crates/ui/src/screens/view.rs) converts tenths of a degree
+Celsius to the selected unit, then rounds once to whole degrees. Half degrees
+round away from zero. Humidity is rounded to a whole percent.
 
 | Host network state | Wi-Fi icon |
 |---|---|

@@ -15,7 +15,7 @@ macro_rules! segment_assembly {
         }
         processor: $family:ident::$chip:ident $processor:tt
         motor $motor:tt
-        serial $serial:tt
+        serial 8N1 idle High $serial:tt
         i2c $i2c:tt
         panel $panel:tt
         interlocks $interlocks:tt
@@ -27,7 +27,7 @@ macro_rules! segment_assembly {
             key: $key, id: $id, revision: $revision $(($rev))?,
             processor: $family::$chip $processor
             motor $motor
-            serial $serial
+            serial 8N1 idle High $serial
             i2c $i2c
             panel $panel
             interlocks $interlocks
@@ -49,7 +49,7 @@ macro_rules! segment_assembly {
             feedback: $tach:ident Rising no_pull,
             cutoff: SysTick with IWDG,
         }
-        serial {
+        serial 8N1 idle High {
             $uart:ident (tx: $tx:ident, rx: $rx:ident) radio pads Standard transfer DmaRx,
             $pm:ident (tx: $pm_tx:ident, rx: $pm_rx:ident) particle_sensor pads Standard $({
                 control: $control:ident initial High BeforeUart fixed,

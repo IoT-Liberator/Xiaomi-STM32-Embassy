@@ -1,4 +1,4 @@
-# Xiaomi 4 Lite pin map (rmb1)
+# Xiaomi Smart Air Purifier 4 Lite pin map (rmb1)
 
 [4 Lite product](../../products/purifier/rmb1.md) · [Board declaration](../../../mcu/boards/purifier/rmb1_board.rs) · [Processor profiles](../../processors/README.md)
 

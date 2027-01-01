@@ -14,8 +14,10 @@ fi
 radio=$(cd "$1" && pwd -P)
 export CORTEXSIM_ROOT MCU_ROOT AMBASSADOR_ROOT MCU_APP_ROOT
 CORTEXSIM_ROOT=$(cd "$2" && pwd -P)
+# MCU_ROOT supplies only the fixture packer imported by the companion.
 MCU_ROOT=$(cd "$3" && pwd -P)
 shift 3
+# The server, MCU under test and loader substitute all come from this checkout.
 AMBASSADOR_ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
 MCU_APP_ROOT=$AMBASSADOR_ROOT
 export MCU_STANDIN_ROOT="$AMBASSADOR_ROOT"

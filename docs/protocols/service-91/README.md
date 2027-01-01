@@ -19,7 +19,7 @@ sensor flags. Slots count external sources in addition to the local sensor.
 The [synthetic radio tests](../../../mcu/apps/purifier/tests/miio/service91.rs)
 exercise both application adapters on every row.
 
-| Product | Board | Base mask | Slots | Image CRC source | Local gas | Panel |
+| Product | Selector | Base mask | Slots | Image CRC source | Local gas | Panel |
 |---|---|---:|---:|---|---|---|
 | 3H | mb3 | 4067 | 8 | Valid slot header | — | OLED |
 | Elite | meb1 | 4067 | 8 | Application | Optional | OLED |
@@ -156,9 +156,10 @@ and the [numeric session](../../../mcu/crates/miot-session/src/session.rs).
 After 3 s
 without a reply to `get_down`, the MCU disarms extension reports and cancels
 Identify and any pairing display, even for direct requests before the probe.
-A reply completed exactly at the deadline starts a new interval. A fresh
-Identify request starts its own timer, while a late `down none` cannot
-extend the previous pattern. OLED profiles restart their identity sequence
+At exactly 3 s the previous extension session has already expired.
+Only a successful `91:1` probe can rearm reports. A fresh Identify
+request starts its own timer, while a late `down none` cannot extend
+the previous pattern. OLED profiles restart their identity sequence
 only if the previous host had armed extension reports.
 After an MCU reset no host counts as extended. On reconnect the host can
 resend the remaining window duration, network state and progress.
@@ -177,6 +178,8 @@ Check `91:3` and refresh `91:2` if a sensor becomes stale.
 The [shared access rules](../../../mcu/crates/miio-device/src/service91/access.rs)
 classify each PIID for both the [buffered link](../../../mcu/crates/link-service/src/host_link/property_state.rs)
 and the [numeric link](../../../mcu/apps/purifier/src/miio/numeric/mod.rs).
+The numeric GET encoder [`read_extension`](../../../mcu/apps/purifier/src/miio/numeric/service91.rs)
+checks access before reading a value.
 Each adapter supplies the handlers it runs. The mask adds curve readiness,
 current particle words and identified serial. The same catalogue selects
 the [numeric domains](../../../mcu/crates/miio-device/src/profile/ranges.rs)
@@ -487,7 +490,8 @@ result 91 30 0 "1,0,0,0,1,0,100,0,5,0,100,0,0,150,851,403"
 
 All four records use quoted comma-separated decimal fields. `-` denotes an
 absent optional field. Booleans are 0 or 1. Mode codes are 0 Auto, 1 Sleep,
-2 Favorite and 3 Manual. Curve sets are 0 Auto and 1 Sleep.
+2 Favorite and 3 Manual. The two stored curves are Auto (0) and Sleep (1).
+Selector 2 on `91:31` replaces the Auto curve with Custom.
 
 | Property | Fields in wire order |
 |---|---|

@@ -130,11 +130,13 @@ The following rules apply to the five OLED profiles.
 - Each packet requires its own acknowledgement. An explicit `error` defers
   retries by 5 s. A missing reply leaves a factory packet pending. A
   superseding power transition cancels the previous power sequence.
-- A host that probes 91:1 gets a complete report of available fields, then
-  deltas relative to its last acknowledged report. A timeout invalidates
-  this baseline.
-  Motor feedback, target speed and door state remain readable at their
-  mapped addresses and enter notifications after the host probes 91:1.
+- After a successful `91:1` probe, the host receives the available fields in
+  the product's [report list](../../../mcu/crates/miio-device/src/profile.rs),
+  then deltas relative to the last acknowledged report. A timeout invalidates
+  this baseline. The [3H profile](../../../mcu/products/purifier/mb3/protocol.rs)
+  keeps measured RPM, target RPM and door state readable by GET but leaves
+  all three out of `properties_changed`. The [4 and 4 Pro](../../../mcu/products/purifier/protocol.rs)
+  report all three. Of these fields, Elite and Smartmi report measured RPM only.
 - With a factory host, Elite and Smartmi send ordinary reports and events
   only while connected to the cloud. GET and SET still work offline.
   Reconnection publishes current state without replaying old openings.
@@ -174,8 +176,9 @@ guarantee a sensor reading or a board output.
 
 ## Application integration
 
-The application passes the board's model to `HostLink::new`. It selects the
-[profile](../../../mcu/products/purifier/wire.rs) that determines startup, bindings,
+For buffered links, the application passes the product's `BufferedModel`
+to [`HostLink::new`](../../../mcu/crates/link-service/src/host_link.rs).
+The selected [profile](../../../mcu/products/purifier/wire.rs) determines startup, bindings,
 report order and quiet properties. Both [execution adapters](../../architecture/execution.md) use
 [Cycle::step](../../../mcu/crates/purifier-runtime/src/cycle.rs). On the five OLED models the [control task](../../../mcu/apps/purifier/src/runtime/control.rs)
 combines the [buffered control inputs](../../../mcu/crates/purifier-runtime/src/buffered.rs),

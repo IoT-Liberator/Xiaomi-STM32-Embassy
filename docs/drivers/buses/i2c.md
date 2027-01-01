@@ -68,7 +68,7 @@ memory. Settings that could not be read are not written over.
 ## 3C and 4 Lite
 
 The [polling loop](../../../mcu/apps/purifier/src/runtime/segments/mod.rs) advances
-each STM32F0 transfer in steps. Both 3C revisions use I2C2 for the
+each STM32F0 transfer in steps. Both 3C profiles use I2C2 for the
 [settings EEPROM](../storage/eeprom.md#3c-and-4-lite). 4 Lite uses I2C1 for
 storage and I2C2 for [climate](../sensors/climate.md#polling-and-recovery).
 The [clock tree](../../architecture/clock-tree.md#stm32f030) describes

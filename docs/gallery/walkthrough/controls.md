@@ -91,8 +91,9 @@ request is cancelled. [3H key rules](../../apps/purifier/controls.md#3h)
 | :---: | :---: |
 | ![Two-key hold through the factory reset threshold](../../images/3h/factory-reset.gif) | ![Two-key hold on an original host approaching five seconds](../../images/3h/network-reset.gif) |
 
-Check the symbol in the first 5 s. At 5 s the reset countdown replaces
-it. Release from 5 s to just before 15 s to request pairing with a
+If a pairing or network symbol appears, the reset countdown replaces it
+at 5 s. With an unknown host and the keys unlocked, the countdown starts
+immediately. Release from 5 s to just before 15 s to request pairing with a
 compatible Matter host or network reset with a recognized original host.
 An unknown host receives neither request.
 

@@ -42,7 +42,9 @@ cargo xtask sim-defects --segmented   # segment panels, or --only NAME, --shard 
 
 `cargo xtask sim` packs the selected image, prints its SHA-256 and runs the scenarios on
 the unsigned [packer output](../../docs/firmware/image-formats.md#native-files). The [OLED harness](tests/harness/image.rs)
-uses the ELF for symbols and log messages. The [segment harness](tests/segmented.rs)
+uses the matching ELF for symbols and log messages. The [radio lockstep test](tests/startup.rs)
+and [explicit ELF cases](tests/link/start_and_link.rs) also exercise direct ELF startup.
+The [segment harness](tests/segmented.rs)
 checks the transfer and boots its payload. Options of the test program go after
 `--`, for example `-- --nocapture`. A scenario also fails when the firmware uses a register or an address that
 the simulator does not model.
@@ -51,11 +53,13 @@ the simulator does not model.
 
 From this directory, choose a product explicitly. The same runner accepts a
 linked ELF or the native image produced by the [firmware build](../../docs/validation/README.md).
-An EEPROM image, if supplied, belongs to this run only.
+An EEPROM image, if supplied, belongs to this run only. The runner queues
+the complete [host reply](hosts/miio.rs) supplied to `--ask` at the given
+virtual millisecond. Include `down` for a command sent on the next poll.
 
 ```sh
 cargo run --release --locked --bin ambassador-run -- \
-    --board mb3 ../../mcu/target/pack/mb3.bin --ms 5000 --ask 1500 'get_properties 91 1'
+    --board mb3 ../../mcu/target/pack/mb3.bin --ms 5000 --ask 1500 'down get_properties 91 1'
 ```
 
 [Board wiring and limits](docs/BOARDS.md) covers the eight firmware targets
@@ -125,7 +129,7 @@ It distinguishes missing firmware and historical expectations from current passe
 | [Startup on OLED boards](tests/startup.rs) | Vector tables, recovery from late or mismatched EEPROM reads and boot qualification after a minute with no radio replies. The four OLED transfer profiles also inherit a running PLL, SysTick and a pending timer interrupt. |
 | [OLED transfer handoff](tests/startup/interrupts.rs) | Interrupts pending at entry or during the first eight instructions, inherited priority masks and grouping. The simulated loader must cover the interval before the first instruction. |
 | [3H startup](tests/smoke.rs), [handoff](tests/handoff.rs), [boot attempts](tests/boot_attempt.rs) | Slot vectors, clocks, pins, log output, inherited state, healthy mark and recovery |
-| [MIIO](tests/link.rs), [events](tests/events.rs) | Model announcement, host loss and extension renegotiation, [service 91](../../docs/protocols/service-91/README.md), door events and stall mask |
+| [MIIO](tests/link.rs), [events](tests/events.rs) | Model announcement, host loss and extension renegotiation, [service 91](../../docs/protocols/service-91/README.md), [full-length requests and replies with a delayed consumer](tests/link/radio_buffers.rs), door events and stall mask |
 | [Auto and Favorite](tests/curve.rs) | PM2.5 samples, settling time and measured clock in [one comparator](tests/curve/speeds.rs), [custom curves](../../docs/apps/purifier/auto-curve.md), restored speeds |
 | [Motor safety](tests/safety.rs), [fault stop](tests/fault_stop.rs) | Watchdog, stalled motor task, unexpected IRQ before and after the healthy mark, contact stops, retries, latch and air treatment power |
 | [Timing](tests/main_loop_timing.rs), [supervisor deadline](tests/supervisor_deadline.rs) | [Control and motor gaps under load](tests/control_timing.rs), lost timer interrupts, hardware gating with interrupts masked and TIM4 to TIM5 trigger timing on 3H |

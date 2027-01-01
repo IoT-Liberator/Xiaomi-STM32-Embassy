@@ -4,6 +4,8 @@
 //! Its fault handlers and independent timer gate do not depend on this loop running.
 //! See apps/purifier/src/motor/interrupt.rs for the interrupt adapter and
 //! apps/purifier/src/motor/polled.rs for the polled adapter.
+//! Its independent `SysTick` cutoff and watchdog setup are in
+//! apps/purifier/src/runtime/segments/boot.rs.
 pub use crate::motor_params::SpeedLimits;
 pub use crate::supervisor::RpmSupervisor;
 use crate::{

@@ -11,7 +11,7 @@
 | Execution | Cooperative polling · [Segment panel](../../apps/purifier/controls.md#3c-and-4-lite) |
 
 The reference is MCU version `0012`. This profile uses the
-`ModeWithLock` key layout and reports `zhimi.airp.mb4a`. The
+`KeyLayout::MODE_WITH_LOCK` key layout and reports `zhimi.airp.mb4a`. The
 [other 3C](mb4.md) shares its speed table, USART1 radio route and USART2
 particle route. The PA8 observations and key semantics are specific to
 each profile. The firmware version does not identify a printed PCB revision.

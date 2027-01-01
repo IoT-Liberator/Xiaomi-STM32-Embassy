@@ -85,9 +85,10 @@ a shortened interval and retain 80 after restart.
 
 ## Start of the reader
 
-On all five boards the reader waits for the initial settings read to finish,
-including when that read fails. The [reader task](../../../mcu/apps/purifier/src/storage/tag_task.rs) owns the reset
-line and shares the I²C bus with the settings writer. A CLRC663 probe
+On all five boards the first RFID bus probe waits for the initial settings
+read to finish, including when that read fails. On 3H the reset pulse can
+overlap the EEPROM read. The [reader task](../../../mcu/apps/purifier/src/storage/tag_task.rs)
+owns the reset line and shares the I²C bus with the settings writer. A CLRC663 probe
 asserts reset high, releases it low and checks register `0x7F` for `0x18`
 or `0x1A`. The FIFO register is `0x05`. Elite first probes the opposite
 reset polarity. A value of `0xA1` at `0x37` identifies an alternate layout
@@ -123,8 +124,9 @@ filter diagnostics and wear accounting only. Motor speed is independent of it. T
   account. It writes only when the page is behind and verifies the result.
 - The reader retries a failed startup probe after a reset pulse. After
   each unsuccessful pair of probes it waits up to five seconds for another
-  request. A bus failure during a scan also gets a reset and an immediate
-  retry. A missing report does not clear an established filter account.
+  request. A bus error during tag selection, before a page write, triggers
+  one reset and immediate retry. If a write loses confirmation, the next
+  scan reads the page first. A missing report preserves the established account.
 
 One 4 Pro filter was read and written with this firmware. The original firmware
 then read the same use from it. Keep a copy of pages 4 to 8 before the first

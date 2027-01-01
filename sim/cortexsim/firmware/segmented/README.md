@@ -60,10 +60,14 @@ of common observations on each original and candidate.
 
 ## Local controls
 
-The [key handler](../../../../mcu/apps/purifier/src/segment_keys.rs) accepts
+The [key layout](../../../../mcu/products/purifier/segment_keys.rs) assigns
+actions and thresholds to the two inputs. The [key handler](../../../../mcu/apps/purifier/src/segment_keys.rs) accepts
 short presses on release after at least 30 ms and less than 2 s. The
 [panel tests](../../tests/segmented/panel.rs) check the digit frames, mode
-indicators, chirp and motor command.
+indicators, chirp and motor command. The [product map](../../../../mcu/products/purifier/segments.rs)
+selects digits, symbols and intensity. The [renderer](../../../../mcu/apps/purifier/src/segment_display.rs)
+fills 14 bytes of display RAM. The [GPIO driver](../../../../mcu/apps/purifier/src/runtime/segments/display.rs)
+serializes the frame on the declared two- or three-wire bus.
 
 | Board | Short presses | Holds |
 | --- | --- | --- |
@@ -145,6 +149,9 @@ profile enables automatic MCU updates.
 
 The [numeric link](../../../../mcu/apps/purifier/src/miio/numeric/mod.rs) implements
 the [segment subset](../../../../docs/protocols/service-91/README.md#segment-panel-profiles).
+The [shared property map](../../../../mcu/crates/miio-device/src/service91/access.rs)
+defines access and capability bits. The [numeric GET handler](../../../../mcu/apps/purifier/src/miio/numeric/service91.rs)
+projects each available value, including the compiled version at `91:5`.
 GET `91:1` enables [change reports](../../../../mcu/apps/purifier/src/miio/numeric/telemetry.rs)
 for faults, curve context and available PM1.0 and PM10 fields, even on an
 offline 4 Lite. A changing mean alone does not trigger a curve report.
@@ -153,7 +160,7 @@ report fields and cadence apply.
 
 | Property | What to check on all three profiles |
 | --- | --- |
-| `91:2` | [Base mask 3906](../../../../docs/protocols/service-91/README.md#capability-bits) for curves, Identify, external air, numeric domains, activated-carbon readback and Custom Bézier. Add the available particle flags. The [identified H43 fixture](../../tests/segmented/air.rs) gives 3922. |
+| `91:2` | With curves ready, the [capability mask](../../../../docs/protocols/service-91/README.md#capability-bits) is 3906 before adding particle flags. It covers curves, Identify, external air, numeric domains, activated-carbon readback and Custom Bézier. The [identified H43 fixture](../../tests/segmented/air.rs) gives 3922. |
 | `91:3`, `91:7` | The fault mask includes the motor latch, stale particles, storage faults and, on 4 Lite, stale climate. [Reset cause](../../tests/segmented/protection.rs) has no step or stop notes. A watchdog reset gives `"3,-,-"`. |
 | `91:4–5`, `91:10–15` | Running image length and CRC, version and build, and the available local particle fields. The radio handshake still uses the original revision. |
 | `91:21` | [Identify](../../tests/segmented/panel.rs) requests a chirp and alternates three dashes with a blank frame every 500 ms, even in standby. A 1–600 s request leaves power unchanged. Zero or peer loss cancels it. An open contact or latched stall takes priority. |
@@ -182,7 +189,11 @@ The [host tests](../../../../mcu/crates/purifier-storage/src/sparse/tests.rs)
 and [firmware scenarios](../../tests/segmented/storage.rs) cover startup
 races, invalid records, delayed programming, protection of adjacent bytes
 and failed readback. The [EEPROM layout](../../../../docs/apps/purifier/eeprom-layout.md)
-documents the two counter formats. The original controller can still
+documents the two counter formats. On 4 Lite the [writer](../../../../mcu/crates/purifier-storage/src/sparse.rs)
+splits the four bytes at `0x0d` into three bytes followed by one at
+`0x10`. The [page tests](../../tests/segmented/storage.rs) check 8-, 16-
+and 32-byte page hypotheses and inject a refusal on the second write.
+The physical page size remains unknown. The original controller can still
 restore its own saved power request if installed again.
 
 ## Deliberate defects
@@ -201,7 +212,7 @@ They check the motor clock alongside the target and ramp reported at `91:30`.
 The [particle](../../defects/cubic-wrong-wake.patch) and
 [cooperative Auto](../../defects/external-expiry-ignored.patch) patches are shared with OLED.
 Each defect must trigger its own assertion. A build error cannot satisfy the test.
-Only the unmodified workspace can pack transfers. The fault runner uses ELFs.
+The packer rejects the marked fault workspace. The fault runner uses ELFs.
 
 ## Limits
 

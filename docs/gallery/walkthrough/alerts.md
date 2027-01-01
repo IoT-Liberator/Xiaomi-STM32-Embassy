@@ -47,7 +47,9 @@ Use the [front touch key](../../apps/purifier/controls.md#3h) for the [restart s
 
 ## Elite
 
-The warning shows the raised round cover. The lightning bolt and UV label on the home screen indicate active treatment stages.
+The warning shows the raised round cover. The lightning bolt and UV label on
+the home screen show which stages are requested. The controller inhibits both
+when the contact reports an opening.
 Use the [Mode key](../../apps/purifier/controls.md#elite-4-and-4-pro) for the [restart sequence](#reading-a-warning).
 
 | Top cover open | Motor fault |

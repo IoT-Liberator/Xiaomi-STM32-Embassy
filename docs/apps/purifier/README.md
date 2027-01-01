@@ -8,8 +8,8 @@
 [speed profile type](../../../mcu/crates/purifier-core/src/profile.rs) for all
 seven purifiers. All eight profiles follow the same [order of operations](../../../mcu/crates/purifier-runtime/src/pass.rs)
 and [control cycle](../../../mcu/crates/purifier-runtime/src/cycle.rs).
-The five OLED builds select a board, its wire profile and
-image layout at build time. [Startup](../../../mcu/apps/purifier/src/runtime/ports.rs)
+Each OLED product selects its board, wire profile and loader at build time.
+[Startup](../../../mcu/apps/purifier/src/runtime/ports.rs)
 takes the same [ports](../../../mcu/boards/purifier-boards/src/resources/mod.rs)
 on the five OLED controllers. Separate tasks own the motor, display,
 particle receiver, [climate sensor](../../drivers/sensors/climate.md#polling-and-recovery),
@@ -32,7 +32,8 @@ Each has one image, and the [simulation](../../../sim/cortexsim/README.md) runs 
 
 All five use PM2.5 and a fresh coarse index when available. They accept
 [external TVOC in ppb](../../protocols/service-91/external-air.md) through an opted-in companion.
-[Local TVOC](../../drivers/sensors/climate.md) can raise the same Auto floor without a radio.
+With a compatible gas sensor, [local TVOC](../../drivers/sensors/climate.md)
+can raise the same Auto floor without a radio.
 The local index and native concentration use separate curves.
 
 The last three builds use STM32F103 peripheral descriptions on a Cortex-M4F
@@ -126,8 +127,9 @@ for invalid records, reset and readback.
   drives property `9:6` and event `9:3`. The top grille sends event `9:4` and
   also takes the second motor output low until the next power-on. Switching on
   with an open contact answers `2 1 1`.
-* The particle sensor of the 4 and 4 Pro runs while the unit is on and its
-  display lit. With a dark display it wakes for 8 s after 120 s asleep.
+* The 4 and 4 Pro [schedule](../../../mcu/apps/purifier/src/air_control.rs)
+  continuous particle readings while running with nonzero display brightness.
+  With brightness set to zero the sensor wakes for 8 s after 120 s asleep.
   With the unit off it wakes for 8 s after 600 s asleep. The factory radio
   can retain the previous PM2.5 value between wakes. [Auto inputs](../../drivers/sensors/particles.md#frame-and-freshness)
   still expire after 5 s. Two wakes
@@ -137,15 +139,18 @@ for invalid records, reset and readback.
   longer. After waking, the controller can [retain a previous sample](../../drivers/sensors/particles.md#frame-and-freshness)
   for 14 s. When that interval ends, silence is measured from the last
   real frame. A reading already 5 s old expires immediately.
-* An open door or lid switches the unit off on all four. Power on while it is open
-  is refused with code 1 on 4 and 4 Pro. Elite and Smartmi accept it and stay off.
-* The 4 and 4 Pro show the air quality in two lights. All four have
+* Elite, 4, 4 Pro and Smartmi cancel the power request on an opening edge.
+  [3H](../../drivers/motors/contacts-and-feedback.md#3h) stops the timer
+  immediately and cancels an interrupted run after 250 ms of open samples.
+  With a contact open, 4 and 4 Pro refuse the ordinary power command with
+  code 1. Elite and Smartmi acknowledge it and stay off.
+* The 4 and 4 Pro show the air quality in two lights. All five OLED models have
   [tones](../../drivers/inputs/buzzer.md#physical-outputs).
   On Elite the physical role of the single PA5 contact remains provisional.
 * [The shared settings owner](../../../mcu/apps/purifier/src/storage/settings.rs) reads the mapped
-  prefix twice and writes changed fields with separate read-back. The 4
+  region twice and writes changed fields with separate read-back. The 4
   and 4 Pro expect `smartmi_air_va2`. Elite and Smartmi have no confirmed
-  identity marker. Board selection determines the layout. The [write cursor](../../drivers/storage/eeprom.md#elite-4-4-pro-and-smartmi)
+  identity marker. Each product selects its [layout](eeprom-layout.md). The [write cursor](../../drivers/storage/eeprom.md#elite-4-4-pro-and-smartmi)
   advances even when verification fails. Smartmi stores gesture
   enable at `0x45` and checkpoints its 24-byte TVOC state at `0x2e0` on
   power-off. Its child lock is volatile.
@@ -154,12 +159,15 @@ for invalid records, reset and readback.
   starting filter usage from the tag. The alternate
   Elite reader with FIFO `0x09` is unavailable.
 * [Ionizer, plasma and UV](../../protocols/miio/properties.md#ionizer-plasma-and-uv) run with the fan.
-  All four show the air in their [lights](../../protocols/miio/properties.md#lights). The [UI](oled.md) is shared,
-  with pictures of each unit and local button policies.
-* All four have an independent [deadline interrupt](motor-deadlines.md) and the
-  [restart rule](fault-stop.md#after-a-stop-on-the-five-oled-profiles) of the 3H.
-  Masked interrupts, power stages, real fan feedback, sensor calibration,
-  filter hardware and physical clock stability remain unqualified.
+  All five OLED models show air quality with [lights](../../protocols/miio/properties.md#lights)
+  and share the [UI](oled.md) with product-specific artwork and key layouts.
+* All five OLED models use a [hardware deadline](motor-deadlines.md) that
+  gates the fan clock even with interrupts masked. After a latched fault,
+  [restart](fault-stop.md#after-a-stop-on-the-five-oled-profiles) requires
+  panel confirmation or a power cycle. Elite, 4, 4 Pro and Smartmi also
+  accept a local power-on gesture.
+  The simulations leave physical qualification open for interrupt masking,
+  power stages, fan feedback, sensor calibration, filter hardware and clock stability.
 * All seven purifiers accept [H42, H43 and H44](../../drivers/sensors/particles.md).
   The same frame and calibration yield the same local particle values
   on every board. Auto uses the fresh channels supplied by that frame.

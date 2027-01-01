@@ -25,7 +25,7 @@ board! {
         }
         transfer DmaTx
     }
-    serial {
+    serial 8N1 idle High {
         @reserved USART2 (tx: PA2, rx: PA3) diagnostic low_tx_floating_rx,
         USART1 (tx: PA9, rx: PA10) radio pads Tx2MHzRxFloating,
         UART4 (tx: PC10, rx: PC11) particle_sensor pads Tx2MHzRxFloating {

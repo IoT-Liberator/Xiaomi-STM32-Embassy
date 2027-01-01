@@ -23,7 +23,7 @@ board! {
         }
         transfer DmaTx
     }
-    serial {
+    serial 8N1 idle High {
         USART2 (tx: PA2, rx: PA3) radio pads Tx2MHzRxFloating,
         UART4 (tx: PC10, rx: PC11) particle_sensor pads Tx50MHzRxFloating {
             control: PA15 initial Low BeforeI2c scheduled_high,

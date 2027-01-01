@@ -31,7 +31,7 @@ Both families use the same runner. Each named scenario must pass on the unmodifi
 and fail at its specified assertion after the patch. A patch that no longer applies or
 a build error fails the job. Both the OLED
 and segment jobs run [candidate UART checks](../../sim/comparison/candidate.sh)
-with offline and cloud replies. The [fan and humidifier job](../../sim/cortexsim/tests/fan_humidifier/main.rs)
+with offline and cloud replies for selectors with a registered reference. The [fan and humidifier job](../../sim/cortexsim/tests/fan_humidifier/main.rs)
 exercises the other simulated application families. Its synthetic rule tests use the
 [Smartmi comparison runner](../../sim/comparison/smartmi/README.md). A separate
 [particle diagnostics job](../../sim/cortexsim/firmware/particle-diagnostics/test.sh)
@@ -54,11 +54,14 @@ The [3H loader tests](../../sim/stock-bootloader/README.md#public-tests)
 share the `bootloader` target. The MCU workflow selects `application::`
 on the freshly packed slot. The stock bootloader workflow skips this group
 and runs the other public tests with [stand-ins](../../sim/standin/README.md).
-The loader job also runs the [stdio registry tests](../../sim/cortexsim/test-server.sh)
-against the locked UART probe and all nine advertised assemblies.
+The loader job also runs the [assembly and component tests](../../sim/cortexsim/assembly/),
+the [4 Pro loader fixture](../../sim/cortexsim/tests/vb4_loader.rs) and
+the [stdio registry tests](../../sim/cortexsim/test-server.sh) against
+the locked UART probe and all nine advertised assemblies.
 Public jobs use no original images. The [`stock` target](../../sim/stock-bootloader/README.md#original-firmware-startup)
-runs its public rule tests and leaves the eight private purifier cases for
-the dedicated workflow. The same workflow compares the six Smartmi
+runs its public rule tests. The dedicated workflow runs eight paired purifier
+comparisons and [25 factory observations](../../sim/comparison/README.md#factory-component-observations).
+The same workflow compares the six Smartmi
 references across CA4, ZA3, ZA4 and ZA5 using the shared runner and input
 provider. It uses cached Rust dependencies in offline mode and requires a
 restricted runner group and authorized input storage. A skipped or unconfigured workflow supplies

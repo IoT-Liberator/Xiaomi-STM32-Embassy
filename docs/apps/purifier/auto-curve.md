@@ -44,7 +44,7 @@ curve uses only the endpoints and the common response above.
 | 4 | 450, 992, 1307, 1433, 1622, 2000 | 450 |
 | 4 Pro | 490, 896, 1131, 1226, 1367, 1650 | 490 |
 | Smartmi | 420, 1025, 1376, 1517, 1728, 2150 | 420 |
-| 3C, both revisions | 388, 952, 1279, 1410, 1607, 2000 | 388 |
+| 3C, both profiles | 388, 952, 1279, 1410, 1607, 2000 | 388 |
 | 4 Lite | 420, 936, 1236, 1356, 1536, 1896 | 420 |
 
 On 3H, the [unit calibration](../../../mcu/apps/purifier/src/storage/settings/calibration.rs)
@@ -144,7 +144,7 @@ from a rounded floating-point reference on a 300–3000 RPM test span.
 | --- | --- | --- |
 | `gamma_x100` | 60…200 | 100 preserves the base response. Above 100 the rise comes later, within each anchored segment or across the whole Custom curve. |
 | `offset` | −20…40 µg/m³ | Moves anchors 1–5 together, leaving the origin fixed. The first shifted anchor stays at or above 10. `91:30` returns the value as written. |
-| `cap` | 0…5 | Highest speed: that of the chosen anchor. 5 allows the full range. The cap applies to every Auto input and the separate Sleep curve. |
+| `cap` | 0…5 | The selected anchor sets the highest speed. 5 allows the full range. The Auto cap applies to all Auto inputs. Sleep has its own cap. |
 
 The initial Auto set is linear with zero offset and cap 5. Sleep starts
 linear with zero offset and cap 0, so a curve in use initially keeps
@@ -216,11 +216,13 @@ once. Both fields cannot be omitted. Smartmi, 3C and 4 Lite reject Manual.
 Ordinary accepted power and mode requests also advance the 16-bit wrapping
 generation, even when the value stays the same.
 
-Both links use the [same validator](../../../mcu/crates/link-service/src/curve_write.rs).
+The [property](../../../mcu/crates/link-service/src/host_link/write_service91.rs) and
+[numeric](../../../mcu/apps/purifier/src/miio/numeric/mod.rs) adapters use the
+[same validator](../../../mcu/crates/link-service/src/curve_write.rs).
 Unsupported operations return `-4003`, a bad value `-4005` and a stale
-generation, revision or starting state `-4006`. On 3C and 4 Lite the
-[segment adapter](../../../mcu/apps/purifier/src/miio/numeric/mod.rs) also returns `-4006`
-for a conditional start while the contact is open or a motor fault is latched.
+generation, revision or starting state `-4006`. On every profile, `91:32`
+with `start=1` and `91:33` with `power=1` also return `-4006` while a
+contact is open or a motor fault is latched.
 Only OLED boards enter [update hold](../../protocols/miio/README.md#mcu-update-hold).
 
 After negotiation, [`91:30` reports](../../../mcu/crates/miio-device/src/device/send.rs)
@@ -247,6 +249,6 @@ rotation for faults and leaves the clock command open-loop, like v17.
   add reports, a restart and the speeds of the unit. [Nominal control tests](../../../mcu/apps/purifier/tests/replay.rs)
   exercise Elite and 4 Pro band selection separately.
 - [Segment scenarios](../../../sim/cortexsim/tests/segmented/curve.rs) exercise
-  both 3C revisions and 4 Lite, including revision checks, refusal to start
+  both 3C profiles and 4 Lite, including revision checks, refusal to start
   with an open contact and a cap applied at the timer. These measurements
   describe the simulated motor command. Physical timing remains unverified.

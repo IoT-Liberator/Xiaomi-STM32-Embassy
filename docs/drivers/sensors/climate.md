@@ -7,7 +7,7 @@ value `0xFF`). The [shared decoder types](../../../mcu/crates/drivers/sensirion/
 use tenths of a degree Celsius and tenths of a percent RH. A bad CRC rejects
 the entire pair.
 
-Neither 3C revision has a configured climate sensor. The
+Neither 3C profile has a configured climate sensor. The
 [4 Lite simulator](../../../sim/cortexsim/firmware/segmented/README.md) exercises
 climate data and CRC recovery separately from the OLED MIIO paths below.
 
@@ -21,8 +21,8 @@ climate data and CRC recovery separately from the OLED MIIO paths below.
 | [4 Lite](../../boards/purifier/rmb1-board.md) | I2C2 PF6/PF7 | SHT4x single shot | 10 ms | `3:7` / `3:1` |
 
 These buses run at 100 kHz. The protocols identify compatible command sets.
-The 4 Pro has given readings on a unit. Exact component markings outside
-the 3H remain unverified.
+A physical 4 Pro has supplied readings. Protocol compatibility alone
+cannot establish the exact sensor marking.
 
 ## Acquisition and publication
 
@@ -57,9 +57,11 @@ zero. SHT4x humidity is clamped to 0…1000 after conversion.
 | SHT4x `WholePercent` on 4, 4 Pro and 4 Lite | `(t * 1750 - 450 * 65535) / 65535` | `(h * 125 / 65535 - 6) * 10` |
 
 The SHT3x and the 4 family SHT4x decoders reject either raw word equal to
-`0xFFFF`. Elite keeps CRC-valid full-scale readings. The [MIIO adapter](../../../mcu/crates/link-service/src/host_link/property_state.rs)
-rounds RH to the nearest whole percent. MIIO temperature stays in Celsius
-when the display selects Fahrenheit.
+`0xFFFF`. Elite keeps CRC-valid full-scale readings. The [OLED profiles](../../../mcu/crates/link-service/src/host_link/property_state.rs)
+report tenths of a degree Celsius and round RH to the nearest whole percent.
+The [4 Lite protocol](../../../mcu/products/purifier/numeric.rs) truncates
+temperature toward zero to whole degrees Celsius and reports whole percent RH.
+Selecting Fahrenheit on the display keeps radio temperatures in Celsius.
 
 ## Polling and recovery
 

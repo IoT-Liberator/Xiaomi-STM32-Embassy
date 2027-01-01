@@ -46,10 +46,11 @@ The [ELF audit](../../mcu/xtask/src/purifier.rs) checks the selected
 `PURIFIER_MODEL`, vector placement, reset entry, load segments and RAM.
 A product with a loader handoff must also carry its
 [`PURIFIER_HANDS_OVER` marker](update-entry.md#what-crosses-the-radio-link).
-The [packer](../../mcu/xtask/src/pack.rs) places file-backed segments by
-physical load address, fills gaps with `ff`, seals the file and verifies
-the result. The [simulator](../../sim/cortexsim/README.md) consumes that
-file and uses the matching ELF for symbols.
+The [common packer](../../mcu/xtask/src/pack.rs) places file-backed segments
+by physical load address. The [purifier adapter](../../mcu/xtask/src/purifier.rs)
+fills gaps with `ff`, seals the file and verifies the result.
+The [simulator](../../sim/cortexsim/README.md) consumes that file and uses
+the matching ELF for symbols.
 
 ## Native files
 

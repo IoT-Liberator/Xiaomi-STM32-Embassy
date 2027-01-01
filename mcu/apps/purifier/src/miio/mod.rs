@@ -7,7 +7,8 @@
 //!   `HostLink::poll_tx` obtains the startup identity through
 //!   `crates/link-service/src/host_link/property_state.rs`.
 //! - Polled requests reach `read_numeric` in the adjacent `numeric/mod.rs`
-//!   through `crates/miot-session/src/numeric.rs`.
+//!   through `crates/miot-session/src/numeric.rs`. See Property::Firmware in
+//!   `numeric/service91.rs` for the GET value.
 //!
 //! Both use `FwVersion::running` in `crates/link-service/src/firmware_version.rs`
 //! and `Service91Identity::write` in `crates/miio-device/src/service91.rs`.

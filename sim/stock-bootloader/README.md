@@ -33,8 +33,12 @@ or all eight. A missing input fails its selected case.
 
 ```sh
 cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored --exact mb3
-cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored
+cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored --exact mb3 meb1 mb5 vb4 za1 mb4 mb4a rmb1
 ```
+
+Use exact test names for startup. An unfiltered `--ignored` also selects
+[component observations](../comparison/purifiers/observations.rs) that need
+verified reference pins and includes cases for the unpinned `mb5a` assembly.
 
 The tests are ignored unless selected. The harness checks the address
 and direction of each reported access before clearing CortexSim's bounded
@@ -68,7 +72,7 @@ model and announced version.
 | `PEMU_MB4_REVISION` | Board revision from the manifest |
 
 From `mcu/`, run the public registry tests and pack the selected candidate.
-For the private comparison below, set the other six variables above and
+For the private comparison below, set the other five variables above and
 leave `PEMU_UART_CANDIDATE` unset. The [automated build](../comparison/build.sh)
 uses the same path for each selector.
 

@@ -6,7 +6,6 @@
 #[path = "../firmware/particle-diagnostics/src/mailbox.rs"]
 mod mailbox;
 
-use cortexsim_core::chip::STM32F412RE;
 use cortexsim_core::cpu::Memory;
 use cortexsim_core::mcu::{Mcu, Stop};
 use firmware_scenarios::FlashSnapshot;
@@ -37,11 +36,7 @@ impl Peer {
         let path =
             std::env::var_os("PARTICLE_PROBE_ELF").expect("run particle-diagnostics/test.sh");
         let probe = Elf::parse(&std::fs::read(path).unwrap()).unwrap();
-        let chip = if id == "mb3" {
-            &STM32F412RE
-        } else {
-            Product::by_id(id).unwrap().chip
-        };
+        let chip = Product::by_id(id).unwrap().chip;
         let mut mcu = Mcu::new(chip);
         mcu.sys.strict.on.set(true);
         assert!((RAM + 1024..RAM + 32 * 1024).contains(&probe.entry));

@@ -263,3 +263,25 @@ fn extension_ranges_keep_particle_words_and_identify_separate() {
     assert_eq!(range(&VB4.wire, &view, (91, 21), 1), domain(0, 600, 0));
     assert_eq!(range(&VB4.wire, &view, (91, 21), 0), Err(-4003));
 }
+
+#[test]
+fn v17_headless_only_withdraws_display_properties() {
+    let headless = MB3.wire.with_display(false);
+    let mut view = DeviceState::default();
+    view.v17.settings_loaded = true;
+    view.v17.country = Some(1);
+    view.v17.app_extra = Some(9);
+    view.v17.temp_unit = Some(0);
+    for op in [0, 1] {
+        assert_eq!(range(&MB3.wire, &view, (15, 12), op), domain(0, 1, 0));
+        assert_eq!(range(&headless, &view, (15, 12), op), Err(-4003));
+        assert_eq!(
+            range(&headless, &view, (15, 1), op),
+            range(&MB3.wire, &view, (15, 1), op)
+        );
+    }
+    assert_eq!(
+        range(&headless, &view, (15, 1), 1),
+        domain(i32::MIN, i32::MAX, 0)
+    );
+}

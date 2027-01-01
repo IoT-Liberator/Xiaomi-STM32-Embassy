@@ -23,7 +23,7 @@ and suppresses further taps until all keys are up.
 On every OLED, [input tasks](../../../mcu/apps/purifier/src/ui/keys.rs) timestamp
 samples before queuing them. The [control task](../../../mcu/apps/purifier/src/runtime/control.rs)
 passes them in order to [ProductPanel::input](../../../mcu/crates/ui/src/panel/product.rs).
-[Controls::sample](../../../mcu/crates/ui/src/keys/panel.rs) resolves a gesture
+[Controls::sample_with_display](../../../mcu/crates/ui/src/keys/panel.rs) resolves a gesture
 against the current lock, contacts, fault and host. Settings, host requests
 and [device effects](../../../mcu/apps/purifier/src/ui/effects.rs) take effect
 before the next sample. An ordinary local action cancels
@@ -155,28 +155,31 @@ and checks holds first. A pairing hold switches pages if a code is already
 visible. Otherwise it asks a host with the extension to open commissioning. A
 failed request shows the controller-slot notice.
 
-An original host does not know that request. For it the same key sends `restore`,
-which makes it forget its network, and the ring says so. The host counts as an
-original one after answering for 30 s without a gap and without ever reading
-`91:1`. Our ESP32 firmware takes `restore` for a factory reset, so it never gets
-one from here: once `91:1` was read, this lasts until the controller starts again.
-After replacing our ESP32 firmware by the original one, unplug the unit once. The
-same applies after a LAN client has read `91:1` through an original host. The
-original controllers of 4 and 4 Pro send `restore` after about nine seconds.
+An original host receives `restore` to forget its network. The ring shows
+that action. The companion interprets `restore` as a factory reset, so the
+controller [recognizes an original host](../../../mcu/crates/miio-device/src/device.rs)
+only after 30 s of continuous replies without a successful `91:1` probe.
+Once the controller includes the extension version in a [GET reply](../../../mcu/crates/miio-device/src/device/downlink.rs),
+it disables this network reset until the controller restarts. A lost session
+requires a fresh probe to enable commissioning again.
+
+After replacing the companion firmware with the original one, unplug the unit
+once. The same applies after a LAN client has read `91:1` through an original
+host. The original controllers of 4 and 4 Pro send `restore` after about nine seconds.
 
 ### Two keys
 
 Power and Mode on 4 and 4 Pro, Mode and Plasma on Elite and both keys on Smartmi
-have a hold of their own. What it does depends on the host:
+have a hold of their own. The action depends on the host.
 
 | Host | Held for the short time | Held for 15 s |
 |---|---|---|
-| Ours, `91:1` was read | Asks for commissioning, on release | Factory reset |
+| Companion, service 91 currently armed | Asks for commissioning, on release | Factory reset |
 | Original | Factory reset, without waiting for release | — |
 | Not known yet | Nothing | Factory reset |
 
-The short time is that of the original firmware: 6.6 s on 4 and 4 Pro, 9.9 s on
-Elite and 6.1 s on Smartmi. A factory reset restores the default settings and
+The short hold follows the original timing of 6.6 s on 4 and 4 Pro, 9.9 s
+on Elite and 6.1 s on Smartmi. A factory reset restores the default settings and
 sends `restore`. The unit switches off on every panel. Counters,
 filter, country and display unit stay. The ring shows what comes, for a factory
 reset with the seconds left. The child lock blocks the two keys on Elite. On the

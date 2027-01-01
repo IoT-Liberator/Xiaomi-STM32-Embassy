@@ -1,4 +1,4 @@
-# Xiaomi Mi Air Purifier 3H pin map (AC-M6-B01)
+# Mi Air Purifier 3H pin map (AC-M6-B01)
 
 [3H product](../../products/purifier/mb3.md) · [Board declaration](../../../mcu/boards/purifier/ac_m6_b01.rs) · [Processor profiles](../../processors/README.md)
 
@@ -17,8 +17,10 @@ The v17 application starts at `0x0800C200` after the slot header at `0x0800C000`
 
 Pin assignments and electrical properties are not equally certain. In
 references to individual claims, [C] means confirmed, [V] marks
-a proposed electrical interpretation and [?] marks an unknown load. For example, PC2 is a confirmed motor GPIO. Its exact
-electrical action is still uncertain. A GPIO name identifies an MCU pad.
+a proposed electrical interpretation and [?] marks an unknown load.
+The original firmware drives PC2 with the motor. Its electrical action is
+uncertain, so the candidate leaves PC2 unconfigured. A GPIO name identifies
+an MCU pad.
 The connector order and any external pulls require separate evidence.
 
 ## 2. Clock tree and system
@@ -74,7 +76,7 @@ master with the line readable for clock stretching.
 | PC7 | In | Input | `EXTI7` | Touch interrupt, rising edge, IRQ 23 |
 | PC8 | Out | AF3 PP | `TIM8_CH3` | Buzzer, PWM mode 1, nominal 50% duty [C] |
 | PC9 | I/O | AF4 OD, pull-up | `I2C3_SDA` | Touch controller data |
-| PC10 | Out | GPIO PP | `GPIO` | Second particle sensor control, high at startup |
+| PC10 | Out | GPIO PP | `GPIO` | Held high, possible particle sensor connection [?] |
 | PC12 | In | Input | `GPIO` | Rear button, polled [C], active low inferred [V] |
 
 Additional package connections outside the 29 configured GPIOs follow.
@@ -123,11 +125,10 @@ the STM32 side. The ESP32 receives on IO16 and transmits on IO17.
 
 The [Rust board](../../../mcu/boards/purifier/ac_m6_b01.rs) uses interrupt-buffered
 USART1 and USART6. The USART2 console above describes stock firmware.
-The board declaration does not assign that port to the candidate. The [particle sensor](../../drivers/sensors/particles.md) has two control
-outputs. A one-second low pulse on PA15 restored the `0x43` frame stream
-on the bench. The original toggles PA15 and drives PC10 high. The header labels
-include `SET`. Which of the two lines reaches that contact, and which is a
-board-level power or standby control, is unknown.
+The board declaration leaves that port unassigned. A one-second low pulse on
+PA15 restored the [H43 stream](../../drivers/sensors/particles.md) on the
+bench. The original toggles PA15 and drives PC10 high. The header includes
+`SET`. Its route and the electrical roles of PA15 and PC10 remain unconfirmed.
 
 ### 4.3 I2C and SPI
 
@@ -215,9 +216,9 @@ handles inherited state.
 
 | Board marking | Inferred MCU connection |
 | --- | --- |
-| Fan `24v GND 5v PWM BRK FG` | PA1 clock, PC2 auxiliary, PA0 feedback. See §5 for the `BRK` interpretation |
+| Fan `24v GND 5v PWM BRK FG` | PA1 clock, possible PC2 auxiliary, PA0 feedback. See §5 for the `BRK` interpretation |
 | `BOT_DOOR GND` | PB4, switch to ground |
-| PM `RX TX SET GND 5V` | USART6, PA15 and PC10 controls as described in §4.2 |
+| PM `RX TX SET GND 5V` | USART6, recovery observed on PA15, `SET` routing unknown (see §4.2) |
 | `SDA 3.3v STATE GND SCL` | Climate sensor on I2C1. No separate `STATE` GPIO user identified |
 | `SCL GND LED_ON 3.3V SDA` | Compatible with I2C1. The label alone cannot assign PB9 to `LED_ON` |
 | J6 `SCL SDA INT RESET SDIN D/C S_SCL CS RED ORG GRN` | PA8, PC9, PC7, PC6, PB15, PB14, PB13, PB12, PB0, PA7, PA6 respectively |

@@ -434,3 +434,49 @@ fn erased_3h_preferences_have_factory_reads_without_writing_or_driving_the_motor
         link.on_bytes(now, b"ok\r", &mut ctl);
     }
 }
+
+#[test]
+fn v17_headless_keeps_app_data_and_hides_display_units() {
+    use link_service::{HostLink, Identity};
+    use purifier_profiles::{
+        Model,
+        wire::{Product, product},
+    };
+    const BASE: Product = *product(Model::Mb3.expect_buffered());
+    static HEADLESS: Product = Product {
+        wire: BASE.wire.with_display(false),
+        ..BASE
+    };
+    let mut ctl = ctl();
+    let mut link = HostLink::with_product(
+        Identity {
+            fw: common::fw(),
+            image: None,
+            uid: None,
+            last_stop: None,
+        },
+        0,
+        &HEADLESS,
+    );
+    let mut values = eeprom_values();
+    values.country = 1;
+    values.temp_unit = 0;
+    values.app_extra = 9;
+    link.set_eeprom_values(Some(values));
+    ready_to_poll(&mut link, &mut ctl);
+    link.on_bytes(3, b"down set_properties 15 1 17 15 12 1\r", &mut ctl);
+    assert_eq!(pull(&mut link, &ctl, 3), b"result 15 1 0 15 12 -4003\r");
+    let stored = link.eeprom_values().unwrap();
+    assert_eq!((stored.app_extra, stored.temp_unit), (17, 0));
+    let mut now = 3;
+    common::deliver_down(
+        &mut link,
+        &mut ctl,
+        &mut now,
+        b"down get_properties 15 1 15 12\r",
+    );
+    assert_eq!(
+        pull(&mut link, &ctl, now),
+        b"result 15 1 0 17 15 12 -4001\r"
+    );
+}

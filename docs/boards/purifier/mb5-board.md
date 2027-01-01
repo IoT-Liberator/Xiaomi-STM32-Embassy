@@ -47,9 +47,9 @@ the pad driver, independently of the bus bit rate.
 | PB13 | Out | AF PP | `SPI2_SCK` | OLED serial clock. Rust selects 10 MHz output mode |
 | PB14 | Out | GPIO PP | `GPIO` | OLED D/C, low for commands and high for data |
 | PB15 | Out | AF PP | `SPI2_MOSI` | OLED commands and pixels. Rust selects 10 MHz output mode |
-| PC3 | Out | GPIO PP | `GPIO` | Motor auxiliary output, low after the lid switched the unit off |
+| PC3 | Out | GPIO PP | `GPIO` | Possible motor auxiliary output, low after the lid switched the unit off |
 | PC6 | Out | GPIO PP | `GPIO` | OLED reset, active low |
-| PC7 | Out | GPIO PP | `GPIO` | Motor auxiliary output, held high |
+| PC7 | Out | GPIO PP | `GPIO` | Held high, possible motor auxiliary output |
 | PC8 | Out | AF PP | `TIM8_CH3` | [Buzzer](../../drivers/inputs/buzzer.md#physical-outputs) |
 | PC10 | Out | AF PP | `UART4_TX` | Particle sensor TX, 9600 baud |
 | PC11 | In | Floating | `UART4_RX` | Particle sensor frames |

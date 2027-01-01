@@ -59,9 +59,10 @@ numeric values return `-4002` and leave all settings unchanged. The field
 has no assigned function. Other unknown addresses keep their own status
 and position in a batch.
 
-Select the reference with `PRODUCT.protocol.reference("0017")` and pass
-it to `Humidifier::for_revision(&PRODUCT, reference)` to use these startup
-values. A reference from another product is rejected. Use
+When [`PRODUCT.protocol.reference("0017")`](../../crates/smartmi-link/src/identity.rs)
+returns `Some(reference)`, pass that reference to
+[`Humidifier::for_revision(&PRODUCT, reference)`](src/state.rs) to use
+these startup values. A reference from another product is rejected. Use
 `Humidifier::new(&PRODUCT)` for a model-only exchange. The simulator can override the 2:10 byte and 2:11 word independently
 for one snapshot. An out-of-width value makes just that field unavailable.
 The next ordinary observation or restart restores the startup values.

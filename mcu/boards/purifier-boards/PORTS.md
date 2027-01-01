@@ -31,7 +31,8 @@ The input adapters handle physical touch, GPIO or the Smartmi serial panel.
 The [drivers](src/drivers/) receive the selected board's pin map.
 
 The [boot modules](src/boot/mod.rs) handle reset state and updates. The
-[call entry](src/boot/call_record.rs) counts attempts in reserved RAM before
+[call entry](../../apps/purifier/src/boot/slot_entry.rs) counts attempts
+in a [reserved RAM word](src/boot/call_record.rs) before
 [slot handoff](src/boot/handoff.rs). Its [motor history](src/boot/retained_state/ram.rs)
 uses the next three words on that board. Each board independently declares
 SRAM or [backup registers](src/boot/retained_state/backup_registers.rs)
@@ -115,14 +116,17 @@ for application interaction, serial traffic, sensor reads and display transfers.
   [watchdog](src/drivers/watchdog.rs) resets the unit.
 - The [I²C driver](src/drivers/i2c.rs) uses a [blocking master](../../../docs/drivers/buses/i2c.md)
   with a 5 ms transaction timeout and masked event and error interrupts.
-  The shared EEPROM driver reads 16-byte chunks. A full 32-byte page write
-  takes about 3.2 ms at 100 kHz before the device's separate programming interval.
+  The [shared EEPROM driver](../../crates/drivers/ee24/src/lib.rs) reads
+  16-byte chunks and respects known page boundaries. Its largest write
+  payload is 32 bytes, about 3.2 ms at 100 kHz before programming.
+  A device's actual page size may be smaller or unknown.
 - [Display transfers](src/drivers/oled.rs) use SPI2 TX on DMA1 channel 5 (GD32)
   or DMA1 stream 4 (STM32F412). Smartmi uses mode 3 and receives gestures
   through interrupt-buffered USART1. All other panels use mode 0.
 - The [lights](src/drivers/lights/mod.rs) and [buzzer](src/drivers/buzzer/mod.rs)
-  use the same [PWM channel setup](src/drivers/pwm.rs). The 3H connects
-  its pins after starting the timers at zero duty. The other boards
-  [reserve the pins](src/board/idle.rs) before enabling the timers.
+  use the same [PWM channel setup](src/drivers/pwm.rs). On all five OLED
+  boards each lamp timer starts with active channels at zero duty before
+  its pins connect. The buzzer timer is silent before the driver
+  [connects its output](src/board/idle.rs).
 - [Air treatment](src/drivers/air_treatment.rs) switches the ionizer of 4 and 4 Pro on PC13 and
   plasma and UV of the Elite on PC11 and PB3. Every emergency stop switches them off.

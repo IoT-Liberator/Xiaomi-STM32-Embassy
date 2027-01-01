@@ -10,10 +10,10 @@
 | Processor | [STM32F412RET6](../../../mcu/processors/stm32f412/mod.rs) |
 | Execution | Asynchronous tasks · [SSD1327](../../drivers/displays/oled.md) · [Screens](../../gallery/comparison/3h.md) |
 
-The touch controller has its own I²C3 bus. On I²C1 the EEPROM at `0x50`,
-SHT3x at `0x44` and RFID reader at `0x28` share the bus. The MCU reads
-particles on USART6 and controls the fan on TIM5. The 16 MHz crystal
-frequency is inferred from the original clock setup.
+The touch controller has its own I²C3 bus. The FT24C64A EEPROM at `0x50`,
+an SHT3x-compatible sensor at `0x44` and an RFID reader at `0x28` share
+I²C1. The MCU reads particles on USART6 and controls the fan on TIM5.
+The 16 MHz crystal frequency is inferred from the original clock setup.
 
 The OEM loader calls the entry table at `0x0800C200` after the 512-byte
 native header. The [runtime vectors](../../firmware/handoff.md) start at

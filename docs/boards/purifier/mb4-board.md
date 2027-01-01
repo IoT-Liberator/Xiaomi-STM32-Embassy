@@ -1,4 +1,4 @@
-# Xiaomi 3C pin map (mb4)
+# Mi Air Purifier 3C pin map (mb4)
 
 [3C product](../../products/purifier/mb4.md) · [Board declaration](../../../mcu/boards/purifier/three_c.rs) · [Processor profiles](../../processors/README.md)
 
@@ -21,7 +21,7 @@ See the [clock tree](../../architecture/clock-tree.md#stm32f030).
 ## Routes
 
 The [shared schematic](../../../mcu/boards/purifier/three_c.rs) declares
-the physical buses and the two key layouts. The `MB4_BOARD` revision
+the physical buses and the two key layouts. The `MB4_BOARD` profile
 selects PB14 as its primary key. The panel link is driven by GPIO.
 
 UART directions are relative to the MCU. Both links use 8N1. I²C addresses

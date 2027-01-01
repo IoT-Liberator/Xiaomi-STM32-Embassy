@@ -189,7 +189,7 @@ impl Profile {
                 Field::Brightness
                     | Field::DisplayOn
                     | Field::ModelSpecific(ModelProperty::Units)
-                    | Field::Stored((15, 1))
+                    | Field::Stored((15, 12))
             )
     }
 

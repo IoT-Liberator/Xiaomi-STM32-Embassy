@@ -58,8 +58,8 @@ supplies 8 directly. The PM10 field still carries 80 in both cases.
 | ![Elite with three segments](../../../sim/golden/ui/bar_coarse_39_plasma_uv.png) | ![Elite with one segment](../../../sim/golden/ui/bar_coarse_8_plasma_uv.png) |
 
 The 4 and 4 Pro produce identical pixels for these inputs. The icons
-show active hardware. Any OLED profile with a matching sensor can show
-a coarse index.
+show the requested treatment stages. Any OLED profile with a matching
+sensor can show a coarse index.
 
 ### Gas readings and Auto
 
@@ -75,7 +75,7 @@ control and no coarse index, the local gas scale lights three.
 
 ## Indicators on each panel
 
-These are example combinations of readings and active features.
+These are example combinations of readings and treatment requests.
 The first column uses PM2.5 of 12 and the second uses 135.
 
 | 12 µg/m³ | 135 µg/m³ |

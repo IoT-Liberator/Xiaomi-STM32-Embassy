@@ -17,9 +17,11 @@ without a loader recovery window.
 
 ## The record
 
-The [AC-M6-B01 board](../../mcu/boards/purifier/ac_m6_b01.rs) reserves
-`Reservations::CALL_RECORD`. The [memory resolver](../../mcu/products/purifier/memory.rs)
-places its four words at the top of SRAM. The [linker generator](../../mcu/apps/purifier/build/linker.rs)
+The [loader contract](../../mcu/loaders/purifier.rs) reserves 16 bytes above
+the stack through `Loader::call_record`. The [AC-M6-B01 board](../../mcu/boards/purifier/ac_m6_b01.rs)
+selects `StartupSram` for runtime history. The [memory resolver](../../mcu/products/purifier/memory.rs)
+places both records in the same four words at the top of SRAM.
+The [linker generator](../../mcu/apps/purifier/build/linker.rs)
 ends the linked RAM region at `0x2003FFF0` so startup, static data and
 the stack leave the following words intact.
 
@@ -42,9 +44,11 @@ is below `0x20000800`). The emulator test checks that both loader paths leave th
 
 The entry ABI fixes where an attempt can be counted before startup. The
 [call entry](../../mcu/apps/purifier/src/boot/slot_entry.rs) needs an aligned
-word accessible without a stack. The [reset entry](../../mcu/boards/purifier-boards/src/boot/reset_entry.rs)
-uses backup registers 9 and 10 because the loader can use SRAM. Neither
-location is selected by the motor fault policy.
+word accessible without a stack. On the four current OLED boards with
+[reset entry](../../mcu/boards/purifier-boards/src/boot/reset_entry.rs),
+[backup registers 9 and 10](../../mcu/boards/purifier-boards/src/boot/retained_state/backup_registers.rs)
+hold the count. The board selects the history store independently of its
+loader and motor fault policy.
 
 On a warm restart both adapters keep the motor latch, the contact stop
 and the last diagnostic note. A cold reset releases the stall latch and
@@ -100,7 +104,8 @@ decides whether to reset.
 | count 0 to 3 | Requests a system reset and leaves the record intact |
 | no valid record | Repeats the stop without resetting because there is no usable count |
 
-The next start judges the stop before RAM is initialised (`retained_state::may_run`). If the run before had its mark and
+On the next start [`retained_state::prepare_called_start`](../../mcu/boards/purifier-boards/src/boot/retained_state/mod.rs)
+checks the stop before RAM is initialised. If the previous run had its mark and
 ended in a panic, a fault, a missed deadline or a watchdog reset, it is a late stop. The third one leaves everything in
 reset and waits for a power cycle. A power-on reset clears the late-stop count and latch. Ten minutes after the mark the count is
 cleared. A latched motor fault is kept in the note and restored, so that a restart does not clear it.

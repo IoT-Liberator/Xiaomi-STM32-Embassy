@@ -10,7 +10,7 @@
 | Processor | [STM32F030C8 model, marking unknown](../../../mcu/processors/stm32f030/mod.rs) |
 | Execution | Cooperative polling · [Segment panel](../../apps/purifier/controls.md#3c-and-4-lite) |
 
-The reference is MCU version `0006`. The `Combined` key layout and
+The reference is MCU version `0006`. The `KeyLayout::COMBINED` key layout and
 `zhimi.airpurifier.mb4` radio identity distinguish this profile from
 [the other 3C](mb4a.md). Both use the same nominal speed table.
 USART1 carries the radio link, USART2 carries particles and I²C2 serves

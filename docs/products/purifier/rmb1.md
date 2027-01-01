@@ -10,9 +10,10 @@
 | Processor | [STM32F030C8 model, marking unknown](../../../mcu/processors/stm32f030/mod.rs) |
 | Execution | Cooperative polling · [Segment panel](../../apps/purifier/controls.md#3c-and-4-lite) |
 
-The `ModeWithWake` layout drives a fixed segment panel. USART2 is the
-radio interface and USART1 carries particle frames. The SHT4x uses I²C2
-separately from the EEPROM on I²C1. TIM14 drives the fan.
+`KeyLayout::MODE_WITH_WAKE` maps the two keys. The `PARTICLES_AND_CLIMATE`
+map places the readings on the segment panel. USART2 is the radio interface
+and USART1 carries particle frames. The SHT4x uses I²C2 separately from
+the EEPROM on I²C1. TIM14 drives the fan.
 
 There is no qualified particle recovery pin. A line with unconfirmed
 electrical function must stay untouched.

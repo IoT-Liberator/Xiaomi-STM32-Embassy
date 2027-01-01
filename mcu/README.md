@@ -52,13 +52,13 @@ image layout and loader handoff.
 Use one application per appliance family. A purifier with or without a panel
 belongs in `apps/purifier`. All production profiles use a panel. The
 [headless trial](../sim/cortexsim/fixtures/composition/README.md) runs
-the same control loop and motor supervision without a display or keys.
+the same control loop and motor supervision without a display and keeps
+local key input.
 
 [Settings restoration](apps/purifier/src/storage/settings.rs) merges untouched
 preferences with early commands. [Filter accounting](apps/purifier/src/filter/mod.rs)
 routes checkpoints to the tag, its optional EEPROM mirror or the
 [standalone EEPROM record](apps/purifier/src/storage/sparse.rs).
-
 
 The [source map](../docs/development/source-map.md#adding-a-purifier) lists the integration points. Each OLED product declares its [outputs](products/purifier/mb3/outputs.rs) beside its motor and protocol profiles. The [runtime binding](apps/purifier/src/model.rs) consumes them.
 
@@ -69,7 +69,8 @@ profile's announcement order and dialect. It shares [framing, acknowledgements a
 with the segment display controllers. The [fan and humidifier simulator](../sim/cortexsim/firmware/fan_humidifier/README.md)
 runs the fans and humidifier from a simulated
 reset with a host-supplied vector table. All four start off and have no actuator
-outputs. These models are absent from the slot-image and build selectors.
+outputs. For these products [`xtask build` and `xtask size`](xtask/src/recipe.rs)
+operate on the simulation probe. None has an installable image contract.
 The inspected applications have Cortex-M0 code, a nominal 48 MHz clock and
 vector base `0x08002000`. The exact silicon and loader are unconfirmed.
 
@@ -89,6 +90,8 @@ The [3C and 4 Lite application state](apps/purifier/src/numeric.rs) supports
 the [segment keys](apps/purifier/src/segment_keys.rs),
 [digit rendering](apps/purifier/src/segment_display.rs) and
 [numeric radio properties](apps/purifier/src/miio/numeric/mod.rs).
+For Service 91 GETs, [`read_extension`](apps/purifier/src/miio/numeric/service91.rs)
+checks the shared access rules and encodes the requested value.
 
 ## Segment scheduling
 
@@ -128,14 +131,15 @@ at a time. The 3H binding supplies its loader handoff and calibrated speeds.
 
 ## Selecting an OLED build
 
-The board selects the optimized build. The simulator runs its unsigned
+The product selector chooses the optimized build. The simulator runs its unsigned
 [packed file](../docs/firmware/image-formats.md#native-files) and uses the matching
 ELF for symbols. The [3H smoke tests](../sim/cortexsim/tests/smoke.rs)
 also read the RTT log in RAM. Simulation needs no firmware feature or
 separate build.
 
-Commands for a single image require `--board <selector>`. Each selector
-links a separate binary with its own [clock and pin assignments](../docs/apps/purifier/README.md).
+Select one image with `--product <selector>` or its equivalent
+`--board <selector>`. Each product links a separate binary with its own
+[clock and pin assignments](../docs/apps/purifier/README.md).
 The [MIIO link](../docs/protocols/miio/README.md) is shared. [Extensions](../docs/protocols/service-91/README.md#applicability)
 depend on the model, sensor and negotiated capabilities.
 
@@ -144,7 +148,8 @@ depend on the model, sensor and negotiated capabilities.
 The [board bindings](boards/purifier-boards/PORTS.md) select TIM2 for
 Embassy time on 3H and TIM5 on the other boards. The 3H drives its fan
 from TIM5 channel 2. Run the [same commands](../docs/validation/README.md#simulation)
-for each board. The transfer filename follows the loader format.
+for each board. The default native filename uses the product selector,
+for example `mb3.bin`.
 
 ```sh
 export XTASK_LOCKED=1

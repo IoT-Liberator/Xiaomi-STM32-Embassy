@@ -15,9 +15,7 @@ board! {
         // IWDG resets at 200 ms nominal even with interrupts masked.
         cutoff: SysTick with IWDG,
     }
-    serial {
-        // MCU TX drives out, RX listens. Both protocols use 8N1 with high idle.
-        // Radio 115200 baud, particles 9600 baud.
+    serial 8N1 idle High {
         USART2 (tx: PA2, rx: PA3) radio pads Standard transfer DmaRx,
         USART1 (tx: PA9, rx: PA10) particle_sensor pads Standard,
     }

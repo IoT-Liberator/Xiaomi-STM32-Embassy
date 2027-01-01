@@ -76,10 +76,12 @@ The [virtual assembly](../../sim/cortexsim/assembly/topology/attachments.rs)
 resolves the same roles. The [wiring fixtures](../../sim/cortexsim/wiring_reference.rs)
 independently check the fitted configurations.
 
-The SHT4x attachment also declares its acquisition delay and rounding
-policy. Neither a continuous SHT3x nor an empty position requires this
-setting. A fitted gas sensor and an optional feature probe share the same
-driver. The probe alone does not identify a fitted sensor.
+An SHT4x attachment declares the acquisition delay and how to handle
+a full-scale word (`0xFFFF`). The [product](../../mcu/products/purifier/meb1/mod.rs)
+selects [publication precision](../drivers/sensors/climate.md) separately.
+Neither setting applies to a continuous SHT3x or an empty position.
+A fitted gas sensor and an optional feature probe share the same driver.
+The probe alone does not identify a fitted sensor.
 
 The register adapter finds the EEPROM and optional climate attachment by
 role in the board’s physical bus list. It drives those transactions through

@@ -13,7 +13,7 @@ per pass describes the mapping. Physical capacity requires separate evidence.
 | [4](../../boards/purifier/mb5-board.md) | I2C1 PB6/PB7 | 100 kHz | 256 | `smartmi_air_va2` + NUL at `0x0020` |
 | [4 Pro](../../boards/purifier/ac-m15-sc-b01.md) | I2C2 PB10/PB11 | 100 kHz | 256 | `smartmi_air_va2` + NUL at `0x0020` |
 | [Smartmi](../../boards/purifier/za1-board.md) | I2C1 PB6/PB7 | 100 kHz | 768 | Selected by product |
-| [3C](../../boards/purifier/mb4-board.md), [revision A](../../boards/purifier/mb4a-board.md) | I2C2 PB10/PB11 | 100 kHz | 19 across five records | Selected by product |
+| [3C mb4](../../boards/purifier/mb4-board.md), [3C mb4a](../../boards/purifier/mb4a-board.md) | I2C2 PB10/PB11 | 100 kHz | 19 across five records | Selected by product |
 | [4 Lite](../../boards/purifier/rmb1-board.md) | I2C1 PB8/PB9 | 100 kHz | 10 across seven records | Selected by product |
 
 On OLED boards the [RFID reader](rfid.md) shares this bus. On 3H, 4 and
@@ -33,8 +33,8 @@ starts one [EEPROM worker](../../../mcu/apps/purifier/src/storage/eeprom.rs).
 It publishes an immutable boot image, then programs only requested
 changes. The first comparison uses the decoded image, so requests
 accepted during startup reach storage. The codec keeps foreign images,
-unmapped bytes and read-only fields out of writes. A tag reader waits
-for the initial read to finish, including on failure.
+unmapped bytes and read-only fields out of writes. The [RFID bus probe](rfid.md#start-of-the-reader)
+waits for the initial read to finish, including on failure.
 
 [`drv-ee24`](../../../mcu/crates/drivers/ee24/src/lib.rs) uses 7-bit address `0x50`
 and two address bytes, high first. A random read writes the starting address
@@ -53,8 +53,9 @@ the internal address width and any known physical capacity and page size.
 The FT24C64A on the 3H has 8192 bytes and 32-byte pages. For the other
 four shared-bus assemblies these dimensions remain unknown. The driver
 retains a 32-byte write boundary for those assemblies. It rejects a write
-that crosses the selected page, exceeds the 32-byte transmit buffer or
-passes the end of the layout window before sending any bytes.
+that crosses the selected boundary, exceeds 32 data bytes or passes the
+end of the layout window before sending any bytes. The transmit buffer
+also reserves two bytes for the address.
 An empty write sends nothing. All five OLED models keep requested and confirmed
 values separately, so a change arriving during read-back can still be saved.
 A successful MIIO write acknowledges a change in RAM before EEPROM confirmation.
@@ -113,7 +114,8 @@ The EEPROM worker leaves a 5 ms turn between dirty fields on prefix
 boards. The cursor advances after each attempt so an unreadable cell
 cannot starve the following ones. After an unverified write, the field stays dirty even
 if the requested value returns to its last verified value. Smartmi checkpoints
-its 24-byte gas record as one page-local write on a power-off transition.
+its 24-byte gas record in one write at `0x02E0` on a power-off transition.
+This fits the driver's 32-byte window. The physical page size is unconfirmed.
 The [settings codec](../../../mcu/crates/purifier-storage/src/layout/settings.rs) leaves
 unknown values and neighbouring bytes intact when a setting is unchanged.
 

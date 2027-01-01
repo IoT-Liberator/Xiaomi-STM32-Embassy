@@ -116,8 +116,8 @@ impl Screen {
     }
 }
 
-/// The rows from the first to the last band that differ. A whole frame
-/// takes over 50 ms on the slowest panel, even with DMA.
+/// Transfer only the span of changed bands. With no previous frame the
+/// whole screen must be sent, including after a controller reset.
 fn changed(sent: Option<&[u32; BANDS]>, now: &[u32; BANDS]) -> Option<Window> {
     let Some(sent) = sent else {
         return Some(Window::FULL);

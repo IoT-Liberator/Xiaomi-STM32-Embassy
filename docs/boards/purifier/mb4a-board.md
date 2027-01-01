@@ -1,4 +1,4 @@
-# Xiaomi 3C pin map (mb4a)
+# Mi Air Purifier 3C pin map (mb4a)
 
 [3C product](../../products/purifier/mb4a.md) · [Board declaration](../../../mcu/boards/purifier/three_c.rs) · [Processor profiles](../../processors/README.md)
 
@@ -11,7 +11,7 @@ the routes observed in MCU application `0012` for `zhimi.airp.mb4a` and
 exercised with CortexSim's STM32F030C8 model. The observed application vector
 base is `0x08002000`, and the simulated controller uses a nominal 48 MHz system
 clock from HSI/2 and PLL ×12. The fitted MCU and package still require
-inspection on this revision.
+inspection. The firmware version does not establish a PCB revision.
 
 The candidate shares the same Standard-mode I²C2 timing and 20 Hz
 segment refresh as mb4.
@@ -21,7 +21,7 @@ See the [clock tree](../../architecture/clock-tree.md#stm32f030).
 
 The [shared schematic](../../../mcu/boards/purifier/three_c.rs) declares routes for
 the radio, particles, fan, filter contact, panel, buzzer, EEPROM and auxiliary
-outputs. The `MB4A_BOARD` revision selects PB13 as its primary key. Key gestures differ from mb4.
+outputs. The `MB4A_BOARD` profile selects PB13 as its primary key. Key gestures differ from mb4.
 
 | Function | Pin | Observed behaviour |
 | --- | --- | --- |
@@ -30,13 +30,13 @@ outputs. The `MB4A_BOARD` revision selects PB13 as its primary key. Key gestures
 
 The [independent routing assertions](../../../mcu/boards/purifier-boards/tests/routes.rs)
 check both key orders and the shared assignments. The
-[CortexSim scenarios](../../../sim/cortexsim/firmware/segmented/README.md) exercise each revision
+[CortexSim scenarios](../../../sim/cortexsim/firmware/segmented/README.md) exercise each profile
 separately. The [mb4a radio profile](../../../mcu/products/purifier/mb4a/protocol.rs)
-records the revision's own identity, timing and country query.
+records this profile's identity, timing and country query.
 
 The [key scanner](../../apps/purifier/controls.md#3c-and-4-lite) treats Power and Mode
 separately. As on [mb4](mb4-board.md#eeprom-and-keys), child lock is
-volatile and the controller starts off. Both revisions use the checked
+volatile and the controller starts off. Both profiles use the checked
 minute counter at `0xe0` and the same 3,500 h filter scale. The
 [storage scenarios](../../../sim/cortexsim/tests/segmented/storage.rs) run
 against each packed application.

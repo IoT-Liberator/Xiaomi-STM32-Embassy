@@ -79,7 +79,7 @@ The two storage codecs supply different restore inputs. The
 [image adapter](../../mcu/apps/purifier/src/storage/settings.rs) merges typed
 settings with `Controller::restore_untouched`. The [record adapter](../../mcu/apps/purifier/src/runtime/segments/settings.rs)
 checks the same field ownership before applying validated numeric values
-and synchronizing the confirmed report state. The [board storage profile](../../mcu/products/purifier/storage.rs)
+and synchronizing the confirmed report state. The [product storage profile](../../mcu/products/purifier/storage.rs)
 selects the byte layout independently of the radio address map.
 [Decoded preferences](../../mcu/apps/purifier/src/numeric/preferences.rs)
 reach the same validation through either input. The [restore tests](../../mcu/apps/purifier/tests/segmented/restore.rs)
@@ -129,9 +129,11 @@ also works when the application cannot finish the pass.
 ### What can vary independently?
 
 - [Clock rates](../../mcu/boards/purifier-boards/src/clocks/timing.rs) describe the
-  processor and peripheral buses. The [motor](../../mcu/products/purifier/motor.rs)
-  supplies electrical limits and the timer conversion. Auto compares speeds
-  in RPM even when a timer can only produce a whole number of pulses per second.
+  processor and peripheral buses. The [motor profile](../../mcu/products/purifier/motor.rs)
+  declares the drive requirements. The [resource plan](../../mcu/products/purifier/resources/motor.rs)
+  derives the timer conversion from those requirements and the timer clock.
+  Auto compares speeds in RPM even when a timer can only produce a whole
+  number of pulses per second.
 - [Service 91](../protocols/service-91/README.md) reports nominal target and ramp RPM at
   `91:30` without a binding. During cooperation, `91:56` explains which source
   requested ventilation before ramping. Neither field measures rotor speed.

@@ -109,7 +109,7 @@ from `mcu/` so rustup selects the firmware toolchain.
 
 | Question | Command | Inputs |
 | --- | --- | --- |
-| Does original firmware start and poll the host? | `cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored` | [One private image per selected board](../../sim/stock-bootloader/README.md#original-firmware-startup). Append a selector such as `vb4` for one model. |
+| Does original firmware start and poll the host? | `cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test stock -- --ignored --exact mb3 meb1 mb5 vb4 za1 mb4 mb4a rmb1` | [One private image per selected board](../../sim/stock-bootloader/README.md#original-firmware-startup). Keep just `vb4` after `--exact` for the 4 Pro. |
 | How does the 3H loader select, update and recover a slot? | `cargo test --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --test bootloader` | Packed 3H application and [locally built stand-ins](../../sim/standin/README.md#local-build-and-tests) |
 | Does the captured 3H loader match those observations? | Append `-- --include-ignored` to the bootloader command | Same public inputs and [a 512 KiB 3H flash capture](../../sim/stock-bootloader/README.md#private-capture) |
 

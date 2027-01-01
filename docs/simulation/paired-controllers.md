@@ -52,7 +52,7 @@ printf '%s\n' '{"op":"hello"}' '{"op":"quit"}' | ./ambassador-cosim
 [protocol 1](https://github.com/IoT-Liberator/CortexSim/blob/a2e2691c578e735b02f9d3115fd5b36b555decda/docs/COSIM.md)
 over standard input and output, one JSON request and reply per line.
 `hello` returns the board names and the address of each vector table. The
-[board list](../../sim/cortexsim/assembly/topology.rs) in `boards.json`
+[board list](../../sim/cortexsim/runner/mod.rs) in `boards.json`
 has schema version 1 and numeric `app_vectors`, `link_uart` and `pm_uart`
 per entry. `mb3` identifies the 3H. A client comparing older servers can
 negotiate `3h` when that is the only name offered. `mb5a` is a reference
@@ -67,8 +67,9 @@ A client selects a board with `open` and loads an ELF or addressed binary.
 Use the returned `link_uart` for the host. The assembly supplies its initial EEPROM state, including any synthetic marker declared for that profile. Only request `eeprom_blank` or `eeprom_write` if the test
 requires a different starting state. Advance virtual time with `run` and
 retain UART timestamps across each step. An application started without its
-loader halts on a reset by default. A power cut also resets volatile devices
-and preserves committed EEPROM bytes. The [server tests](../../sim/cortexsim/tests/cosim_server.rs)
+loader halts on a reset by default. A [power cut](../../sim/cortexsim/runner/mod.rs)
+restarts the MCU, resets the attached climate, gas and segment display
+models where present, and preserves committed EEPROM bytes. The [server tests](../../sim/cortexsim/tests/cosim_server.rs)
 exercise these contracts. The [Rust update tests](../../sim/cortexsim/tests/cosim_update/README.md)
 also need a companion sender, stand-ins and a signed development package.
 

@@ -8,8 +8,8 @@ mod pinout;
 mod profile;
 
 pub use profile::{
-    BoardProfile, I2cPads, KeyLayout, KeyLine, PanelBus, Pin, STOCK_APPLICATION_BASE, SegmentPins,
-    StandardI2c, TimerOutput, UartPins,
+    BoardProfile, I2cPads, KeyLayout, KeyLine, PanelBus, Pin, SegmentPins, StandardI2c,
+    TimerOutput, UartPins,
 };
 // Compose statically so the polled loop carries no registry or extra copies.
 #[cfg(mb4)]

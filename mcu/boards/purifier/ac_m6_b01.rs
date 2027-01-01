@@ -24,7 +24,7 @@ board! {
         }
         transfer DmaTx
     }
-    serial {
+    serial 8N1 idle High {
         USART1 (tx: PA9, rx: PA10) radio pads TxMediumRxLowNoPull,
         USART6 (tx: PA11, rx: PA12) particle_sensor pads TxMediumRxLowNoPull {
             control: PA15 initial High AfterI2c recovery_only minimum_low_ms 1000,

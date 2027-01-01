@@ -36,8 +36,8 @@ the pad driver, independently of the bus bit rate.
 | PA15 | Out | GPIO PP | `GPIO` | Held high, load unknown |
 | PB0 | In | Pull-up | `GPIO` | Key 2, display brightness, active low, polled |
 | PB2 | Out | GPIO PP | `GPIO` | RFID reset, active high for the CLRC663 path |
-| PB4 | Out | GPIO PP | `GPIO` | Motor auxiliary output, held high |
-| PB5 | Out | GPIO PP | `GPIO` | Motor auxiliary output, low after the lid switched the unit off |
+| PB4 | Out | GPIO PP | `GPIO` | Held high, possible motor auxiliary output |
+| PB5 | Out | GPIO PP | `GPIO` | Possible motor auxiliary output, low after the lid switched the unit off |
 | PB6 | In | Pull-up | `GPIO` | Key 1, mode, active low, polled |
 | PB7 | In | Pull-up | `EXTI7` | Key 0, power, active low |
 | PB8 | Out | AF PP | `TIM4_CH3` | Fan clock, active high |

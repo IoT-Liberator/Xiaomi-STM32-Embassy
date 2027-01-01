@@ -68,7 +68,7 @@ two outputs from each sample.
 
 ## Elite, 4, 4 Pro and Smartmi sampling
 
-[KeyInputs::buttons](../../../mcu/boards/purifier-boards/src/resources/control.rs) combines the level
+[Scanned::sample](../../../mcu/boards/purifier-boards/src/resources/keys.rs) combines the level
 of the first input with a latched EXTI event and samples the remaining GPIOs.
 On Elite the first bit signals a pending touch read: the controller's line falls
 when a key is touched and again when it is released, and rises once the status is
@@ -76,7 +76,7 @@ read. [EliteTouch](../../../mcu/crates/product-inputs/src/lib.rs) keeps the four
 bits in between, reads them at every sample while a key is down and repeats a
 failed read. Bit 0 in the resulting active-high mask is the first key in the table.
 
-[Controls::sample](../../../mcu/crates/ui/src/keys/panel.rs) measures elapsed
+[Controls::sample_with_display](../../../mcu/crates/ui/src/keys/panel.rs) measures elapsed
 time between observations. It waits for all keys to be up initially and after
 an ambiguous overlap. The [key task](../../../mcu/apps/purifier/src/ui/keys/scan.rs)
 queues timestamped samples with a 5 ms delay between reads. It shares the

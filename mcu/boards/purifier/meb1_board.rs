@@ -26,7 +26,7 @@ board! {
         } pulls { cs: PULL_UP, sck: FLOATING }
         transfer DmaTx
     }
-    serial {
+    serial 8N1 idle High {
         @reserved USART6 (tx: PA11, rx: PA12) diagnostic very_high_af8,
         USART1 (tx: PB6, rx: PB7) radio pads VeryHighBothNoPull,
         USART2 (tx: PA2, rx: PA3) particle_sensor pads VeryHighBothNoPull {

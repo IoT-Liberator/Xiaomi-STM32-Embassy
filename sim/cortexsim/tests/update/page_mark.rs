@@ -23,7 +23,6 @@ pub fn the_unit_gives_way_to_its_loader_on_request_or_after_failed_starts() {
         let first = b.mcu.mem.read32(vectors);
         let flash = firmware_scenarios::FlashSnapshot::capture(&b.mcu);
         let mut writes = None;
-        let word = |u: &Unit, at: u32| if u.id == "mb3" { 0 } else { u.board.word(at) };
         let expected = match how {
             _ if request => {
                 u.run(8000);
@@ -53,22 +52,22 @@ pub fn the_unit_gives_way_to_its_loader_on_request_or_after_failed_starts() {
             _ => unreachable!("unknown handover scenario"),
         };
         for _ in 0..if request { 250 } else { 500 } {
-            if word(&u, page) == 0xFFFF_FF01 && u.resets() == expected {
+            if u.board.word(page) == 0xFFFF_FF01 && u.resets() == expected {
                 break;
             }
             u.run(10);
         }
         assert_eq!(
-            (word(&u, page), u.resets()),
+            (u.board.word(page), u.resets()),
             (0xFFFF_FF01, expected),
             "{id}, {how}: the mark"
         );
         assert!(
-            (1..0x200).all(|i| word(&u, page + 4 * i) == u32::MAX),
+            (1..0x200).all(|i| u.board.word(page + 4 * i) == u32::MAX),
             "{id}: one page erased"
         );
         assert_eq!(
-            (word(&u, page - 4), word(&u, vectors)),
+            (u.board.word(page - 4), u.board.word(vectors)),
             (0xA500_0000 | (page - 4), first),
             "{id}: nothing else"
         );

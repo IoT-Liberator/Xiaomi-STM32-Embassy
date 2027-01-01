@@ -21,7 +21,7 @@ counter differently or select an EEPROM codec. See the [substitution tests](../.
 | 4 and 4 Pro | `4:1` / `4:3` hours | [Filter tag](../../drivers/storage/rfid.md#elite-4-4-pro-and-smartmi), days left on `4:4` |
 | Elite | `4:1` / `4:3` hours | Filter tag |
 | Smartmi | `4:3` / `4:5` hours | Filter tag |
-| 3C, both revisions | `4:1` / `4:3` hours | EEPROM minutes with CRC |
+| 3C, both profiles | `4:1` / `4:3` hours | EEPROM minutes with CRC |
 | 4 Lite | `4:1` / `4:3` days | EEPROM seconds, days left on `4:4` |
 
 On OLED profiles the MCU omits unavailable values from reports and returns
@@ -239,7 +239,7 @@ the drive applied in the current pass. Only a fresh local PM2.5 reading
 increments the sample count, including a measured zero. A reading held
 for the radio cannot enter the mean.
 
-The [panel reset](controls.md) clears use and restarts the 300-second
+On 3H the [panel reset](controls.md) clears use and restarts the 300-second
 interval. MIIO `9:1` sets the lifetime in hours.
 A write to `9:2` sets used hours from zero through that lifetime, requires
 a closed door and a current readable tag, and keeps the existing interval. Both a panel reset

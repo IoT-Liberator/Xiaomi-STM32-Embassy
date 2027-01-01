@@ -67,7 +67,7 @@ symbol stays in the footer while the appliance runs.
 | UV off | ![Elite original UV off](../../images/elite/xiaomi/uv-off.png) | ![Elite current UV off](../../../sim/golden/ui/elite_uv_off.png) |
 
 The Plasma key triggers the corresponding feedback. The full-screen UV
-symbol is a renderer example. The main screen shows the active UV indicator.
+symbol is a renderer example. The main screen shows the UV icon when UV is requested.
 
 ## Filter and warnings
 

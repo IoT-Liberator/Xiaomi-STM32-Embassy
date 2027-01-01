@@ -28,8 +28,11 @@ which fields an accepted command touched, including commands that repeat
 a default. Every OLED image starts the same [settings owner](../../mcu/apps/purifier/src/storage/settings.rs)
 and [EEPROM worker](../../mcu/apps/purifier/src/storage/eeprom.rs).
 On 3H the long image read can overlap operator commands and climate
-sampling. Short mapped prefixes are ready before the first input poll.
-The tag reader waits for the initial read on every OLED board.
+sampling. Profiles with auxiliary settings or gas history wait for the
+initial read to finish or fail before the first input poll.
+The [reader task](../../mcu/apps/purifier/src/storage/tag_task.rs) can
+initialize its chip first. The [control loop](../../mcu/apps/purifier/src/runtime/control.rs)
+waits for the initial settings read to finish before requesting a tag scan.
 
 A [layout](../../mcu/crates/purifier-storage/src/layout.rs) defines which
 fields can change. A successful bus transaction alone cannot confirm

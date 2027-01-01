@@ -15,8 +15,8 @@ candidate. Pin configuration cannot establish a physical TX connection.
 | [4](../../boards/purifier/mb5-board.md) | UART4 PC10/PC11 | PA15 low for 1.1 s, retained timing | `3:4` | `91:10…15` |
 | [4 Pro](../../boards/purifier/ac-m15-sc-b01.md) | USART2 PA2/PA3 | PA1 low for 1.1 s, retained timing | `3:4` | `91:10…15`, coarse index `3:8`, air band `3:9` |
 | [Smartmi](../../boards/purifier/za1-board.md) | UART4 PC10/PC11 | None | `3:6` | `91:10…15`, separate [gas sensor](climate.md#smartmi-gas-compensation) |
-| [3C](../../boards/purifier/mb4-board.md) | USART2 PA2/PA3 | None | `3:4` | `91:10…15` |
-| [3C revision A](../../boards/purifier/mb4a-board.md) | USART2 PA2/PA3 | None | `3:4` | `91:10…15` |
+| [3C mb4](../../boards/purifier/mb4-board.md) | USART2 PA2/PA3 | None | `3:4` | `91:10…15` |
+| [3C mb4a](../../boards/purifier/mb4a-board.md) | USART2 PA2/PA3 | None | `3:4` | `91:10…15` |
 | [4 Lite](../../boards/purifier/rmb1-board.md) | USART1 PA9/PA10 | None | `3:4` | `91:10…15` |
 
 Service 91 publishes the [available channels](../../protocols/service-91/README.md#particle-readings)
@@ -25,7 +25,7 @@ OLED boards also support [diagnostic snapshots and capture](../../protocols/serv
 The segment profiles send extension notifications only
 after a [`91:1` probe](../../protocols/service-91/README.md#segment-panel-profiles).
 The segment displays have no secondary bar. Auto still uses the index locally.
-The two 3C revisions have separate board maps. Neither uses PA8 as a recovery
+The two 3C profiles have separate board maps. Neither uses PA8 as a recovery
 pulse. No unassigned 4 Lite output is driven for recovery.
 
 ## Frame and freshness
@@ -270,7 +270,7 @@ does not reproduce that duty cycle.
   coarse-index classification and the UART-to-MIIO path.
 - [Segment controller tests](../../../mcu/apps/purifier/tests/segmented.rs) and
   [ARM scenarios](../../../sim/cortexsim/tests/segmented.rs) switch between all
-  three headers while observing the Auto command on both 3C revisions and 4 Lite.
+  three headers while observing the Auto command on both 3C profiles and 4 Lite.
 
 ## Evidence by board
 

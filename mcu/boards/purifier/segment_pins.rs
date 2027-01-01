@@ -1,5 +1,5 @@
 //! Electrical connections shared by the Cortex-M0 segment controller bindings.
-pub use stm32f0_wiring::{Pin, STOCK_APPLICATION_BASE, UartPins};
+pub use stm32f0_wiring::{Pin, UartPins};
 
 /// Timer routing observed in the controller application.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -135,7 +135,7 @@ pub struct StandardI2c {
     pub pads: I2cPads,
     /// Attached targets with their selected seven-bit addresses.
     pub devices: &'static [bus_config::I2cDevice],
-    /// Timing and rounding required by the single-shot climate client.
+    /// Acquisition delay and full-scale word policy for the SHT4x sensor.
     pub measurement: Option<crate::sensors::Sht4xAcquisition>,
 }
 

@@ -28,8 +28,10 @@ result 91 63 0 0
 
 The last two command bytes are `02 00` for a particle-only filter and `02 01`
 for activated carbon. A private session and a new transaction are required.
-An ordinary SET of `91:63` returns `-4002`. Readback is numeric, unsolicited
-reports are unchanged and `91:58` retains its 12-byte transaction status.
+An ordinary SET of `91:63` returns `-4002`. Readback is numeric and
+unsolicited reports are unchanged. The decoded [`91:58` reply](#reads-and-errors)
+is 20 bytes long. An 8-byte session and transaction prefix precedes
+12 bytes of transaction status.
 If an ACK is lost, resolve the transaction with `91:58` and read `91:63`
 again. Discard old responses on reconnect. An unavailable answer is unknown.
 The setting survives a session change and returns to 1 after an MCU reset.
@@ -153,11 +155,11 @@ u16 difference in 1–32767 is newer. A duplicate channel sequence under
 a new transaction is stale. Never manufacture a new sequence for cached
 data. Do not reuse a revoked ID in the same session.
 
-Channel 6 is a **read-only internal** coarse index. No such input or
-Matter attribute exists. For control, PM10 and PM2.5 from the same
-source qualify while their individual validity intervals overlap. Their
-acquisition times can differ. The host can send independent reports with
-distinct sequences. Updating one never extends the other. The MCU computes
+Channel 6 is a **read-only internal** coarse index. The observation
+protocol accepts no coarse index from a Matter source. For control,
+PM10 and PM2.5 from the same source qualify while their individual
+validity intervals overlap. Their acquisition times can differ.
+The host can send independent reports with distinct sequences. Updating one never extends the other. The MCU computes
 `clamp(floor(max(PM10 - PM2.5, 0) * 13 / 20), 1, 100)` within each source
 before selecting the maximum. The derived reading carries the older age,
 the shorter remaining lifetime and the PM2.5 sequence. Check both component
@@ -178,7 +180,8 @@ Only a native ppb reading enters the local slot for channel 3. See
 
 ## Reads and errors
 
-Private GET replies start with `session:u32 last_transaction:u32`.
+Private GET replies for `91:54–56` and `91:58` start with
+`session:u32 last_transaction:u32`. The `91:50` descriptor has no prefix.
 Selection defaults to slot 0, channel 0. Slot 0 is local. External slots run
 from 1 through the capacity in `91:50` (8 on OLED, 3 on segment profiles).
 Select with 53 before reading a page. An ID is independent of its slot.

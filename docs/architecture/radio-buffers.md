@@ -76,8 +76,8 @@ owns one pending write. It waits for the last stop bit within 60 ms.
 The [diagnostic envelope](../../mcu/crates/particle-diagnostics/src/lib.rs)
 allows 48 decoded bytes in 96 hex characters. Subtract four ID bytes,
 one operation and two window bytes. The largest authorized write is
-**41 bytes**, about 42.71 ms at 9600 baud. A 64-byte TX reservation has
-23 unused bytes. The [radio origin](../../mcu/crates/particle-diagnostics/src/wire.rs)
+**41 bytes**, about 42.71 ms at 9600 baud. A 64-byte TX reservation
+would leave 23 bytes unused. The [radio origin](../../mcu/crates/particle-diagnostics/src/wire.rs)
 permits passive capture only. The 4096-byte capture history is separate
 from the UART queues. The [polled sensor](../../mcu/apps/purifier/src/polling/particles.rs)
 only transmits identification and power commands, one byte at a time.

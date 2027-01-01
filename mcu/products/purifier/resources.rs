@@ -1,4 +1,12 @@
 //! One active plan per product. Resource claims have no HAL handles or side effects.
+//!
+//! The motor and cutoff timer pair, PWM channels, time driver and interrupt
+//! vectors are fixed to the routes exercised by the board's safety tests.
+//! Dispatch and executor vectors schedule software and claim no external pads.
+//! A valid alternate function alone cannot certify another timing route.
+//! The display requests any legal SPI TX DMA route. If the processor and
+//! adapter offer only one, a collision fails the build. PWM resolution is
+//! a preference within the declared carrier period, not a channel choice.
 use crate::boards::Schematic;
 use crate::{
     Product,

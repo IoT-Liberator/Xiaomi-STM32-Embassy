@@ -25,7 +25,7 @@ speed with no internal pull. PA13 and PA14 retain their debug functions.
 | Pin | Direction | GPIO mode | Signal | Role |
 | --- | --- | --- | --- | --- |
 | PA0 | Out | GPIO PP | `GPIO` | Particle sensor control, high while the unit is on |
-| PA1 | Out | GPIO PP | `GPIO` | Strikes the chime, 6 ms high for each note |
+| PA1 | Out | GPIO PP | `GPIO` | Strikes the chime, nominally high for [6 ms](../../drivers/inputs/buzzer.md#physical-outputs) per note |
 | PA2 | Out | AF7 PP, very high | `USART2_TX` | Particle sensor TX mux, stock TE clear, Rust TE set |
 | PA3 | In | AF7 PP, very high | `USART2_RX` | Particle sensor frames, 9600 baud |
 | PA5 | In | Input, pull-up | `EXTI5` | Open contact, high = stop. Both edges in stock, rising in Rust |
@@ -49,7 +49,7 @@ speed with no internal pull. PA13 and PA14 retain their debug functions.
 | PB13 | Out | AF5 PP | `SPI2_SCK` | OLED serial clock. Rust selects high slew |
 | PB14 | Out | GPIO PP | `GPIO` | OLED reset, active low |
 | PB15 | Out | AF5 PP | `SPI2_MOSI` | OLED commands and pixels. Rust selects high slew |
-| PC0 | Out | GPIO PP | `GPIO` | Release of the motor, low from an open door until the motor runs again |
+| PC0 | Out | GPIO PP | `GPIO` | Possible motor release, low from an open door until the motor runs again |
 | PC6 | Out | GPIO PP | `GPIO` | OLED D/C, low for commands and high for data |
 | PC7 | Out | AF3 PP | `TIM8_CH2` | [Air-quality light](../../protocols/miio/properties.md#lights) |
 | PC8 | Out | AF3 PP | `TIM8_CH3` | [Air-quality light](../../protocols/miio/properties.md#lights) |
@@ -59,7 +59,7 @@ speed with no internal pull. PA13 and PA14 retain their debug functions.
 | PC12 | Out | GPIO PP | `GPIO` | RFID reset, reader-dependent polarity |
 | PC13 | Out | GPIO PP | `GPIO` | Held high, load unknown |
 | PC14 | Out | GPIO PP, pull-up | `GPIO` | Follows a stored option in stock, held high, load unknown |
-| PD2 | Out | GPIO PP | `GPIO` | Supply of the motor, high 300 ms before the clock starts, low after it stops |
+| PD2 | Out | GPIO PP | `GPIO` | Possible motor supply control, high 300 ms before the clock starts, low after it stops |
 
 ## Clocks and motor
 

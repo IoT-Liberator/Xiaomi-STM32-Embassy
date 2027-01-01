@@ -84,7 +84,7 @@ pub const PAGE_MARK_8K: Loader = Loader {
 /// Observed Cortex-M0 application extent. No loader, spare partition or
 /// update-entry address is assumed.
 pub const OBSERVED_APPLICATION_ONLY: Loader = Loader {
-    application: Region::new(stm32f0_wiring::STOCK_APPLICATION_BASE, 56_316),
+    application: Region::new(0x0800_2000, 56_316),
     mechanism: Mechanism::Observed,
 };
 

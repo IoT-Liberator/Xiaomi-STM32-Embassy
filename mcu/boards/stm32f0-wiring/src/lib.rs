@@ -8,9 +8,6 @@ use bus_config::Oscillator;
 pub use bus_config::{Clocks, Uart as UartTiming, Watchdog};
 pub use processors::resources::{i2c_instance, timer_instance, uart_instance};
 
-/// Vector base in the observed stock images. The loader region is absent.
-pub const STOCK_APPLICATION_BASE: u32 = 0x0800_2000;
-
 /// An STM32 GPIO port and index.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Pin {

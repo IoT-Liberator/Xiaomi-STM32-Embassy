@@ -1,34 +1,38 @@
-//! Register a purifier here. Each row gives the variant and product directory.
+//! Add a purifier built from supported components.
 //!
-//! The declared board routing determines the I/O adapter.
+//! 1. Declare the product in `mcu/products/purifier/<id>/mod.rs`. Choose
+//!    its board, loader, protocol, application and execution schedule.
+//! 2. Add `Variant => id` below. This completes firmware registration.
+//!    Run `sim/cortexsim/component_trial.sh` to exercise this two-edit path.
 //!
-//! The product's mod.rs alone chooses Execution. A buffered board may run
-//! either schedule, as exercised by sim/cortexsim/configuration_trial.sh.
+//! What follows automatically
 //!
-//! Firmware registration for existing components:
-//! - Write <id>/mod.rs and add its row below. This is the entire build
-//!   registration. catalogue.rs and selectors.rs consume this same list.
-//!   sim/cortexsim/component_trial.sh builds each assembly under a new ID.
-//! - xtask/src/board.rs resolves existing wiring and reset features.
-//!   The Cargo manifests describe dependencies, not product membership.
-//!   selection.rs passes the chosen identity through to the ARM build.
-//!   No application, driver or linker changes are needed for existing parts.
+//! - catalogue.rs and selectors.rs consume these rows. The board routing
+//!   selects the I/O adapter. The product chooses the schedule separately.
+//! - selection.rs and mcu/xtask/src/board.rs select the ARM module, existing
+//!   wiring and entry features. No Cargo or HAL edits for a reused board.
+//! - CI enumerates products with `cargo xtask catalogue`. Development builds,
+//!   ELF collection and virtual assembly follow the same registry.
 //!
-//! Independent validation and distribution:
+//! Independent evidence to supply for a new identity
+//!
+//! - Under sim/cortexsim, record the wiring reference in wiring_reference.rs
+//!   and the expected identity in tests/harness/profile.rs. Check the image
+//!   against it in tests/harness/image.rs. Use examples/check_elf.rs for
+//!   register expectations. Never derive reference values from this list.
+//! - Check the scenario capabilities in mcu/xtask/src/sim.rs against the
+//!   independent cases in sim/cortexsim/tests and sim/cortexsim/defects.
+//!
+//! Separate decisions, outside build registration
+//!
+//! - A different PCB needs a board declaration and wiring feature. See
+//!   mcu/boards/purifier/mod.rs, this crate's Cargo.toml and selectors.rs.
+//! - An authorized OEM reference requires sim/comparison/purifiers.txt and
+//!   the independent selector and expectations in sim/comparison/purifiers.
+//! - Distribution requires an assigned kind in mcu/xtask/src/package.rs
+//!   and separate eligibility in mcu/xtask/src/release.rs.
+//!
 //! See docs/development/source-map.md#adding-a-purifier for the linked checklist.
-//! - The simulator must be able to catch a wiring error in this catalogue.
-//!   Add independent pin and peripheral expectations in sim/cortexsim/
-//!   wiring_reference.rs. This checks an automatically registered assembly.
-//!   Select the independent image reference in sim/cortexsim/tests/harness/
-//!   profile.rs and image.rs. See mcu/xtask/src/sim.rs for scenario coverage.
-//! - The CI workflows use cargo xtask catalogue for ordinary builds, ELF
-//!   collection and simulation membership. Development images are collected
-//!   by mcu/xtask/src/artifacts.rs. A new PCB has separate physical routes
-//!   and a single wiring feature in this crate. See boards/purifier/mod.rs and selectors.rs.
-//! - Add OEM comparison inputs to sim/comparison/purifiers.txt only with
-//!   an authorized, pinned reference and independent expectations.
-//! - The separate distribution allowlist and signed kinds live in
-//!   xtask/src/release.rs and package.rs. Never infer them from a board.
 macro_rules! products {
     ($consumer:ident) => {
         $consumer! {

@@ -25,7 +25,7 @@ The [polling adapter](../../../mcu/apps/purifier/src/motor/polled.rs) samples
 rising tachometer edges on every pass. The
 [board profile](../../../mcu/boards/purifier-boards/src/board/profile.rs) supplies
 the pulse count and [motor limits](../../../mcu/products/purifier/motor.rs).
-Both 3C revisions allow 300–2,200 RPM (75–550 Hz) for direct Favorite requests.
+Both 3C profiles allow 300–2,200 RPM (75–550 Hz) for direct Favorite requests.
 The 4 Lite uses 420–1,896 RPM (105–474 Hz). At 1 MHz each whole Hz
 in these ranges gives a distinct rounded period. The polled adapter
 can therefore compare whole-Hz commands and leave the register calculation

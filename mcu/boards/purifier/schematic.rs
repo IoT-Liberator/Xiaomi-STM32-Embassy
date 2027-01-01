@@ -18,7 +18,7 @@ macro_rules! connect {
             cutoff: hardware_gate on $deadline:ident,
         }
         $(spi $spi:tt)?
-        serial $serial:tt
+        serial 8N1 idle High $serial:tt
         i2c $i2c:tt
         interlocks {
             door: $door:ident open $door_level:ident pull $pull:ident,

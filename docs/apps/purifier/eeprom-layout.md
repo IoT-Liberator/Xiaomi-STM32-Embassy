@@ -4,12 +4,12 @@ The [EEPROM driver](../../drivers/storage/eeprom.md) distinguishes the physical 
 The [3C and 4 Lite layouts](#3c-and-4-lite) use sparse records. A byte offset can mean very different things on different
 boards. For example, `0x0020` holds a marker on 3H, 4 and 4 Pro but the
 buzzer setting on Elite. At `0x02E0` the 3H stores a temperature display
-unit and Smartmi stores gas history. Select the [board profile](README.md)
+unit and Smartmi stores gas history. Select the [product's record layout](../../../mcu/products/purifier/storage.rs)
 before interpreting a buffer.
 
-The [panel declaration](../../../mcu/products/purifier/mb4/mod.rs) gives
-both 3C revisions a brightness range of 0–8. The [4 Lite panel](../../../mcu/products/purifier/rmb1/mod.rs)
-and [OLED controls](../../../mcu/products/purifier/protocol.rs) use 0–2.
+The [segment layouts](../../../mcu/products/purifier/segments.rs) give both
+3C profiles a brightness range of 0–8 and the 4 Lite a range of 0–2.
+The [OLED controls](../../../mcu/products/purifier/protocol.rs) also use 0–2.
 The [settings codec](../../../mcu/crates/purifier-storage/src/layout/settings.rs)
 applies the polarity of the stored field. Changing the motor calibration
 leaves the brightness range and storage encoding intact.
@@ -175,13 +175,13 @@ users. A five-second idle wake checks for unresolved writes. Ordered
 identity and wear updates retain their own readback sequence.
 
 Filter wear accrues only with applied drive. At a running checkpoint the
-active [CADR curve](../../../mcu/crates/purifier-core/src/profile.rs) interpolates
-the requested nominal RPM before storage rounds to whole cubic metres.
-The powered-time counters use the last applied RPM. Both windows use the
-same interpolation. A missing curve contributes no volume. The presence
-of a UID mirror changes persistence only. The panel profile supplies the
-lifetime and rounding rule, and a mapped lifetime preference can override
-the default hours.
+active [CADR curve](../../../mcu/crates/purifier-core/src/profile.rs) gives
+the airflow at the requested nominal RPM. The powered-time counters use
+the last applied RPM. Both calculations truncate the interpolated delivery
+to whole m³/h, then the volume to whole m³. A missing curve contributes
+no volume. The UID mirror concerns persistence. The [product declaration](../../../mcu/products/purifier/catalogue.rs)
+sets the filter lifetime and rounding rule. A mapped lifetime preference
+can override the default hours.
 
 ## Elite, 4, 4 Pro and Smartmi layouts
 
@@ -257,7 +257,8 @@ field. Slots assigned to `0x1FE0` are outside the mapped prefix.
 | `0x02A4` | 1 | Brightness, 0 bright through 2 off |
 | `0x02E0…0x02F7` | 24 | Six little-endian gas estimator words |
 
-The gas record occupies one page in slot order `0x3A…0x3E`, then `0x38`.
+The gas record fits one 32-byte driver write window. Its slot order is
+`0x3A…0x3E`, then `0x38`. The physical page size remains unknown.
 The application checkpoints it on a power-off transition after a valid
 [gas sample](../../drivers/sensors/climate.md#smartmi-gas-compensation). Child lock and display
 unit are volatile. The adjacent handoff bytes at `0x0047` and `0x0060`
@@ -287,7 +288,7 @@ The candidate leaves the factory initialization pattern untouched.
 4 Lite has no trailing checksum on these records. In simulation the
 original firmware reset its counter with one four-byte write from
 `0x0D` through `0x10`. The [candidate](../../../mcu/crates/purifier-storage/src/sparse/filter.rs)
-uses the same range in two [page-safe transfers](../../drivers/storage/eeprom.md#3c-and-4-lite).
+splits that range at `0x10` into [two transfers](../../drivers/storage/eeprom.md#3c-and-4-lite).
 The physical page boundary still needs confirmation.
 
 In simulation the original 4 Lite wrote the lock byte but restarted

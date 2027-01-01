@@ -58,7 +58,11 @@ macro_rules! segment_buses {
     }};
 }
 
+/// I²C controller owners in the buffered adapter, independent of the number of devices.
+pub const BUFFERED_I2C_CAPACITY: usize = 2;
+
 /// Available key inputs and I²C controllers of the compiled HAL adapter.
+/// An additional physical bus beyond [BUFFERED_I2C_CAPACITY] requires a new owner.
 #[derive(Clone, Copy, Debug)]
 pub struct HalRoutes {
     motor_supply: MotorSupply,
@@ -356,9 +360,6 @@ impl Schematic {
         None
     }
 }
-
-/// Number of I2C controller owners available in the buffered execution adapter.
-pub const BUFFERED_I2C_CAPACITY: usize = 2;
 
 impl Board {
     /// Derive the gas acquisition policy from the attached I²C role.

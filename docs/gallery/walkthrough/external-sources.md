@@ -26,7 +26,7 @@ If 4 Pro leaves the session, ALPSTUGA takes over. Clear the remaining
 external readings and the display briefly says **Local**. The Matter
 mark disappears. The purifier continues to measure its own air.
 
-| Ionizer active | Plasma and UV active |
+| Ionizer requested | Plasma and UV requested |
 | :---: | :---: |
 | ![4 Pro with the Matter mark beside its ionizer icon](../../../sim/golden/ui/binding_ionizer.png) | ![Elite with the Matter mark beside its treatment icons](../../../sim/golden/ui/binding_plasma_uv.png) |
 

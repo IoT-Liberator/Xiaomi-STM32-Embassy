@@ -33,18 +33,19 @@ cycle is visual. Update hold suppresses Identify feedback.
 ## Physical outputs
 
 The 3H [fixed PWM gate](../../../mcu/boards/purifier/ac_m6_b01.rs)
-renders each cue as a 100 ms pulse at 2445 Hz. Starting a new cue replaces the
+uses a nominal 100 ms pulse at 2445 Hz for each cue. Starting a new cue replaces the
 previous tone and restarts the pulse interval. The other four outputs support
 [sequences of notes](../../../mcu/products/purifier/tone.rs).
 
 The [sequencer](../../../mcu/boards/purifier-boards/src/drivers/buzzer/sequence.rs)
 counts timer periods in the interrupt handler for all OLED speakers,
 including the fixed gate. Display transfers and the choice of control
-scheduler leave the note duration unchanged. The duty cycle is 50%.
+scheduler leave the note duration unchanged. The high interval is half
+a period rounded down to whole timer ticks.
 
 | Model | Output |
 | --- | --- |
-| Elite | A chime. TIM14 channel 1 on PA7 carries the pitch, a pulse of 6 ms on PA1 strikes it. The note begins as the pulse ends and dies away by itself |
+| Elite | A chime. TIM14 channel 1 on PA7 carries the pitch. A nominal 6 ms pulse on PA1 strikes it. The note begins as the pulse ends and dies away by itself |
 | 4, Smartmi | TIM8 channel 3 on PC8 |
 | 4 Pro | TIM8 channel 4 on PC9. PB14 goes high with the first tone and stays high |
 
@@ -54,7 +55,8 @@ fixtures. Pitch is in Hz and length in ms. For the four outputs in the
 table, the timer rounds each period down to a whole microsecond. At 2445 Hz
 it uses 408 µs, about 2451 Hz on the pin.
 The Elite acknowledgement keeps the PA1 strike and the one-second decay
-interval.
+interval. The first strike lasts six 1 ms periods. Later strikes use
+`floor(previous_pitch_hz × 6 / 1000)` periods of the preceding pitch.
 
 | Cause | Elite | 4 | 4 Pro | Smartmi |
 | --- | --- | --- | --- | --- |
@@ -72,7 +74,7 @@ not require a model setting to enter update hold or honor mute.
 ## 3C and 4 Lite
 
 The [polled runtime](../../../mcu/apps/purifier/src/runtime/segments/mod.rs) uses
-TIM14 CH1 on PA7 for both 3C revisions and TIM3 CH4 on PB1 for 4 Lite.
+TIM14 CH1 on PA7 for both 3C profiles and TIM3 CH4 on PB1 for 4 Lite.
 The [board binding](../../../mcu/boards/purifier-boards/src/board/profile.rs)
 selects the [2445 Hz, 100 ms pulse](../../../mcu/products/purifier/tone.rs)
 from the installed gate's sound profile. It renders all accepted cues

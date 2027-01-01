@@ -342,8 +342,10 @@ Why the copy is restartable: staging is not modified by the copy
 [T `decision::pair`, staging marker assertion], and a partly written primary
 either has a different CRC field (copy again) or the same field and a bad CRC (erase, reset, copy).
 
-What this does **not** cover: an image that is CRC-valid and does not work. The bootloader will
-copy it and start it at every boot. From there only the app can reopen the window (§1 item 2).
+A CRC-valid image can still fail after startup. Once primary and staging
+have the same CRC, the loader skips the copy on subsequent flag-zero
+boots and calls the primary again. Only the application can reopen the
+window from there (§1 item 2).
 
 ## 8. Implications for the 3H application
 

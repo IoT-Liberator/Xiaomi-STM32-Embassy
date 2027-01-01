@@ -60,7 +60,7 @@ The [4 Lite](mcu/products/purifier/rmb1/mod.rs) drives a [three-wire panel](mcu/
 | A key press | [Panel](mcu/apps/purifier/src/ui/panel.rs) → [gesture](mcu/crates/ui/src/keys/panel.rs) → [settings change](mcu/crates/purifier-core/src/panel/effect.rs) → [display](mcu/apps/purifier/src/ui/display.rs) |
 | Motor control | [Factory speeds and airflow](mcu/products/purifier/mb3/motor.rs) → [unit calibration](mcu/products/purifier/calibration.rs) → [motor loop](mcu/crates/purifier-core/src/motor.rs) and [independent protection](mcu/apps/purifier/src/motor/) |
 | EEPROM and RFID | [Restore settings](mcu/apps/purifier/src/storage/settings.rs) · [filter accounting](mcu/apps/purifier/src/filter/mod.rs) · [verified checkpoint](mcu/apps/purifier/src/storage/filter_mirror.rs) |
-| MIIO 91:5 | [Request](mcu/apps/purifier/src/miio/mod.rs) → [running version](mcu/crates/link-service/src/firmware_version.rs) and [build identifier](mcu/xtask/src/cargo.rs) |
+| MIIO 91:5 | [Request](mcu/apps/purifier/src/miio/mod.rs) → [buffered identity](mcu/apps/purifier/src/runtime/mod.rs) or [numeric GET](mcu/apps/purifier/src/miio/numeric/service91.rs) → [running version](mcu/crates/link-service/src/firmware_version.rs) and [build identifier](mcu/xtask/src/cargo.rs) |
 | Update | [Signed package](mcu/xtask/src/package.rs) → [native image](mcu/xtask/src/purifier.rs) → [loader contract](mcu/loaders/purifier.rs) |
 | Simulation | [Virtual boards](sim/cortexsim/assembly/) · [ESP32 co-simulation](sim/cortexsim/run-paired.sh) · [defects](sim/cortexsim/defects/) · [injection runner](mcu/xtask/src/defects.rs) |
 

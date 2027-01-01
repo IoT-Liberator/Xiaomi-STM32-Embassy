@@ -14,7 +14,7 @@ Use [local validation](../validation/README.md) for prerequisites and the
 | What do the Smartmi fan and humidifier applications request and report? | [Smartmi CortexSim probe](../../sim/cortexsim/firmware/fan_humidifier/README.md) | CA4, ZA3, ZA4 and ZA5 protocol, inputs, fault decisions and restart behaviour |
 | How do Smartmi responses compare to the originals? | [Smartmi reference comparison](../../sim/comparison/smartmi/README.md) | Shared UART oracles across six pinned reference versions on a trusted runner |
 | How do readings and contact stops compare to the originals? | [Private comparison](../../sim/comparison/README.md) | Identical stimuli on eight pairs of images |
-| Are the clocks, GPIO selections and timer encodings correct in the linked ELFs? | [Register probe](../../mcu/boards/purifier-boards/PORTS.md) | All five OLED boards, using CortexSim |
+| Are the clocks, GPIO selections and timer encodings correct in the linked ELFs? | [Register probe](../../sim/cortexsim/examples/check_elf.rs) | Five OLED boards by default. Select `mb4 mb4a rmb1` for the [clock, UART pad, bus and deadline checks](../../sim/cortexsim/examples/check_elf/segments.rs) on the three polled profiles. |
 | Does the original application announce its model and poll the host? | [Original firmware startup](../../sim/stock-bootloader/README.md#original-firmware-startup) | Eight profiles with private images. Only the 3H input includes its loader. |
 | Does a 3H image satisfy the loader's boot and handoff rules? | [Bootloader harness](../../sim/stock-bootloader/README.md) | 3H slots, startup, reset, interrupted transfers and optional comparisons with a private capture |
 | Does an ESP32 sender complete a transfer through a simulated restart? | [End-to-end simulation](paired-controllers.md) | Companion ESP32 project with the 3H [stand-ins](../../sim/standin/README.md) |
@@ -149,7 +149,10 @@ does not arbitrate subpriorities.
 The [3H smoke scenarios](../../sim/cortexsim/tests/smoke.rs) start at the primary
 slot's vector table (`0x0800C200`) and check that the application selects
 its runtime table (`0x0800C400`). They also check the HSE-derived PLL setup
-(16 MHz input, M = 8, N = 56, P = Q = 2, APB1 divided by two, APB2 undivided).
+with an inferred 16 MHz crystal. At the [nominal 56 MHz](../../sim/cortexsim/clock_trial.rs),
+M = 8, N = 56, P = 2, Q = 3 and R = 2. APB1 divides by two and APB2
+runs undivided. The [clock resolver](../../mcu/crates/bus-config/src/clock.rs)
+keeps the auxiliary Q output at or below 48 MHz.
 
 The [startup task](../../mcu/apps/purifier/src/runtime/ports.rs) writes a greeting
 to a `defmt` ring buffer in RAM (RTT). The 3H
@@ -159,8 +162,11 @@ attaches the RTT reader only to the 3H. The
 [Cargo configuration](../../mcu/.cargo/config.toml) defaults `DEFMT_LOG` to `info`.
 
 `cargo xtask sim` uses the unsigned [packed file](../firmware/image-formats.md#native-files)
-for the program. The OLED harness also reads the matching ELF for symbols and log metadata. The
-[deliberate defects](../../sim/cortexsim/README.md#deliberate-defects) run directly from ELFs.
+for normal application startup. The OLED harness also reads the matching ELF
+for symbols and log metadata. The [radio lockstep test](../../sim/cortexsim/tests/startup.rs)
+and [explicit ELF cases](../../sim/cortexsim/tests/link/start_and_link.rs)
+check direct ELF startup. The [deliberate defects](../../sim/cortexsim/README.md#deliberate-defects)
+run directly from isolated ELFs.
 
 ## Motor and timing observations
 
@@ -186,11 +192,12 @@ interrupts and check that the fan clock stops with its timer still enabled.
 
 ### Time on buses and in flash
 
-I²C, SPI and UART transfers take the time that the configured rates give.
-The two full EEPROM reads before the first 3H motor start therefore take
-about 1.9 s, and a panel frame about 10 ms. Flash erase and program take
-the datasheet's typical times. None of these times was compared with a
-capture from a board.
+I²C, SPI and UART timing depends on the configured rates and the fixture.
+On 3H the two full [EEPROM reads](../drivers/storage/eeprom.md#3h)
+take about 1.9 s on a clean boot. At [3.5 MHz on SPI2](../architecture/clock-tree.md#worked-example)
+the 6,144-byte OLED payload alone takes 14.04 ms, before commands and
+software overhead. Flash erase and program use typical datasheet times.
+These figures have no matching board capture.
 
 ## Sensors, storage and display
 
@@ -215,8 +222,8 @@ radio cannot supply this grant. See [the transport limits](../protocols/service-
 | [PMS and scripted UART peer](../../sim/cortexsim/tests/harness/particle_uart.rs) | Paced frames, selectable header, checksum corruption and silence. The scripted peer handles the [Cubic identity exchange](../drivers/sensors/particles.md#h43-identity-and-calibration) | The serial number is synthetic. |
 | [SHT3x](../../sim/cortexsim/components/mod.rs) | Periodic measurements on 3H and Smartmi. [Both boards](../drivers/sensors/climate.md#verification) exercise CRC rejection, silence, expiry and restart. | Synthetic values |
 | [SHT4x](../../sim/cortexsim/components/mod.rs), [gas sensor](../../sim/cortexsim/components/mod.rs) | [CRC rejection and recovery](../../sim/cortexsim/tests/sensor_bus/climate.rs) on Elite, 4 and 4 Pro, and Smartmi [gas compensation and restart](../drivers/sensors/climate.md#smartmi-gas-compensation) | The fitted parts are inferred. Synthetic values |
-| [Reader](../../sim/cortexsim/components/mod.rs) | [Reader](../drivers/storage/rfid.md) commands and a synthetic tag, off by default | Radio behaviour is not modelled. |
-| [EEPROM](../../sim/cortexsim/assembly/i2c.rs) | The OLED model uses an 8192-byte store with page wrap and busy time after a write. The [segmented storage tests](../../sim/cortexsim/tests/segmented/storage.rs) inject faults and exercise sparse records. [Layout](../apps/purifier/eeprom-layout.md) varies by model. | The write time is a datasheet value. |
+| [Reader](../../sim/cortexsim/components/mod.rs) | [Reader](../drivers/storage/rfid.md) commands with a [synthetic tag](../../sim/cortexsim/assembly/stimuli.rs). The default fixture attaches a reader where fitted and leaves its field empty. | The RF link is not modelled. |
+| [EEPROM](../../sim/cortexsim/assembly/i2c.rs) | The assembly applies the [declared capacity and page size](../../mcu/crates/drivers/timing.rs) when known. The 3H uses 8,192 bytes and 32-byte pages. [Segment storage tests](../../sim/cortexsim/tests/segmented/storage.rs) exercise 8-, 16- and 32-byte pages on 4 Lite. | Fallback geometry and write timing are simulation assumptions. The [layout](../apps/purifier/eeprom-layout.md) describes only mapped data. |
 | [3H touch](../../sim/cortexsim/components/touch.rs), [Elite touch](../../sim/cortexsim/components/touch_keys.rs) | Scripted responses and interrupt lines | [Gesture tests](../apps/purifier/controls.md) use synthetic edges and durations. |
 | [3H OLED and the other SSD1327 panels](../../sim/cortexsim/components/mod.rs) | Command state and panel memory | Checks selected [reference frames](../../sim/golden/ui/) in display RAM. |
 | [Smartmi OLED](../../sim/cortexsim/components/mod.rs) | Command prefix and data by DMA1 channel 5 through SPI2 | Checks the [model images](../../sim/cortexsim/tests/display/panel_and_lights.rs) and pairing page in display RAM. |

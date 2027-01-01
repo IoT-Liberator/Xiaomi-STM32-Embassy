@@ -3,7 +3,7 @@
 [The test runner](main.rs) compiles this table into the CortexSim suite.
 Each **yes** must work on the packed image. Each letter requires the
 corresponding absence and names the reason below. Keep the columns in
-[model order](../../../../mcu/products/purifier/lib.rs).
+[registry order](../../../../mcu/products/purifier/registry.rs) for the buffered profiles.
 See [how the tests work](../../../../docs/validation/functions.md) for what each run proves.
 The [segment panel suite](../segmented.rs) checks the two 3C revisions and
 4 Lite separately. Their [service 91 subset](../../../../docs/protocols/service-91/README.md#segment-panel-profiles)

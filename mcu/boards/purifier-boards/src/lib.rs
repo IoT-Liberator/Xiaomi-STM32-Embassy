@@ -28,8 +28,8 @@ pub use board::MB4A;
 #[cfg(rmb1)]
 pub use board::RMB1;
 pub use board::{
-    BoardProfile, I2cPads, KeyLayout, KeyLine, PanelBus, Pin, STOCK_APPLICATION_BASE, SegmentPins,
-    StandardI2c, TimerOutput, UartPins,
+    BoardProfile, I2cPads, KeyLayout, KeyLine, PanelBus, Pin, SegmentPins, StandardI2c,
+    TimerOutput, UartPins,
 };
 pub use boot::*;
 pub use clocks::timing;

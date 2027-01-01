@@ -376,7 +376,7 @@ fn describe_serial(
         if explain {
             let (domain, kernel) = port.source(board.clocks);
             println!(
-                "                {domain} {kernel} Hz / {} = {} baud (rounded)",
+                "                {domain} {kernel} Hz / {} = {} baud (rounded), 8N1 idle high",
                 u.brr, u.actual_baud
             );
         }

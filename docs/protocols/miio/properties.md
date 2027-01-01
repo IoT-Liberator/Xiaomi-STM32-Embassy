@@ -239,13 +239,16 @@ are timer duties in percent.
 
 | Model | Channels | Bands 0 to 5 at full brightness | Dimmed |
 |---|---|---|---|
+| 3H | Green PA6, orange PA7, red PB0 | 10 on green for 0 and 1, orange for 2 and 3, red for 4 and 5 | 3 |
 | Elite | PA9, PC7, PC8 | 0/0/70, 100/50/40, 100/15/5, then 0/100/0 | A fifth |
 | 4, 4 Pro | Green, red | 4/0, 6/9, 1/9, then 0/7 | 3/0, 2/3, 1/4, then 0/3 |
 | Smartmi | PA6, PA7, PB0 | 30 on the first for 0 and 1, the second for 2 and 3, the third for 4 and 5 | 15 |
 
-It is dark with the display off, without a reading, with the unit off, after the
-final motor fault, during an update and until the settings are known. The keys of
-Elite and Smartmi have a light of their own:
+The air lamp normally stays dark with the display off, without a reading
+or in standby. A [host update warning](../../apps/purifier/oled.md#update-progress)
+requests the brightest band-5 colour even in standby. Open contacts,
+a latched motor fault, an MCU update hold and pending settings suppress
+the warning. Elite and Smartmi have separate key lights.
 
 | Model | Channels | Bright | Dimmed | Display off | Unit off |
 |---|---|---|---|---|---|
@@ -272,7 +275,7 @@ Elite and Smartmi have a light of their own:
 | Elite, 4, 4 Pro | Reset state between scans remains unconfirmed | [CLRC663](../../drivers/storage/rfid.md#start-of-the-reader) out of reset with RF field off |
 | Elite | The timer of the buzzer keeps its last pitch between tones, without a sound | Off |
 | 4 | The air-quality light at 985 Hz | 1000 Hz |
-| Smartmi | All lights on for two seconds after power is applied. The light fades in and stays on during an update | No test, no fading, dark during an update |
+| Smartmi | All lights on for two seconds after power is applied. The light fades in and stays on during an update | No lamp test or fade. The air lamp stays dark during MCU handoff. A host update can trigger the [progress warning](#lights) |
 
 ## 3H v17 compatibility
 
@@ -292,6 +295,9 @@ The following table supplements the common properties with the 3H's
 [EEPROM slots](../../apps/purifier/eeprom-layout.md) and v17-specific controls. Stored settings
 are read from a recognized image. [Persistence](../../../mcu/apps/purifier/src/storage/settings.rs)
 validates them before application and schedules writes on change.
+The [display capability](../../../mcu/crates/miio-device/src/profile.rs)
+controls the availability of brightness, display enable and the unit at
+`15:12`. The stored application value at `15:1` is independent of the display.
 
 | ID | Access | Meaning and storage |
 |---|---|---|
@@ -317,7 +323,7 @@ validates them before application and schedules writes on change.
 | 14:1 | R | Filter tag UID, colon-separated hex, last byte first |
 | 14:2–14:5 | R | Tag pages 4–7, four colon-separated hex bytes each. Defaults to `"0:0:0:0"` |
 | 15:1 | R W | Application value, `0x0D` |
-| 15:2, 15:11 | R | Country, `0x53`. Only `15:11` accepts writes |
+| 15:2 | R | Country, `0x53` |
 | 15:3 | R | Slave channel, fixed at 0 |
 | 15:4 | R W | Opaque text, first 32 bytes zero-padded in `0x54` and `0x55` |
 | 15:5 | R | Filter door open |
@@ -325,6 +331,7 @@ validates them before application and schedules writes on change.
 | 15:8 | R | Hardware version, `0x57` |
 | 15:9 | R | Climate I²C error count, `0x74` |
 | 15:10 | R | Current manual level, same value as `2:4` |
+| 15:11 | R W | Country, same value as `15:2` |
 | 15:12 | R W | Display unit, `0x77`. A valid write changes it only when country is 1 |
 
 [Filter accounting](../../../mcu/apps/purifier/src/storage/filter_mirror.rs) updates time, volume
