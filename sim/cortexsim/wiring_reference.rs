@@ -261,7 +261,11 @@ pub fn assert_matches(selector: &str, p: &Product) {
     let r = reference(selector);
     assert_eq!(p.id, r.id, "assembly selector");
     assert_eq!(p.vectors, r.vectors, "{} vectors", r.id);
-    assert_eq!((p.miio, p.particles, p.gestures), r.uart, "{} UART", r.id);
+    let gesture_uart = p.gestures.map(|port| {
+        assert_eq!(port.device.baud, 9_600, "{} gesture baud", r.id);
+        usize::from(port.instance)
+    });
+    assert_eq!((p.miio, p.particles, gesture_uart), r.uart, "{} UART", r.id);
     assert_eq!(
         p.uart_pins,
         r.uart_pads.map(|route| route.map(|pad| pad.wires)),

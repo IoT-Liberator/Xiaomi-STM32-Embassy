@@ -297,9 +297,14 @@ impl ProductBoard {
                 s.start_asleep();
             }
         }
-        let gestures = p
-            .gestures
-            .map(|u| Rc::new(RefCell::new(UartPeer::new(u, p.uart_base(u), 9600))));
+        let gestures = p.gestures.map(|port| {
+            let u = usize::from(port.instance);
+            Rc::new(RefCell::new(UartPeer::new(
+                u,
+                p.uart_base(u),
+                port.device.baud,
+            )))
+        });
         let output = |pin: Pin| Rc::new(RefCell::new(PwmOut::new(pin.0, pin.1)));
         let buzzer = output(p.buzzer);
         let chime =

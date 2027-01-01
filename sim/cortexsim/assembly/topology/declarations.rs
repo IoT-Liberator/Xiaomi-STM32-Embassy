@@ -16,11 +16,7 @@ use fixture::{eeprom_marker, fixture_brake};
 pub use registry::{MB3, MB4, MB4A, MB5, MEB1, PRODUCTS, RMB1, VB4, ZA1};
 
 const fn port_pad(name: &str) -> Pin {
-    match name.as_bytes() {
-        [b'P', port @ b'A'..=b'F', pad @ b'0'..=b'9'] => (*port - b'A', *pad - b'0'),
-        [b'P', port @ b'A'..=b'F', b'1', pad @ b'0'..=b'5'] => (*port - b'A', 10 + *pad - b'0'),
-        _ => panic!("expected a GPIO pad in the board's HAL routing"),
-    }
+    processors::resources::gpio(name)
 }
 
 const fn optional_pin(routing: Schematic, role: &str) -> Option<Pin> {
@@ -279,7 +275,7 @@ const fn buffered(
         miio: radio.instance as usize,
         particles: particles.instance as usize,
         gestures: match gestures {
-            Some(wire) => Some(wire.instance as usize),
+            Some(wire) => Some(wiring.buses.uart_port(wire.instance)),
             None => None,
         },
         panel,

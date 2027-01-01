@@ -79,10 +79,11 @@ pub struct Product {
     /// HSE frequency selected by this assembly. Zero means the model uses
     /// the internal oscillator and does not establish hardware population.
     pub hse_hz: u32,
-    /// UARTs by number: MIIO link, particle sensor, gesture sensor.
+    /// UARTs used for the MIIO link and particle sensor.
     pub miio: usize,
     pub particles: usize,
-    pub gestures: Option<usize>,
+    /// An optional gesture peer carries its protocol rate with its port.
+    pub gestures: Option<bus_config::UartPort>,
     pub panel: Panel,
     /// Reset of the tag reader (`NONE`: the board has no reader).
     pub reader_reset: Pin,

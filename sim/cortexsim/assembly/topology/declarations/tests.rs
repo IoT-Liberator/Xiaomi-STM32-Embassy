@@ -248,3 +248,33 @@ fn an_unfitted_climate_sensor_does_not_inherit_the_eeprom_bus() {
     assert_eq!(RMB1.parts.route(SHT4X).unwrap(), Some((2, 0x44)));
     assert!(RMB1.has_climate());
 }
+
+#[test]
+fn the_virtual_gesture_peer_follows_the_selected_link_rate() {
+    const MODEL: &purifier_profiles::Product = Model::Za1.product();
+    static PORTS: [bus_config::UartPort; 3] = {
+        let [radio, particles, mut gestures] = *MODEL.board.buses.serial else {
+            panic!("expected three physical UARTs")
+        };
+        gestures.device.baud = 19_200;
+        [radio, particles, gestures]
+    };
+    static BOARD: purifier_profiles::Board = purifier_profiles::Board {
+        buses: bus_config::Buses {
+            serial: &PORTS,
+            ..MODEL.board.buses
+        },
+        ..*MODEL.board
+    };
+    static MODEL_WITH_PEER: purifier_profiles::Product = purifier_profiles::Product {
+        board: &BOARD,
+        ..*MODEL
+    };
+    static OUTPUTS: Outputs = Outputs::new(&MODEL_WITH_PEER);
+    let alternative = resolve(&MODEL_WITH_PEER, &OUTPUTS);
+    assert_eq!(alternative.gestures.unwrap().device.baud, 19_200);
+    assert_eq!(ZA1.gestures.unwrap().device.baud, 9_600);
+    assert_eq!(alternative.uart_pins, ZA1.uart_pins);
+    assert_eq!(alternative.miio, ZA1.miio);
+    assert_eq!(alternative.particles, ZA1.particles);
+}
