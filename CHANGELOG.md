@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.9.5 (unreleased)
+## 0.9.5
+
+- The [qualified builds](docs/validation/units.md#release-qualification-for-095-1-january-2027)
+  cover 3H and 4 Pro. [Update the ESP32 radio first](docs/firmware/installation.md#radio-migration)
+  to use the signed MSIG v2 packages.
 
 - All eight purifier profiles share the [control pass](docs/architecture/execution.md).
   The five OLED controllers also share input, display and storage tasks.
