@@ -75,9 +75,6 @@ pub struct Product {
     pub miio: usize,
     pub particles: usize,
     pub gestures: Option<usize>,
-    /// I2C buses: EEPROM and tag reader; climate (gas, touch keys).
-    pub storage: usize,
-    pub climate_bus: usize,
     /// Interrupt line of the touch key controller.
     pub touch: Option<Pin>,
     pub panel: Panel,
@@ -217,29 +214,6 @@ impl Product {
         let found = self.chip.periphs.iter().find(|d| matches!(d.model, Model::UsartV1 { index: i } | Model::F0(f0::Kind::Usart { index: i }) if i as usize == index));
         found.expect("a UART of the chip").base
     }
-}
-
-/// Machine-readable registry for clients which do not link this crate.
-pub fn metadata_json() -> String {
-    use std::fmt::Write as _;
-    let mut json = String::from("{\"version\":1,\"boards\":[");
-    for (i, p) in PRODUCTS.iter().enumerate() {
-        assert!(p
-            .id
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
-        if i != 0 {
-            json.push(',');
-        }
-        write!(
-            json,
-            "{{\"name\":\"{}\",\"app_vectors\":{},\"link_uart\":{},\"pm_uart\":{}}}",
-            p.id, p.vectors, p.miio, p.particles
-        )
-        .expect("write board metadata");
-    }
-    json.push_str("]}");
-    json
 }
 
 #[cfg(test)]

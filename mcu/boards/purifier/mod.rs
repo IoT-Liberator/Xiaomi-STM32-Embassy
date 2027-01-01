@@ -5,7 +5,7 @@
 use crate::boot::ResetCircuit;
 use crate::{
     memory::Reservations,
-    sensors::{Climate, GasPort},
+    sensors::{ClimateSensor, GasPort},
 };
 use appliance::Evidence;
 use bus_config::{Buses, Clocks, Oscillator};
@@ -35,17 +35,18 @@ macro_rules! pinout {
         $(
             spi {
                 $spi:ident (sck: $sck:ident, mosi: $mosi:ident) pads $pads:path;
-                display $panel:ident { cs: $cs:ident, dc: $dc:ident, reset: $display_reset:ident }
+                display $panel:ident { cs: $cs:ident, dc: $dc:ident, reset: $display_reset:ident } $(pulls { cs: $pull_cs:ident, sck: $pull_sck:ident })?
                 dma $dma:ident, irq $dma_irq:ident
             }
         )?
         serial {
-            $uart:ident (tx: $radio_tx:ident, rx: $radio_rx:ident) radio,
-            $pm:ident (tx: $pm_tx:ident, rx: $pm_rx:ident) particle_sensor {
+            $(@reserved $diag:ident (tx: $dtx:ident, rx: $drx:ident) diagnostic $idle:ident,)?
+            $uart:ident (tx: $radio_tx:ident, rx: $radio_rx:ident) radio pads $radio_pads:ident,
+            $pm:ident (tx: $pm_tx:ident, rx: $pm_rx:ident) particle_sensor pads $pm_pads:ident {
                 control: $sensor:ident initial $sensor_start:ident,
                 $(auxiliary: $sensor_aux:ident initial $aux_start:ident,)?
             },
-            $($gestures:ident (tx: $gestures_tx:ident, rx: $gestures_rx:ident) $gesture_device:ident,)?
+            $($gestures:ident (tx: $gestures_tx:ident, rx: $gestures_rx:ident) $gesture_device:ident pads $gesture_pads:ident,)?
         }
         i2c {
             $($controller:ident (scl: $scl:ident, sda: $sda:ident) $mode:ident slew $slew:ident internal_pullups $pullups:literal [
@@ -85,6 +86,7 @@ macro_rules! pinout {
             const _: () = assert!(instance("TIM12") == 12);
             #[cfg(not(target_arch = "arm"))]
             pub const HOST: super::super::HostRouting = super::super::HostRouting {
+                diagnostic: <[&str]>::first(&[$(stringify!($diag))?]).copied(),
                 radio: RADIO,
                 particles: PARTICLES,
                 fan: stringify!($pwm),
@@ -113,6 +115,7 @@ macro_rules! pinout {
                     super::super::HostUart {
                         instance: RADIO,
                         controller: stringify!($uart),
+                        pads: stringify!($radio_pads),
                         tx: stringify!($radio_tx),
                         rx: stringify!($radio_rx),
                         control: &[],
@@ -120,6 +123,7 @@ macro_rules! pinout {
                     super::super::HostUart {
                         instance: PARTICLES,
                         controller: stringify!($pm),
+                        pads: stringify!($pm_pads),
                         tx: stringify!($pm_tx),
                         rx: stringify!($pm_rx),
                         control: &[
@@ -130,13 +134,16 @@ macro_rules! pinout {
                     $(super::super::HostUart {
                         instance: GESTURES,
                         controller: stringify!($gestures),
+                        pads: stringify!($gesture_pads),
                         tx: stringify!($gestures_tx),
                         rx: stringify!($gestures_rx),
                         control: &[],
                     },)?
                 ],
+                display_pulls: <[(&str, &str)]>::first(&[$($((stringify!($pull_cs), stringify!($pull_sck)))?)?]).copied(),
                 display_dma_irq: <[&str]>::first(&[$(stringify!($dma_irq))?]).copied(),
                 pins: &[
+                    $(("diagnostic_tx", stringify!($dtx)), ("diagnostic_rx", stringify!($drx)),)?
                     $(
                         ("oled_sck", stringify!($sck)),
                         ("oled_mosi", stringify!($mosi)),
@@ -224,7 +231,22 @@ macro_rules! pinout {
                 _ => panic!("one RFID reset can be claimed"),
             };
 
+            const MOTOR_RAIL: bool = has_role(&[$(stringify!($name)),+], b"rail");
+            const MOTOR_RELEASE: bool = has_role(&[$(stringify!($name)),+], b"release");
+            const _: () = assert!(!MOTOR_RELEASE || MOTOR_RAIL, "motor release requires a supply rail");
+            const _: () = assert!(
+                !MOTOR_RAIL || MOTOR_RELEASE || LID_PIN,
+                "latched motor supply requires a grille contact",
+            );
+
             pub const HAL: super::super::HalRoutes = super::super::HalRoutes {
+                motor_supply: if MOTOR_RELEASE {
+                    super::super::MotorSupply::Sequenced
+                } else if MOTOR_RAIL {
+                    super::super::MotorSupply::Latched
+                } else {
+                    super::super::MotorSupply::Unswitched
+                },
                 reader_probe: <[crate::sensors::RfidProbe]>::first(&[
                     $($($($(crate::sensors::RfidProbe::$rfid_probe,)?)?)+)+
                 ]).copied(),
@@ -253,14 +275,19 @@ macro_rules! segment_buses {
             UartPort::new($pins.radio_uart.instance, RADIO),
             UartPort::new($pins.pms_uart.instance, PARTICLES),
         ];
-        const EEPROM_BUS: I2cBus = $pins.eeprom.bus();
-        const I2C: &[I2cBus] = match &$pins.climate {
-            Some(sensor) => &[EEPROM_BUS, sensor.bus()],
-            None => &[EEPROM_BUS],
+        const COUNT: usize = $pins.i2c.len();
+        const I2C: [I2cBus; COUNT] = {
+            let mut buses = [I2cBus::standard(0, &[]); COUNT];
+            let mut i = 0;
+            while i < COUNT {
+                buses[i] = $pins.i2c[i].bus();
+                i += 1;
+            }
+            buses
         };
         bus_config::Buses {
             spi: None,
-            i2c: I2C,
+            i2c: &I2C,
             serial: SERIAL,
         }
     }};
@@ -269,6 +296,7 @@ macro_rules! segment_buses {
 /// Available key inputs and I²C controllers of the compiled HAL adapter.
 #[derive(Clone, Copy)]
 pub(crate) struct HalRoutes {
+    motor_supply: MotorSupply,
     reader_probe: Option<crate::sensors::RfidProbe>,
     pub(crate) display: Option<u8>,
     pub(crate) lid: bool,
@@ -293,6 +321,17 @@ const fn role_is(name: &str, role: &[u8]) -> bool {
         i += 1;
     }
     true
+}
+
+/// Electrical topology of the motor's supply, independent of the command waveform.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MotorSupply {
+    /// No switched supply controlled by the MCU.
+    Unswitched,
+    /// Separate supply and release signals, sequenced around motor operation.
+    Sequenced,
+    /// Separate rail latched after power-on until the grille opens.
+    Latched,
 }
 
 /// Electrical tone output available on a board. This chooses a driver,
@@ -390,6 +429,8 @@ pub struct HostUart {
     pub tx: &'static str,
     /// MCU receive pad.
     pub rx: &'static str,
+    /// Electrical configuration after the HAL sets up the port.
+    pub pads: &'static str,
     /// Extra control signals and board pads.
     pub control: &'static [(&'static str, &'static str)],
 }
@@ -398,8 +439,12 @@ pub struct HostUart {
 #[cfg(not(target_arch = "arm"))]
 #[derive(Clone, Copy, Debug)]
 pub struct HostRouting {
+    /// Chip-select and clock pull settings overridden after SPI setup.
+    pub display_pulls: Option<(&'static str, &'static str)>,
     /// Interrupt bound by the fitted OLED DMA, if any.
     pub display_dma_irq: Option<&'static str>,
+    /// Reserved pads of the unstarted diagnostic port.
+    pub diagnostic: Option<&'static str>,
     /// Radio link UART.
     pub radio: u8,
     /// Particle measurement UART.
@@ -523,8 +568,6 @@ pub struct Board {
     pub reservations: Reservations,
     /// Reset flags and retention across loss of main power.
     pub reset: ResetCircuit,
-    /// Climate acquisition and conversion, if fitted.
-    pub climate: Option<Climate>,
     /// Gas sensor population and probing policy.
     pub gas: Option<GasPort>,
     /// Permitted operations on the particle control line, independent of UART TX.
@@ -593,6 +636,18 @@ impl Board {
             crate::Hardware::AcM15ScB01 => Some(ac_m15_sc_b01::routes::HAL),
             #[cfg(any(full_catalogue, feature = "wiring-za1"))]
             crate::Hardware::Za1Board => Some(za1_board::routes::HAL),
+        }
+    }
+
+    /// Installed temperature and humidity IC, derived from the bus attachments.
+    pub const fn climate_sensor(&self) -> Option<ClimateSensor> {
+        use crate::devices::{SHT3X, SHT4X};
+        if let Some(route) = self.i2c_route(SHT3X) {
+            Some(ClimateSensor::Sht3x(route))
+        } else if let Some(route) = self.i2c_route(SHT4X) {
+            Some(ClimateSensor::Sht4x(route))
+        } else {
+            None
         }
     }
 
@@ -671,6 +726,14 @@ impl Board {
             i += 1;
         }
         false
+    }
+
+    /// The supply switching contract follows the board wiring.
+    pub const fn motor_supply(&self) -> MotorSupply {
+        match self.hal_routes() {
+            Some(routes) => routes.motor_supply,
+            None => MotorSupply::Unswitched,
+        }
     }
 
     /// Whether the wired motor timer accepts a direct 32-bit PWM period.
@@ -823,6 +886,58 @@ mod tests {
         assert_eq!(AC_M6_B01.i2c_address(EEPROM), Some(0x50));
         assert_eq!(AC_M6_B01.i2c_address(TOUCH), Some(0x10));
         assert_eq!(MEB1_BOARD.i2c_address(crate::devices::CKS05T), Some(0x15));
+    }
+
+    #[test]
+    fn climate_population_changes_when_only_the_attachments_change() {
+        use crate::devices::{EEPROM, RFID, TOUCH};
+        use bus_config::I2cBus;
+
+        static NO_CLIMATE: Board = Board {
+            buses: Buses {
+                i2c: &[
+                    I2cBus::standard(1, &[EEPROM, RFID]),
+                    I2cBus::standard(3, &[TOUCH]),
+                ],
+                ..AC_M6_B01.buses
+            },
+            ..AC_M6_B01
+        };
+        assert_eq!(NO_CLIMATE.climate_sensor(), None);
+        let product = crate::Product {
+            board: &NO_CLIMATE,
+            ..*crate::Model::Mb3.product()
+        };
+        assert_eq!(product.check_bindings(), Ok(()));
+    }
+
+    #[test]
+    fn climate_driver_and_address_follow_the_replacement() {
+        use crate::devices::{EEPROM, RFID, SHT4X, TOUCH};
+        use bus_config::{I2cBus, I2cRoute};
+
+        static REPLACEMENT: Board = Board {
+            buses: Buses {
+                i2c: &[
+                    I2cBus::standard(1, &[EEPROM, RFID]),
+                    I2cBus::standard(3, &[TOUCH, SHT4X]),
+                ],
+                ..AC_M6_B01.buses
+            },
+            ..AC_M6_B01
+        };
+        assert_eq!(
+            REPLACEMENT.climate_sensor(),
+            Some(ClimateSensor::Sht4x(I2cRoute {
+                instance: 3,
+                address: 0x44,
+            })),
+        );
+        let product = crate::Product {
+            board: &REPLACEMENT,
+            ..*crate::Model::Mb3.product()
+        };
+        assert_eq!(product.check_bindings(), Ok(()));
     }
 
     #[test]

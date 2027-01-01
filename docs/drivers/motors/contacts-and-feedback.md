@@ -11,13 +11,13 @@ The mapping from demand to timer registers is [board-specific](../../../mcu/prod
 
 | Board | Timer output | Tachometer input | Open contacts | Supervision |
 | --- | --- | --- | --- | --- |
-| [3H](../../boards/purifier/ac-m6-b01.md) | TIM5 CH2 · PA1 | PA0 rising | PB4 | TIM4 gates TIM5, supervisor on interrupt executor |
+| [3H](../../boards/purifier/ac-m6-b01.md) | TIM5 CH2 · PA1 | PA0 rising | PB4 | TIM4 gates TIM5, contact IRQ |
 | [Elite](../../boards/purifier/meb1-board.md) | TIM3 CH2 · PB5, active low | PB4 falling | PA5 | TIM4 gate and contact IRQ |
 | [4](../../boards/purifier/mb5-board.md) | TIM2 CH2 · PA1 | PA0 falling | PB4 door, PD2 grille | TIM4 gate and contact IRQ |
 | [4 Pro](../../boards/purifier/ac-m15-sc-b01.md) | TIM4 CH3 · PB8 | PB9 falling | PC4 door, PA5 grille | TIM3 gates TIM4, contact IRQ |
 | [Smartmi](../../boards/purifier/za1-board.md) | TIM2 CH2 · PA1 | PA0 falling | PB4 | TIM4 gate and contact IRQ |
 
-The speed scale uses 15 feedback pulses per revolution. A sample of 225
+On the five OLED profiles, the measured-speed scale uses 15 feedback pulses per revolution. A sample of 225
 pulses in one second represents 900 RPM. The pulse rate used by the
 synthetic 3H fan model is a separate test parameter. Counting edges
 cannot distinguish useful rotation from noise, and software can miss
@@ -30,7 +30,7 @@ the two bracketing anchors are 1,506 RPM at 55 and 1,721 RPM at 100.
 Interpolation yields `1506 + round(215 × 20 / 45) = 1602 RPM`. After the
 ramp settles, the [motor request](../../../mcu/apps/purifier/src/motor/outputs.rs)
 is 1,602 RPM. TIM5 uses `floor(1602 / 4) = 400 Hz`. The [divider](../../../mcu/crates/purifier-core/src/fan.rs) uses 140,000 ticks
-of the 56 MHz timer per period. The [3H route](../../../mcu/boards/purifier/ac_m6_b01/pins.rs)
+of the 56 MHz timer per period. The [3H route](../../../mcu/boards/purifier/ac_m6_b01.rs)
 uses TIM5 CH2. The [gated timer](../../../mcu/boards/purifier-boards/src/drivers/fan/gated_timer.rs)
 writes PSC 0, ARR 139,999 and CCR 70,000. Feedback has its own edge and
 pulses-per-turn calibration.

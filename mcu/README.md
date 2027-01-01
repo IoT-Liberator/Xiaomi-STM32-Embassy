@@ -50,9 +50,16 @@ image layout and loader handoff.
 ## Application boundaries
 
 Use one application per appliance family. A purifier with or without a panel
-belongs in `apps/purifier`. All current targets use a panel. A first headless
-target will need to omit panel resources, input handling and display tasks at
-build time while retaining the control loop and motor supervision.
+belongs in `apps/purifier`. All production profiles use a panel. The
+[headless trial](../sim/cortexsim/fixtures/composition/README.md) runs
+the same control loop and motor supervision without a display or keys.
+
+[Settings restoration](apps/purifier/src/storage/settings.rs) merges untouched
+preferences with early commands. [Filter accounting](apps/purifier/src/filter/mod.rs)
+routes checkpoints to the tag, its optional EEPROM mirror or the
+[standalone EEPROM record](apps/purifier/src/storage/sparse.rs).
+
+
 The [source map](../docs/development/source-map.md#adding-a-purifier) lists the integration points. Each OLED product declares its [outputs](products/purifier/mb3/outputs.rs) beside its motor and protocol profiles. The [runtime binding](apps/purifier/src/model.rs) consumes them.
 
 The [humidifier](products/humidifier/mod.rs) and [standing fan](products/fan/mod.rs)

@@ -4,12 +4,13 @@ pinout! {
     fan: TIM3, PB5, 2, ITR3,
     spi {
         SPI2 (sck: PB13, mosi: PB15) pads processors::stm32f412::SPI_HIGH;
-        display SSD1327 { cs: PB12, dc: PC6, reset: PB14 }
+        display SSD1327 { cs: PB12, dc: PC6, reset: PB14 } pulls { cs: PULL_UP, sck: FLOATING }
         dma DMA1_CH4, irq DMA1_STREAM4
     }
     serial {
-        USART1 (tx: PB6, rx: PB7) radio,
-        USART2 (tx: PA2, rx: PA3) particle_sensor {
+        @reserved USART6 (tx: PA11, rx: PA12) diagnostic very_high_af8,
+        USART1 (tx: PB6, rx: PB7) radio pads VeryHighBoth,
+        USART2 (tx: PA2, rx: PA3) particle_sensor pads VeryHighBoth {
             control: PA0 initial Low,
         },
     }
@@ -28,8 +29,6 @@ pinout! {
     hal {
         buzzer: TIM14, PA7, 1,
         reserve(p, tone_pin) [
-            af(p.PA11, 8),
-            af(p.PA12, 8), // USART6
             af(tone_pin, 9),
             @air_light_1: PA9 => af(air_light_1, 1),
             @key_light_1: PA15 => af(key_light_1, 1),
@@ -40,7 +39,7 @@ pinout! {
             latch(p.PB1, High),
             latch(p.PC10, High),
             latch(p.PC13, High),
-            latch(p.PC14, High),
+            super::idle::latch_pulled_high(p.PC14),
             @uv: PB3 => UV.claim(uv),
             @plasma: PC11 => PLASMA.claim(plasma),
         ],
@@ -59,7 +58,6 @@ pinout! {
 
 board_catalogue! {
     use super::*;
-    // Device addresses and electrical limits live in mcu/crates/drivers/timing.rs.
     // See mcu/crates/bus-config/src/clock.rs for clock selection and spi.rs
     // for the display divider.
     use processors::stm32f412::STM32F412RE as CHIP;
@@ -87,7 +85,6 @@ board_catalogue! {
         buses: routes::BUSES,
         reservations: Reservations::NONE.with_retention(crate::memory::Retention::BackupRegisters),
         reset: ResetCircuit::POWER_ON_BACKED,
-        climate: Some(Climate::MilliUnits),
         gas: Some(GasPort::Optional),
 
         particle_control: ParticleControl::Scheduled {

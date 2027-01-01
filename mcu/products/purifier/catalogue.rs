@@ -148,6 +148,8 @@ pub struct Product {
     pub outputs: crate::outputs::OutputProfile,
     /// Filter rating and rounding of the displayed life counter.
     pub filter_lifetime: purifier_core::filter::Lifetime,
+    /// Acquisition and rounding contract when the board carries an SHT4x.
+    pub sht4x_conversion: crate::sensors::Sht4xConversion,
     /// Persistent record map, independent of the wire dialect.
     pub storage: Storage,
 }
@@ -159,6 +161,14 @@ impl Product {
         use crate::{boards::Routing, motor::Drive};
         if let Err(reason) = self.board.check_i2c_roles() {
             return Err(reason);
+        }
+        if self.board.i2c_route(crate::devices::SHT3X).is_some()
+            && self.board.i2c_route(crate::devices::SHT4X).is_some()
+        {
+            return Err("temperature and humidity acquisition requires at most one supported IC");
+        }
+        if self.board.gas.is_some() && self.board.climate_sensor().is_none() {
+            return Err("the gas acquisition task requires a temperature and humidity sensor");
         }
         let lid_routed = matches!(self.board.hal_routes(), Some(routes) if routes.lid);
         if self.board.contacts.lid.is_some() != lid_routed {
@@ -176,10 +186,8 @@ impl Product {
                     "register inputs require cooperative polling, no interrupt wake source is bound",
                 );
             }
-            if let Some(sensor) = pins.climate
-                && pins.eeprom.instance == sensor.instance
-            {
-                return Err("polled EEPROM and climate drivers require distinct I2C controllers");
+            if let Err(reason) = pins.check_i2c_ownership() {
+                return Err(reason);
             }
         }
         let buffered = matches!(self.board.routing, Routing::Hal(_));

@@ -12,15 +12,15 @@ pub use particles::Sample;
 
 pub use purifier_profiles::{BufferedModel, Hardware};
 
-/// The SHT4x of a model, by its rounding. None: it has a SHT3x, which measures every second by
-/// itself and is asked for the latest result. Both are at the same address.
+/// Translate the product's SHT4x timing and rounding into driver settings.
 #[must_use]
-pub const fn on_request_climate(model: BufferedModel) -> Option<drv_sht4x::Conversion> {
-    use purifier_profiles::sensors::Climate;
-    match model.hardware().climate() {
-        Climate::Periodic => None,
-        Climate::MilliUnits => Some(drv_sht4x::Conversion::MilliUnits),
-        Climate::WholePercent => Some(drv_sht4x::Conversion::WholePercent),
+pub const fn sht4x_conversion(
+    profile: purifier_profiles::sensors::Sht4xConversion,
+) -> drv_sht4x::Conversion {
+    use purifier_profiles::sensors::Sht4xConversion;
+    match profile {
+        Sht4xConversion::MilliUnits => drv_sht4x::Conversion::MilliUnits,
+        Sht4xConversion::WholePercent => drv_sht4x::Conversion::WholePercent,
     }
 }
 

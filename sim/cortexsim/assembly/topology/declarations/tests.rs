@@ -187,3 +187,56 @@ fn door_polarity_changes_only_its_virtual_switch() {
     assert!(door());
     assert!(!lid());
 }
+
+#[test]
+fn virtual_uart_pads_and_control_come_from_the_controller_attachments() {
+    const ROUTES: HostRouting = SOURCE.board.host_routing.unwrap();
+    static BOARD: PhysicalBoard = PhysicalBoard {
+        host_routing: Some(HostRouting {
+            serial: &[
+                // Reverse the record order to ensure lookup uses the controller
+                // number. Keep the legacy pin aliases as conflicting witnesses.
+                HostUart {
+                    tx: "PC6",
+                    rx: "PC7",
+                    control: &[("auxiliary", "PA15"), ("control", "PB9")],
+                    ..ROUTES.serial[1]
+                },
+                ROUTES.serial[0],
+            ],
+            ..ROUTES
+        }),
+        ..*SOURCE.board
+    };
+    static PRODUCT: purifier_profiles::Product = purifier_profiles::Product {
+        board: &BOARD,
+        ..*SOURCE
+    };
+    static OUTPUTS: Outputs = Outputs::new(&PRODUCT);
+    static WIRED: Product = resolve(&PRODUCT, &OUTPUTS);
+
+    assert_eq!((WIRED.miio, WIRED.particles), (1, 6));
+    assert_eq!(WIRED.uart_pins[0], MB3.uart_pins[0]);
+    assert_eq!(
+        WIRED.uart_pins[1],
+        Some(UartPins {
+            tx: (2, 6),
+            rx: (2, 7),
+        })
+    );
+    assert_eq!(WIRED.particle_control, (1, 9));
+    assert_eq!(WIRED.panel_pins(), MB3.panel_pins());
+    assert_eq!(WIRED.i2c, MB3.i2c);
+}
+
+#[test]
+fn an_unfitted_climate_sensor_does_not_inherit_the_eeprom_bus() {
+    use purifier_profiles::devices::{EEPROM, SHT3X, SHT4X};
+
+    assert_eq!(MB4.parts.route(EEPROM).unwrap(), Some((2, 0x50)));
+    assert_eq!(MB4.parts.route(SHT3X).unwrap(), None);
+    assert_eq!(MB4.parts.route(SHT4X).unwrap(), None);
+    assert!(!MB4.has_climate());
+    assert_eq!(RMB1.parts.route(SHT4X).unwrap(), Some((2, 0x44)));
+    assert!(RMB1.has_climate());
+}

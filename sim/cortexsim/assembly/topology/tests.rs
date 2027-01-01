@@ -36,25 +36,6 @@ fn touch_boot_and_model_only_connections_are_explicit() {
     assert!(MB5A.treatment_outputs().is_empty());
 }
 
-#[test]
-fn metadata_names_and_values_are_stable() {
-    assert_eq!(
-        metadata_json(),
-        concat!(
-            r#"{"version":1,"boards":["#,
-            r#"{"name":"mb3","app_vectors":134267392,"link_uart":1,"pm_uart":6},"#,
-            r#"{"name":"meb1","app_vectors":134250496,"link_uart":1,"pm_uart":2},"#,
-            r#"{"name":"mb4","app_vectors":134225920,"link_uart":1,"pm_uart":2},"#,
-            r#"{"name":"mb4a","app_vectors":134225920,"link_uart":1,"pm_uart":2},"#,
-            r#"{"name":"mb5","app_vectors":134250496,"link_uart":1,"pm_uart":4},"#,
-            r#"{"name":"mb5a","app_vectors":134267392,"link_uart":1,"pm_uart":3},"#,
-            r#"{"name":"rmb1","app_vectors":134225920,"link_uart":2,"pm_uart":1},"#,
-            r#"{"name":"vb4","app_vectors":134250496,"link_uart":4,"pm_uart":2},"#,
-            r#"{"name":"za1","app_vectors":134225920,"link_uart":2,"pm_uart":4}]}"#,
-        ),
-    );
-}
-
 fn reference_crc(bytes: &[u8]) -> u32 {
     bytes.iter().fold(0, |crc, byte| {
         (0..8).fold(crc ^ u32::from(*byte), |crc, _| {
@@ -235,8 +216,8 @@ fn metadata_tracks_the_device_roles_after_a_controller_swap() {
     static WIRED: Product = declarations::resolve(&PRODUCT, &OUTPUTS);
 
     assert_eq!(PRODUCT.check_bindings(), Ok(()));
-    assert_eq!(WIRED.storage, 3);
-    assert_eq!(WIRED.climate_bus, 3);
+    assert_eq!(WIRED.parts.route(EEPROM).unwrap(), Some((3, 0x50)));
+    assert_eq!(WIRED.parts.route(SHT3X).unwrap(), Some((3, 0x44)));
     assert_eq!(
         WIRED.touch_device,
         Some(TouchDevice::Dedicated {

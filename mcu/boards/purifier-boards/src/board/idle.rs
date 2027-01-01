@@ -1,6 +1,8 @@
 //! Pin assignments for peripherals that start later, and fixed levels.
 //! Retain ownership for the application's lifetime. Configuring an alternate
 //! function does not start the corresponding timer, UART or any PWM channels.
+#[cfg(any(feature = "wiring-mb5", feature = "wiring-ac-m15-sc-b01"))]
+use embassy_stm32::usart::{Instance, RxPin, TxPin};
 use embassy_stm32::{
     Peri,
     gpio::{AfType, Flex, Level, OutputType, Pin, Speed},
@@ -9,21 +11,13 @@ use embassy_stm32::{
 use embassy_stm32::{
     peripherals::*,
     timer::{Ch1, Ch2, Ch3, TimerPin},
-    usart::{RxPin, TxPin},
-};
-#[cfg(any(feature = "wiring-mb5", feature = "wiring-ac-m15-sc-b01"))]
-use embassy_stm32::{
-    peripherals::*,
     usart::{Instance, RxPin, TxPin},
 };
 
-/// `af` takes a function number without a check, and `rx` none. This does not compile if the
-/// part has no such route from pin to peripheral.
+/// Type-check the timer pads that are reserved before the timer starts.
 #[cfg(feature = "wiring-meb1")]
 fn _routes()
 where
-    PA11: TxPin<USART6>,
-    PA12: RxPin<USART6>,
     PA7: TimerPin<TIM14, Ch1>,
     PA9: TimerPin<TIM1, Ch2>,
     PA15: TimerPin<TIM2, Ch1>,
@@ -33,12 +27,28 @@ where
 {
 }
 #[cfg(any(feature = "wiring-mb5", feature = "wiring-ac-m15-sc-b01"))]
-fn _routes() {
-    fn uart<T: Instance, A, Tx: TxPin<T, A>, Rx: RxPin<T, A>>() {}
-    #[cfg(feature = "wiring-mb5")]
-    uart::<USART2, _, PA2, PA3>();
-    #[cfg(feature = "wiring-ac-m15-sc-b01")]
-    uart::<UART5, _, PC12, PD2>();
+pub(super) fn low_tx_floating_rx<T: Instance, A>(
+    tx: Peri<'static, impl TxPin<T, A>>,
+    rx: Peri<'static, impl RxPin<T, A>>,
+) -> (Flex<'static>, Flex<'static>) {
+    (af(tx), self::rx(rx))
+}
+
+#[cfg(feature = "wiring-meb1")]
+pub(super) fn very_high_af8<T: Instance>(
+    tx: Peri<'static, impl TxPin<T>>,
+    rx: Peri<'static, impl RxPin<T>>,
+) -> (Flex<'static>, Flex<'static>) {
+    (af(tx, 8), af(rx, 8))
+}
+
+#[cfg(feature = "wiring-meb1")]
+pub(super) fn latch_pulled_high(mut pin: Peri<'static, impl Pin>) -> Flex<'static> {
+    let (port, n) = crate::drivers::io::pin(&mut pin);
+    let held = latch(pin, Level::High);
+    port.pupdr()
+        .modify(|w| w.set_pupdr(n, embassy_stm32::pac::gpio::vals::Pupdr::PULL_UP));
+    held
 }
 
 pub(super) fn latch(pin: Peri<'static, impl Pin>, level: Level) -> Flex<'static> {

@@ -25,8 +25,16 @@ pub struct PanelBus {
     pub strobe: Option<Pin>,
 }
 
-/// A dedicated hardware I²C connection. Each independent polled client
-/// has one Standard-mode controller and one addressed device.
+/// GPIO electrical configuration of a hardware I²C connection.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum I2cPads {
+    /// Open-drain outputs with the MCU's internal pull-ups enabled.
+    OpenDrainWithInternalPullUps,
+}
+
+/// One physical hardware I²C bus configured for Standard mode.
+/// Independent polled clients require exclusive controllers until they
+/// have an arbiter. The attachment list still describes the wiring.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StandardI2c {
     /// Controller number.
@@ -37,8 +45,10 @@ pub struct StandardI2c {
     pub scl: Pin,
     /// Serial data.
     pub sda: Pin,
-    /// Installed component and selected seven-bit address.
-    pub device: bus_config::I2cDevice,
+    /// Electrical configuration applied to both pads.
+    pub pads: I2cPads,
+    /// Attached targets with their selected seven-bit addresses.
+    pub devices: &'static [bus_config::I2cDevice],
 }
 
 impl StandardI2c {
@@ -48,8 +58,8 @@ impl StandardI2c {
     }
 
     /// Same attachment for inspection and for construction of the virtual bus.
-    pub const fn bus(&'static self) -> bus_config::I2cBus {
-        bus_config::I2cBus::standard(self.instance, core::slice::from_ref(&self.device))
+    pub const fn bus(self) -> bus_config::I2cBus {
+        bus_config::I2cBus::standard(self.instance, self.devices)
     }
 }
 
@@ -64,10 +74,8 @@ pub struct SegmentPins {
     pub radio_uart: UartPins,
     /// Particle measurement frames.
     pub pms_uart: UartPins,
-    /// EEPROM with 16-bit addressing.
-    pub eeprom: StandardI2c,
-    /// Separate bus for ambient temperature and relative humidity.
-    pub climate: Option<StandardI2c>,
+    /// Physical Standard-mode buses and their attachments.
+    pub i2c: &'static [StandardI2c],
     /// Segmented display link.
     pub panel: Option<PanelBus>,
     /// Active-low primary and secondary keys, in application order.
@@ -82,4 +90,57 @@ pub struct SegmentPins {
     pub buzzer: TimerOutput,
     /// Holding this input high avoided the factory test at startup.
     pub normal_boot_high: Option<Pin>,
+}
+
+impl SegmentPins {
+    const fn bus_for(&self, role: bus_config::I2cRole) -> Option<StandardI2c> {
+        let mut bus = 0;
+        while bus < self.i2c.len() {
+            let route = self.i2c[bus];
+            let mut device = 0;
+            while device < route.devices.len() {
+                if route.devices[device].role.matches(role) {
+                    return Some(route);
+                }
+                device += 1;
+            }
+            bus += 1;
+        }
+        None
+    }
+
+    /// The bus used by the EEPROM client in a validated assembly.
+    pub const fn eeprom(&self) -> StandardI2c {
+        self.bus_for(crate::devices::EEPROM.role)
+            .expect("polled EEPROM needs an I2C bus")
+    }
+
+    /// The bus used by the optional ambient sensor in a validated assembly.
+    pub const fn climate(&self) -> Option<StandardI2c> {
+        self.bus_for(crate::devices::SHT4X.role)
+    }
+
+    /// The polled clients program controller state independently.
+    pub const fn check_i2c_ownership(&self) -> Result<(), &'static str> {
+        let mut bus = 0;
+        while bus < self.i2c.len() {
+            let devices = self.i2c[bus].devices;
+            if devices.len() != 1 {
+                return Err(
+                    "each polled I2C controller needs one client; shared controllers require transaction arbitration",
+                );
+            }
+            let role = devices[0].role;
+            if !role.matches(crate::devices::EEPROM.role)
+                && !role.matches(crate::devices::SHT4X.role)
+            {
+                return Err("polled I2C has no client for the attached target role");
+            }
+            bus += 1;
+        }
+        if self.bus_for(crate::devices::EEPROM.role).is_none() {
+            return Err("polled EEPROM needs an I2C bus");
+        }
+        Ok(())
+    }
 }

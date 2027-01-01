@@ -22,7 +22,8 @@ blank. In the same experiment the reference digits wrapped 100 to 00.
 The temperature unit annunciator and the physical sign remain unconfirmed.
 
 The candidate derives Standard-mode timing for I²C1 and I²C2, using
-SYSCLK and APB1 respectively. The segment display samples state at 20 Hz.
+SYSCLK and APB1 respectively. The board declaration selects open-drain
+pads with internal pull-ups on both controllers. The segment display samples state at 20 Hz.
 See the [clock tree](../../architecture/clock-tree.md#stm32f030).
 
 ## Routes

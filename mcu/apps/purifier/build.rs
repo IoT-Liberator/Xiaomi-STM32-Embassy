@@ -4,7 +4,7 @@
 mod boot;
 #[path = "build/linker.rs"]
 mod linker;
-use purifier_profiles::{Target, boot::Entry, sensors::Climate};
+use purifier_profiles::{Target, boot::Entry, sensors::ClimateSensor};
 use std::{env, fs, path::PathBuf};
 
 #[path = "../../products/purifier/selection.rs"]
@@ -105,11 +105,14 @@ fn main() {
     }
     if let Some(hardware) = target.hal_binding() {
         println!("cargo:rustc-link-arg-bins=-Tdefmt.x");
-        let sensor = match hardware.climate() {
-            Climate::Periodic => "sht3x",
-            Climate::MilliUnits | Climate::WholePercent => "sht4x",
+        let sensor = match product.board.climate_sensor() {
+            Some(ClimateSensor::Sht3x(_)) => Some("sht3x"),
+            Some(ClimateSensor::Sht4x(_)) => Some("sht4x"),
+            None => None,
         };
-        println!("cargo:rustc-cfg=climate_sensor=\"{sensor}\"");
+        if let Some(sensor) = sensor {
+            println!("cargo:rustc-cfg=climate_sensor={sensor:?}");
+        }
         if hardware.gas_port().is_some() {
             println!("cargo:rustc-cfg=sgp30");
         }

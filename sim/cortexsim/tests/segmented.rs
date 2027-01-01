@@ -3,7 +3,7 @@
 //! Packaged transfers start directly at their reset vector. Only the defect
 //! runner supplies an unsealed ELF from its isolated build tree.
 //! The MIoT parser in mcu/crates/miot-session/src/numeric.rs rejects update_fw.
-use cortexsim_core::mcu::Stop;
+use cortexsim_core::{cpu::Memory, mcu::Stop};
 use firmware_scenarios::assembly::{Product, ProductBoard, ProductOptions};
 
 // 48 remapped vector words, 32 bytes of radio RX and one motor latch.
@@ -24,6 +24,32 @@ macro_rules! profile_tests {
         }
     };
 }
+
+fn i2c_pad_registers(id: &str) {
+    let board = boot(id);
+    // Independent pin expectations. Read physical registers even though the
+    // emulated addressed devices use the controller-side bus model.
+    let pads: &[(u32, u32, Option<u32>)] = if id == "rmb1" {
+        &[
+            (0x4800_0400, 8, Some(1)),
+            (0x4800_0400, 9, Some(1)),
+            (0x4800_1400, 6, None),
+            (0x4800_1400, 7, None),
+        ]
+    } else {
+        &[(0x4800_0400, 10, Some(1)), (0x4800_0400, 11, Some(1))]
+    };
+    for &(port, pin, alternate) in pads {
+        let field = |register, bit, mask| (board.mcu.mem.read32(register) >> bit) & mask;
+        assert_eq!(field(port, 2 * pin, 3), 2, "{id} AF mode");
+        assert_eq!(field(port + 4, pin, 1), 1, "{id} open drain");
+        assert_eq!(field(port + 0x0c, 2 * pin, 3), 1, "{id} internal pull-up");
+        if let Some(af) = alternate {
+            assert_eq!(field(port + 0x20 + (pin / 8) * 4, (pin % 8) * 4, 15), af);
+        }
+    }
+}
+profile_tests!(i2c_pad_registers);
 
 #[path = "harness/lockstep.rs"]
 mod lockstep;
@@ -189,7 +215,7 @@ fn start(id: &str) -> ProductBoard {
     let product = Product::by_id(id).unwrap();
     let options = ProductOptions {
         pms_control: true,
-        ..Default::default()
+        ..firmware_scenarios::assembly::reference_stimuli(product)
     };
     let board = match firmware_input(id) {
         FirmwareInput::Mutation(path) => {

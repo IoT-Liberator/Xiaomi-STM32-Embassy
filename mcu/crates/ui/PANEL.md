@@ -59,8 +59,8 @@ hashes, one for each band of eight rows. It sends a full frame on wake or
 recovery. Otherwise it sends one window from the first changed band to the
 last. A failed initialization or transfer delays reinitialization by one
 second. The control task continues to time holds and expire pairing during
-the pause. At the [configured SPI clocks](../../boards/purifier-boards/src/clocks/timing.rs)
-a full frame needs at least 7–53 ms, depending on the board. The 50 ms
+the pause. At the [configured SPI clocks](../../../docs/architecture/clock-tree.md#worked-example)
+the full-frame pixel payload alone takes about 6.55–14.04 ms. The 50 ms
 publication interval permits a later snapshot to replace a pending one.
 
 ## Adding an OLED board

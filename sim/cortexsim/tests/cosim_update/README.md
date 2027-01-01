@@ -5,8 +5,9 @@ purifier firmware to the radio's `update-host` process. Both processes run
 locally under the test's virtual clock. The tests use no manufacturer
 binaries, radios, devices or production signing keys.
 
-Build the current repository's bootloader and stock application stand-ins
-under `sim/standin`. Build this repository's [board server](../../../../docs/simulation/paired-controllers.md#start-the-board-server)
+Build the current repository's [bootloader and stock application stand-ins](../../../standin/README.md#local-build-and-tests).
+Use the stand-in that waits for the final EOT acknowledgement to finish
+transmitting before reset. Build this repository's [board server](../../../../docs/simulation/paired-controllers.md#start-the-board-server)
 and the ESP32 repository's `sim/e2e/build-host.sh` helper. Build an unsigned
 3H application in this repository and sign it with the companion's usual
 development signing tooling. Supply the complete signed distribution file

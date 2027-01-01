@@ -15,7 +15,7 @@ simulator uses STM32F103RC peripheral descriptions and a Cortex-M4F target.
 Direction is relative to the MCU. PP means push-pull and
 OD means open-drain. SCL is readable for clock stretching. The GPIO mode
 column describes the stock mux. EXTI lines, reserved functions and held
-levels describe the [Rust binding](../../../mcu/boards/purifier/ac_m15_sc_b01/pins.rs).
+levels describe the [Rust binding](../../../mcu/boards/purifier/ac_m15_sc_b01.rs).
 Reserved pins retain their mode with the peripheral idle.
 
 The table uses STM32 peripheral names. The F1-style mux uses fixed AF

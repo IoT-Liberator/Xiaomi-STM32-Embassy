@@ -64,8 +64,7 @@ output directory to the build script. The application, simulation and
 reference runs can then reuse identical firmware bytes.
 
 A client selects a board with `open` and loads an ELF or addressed binary.
-Use the returned `link_uart` for the host. The initial EEPROM contents come
-from the assembly. Only request `eeprom_blank` or `eeprom_write` if the test
+Use the returned `link_uart` for the host. The assembly supplies its initial EEPROM state, including any synthetic marker declared for that profile. Only request `eeprom_blank` or `eeprom_write` if the test
 requires a different starting state. Advance virtual time with `run` and
 retain UART timestamps across each step. An application started without its
 loader halts on a reset by default. A power cut also resets volatile devices
@@ -79,7 +78,8 @@ For a companion checkout that supports the assembly registry, run this
 from the STM32 repository root. Supply the ESP32 checkout, the CortexSim
 checkout from the lockfile and the firmware fixture checkout at the
 companion's `mcu-revision.txt`. This third checkout provides the image
-fixtures and packer imported by the companion test host.
+fixtures and historical packer imported by the companion test host.
+The STM32 checkout supplies the separate current stand-in build.
 
 ```sh
 sim/cortexsim/run-paired.sh ../Xiaomi-ESP32-Matter ../CortexSim ../stm32-fixtures
@@ -115,7 +115,8 @@ export MCU_ROOT="$(cd ../Xiaomi-STM32-Embassy && pwd)"
 ./sim/cortexsim/run-emu.sh
 ```
 
-`run-paired.sh` and `run-curve.sh` there take the model and the ESP32 build.
+The companion also provides model-specific launchers for paired application
+and curve tests. The STM32 launcher above wraps the 3H host update suite.
 
 The standalone `cargo xtask sim` runs the [local MCU scenarios](../../sim/cortexsim/README.md).
 It does not build the companion or run these launchers.

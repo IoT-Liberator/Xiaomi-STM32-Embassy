@@ -32,6 +32,7 @@ pub const PRODUCT: Product = Product {
     }),
     treatment: crate::wire::Treatment::NONE,
     outputs: crate::outputs::OutputProfile::CHIRP_ONLY,
+    sht4x_conversion: crate::sensors::Sht4xConversion::WholePercent,
     filter_lifetime: purifier_core::filter::Lifetime::nearest_from_minutes(3500),
     storage: Storage::Sparse(super::three_c::STORAGE),
 };

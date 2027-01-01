@@ -90,6 +90,8 @@ impl Profile {
         // Preserve the initial sensor state of each independently recorded run.
         let full_capture = self.oled_reference_board == Some(Hardware::AcM6B01);
         let options = ProductOptions {
+            host_bare_country: firmware_scenarios::assembly::reference_stimuli(product)
+                .host_bare_country,
             pms_control: true,
             initially_asleep: !full_capture,
             boot_alias: !full_capture,

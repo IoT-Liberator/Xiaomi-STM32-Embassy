@@ -10,7 +10,9 @@ The deliberate defects use Git and `patch`. Device captures are optional.
 Install `flip-link` as described in the [quick start](../../README.md#build-a-controller).
 Host tests and lint run alongside the board builds. The [board reference](../development/build-targets.md)
 lists the ELF paths. The [register probe](../../mcu/boards/purifier-boards/PORTS.md)
-reads all five OLED ELFs to check the compiled pin and timing configuration.
+reads all five OLED ELFs by default to check compiled pins, clock divisors
+and motor timing. Pass the three segment selectors to check their clock
+divisors and deadline separately.
 
 ```sh
 (
@@ -29,6 +31,7 @@ reads all five OLED ELFs to check the compiled pin and timing configuration.
     cargo xtask verify --board "$board" "target/pack/$board.bin"
   done
   cargo run --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --example check_elf
+  cargo run --manifest-path ../sim/cortexsim/Cargo.toml --release --locked --example check_elf -- mb4 mb4a rmb1
 )
 ```
 

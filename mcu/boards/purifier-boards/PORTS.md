@@ -12,13 +12,18 @@ for their separate pin, timing and simulation checks.
 
 The [build adapter](../../xtask/src/board.rs) selects the [wiring](Cargo.toml) for the declared board. Each map supplies the pins,
 peripherals and interrupt lines to [initialization](src/init.rs).
+The [binding](src/board/pinout.rs) records the GPIO identities before the HAL
+claims them. After setup it applies the declared serial slew and SPI pulls to
+those pads. A reserved diagnostic pair has no active UART or interrupt handler.
+The rail and release pins determine the [supply sequence](src/resources/motor.rs)
+independently of the waveform and speed limits.
 
 [Initialization](src/init.rs) returns the same [Ports](src/resources/mod.rs)
 type on every OLED board. [Startup](../../apps/purifier/src/runtime/ports.rs)
 calls `Ports::take_motor` once. The [motor](src/resources/motor.rs) owns
 the fan output, interlocks, feedback and deadline. Each display and particle
 receiver also has a single owner. The I²C buses are [shared](../../apps/purifier/src/runtime/shared_bus.rs)
-among the EEPROM, tag reader, climate sensor and touch keys according to the
+among the EEPROM, tag reader, climate and gas sensors, and touch keys according to the
 board wiring. A shared bus allows one transfer at a time. The
 [control task](../../apps/purifier/src/runtime/control.rs) consumes key input
 and applies product panel state and output requests on all five boards.
@@ -79,11 +84,11 @@ for application interaction, serial traffic, sensor reads and display transfers.
 
 | Profile | SYS / APB1 MHz | Motor | Tach | Open contacts | MIIO / particles |
 | --- | --- | --- | --- | --- | --- |
-| [mb3](../purifier/ac_m6_b01/pins.rs) | 56 / 28 | TIM5 ch2 PA1 | PA0 | PB4 | USART1 / USART6 |
-| [meb1](../purifier/meb1_board/pins.rs) | 72 / 36 | TIM3 ch2 PB5 active low | PB4 | PA5 | USART1 / USART2 |
-| [mb5](../purifier/mb5_board/pins.rs) | 72 / 36 | TIM2 ch2 PA1 | PA0 | PB4 / PD2 | USART1 / UART4 |
-| [vb4](../purifier/ac_m15_sc_b01/pins.rs) | 72 / 36 | TIM4 ch3 PB8 | PB9 | PC4 / PA5 | UART4 / USART2 |
-| [za1](../purifier/za1_board/pins.rs) | 120 / 60 | TIM2 ch2 PA1 | PA0 | PB4 | USART2 / UART4 |
+| [mb3](../purifier/ac_m6_b01.rs) | 56 / 28 | TIM5 ch2 PA1 | PA0 | PB4 | USART1 / USART6 |
+| [meb1](../purifier/meb1_board.rs) | 72 / 36 | TIM3 ch2 PB5 active low | PB4 | PA5 | USART1 / USART2 |
+| [mb5](../purifier/mb5_board.rs) | 72 / 36 | TIM2 ch2 PA1 | PA0 | PB4 / PD2 | USART1 / UART4 |
+| [vb4](../purifier/ac_m15_sc_b01.rs) | 72 / 36 | TIM4 ch3 PB8 | PB9 | PC4 / PA5 | UART4 / USART2 |
+| [za1](../purifier/za1_board.rs) | 120 / 60 | TIM2 ch2 PA1 | PA0 | PB4 | USART2 / UART4 |
 
 - The [3H clock tree](../purifier/ac_m6_b01.rs) assumes a 16 MHz crystal and uses TIM2 for
   Embassy time. The other four boards use TIM5. Elite uses the native HSI16 PLL.
@@ -97,10 +102,11 @@ for application interaction, serial traffic, sensor reads and display transfers.
   [bus resolver](../../crates/bus-config/src/) combines those clocks with
   [device timing limits](../../crates/drivers/timing.rs) to derive SPI
   divisors, UART baud rates and I²C timings.
-- A rising [contact edge](src/drivers/contacts/interrupts.rs) stops the
+- An opening [contact edge](src/drivers/contacts/interrupts.rs) stops the
   [fan output](src/drivers/fan/gated_timer.rs) and sets a latch. The next
   sample consumes that latch and also reads the live contact levels.
-  Pro EXTI9_5 handles PB9, PB7 and PA5 from a single pending snapshot.
+  Pro EXTI9_5 handles PB9 feedback, PB7 key and PA5 contact from a single pending snapshot.
+  Every OLED board runs its motor task on an independent interrupt executor.
   The first supervisor feed arms the independent one-pulse [deadline](../../../docs/apps/purifier/motor-deadlines.md),
   TIM3 on 4 Pro and TIM4 on the others. In normal operation a missed 20 ms
   deadline triggers an interrupt that disables PWM

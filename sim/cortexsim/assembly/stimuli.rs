@@ -15,6 +15,8 @@ pub struct ProductOptions {
     pub boot_alias: bool,
     /// The host answers in chunks of this many ms (0: no host).
     pub host_step_ms: u64,
+    /// Whether the synthetic host returns the country code without a label.
+    pub host_bare_country: bool,
     /// Particle sensor frame period (0: only what a test sends).
     pub pms_period_ms: u64,
     /// The control line puts the particle sensor to sleep while low, also
@@ -32,8 +34,9 @@ pub struct ProductOptions {
 }
 
 /// Protocol 1 comparison fixtures for each registered selector. The 3H
-/// reference supplies a streaming sensor and divided tachometer feedback.
-/// Keep these external stimuli separate from the board's physical calibration.
+/// reference supplies a streaming sensor and divided tachometer feedback. The
+/// recorded mb4a host uses a bare country reply. These are external stimuli,
+/// separate from the board and its physical calibration.
 pub fn reference_stimuli(p: &super::Product) -> ProductOptions {
     // Preserve the initial stimuli of the protocol-1 reference runs.
     // These describe the test bench, not the installed sensor or wiring.
@@ -41,6 +44,10 @@ pub fn reference_stimuli(p: &super::Product) -> ProductOptions {
         "mb3" => ProductOptions {
             fan: FanParams::divided_feedback(),
             ..ProductOptions::streaming()
+        },
+        "mb4a" => ProductOptions {
+            host_bare_country: true,
+            ..ProductOptions::default()
         },
         _ => ProductOptions::default(),
     }
@@ -64,6 +71,7 @@ impl Default for ProductOptions {
     fn default() -> Self {
         ProductOptions {
             host_step_ms: 20,
+            host_bare_country: false,
             header: 0x44,
             initially_asleep: true,
             instant_log_uart: false,

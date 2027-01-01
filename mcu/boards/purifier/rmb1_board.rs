@@ -3,6 +3,7 @@ use super::*;
 use processors::stm32f030::STM32F030C8 as CHIP;
 
 use crate::boards::segment_pins::{
+    I2cPads::OpenDrainWithInternalPullUps,
     PanelBus,
     Pin::{Pa, Pb, Pf},
     SegmentPins, StandardI2c, TimerOutput, UartPins,
@@ -26,22 +27,28 @@ const PINS: SegmentPins = SegmentPins {
         baud: crate::devices::PARTICLES.baud,
     },
     particle_enable: None,
-    eeprom: StandardI2c {
-        scl: Pb(8),
-        sda: Pb(9),
-        instance: 1,
-        pin_mux: stm32f0_wiring::I2cPinMux::Alternate(1),
-        device: bind_i2c(EEPROM, 0x50),
-    },
-    climate: Some(StandardI2c {
-        instance: 2,
-        // The observed model uses PF6/PF7 with no alternate-function writes.
-        pin_mux: stm32f0_wiring::I2cPinMux::Fixed,
-        scl: Pf(6),
-        sda: Pf(7),
-        device: bind_i2c(SHT4X, 0x44),
-    }),
+    // Independent polled clients need separate controllers; sharing requires arbitration.
+    i2c: &[
+        StandardI2c {
+            scl: Pb(8),
+            sda: Pb(9),
+            instance: 1,
+            pin_mux: stm32f0_wiring::I2cPinMux::Alternate(1),
+            pads: OpenDrainWithInternalPullUps,
+            devices: &[bind_i2c(EEPROM, 0x50)],
+        },
+        StandardI2c {
+            instance: 2,
+            // The observed model uses PF6/PF7 with no alternate-function writes.
+            pin_mux: stm32f0_wiring::I2cPinMux::Fixed,
+            scl: Pf(6),
+            sda: Pf(7),
+            pads: OpenDrainWithInternalPullUps,
+            devices: &[bind_i2c(SHT4X, 0x44)],
+        },
+    ],
     // GPIO display link. No hardware SPI controller drives this panel.
+    // The strobe is active low.
     panel: Some(PanelBus {
         clock: Pb(7),
         data: Pb(11),
@@ -89,7 +96,6 @@ pub const RMB1_BOARD: Board = Board {
     buses: segment_buses!(PINS),
     reservations: Reservations::NONE.with_radio_dma().with_motor_latch(),
     reset: ResetCircuit::POWER_ON,
-    climate: Some(Climate::WholePercent),
     gas: None,
 
     particle_control: ParticleControl::Fixed,

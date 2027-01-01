@@ -35,16 +35,6 @@ fn by_hand(port: Gpio, pin: usize, on: bool) {
 
 drv_i2c_v1::wires!(by_hand);
 
-/// GPIO identity for recovery, taken before the HAL consumes the pin.
-pub(crate) fn pin(
-    p: &mut embassy_stm32::Peri<'static, impl embassy_stm32::gpio::Pin>,
-) -> (Gpio, usize) {
-    (
-        p.reborrow().into::<embassy_stm32::gpio::AnyPin>().block(),
-        p.pin() as usize,
-    )
-}
-
 pub(crate) fn configured(
     set_up: I2c<'static, Blocking, Master>,
     regs: Regs,
@@ -143,8 +133,8 @@ macro_rules! configure {
     ($bus:expr, $scl:expr, $sda:expr, $slew:expr, $pullups:expr $(,)?) => {{
         use crate::drivers::i2c;
         let (port, regs) = $bus;
-        let scl = i2c::pin(&mut $scl);
-        let sda = i2c::pin(&mut $sda);
+        let scl = crate::drivers::io::pin(&mut $scl);
+        let sda = crate::drivers::io::pin(&mut $sda);
         let (number, hz, timing) = i2c::timing(&port);
         let hal = embassy_stm32::i2c::I2c::new_blocking(
             port,

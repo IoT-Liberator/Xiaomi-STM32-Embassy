@@ -29,7 +29,10 @@
   three external air sources, Identify, fault and reset reporting, image
   identity and Auto and Sleep tuning on 3C and 4 Lite. All profiles use
   [fixed-point interpolation](mcu/crates/purifier-core/src/curve/gamma.rs)
-  for nonlinear curves.
+  for nonlinear curves. The [Custom PM2.5 response](docs/apps/purifier/auto-curve.md#custom-response)
+  uses a quintic Bézier curve. All eight profiles expose the
+  [activated-carbon setting](docs/protocols/service-91/external-air.md#activated-carbon)
+  independently of external source participation.
 - 3C and 4 Lite [store filter wear separately from preferences](mcu/crates/purifier-storage/src/sparse.rs).
   Both start with power off. The 4 Lite restores child lock with valid
   settings and unlocks when Mode is held for 7 s. On 3C the lock is volatile.

@@ -9,8 +9,9 @@ pinout! {
         dma DMA1_CH5, irq DMA1_CHANNEL5
     }
     serial {
-        UART4 (tx: PC10, rx: PC11) radio,
-        USART2 (tx: PA2, rx: PA3) particle_sensor {
+        @reserved UART5 (tx: PC12, rx: PD2) diagnostic low_tx_floating_rx,
+        UART4 (tx: PC10, rx: PC11) radio pads Tx2MHz,
+        USART2 (tx: PA2, rx: PA3) particle_sensor pads Tx2MHz {
             control: PA1 initial Low,
         },
     }
@@ -24,8 +25,6 @@ pinout! {
     hal {
         buzzer: TIM8, PC9, 4,
         reserve(p, tone_pin) [
-            af(p.PC12),
-            idle::rx(p.PD2), // UART5
             @air_light_1: PA9 => af(air_light_1),
             @air_light_2: PA10 => af(air_light_2),
             @air_light_3: PA11 => af(air_light_3),
@@ -54,7 +53,6 @@ pinout! {
 
 board_catalogue! {
     use super::*;
-    // Device addresses and electrical limits live in mcu/crates/drivers/timing.rs.
     // See mcu/crates/bus-config/src/clock.rs for clock selection and spi.rs
     // for the display divider.
     use processors::gd32f30x::GD32F30X_RC as CHIP;
@@ -82,7 +80,6 @@ board_catalogue! {
         buses: routes::BUSES,
         reservations: Reservations::NONE.with_retention(crate::memory::Retention::BackupRegisters),
         reset: ResetCircuit::POWER_ON_BACKED,
-        climate: Some(Climate::WholePercent),
         gas: None,
 
         particle_control: ParticleControl::Scheduled {

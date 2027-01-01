@@ -12,12 +12,11 @@ pub static SPEEDS: SpeedProfile = SpeedProfile {
     per_unit_calibration: false,
 };
 
-use crate::motor::{MotorProfile, MotorRail, slow_counter, truncated_drive};
+use crate::motor::{MotorProfile, slow_counter, truncated_drive};
 /// 4 Pro fan timer, with the extra clock per counter tick.
 pub const fn drive(board: &crate::Board) -> MotorProfile {
     MotorProfile {
         minimum_start_ms: 500,
-        rail: MotorRail::HoldUntilGrilleOpens,
         ..truncated_drive(slow_counter(board))
     }
 }

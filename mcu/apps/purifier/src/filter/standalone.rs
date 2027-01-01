@@ -19,6 +19,28 @@ pub(crate) struct Standalone {
     lifetime: Lifetime,
 }
 
+// An embedded build has one storage codec. Host tests can substitute the
+// layout at runtime. Keep that distinction at the storage boundary.
+const SPARSE_COUNTERS: bool = cfg!(any(sparse_storage, not(target_arch = "arm")));
+
+impl crate::BufferedIo {
+    pub(super) fn unbound_filter(&self) -> Option<&Standalone> {
+        if SPARSE_COUNTERS {
+            self.standalone_filter.as_ref()
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn unbound_filter_mut(&mut self) -> Option<&mut Standalone> {
+        if SPARSE_COUNTERS {
+            self.standalone_filter.as_mut()
+        } else {
+            None
+        }
+    }
+}
+
 impl Standalone {
     pub(crate) fn for_product(product: &Product) -> Option<Self> {
         let Storage::Sparse(layout) = product.storage else {
@@ -59,7 +81,7 @@ impl Standalone {
 impl Appliance {
     /// Restore an EEPROM counter only when the product has no tag reader.
     pub fn restore_filter(&mut self, seconds: u32) {
-        if let Some(filter) = &mut self.io.standalone_filter {
+        if let Some(filter) = self.io.unbound_filter_mut() {
             filter.usage.restore(filter.record, seconds);
         }
     }
@@ -67,23 +89,18 @@ impl Appliance {
     /// Checkpoint the unbound filter record when due.
     pub fn filter_checkpoint(&mut self, saved: u32) -> Option<u32> {
         let power = self.settings().power;
-        self.io
-            .standalone_filter
-            .as_mut()?
-            .usage
-            .checkpoint(saved, power)
+        self.io.unbound_filter_mut()?.usage.checkpoint(saved, power)
     }
 
     pub(crate) fn filter_life(&self) -> Option<FilterLife> {
         self.io
-            .standalone_filter
-            .as_ref()
+            .unbound_filter()
             .map(Standalone::life)
             .or_else(|| self.io.filter.life())
     }
 
     pub(super) fn standalone_filter_reset(&mut self) -> bool {
-        if let Some(filter) = &mut self.io.standalone_filter {
+        if let Some(filter) = self.io.unbound_filter_mut() {
             filter.usage.reset();
             true
         } else {
@@ -93,7 +110,7 @@ impl Appliance {
 
     #[cfg(any(feature = "board", test))]
     pub(crate) fn standalone_filter_use(&self) -> Option<u32> {
-        Some(self.io.standalone_filter.as_ref()?.usage.report_seconds())
+        Some(self.io.unbound_filter()?.usage.report_seconds())
     }
 }
 
@@ -269,6 +286,7 @@ mod tests {
                 treatment: f4.treatment,
                 outputs: f4.outputs,
                 filter_lifetime: f4.filter_lifetime,
+                sht4x_conversion: f4.sht4x_conversion,
             };
             let (mut memory, _) = Memory::with_product(&product);
             let app = &mut memory.app;

@@ -28,7 +28,7 @@ pub use board::MB4A;
 #[cfg(rmb1)]
 pub use board::RMB1;
 pub use board::{
-    BoardProfile, KeyLayout, KeyLine, PanelBus, Pin, STOCK_APPLICATION_BASE, SegmentPins,
+    BoardProfile, I2cPads, KeyLayout, KeyLine, PanelBus, Pin, STOCK_APPLICATION_BASE, SegmentPins,
     StandardI2c, TimerOutput, UartPins,
 };
 pub use boot::*;

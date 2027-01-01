@@ -98,7 +98,7 @@ pub(super) async fn run(
             Either4::First(Ok(n)) => Some(&input[..n]),
             Either4::First(Err(_)) => {
                 if let Some(factory) = radio.factory() {
-                    factory.receive_error();
+                    factory.receive_error(app);
                 } else {
                     app.link_mut().receive_error();
                 }
@@ -151,7 +151,7 @@ pub(super) async fn run(
                 if transmit_boundary_lost {
                     // The peer must start another exchange. Never replay a
                     // command that may already have changed the appliance.
-                    factory.receive_error();
+                    factory.receive_error(app);
                     pending = 0;
                 }
             }

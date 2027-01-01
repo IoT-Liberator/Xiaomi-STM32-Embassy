@@ -88,7 +88,7 @@ pub struct Decision {
 
 /// A concrete interface avoids allocating OLED and storage state on an 8 KiB MCU.
 #[derive(Clone)]
-pub struct Appliance<I = Oled> {
+pub struct Appliance<I = BufferedIo> {
     /// The panel and the UART both issue requests to this controller.
     ctl: Controller,
     /// Peripherals and protocol state for the selected interface.
@@ -158,8 +158,8 @@ pub struct ParticleSnapshot {
     pub extra: link_service::Particles,
 }
 
-/// OLED interface with a persistent settings store and a dedicated motor executor.
-pub struct Oled {
+/// Buffered I/O with a settings store and an independent motor executor.
+pub struct BufferedIo {
     /// UART session and negotiated capabilities.
     link: HostLink,
     #[cfg(not(all(feature = "board", target_arch = "arm")))]
@@ -188,7 +188,7 @@ pub struct Oled {
     next_second: u64,
 }
 
-impl Oled {
+impl BufferedIo {
     /// Firmware is compiled for one wiring. Host replay uses a runtime profile.
     #[inline(always)]
     fn model(&self) -> BufferedModel {
@@ -220,8 +220,8 @@ impl Oled {
 }
 
 impl Appliance {
-    /// OLED tasks share a link and a controller. The segment panel accepts
-    /// power only through its interlocked key and numeric property handlers.
+    /// The buffered tasks share a link and a controller. Polling uses the
+    /// interlocked key and numeric property handlers.
     pub fn controls(&mut self) -> (&mut Controller, &mut HostLink) {
         (&mut self.ctl, &mut self.io.link)
     }
@@ -231,7 +231,7 @@ impl Appliance {
         &self.ctl
     }
 
-    /// Calibration and input access for the OLED runtime.
+    /// Calibration and input access for the buffered runtime.
     pub fn controller_mut(&mut self) -> &mut Controller {
         &mut self.ctl
     }
@@ -296,7 +296,7 @@ impl Appliance {
         Self {
             ctl: Controller::for_profile(DEFAULTS, p.speeds, p.wire.controls.brightness_max)
                 .expect("invalid purifier profile"),
-            io: Oled {
+            io: BufferedIo {
                 link,
                 #[cfg(not(all(feature = "board", target_arch = "arm")))]
                 model,
@@ -471,7 +471,9 @@ impl Appliance {
         }
         self.io.contacts = contacts;
         self.io.link.model_state.filter_missing = self.io.filter.missing();
-        if drive.rail == purifier_profiles::motor::MotorRail::HoldUntilGrilleOpens {
+        if self.io.model().product().board.motor_supply()
+            == purifier_profiles::boards::MotorSupply::Latched
+        {
             if settings.power {
                 self.io.rail = true;
             }

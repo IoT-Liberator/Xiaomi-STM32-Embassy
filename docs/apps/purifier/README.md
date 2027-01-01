@@ -14,9 +14,10 @@ takes the same [ports](../../../mcu/boards/purifier-boards/src/resources/mod.rs)
 on the five OLED controllers. Separate tasks own the motor, display,
 particle receiver, [climate sensor](../../drivers/sensors/climate.md#polling-and-recovery),
 [reader](../../drivers/storage/rfid.md), [settings writes](../../drivers/storage/eeprom.md) and panel
-inputs. The 3H accepts commands during its full EEPROM read. Elite, 4,
-4 Pro and Smartmi finish reading a prefix before the
-[control task](../../../mcu/apps/purifier/src/runtime/control.rs) accepts commands.
+inputs. The [settings backend](../../../mcu/apps/purifier/src/storage/settings.rs)
+resolves auxiliary controls and gas history before the first host poll when
+the layout supplies those records. Otherwise the control task can accept
+commands during restoration. Motor demand waits for settings to resolve.
 The five OLED builds use the same [fan driver](../../../mcu/boards/purifier-boards/src/drivers/fan/),
 motor loop, watchdog policy and settings writer.
 Each has one image, and the [simulation](../../../sim/cortexsim/README.md) runs its file.
@@ -59,12 +60,11 @@ an [external sensor](../../protocols/service-91/external-air.md) determines the 
 
 ### Service 91 on the segment panels
 
-Read `91:1` to negotiate reports. [Capabilities](../../../mcu/apps/purifier/src/miio/numeric/mod.rs)
-at `91:2` start at 834 (curves 2, Identify 64, external air 256 and
-[numeric domains](../../protocols/service-91/README.md#numeric-domains) 512). Additional
-bits depend on the particle data available. The [radio tests](../../../mcu/apps/purifier/tests/segmented/properties.rs)
-check the initial mask. The [CortexSim exchange](../../../sim/cortexsim/tests/segmented/air.rs)
-checks 850 after the sensor supplies its serial number.
+Read `91:1` to negotiate reports. With curves ready and no particle fields,
+`91:2` returns 3906. See the [capability table](../../protocols/service-91/README.md#capability-bits)
+for what each bit enables. The [radio tests](../../../mcu/apps/purifier/tests/segmented/properties.rs)
+check that mask. The [CortexSim exchange](../../../sim/cortexsim/tests/segmented/air.rs)
+checks 3922 once an H43 sensor supplies its serial number.
 
 See the [segment property table](../../protocols/service-91/README.md#segment-panel-profiles)
 for the full exchange.

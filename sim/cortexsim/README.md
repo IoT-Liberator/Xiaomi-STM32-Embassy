@@ -63,9 +63,9 @@ and a ninth assembly, `mb5a`, for which there is no installation profile.
 [Inputs](docs/INPUTS.md) lists the optional probes. [Timing](docs/SCENARIO_TIMING.md)
 explains virtual time, clock changes and what the tests measure.
 [Run the board server](../../docs/simulation/paired-controllers.md#start-the-board-server)
-or [start the paired radio scenarios](run-paired.sh)
-for a companion or attach an [update host](tests/cosim_update/README.md)
-to test interrupted transfers through the synthetic loader.
+or [start the paired radio scenarios](../../docs/simulation/paired-controllers.md#run-the-paired-tests)
+with a companion checkout. The [local Rust update suite](tests/cosim_update/README.md)
+uses the companion sender to test interrupted transfers through the synthetic loader.
 
 ## Where to start
 

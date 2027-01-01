@@ -36,14 +36,14 @@ fn the_two_3c_revisions_exchange_keys() {
         );
         assert_eq!(
             (
-                board.pins.eeprom.scl,
-                board.pins.eeprom.sda,
-                board.pins.eeprom.instance,
-                board.pins.eeprom.pin_mux
+                board.pins.eeprom().scl,
+                board.pins.eeprom().sda,
+                board.pins.eeprom().instance,
+                board.pins.eeprom().pin_mux
             ),
             (Pb(10), Pb(11), 2, stm32f0_wiring::I2cPinMux::Alternate(1))
         );
-        assert_eq!(board.pins.climate, None);
+        assert_eq!(board.pins.climate(), None);
         assert_eq!(
             (
                 board.pins.fan_clock.pin,
@@ -86,16 +86,16 @@ fn four_lite_separates_storage_and_climate() {
     );
     assert_eq!(
         (
-            board.pins.eeprom.scl,
-            board.pins.eeprom.sda,
-            board.pins.eeprom.instance,
-            board.pins.eeprom.pin_mux
+            board.pins.eeprom().scl,
+            board.pins.eeprom().sda,
+            board.pins.eeprom().instance,
+            board.pins.eeprom().pin_mux
         ),
         (Pb(8), Pb(9), 1, stm32f0_wiring::I2cPinMux::Alternate(1))
     );
-    let climate = board.pins.climate.unwrap();
+    let climate = board.pins.climate().unwrap();
     assert_eq!(
-        (climate.scl, climate.sda, climate.device.address),
+        (climate.scl, climate.sda, climate.devices[0].address),
         (Pf(6), Pf(7), 0x44)
     );
     assert_eq!(
@@ -129,14 +129,14 @@ fn no_active_signal_shares_a_pad() {
             (b.pins.radio_uart.baud, b.pins.pms_uart.baud),
             (115_200, 9600)
         );
-        assert_eq!(b.pins.eeprom.device.address, 0x50);
+        assert_eq!(b.pins.eeprom().devices[0].address, 0x50);
         let mut pins = vec![
             b.pins.radio_uart.tx,
             b.pins.radio_uart.rx,
             b.pins.pms_uart.tx,
             b.pins.pms_uart.rx,
-            b.pins.eeprom.scl,
-            b.pins.eeprom.sda,
+            b.pins.eeprom().scl,
+            b.pins.eeprom().sda,
             b.pins.keys[0],
             b.pins.keys[1],
             b.pins.door,
@@ -151,7 +151,7 @@ fn no_active_signal_shares_a_pad() {
         pins.extend(b.pins.particle_enable);
         pins.extend(b.pins.held_low);
         pins.extend(b.pins.normal_boot_high);
-        if let Some(c) = b.pins.climate {
+        if let Some(c) = b.pins.climate() {
             pins.extend([c.scl, c.sda]);
         }
         for (i, pin) in pins.iter().enumerate() {

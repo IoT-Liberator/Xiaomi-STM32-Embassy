@@ -159,9 +159,9 @@ impl Fonts {
                 let code = u16::try_from(u32::from(ch))?;
                 writeln!(
                     out,
-                    "    Glyph {{ code: 0x{code:04X}, left: {}, top: {}, w: {}, h: {}, adv: {}, offset: {offset} }}, // {ch:?}",
+                    "    Glyph {{ code: 0x{code:04X}, bearings: Bearings::new({}, {}), w: {}, h: {}, adv: {}, offset: {offset} }}, // {ch:?}",
                     g.left + x as i32,
-                    g.top - y as i32,
+                    ink.height as i32 - (g.top - y as i32),
                     ink.width,
                     ink.height,
                     g.advance

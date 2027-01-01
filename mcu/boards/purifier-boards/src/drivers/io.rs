@@ -80,60 +80,59 @@ pub(crate) fn retime() {
     }
 }
 
-/// Embassy defaults to medium-speed UART TX and a pull on SPI SCK.
-/// Match each product's observed GPIO settings after the HAL claims the pins.
-#[cfg(feature = "wiring-meb1")]
-pub(crate) fn finish_pins(oled: bool) {
-    use hal::pac::{
-        GPIOA, GPIOB, GPIOC,
-        gpio::vals::{Ospeedr, Pupdr},
-    };
-    GPIOA.ospeedr().modify(|w| {
-        w.set_ospeedr(2, Ospeedr::VERY_HIGH_SPEED);
-        w.set_ospeedr(3, Ospeedr::VERY_HIGH_SPEED);
-    });
-    GPIOB.ospeedr().modify(|w| {
-        w.set_ospeedr(6, Ospeedr::VERY_HIGH_SPEED);
-        w.set_ospeedr(7, Ospeedr::VERY_HIGH_SPEED);
-    });
-    if oled {
-        GPIOB.pupdr().modify(|w| {
-            w.set_pupdr(12, Pupdr::PULL_UP);
-            w.set_pupdr(13, Pupdr::FLOATING);
-        });
+/// GPIO identity taken before the HAL consumes the pin.
+pub(crate) fn pin<P: hal::gpio::Pin>(
+    p: &mut hal::Peri<'static, P>,
+) -> (hal::pac::gpio::Gpio, usize) {
+    (
+        p.reborrow().into::<embassy_stm32::gpio::AnyPin>().block(),
+        p.pin() as usize,
+    )
+}
+
+/// Post-HAL electrical settings. The receiver on a GD32 is a floating input.
+#[allow(dead_code)]
+pub(crate) enum SerialPads {
+    #[cfg(stm32f4)]
+    Hal,
+    #[cfg(stm32f4)]
+    VeryHighBoth,
+    #[cfg(not(stm32f4))]
+    Tx2MHz,
+    #[cfg(not(stm32f4))]
+    Tx50MHz,
+}
+
+impl SerialPads {
+    pub(crate) fn apply(
+        self,
+        tx: (hal::pac::gpio::Gpio, usize),
+        _rx: (hal::pac::gpio::Gpio, usize),
+    ) {
+        #[cfg(stm32f4)]
+        if matches!(self, Self::VeryHighBoth) {
+            for (port, n) in [tx, _rx] {
+                port.ospeedr().modify(|w| {
+                    w.set_ospeedr(n, hal::pac::gpio::vals::Ospeedr::VERY_HIGH_SPEED);
+                });
+            }
+        }
+        #[cfg(not(stm32f4))]
+        {
+            use hal::pac::gpio::vals::Mode;
+            let (port, n) = tx;
+            let mode = match self {
+                Self::Tx2MHz => Mode::OUTPUT2MHZ,
+                Self::Tx50MHz => Mode::OUTPUT50MHZ,
+            };
+            port.cr(n / 8).modify(|w| w.set_mode(n % 8, mode));
+        }
     }
-    GPIOC.pupdr().modify(|w| w.set_pupdr(14, Pupdr::PULL_UP));
-    // Retain both USART directions for Cubic exchanges. The original
-    // controller selected the PA2 alternate function but disabled TE.
 }
 
 #[cfg(not(stm32f4))]
-pub(crate) fn finish_pins(_oled: bool) {
-    use hal::pac::{AFIO, GPIOA, GPIOC, gpio::vals::Mode};
-    // PA2 on 4 is reserved for its diagnostic UART.
-    #[cfg(not(feature = "wiring-mb5"))]
-    GPIOA.cr(0).modify(|w| w.set_mode(2, Mode::OUTPUT2MHZ));
-    #[cfg(not(feature = "wiring-ac-m15-sc-b01"))]
-    GPIOA.cr(1).modify(|w| {
-        w.set_mode(
-            1,
-            if cfg!(feature = "wiring-za1") {
-                Mode::OUTPUT50MHZ
-            } else {
-                Mode::OUTPUT2MHZ
-            },
-        )
-    });
-    GPIOC.cr(1).modify(|w| {
-        w.set_mode(
-            2,
-            if cfg!(feature = "wiring-za1") {
-                Mode::OUTPUT50MHZ
-            } else {
-                Mode::OUTPUT2MHZ
-            },
-        )
-    });
+pub(crate) fn restore_swd() {
+    use hal::pac::AFIO;
     // Subsequent F1 remaps can write reserved SWJ_CFG bits. Return to
     // SWD-only, freeing PB4 for the application.
     AFIO.mapr()

@@ -41,7 +41,8 @@ const fn opening_edge(level: purifier_profiles::boards::OpenLevel) -> TriggerEdg
 // Retain this boundary for the register probe in sim/cortexsim/examples/check_elf.rs.
 #[inline(never)]
 pub fn init() -> Ports {
-    let p = wiring::pins(clocks::take());
+    let mut p = wiring::pins(clocks::take());
+    let finish_pins = wiring::pad_setup(&mut p);
     #[cfg(any(
         feature = "wiring-mb5",
         feature = "wiring-ac-m15-sc-b01",
@@ -167,8 +168,7 @@ pub fn init() -> Ports {
 
     #[cfg(not(stm32f4))]
     crate::drivers::io::retime();
-    #[cfg(any(feature = "wiring-meb1", not(stm32f4)))]
-    crate::drivers::io::finish_pins(oled.is_some());
+    finish_pins(oled.is_some());
     let first_i2c = first_i2c.map(|(instance, bus)| (instance, bus.activate()));
     let motor = Some(Motor {
         fan,

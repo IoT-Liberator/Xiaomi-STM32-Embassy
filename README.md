@@ -54,7 +54,7 @@ The [3C revisions](mcu/boards/purifier/three_c.rs) and [4 Lite](mcu/boards/purif
 also declare their hardware buses and GPIO panel connections together. The
 [board adapter](mcu/boards/purifier-boards/src/lib.rs) turns wiring,
 [device timing](mcu/crates/drivers/timing.rs) and [bus clocks](mcu/crates/bus-config/src/clock.rs)
-into working peripherals. The [OLED SPI setup](mcu/boards/purifier-boards/src/drivers/io.rs)
+into working peripherals. The [OLED SPI setup](mcu/boards/purifier-boards/src/board/pinout.rs)
 uses the [divider](mcu/crates/bus-config/src/spi.rs) derived from the bus, pin and display limits. Follow a key press
 through the [panel](mcu/apps/purifier/src/ui/panel.rs) to the OLED.
 
@@ -68,6 +68,8 @@ To build another purifier from existing parts, add its declaration and one
 [running version](mcu/crates/link-service/src/firmware_version.rs) at 91:5.
 The [signed package verifier](mcu/xtask/src/package.rs) extracts the image
 specified by the [native loader contract](mcu/loaders/purifier.rs).
+
+[Restore settings](mcu/apps/purifier/src/storage/settings.rs) · [Filter checkpoints](mcu/apps/purifier/src/filter/mod.rs) · [EEPROM and RFID](mcu/apps/purifier/src/storage/mod.rs)
 
 [Virtual boards](sim/cortexsim/assembly/) · [ESP32 co-simulation](sim/cortexsim/run-paired.sh) · [Fault injection](sim/cortexsim/defects/) · [Independent wiring checks](sim/cortexsim/wiring_reference.rs)
 

@@ -60,13 +60,15 @@ clock configurations. Serial timing uses the selected protocol's baud rate.
 The [buffered adapter](../../mcu/apps/purifier/src/runtime/ports.rs)
 owns one [shared bus](../../mcu/apps/purifier/src/runtime/shared_bus.rs)
 per physical controller. The EEPROM, tag reader, climate sensor, gas sensor
-and touch reader each receive the bus selected by their role. An interrupt
-wakes the touch sampler before it acquires the bus for a transfer.
+and touch reader each receive the bus selected by their role. On AC-M6-B01
+an interrupt wakes the dedicated touch sampler. On Elite the key scan uses
+a latched interrupt and the line level to decide when to read touch status.
 The [virtual assembly](../../sim/cortexsim/assembly/topology/attachments.rs)
 resolves the same roles. The [wiring fixtures](../../sim/cortexsim/wiring_reference.rs)
 independently check the fitted configurations.
 
-The register adapter drives EEPROM and climate transactions through
+The register adapter finds the EEPROM and optional climate attachment by
+role in the board’s physical bus list. It drives those transactions through
 separate state machines. They require separate controllers because they
 have no shared bus arbiter. The [product checks](../../mcu/products/purifier/catalogue.rs)
 reject conflicting owners, missing panel wires, incompatible speaker

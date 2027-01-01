@@ -6,7 +6,7 @@ OLED profiles. The [polling adapter](../../../../mcu/apps/purifier/src/polling/m
 supplies timestamped samples. Each profile binds its own speed table and
 peripherals. The [runtime](../../../../mcu/apps/purifier/src/runtime/segments/mod.rs)
 uses the board's fan timer and a separate timer for the shared key chirp.
-The [board maps](../../../../mcu/boards/purifier-boards/src/board/) select the wires.
+The [3C](../../../../mcu/boards/purifier/three_c.rs) and [4 Lite](../../../../mcu/boards/purifier/rmb1_board.rs) board declarations select the wires.
 The [entry](../../../../mcu/apps/purifier/src/runtime/segments/boot.rs) starts
 from the packed program, remaps 48 vectors into SRAM and arms a 20 ms SysTick
 deadline and a nominal 200 ms independent watchdog. CortexSim supplies a
@@ -153,12 +153,13 @@ report fields and cadence apply.
 
 | Property | What to check on all three profiles |
 | --- | --- |
-| `91:2` | Base mask 834 for curves, identify, external air and numeric domains, plus available particle flags. The [identified H43 fixture](../../tests/segmented/air.rs) gives 850. |
+| `91:2` | [Base mask 3906](../../../../docs/protocols/service-91/README.md#capability-bits) for curves, Identify, external air, numeric domains, activated-carbon readback and Custom Bézier. Add the available particle flags. The [identified H43 fixture](../../tests/segmented/air.rs) gives 3922. |
 | `91:3`, `91:7` | The fault mask includes the motor latch, stale particles, storage faults and, on 4 Lite, stale climate. [Reset cause](../../tests/segmented/protection.rs) has no step or stop notes. A watchdog reset gives `"3,-,-"`. |
 | `91:4–5`, `91:10–15` | Running image length and CRC, version and build, and the available local particle fields. The radio handshake still uses the original revision. |
 | `91:21` | [Identify](../../tests/segmented/panel.rs) requests a chirp and alternates three dashes with a blank frame every 500 ms, even in standby. A 1–600 s request leaves power unchanged. Zero or peer loss cancels it. An open contact or latched stall takes priority. |
 | `91:30–33` | [Curve tests](../../tests/segmented/curve.rs) read context, change parameters and check conditional writes against revisions, mode generations and open contacts. Manual mode is unavailable. |
 | `91:50–58`, `91:60` | Read `91:50` alone after probing. [Private air commands](../../../../mcu/apps/purifier/src/miio/numeric/air.rs) handle three external sources under policy 2. A generic SET cannot register a source. The digits and local properties stay local. |
+| `91:62–63` | The [dynamic range query](../../../../docs/protocols/service-91/README.md#numeric-domains) describes one GET or SET domain. GET `91:63` reads back the current activated-carbon choice. |
 
 These profiles do not expose an MCU unique ID, pairing page, local gas
 reading, UART diagnostic bridge or external source page. The simulated radio

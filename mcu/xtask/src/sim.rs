@@ -1,7 +1,7 @@
-//! The scenarios of sim/cortexsim, run on the packed file of a board.
+//! Run CortexSim scenarios against the selected firmware image.
 //!
-//! Each run is for one board and starts only its scenarios: those of its test files,
-//! without the ones in the module of another board (`mb5::...`).
+//! Select suites by the product's capabilities and boot contract. The simulator
+//! supplies separate reference fixtures for the expected behaviour.
 use crate::{board::BufferedModel, cargo::CargoOpts};
 use anyhow::{Context, Result, ensure};
 use miio_device::profile::Field;
@@ -36,7 +36,10 @@ impl Scope {
             // exercises the other conversions and the shared recovery cases.
             Self::PeriodicClimate => {
                 Self::CalledSlot.applies(target)
-                    && product.board.climate == Some(purifier_profiles::sensors::Climate::Periodic)
+                    && matches!(
+                        product.board.climate_sensor(),
+                        Some(purifier_profiles::sensors::ClimateSensor::Sht3x(_))
+                    )
                     && matches!(product.protocol, Protocol::Properties(profile)
                         if profile.field((3, 8)) == Some(Field::Temperature)
                             && profile.field((3, 7)) == Some(Field::Humidity))

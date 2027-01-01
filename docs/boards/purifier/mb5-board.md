@@ -14,7 +14,7 @@ target. The precise MCU marking on this board remains unverified.
 Direction is relative to the MCU. PP means push-pull and
 OD means open-drain. SCL is readable for clock stretching. The GPIO mode
 column describes the stock mux. EXTI lines, reserved functions and held
-levels describe the [Rust binding](../../../mcu/boards/purifier/mb5_board/pins.rs).
+levels describe the [Rust binding](../../../mcu/boards/purifier/mb5_board.rs).
 Reserved pins retain their mode with the peripheral idle.
 
 The table uses STM32 peripheral names. The F1-style mux uses fixed AF

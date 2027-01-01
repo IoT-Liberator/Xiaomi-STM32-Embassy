@@ -24,6 +24,7 @@ pub const PRODUCT: Product = {
         protocol: Protocol::Properties(&protocol::PROFILE),
         drive: motor::DRIVE,
         treatment: crate::wire::Treatment::NONE,
+        sht4x_conversion: crate::sensors::Sht4xConversion::WholePercent,
         filter_lifetime: purifier_core::filter::Lifetime::floor_remaining(3500),
         storage: Storage::Records(SettingsMap::FullRecords),
         outputs: outputs::OUTPUTS,

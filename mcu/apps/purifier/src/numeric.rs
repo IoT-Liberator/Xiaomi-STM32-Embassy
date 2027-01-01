@@ -84,12 +84,16 @@ impl Segments {
 impl Projection for Segments {
     fn configuration(&self) -> Configuration {
         let board = self.board();
+        #[cfg(all(feature = "segments", target_os = "none"))]
+        let has_climate = const { Numeric::SELECTED_BOARD.pins.climate().is_some() };
+        #[cfg(not(all(feature = "segments", target_os = "none")))]
+        let has_climate = board.pins.climate().is_some();
         Configuration {
             protocol: board.protocol,
             brightness_limit: board.brightness_max,
             speeds: board.speeds,
             filter_lifetime: board.filter_lifetime,
-            has_climate: board.pins.climate.is_some(),
+            has_climate,
         }
     }
 

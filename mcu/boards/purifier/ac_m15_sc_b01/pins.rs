@@ -4,7 +4,7 @@
 //! for shutdown on either lid or door opening.
 use super::{
     Level::High,
-    idle::{self, af, latch},
+    idle::{af, latch},
     pinout::{board_catalogue, pinout},
 };
 use embassy_stm32::gpio::Pull;

@@ -48,6 +48,10 @@ cargo test --locked --manifest-path ../../../Cargo.toml -p purifier-ui
   shared label face and Light at every other size. Both retain grayscale
   antialiasing. Each font stores one byte-aligned stream of glyphs. The
   generator checks that each Unicode scalar and byte offset fits in 16 bits.
+  Each glyph has an eight-byte descriptor. Two signed four-bit offsets give
+  its left edge relative to the pen and its lower edge relative to the
+  baseline. The font declaration rejects offsets outside −8 through +7.
+  Subtracting the ink height restores the top edge with no rounding.
   Drawing stops at the glyph's width and height. The [text tests](../tests/text.rs)
   exercise character coverage, including unsupported non-BMP characters.
 - [Icons](src/icons.rs) composes [source layers](icons/) with text,

@@ -38,7 +38,7 @@ are seven-bit values.
 | Panel clock and data | PB8 clock, PB9 data | Two-wire link, MSB first |
 | Local controls | PB14 power/mode, PB13 brightness | Active-low inputs, combined power and mode key |
 | Buzzer | PA7 | TIM14 CH1, AF4 |
-| EEPROM | PB10 SCL, PB11 SDA | I²C2 AF1, address `0x50`, 16-bit memory address |
+| EEPROM | PB10 SCL, PB11 SDA | I²C2 AF1, open drain with internal pull-ups in the candidate, address `0x50`, 16-bit memory address |
 | Particle sensor control candidate | PA8 | High during particle acquisition |
 | Auxiliary output | PB2 | Held low, electrical role unresolved |
 

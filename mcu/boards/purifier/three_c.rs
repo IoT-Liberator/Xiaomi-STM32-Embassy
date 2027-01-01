@@ -3,6 +3,7 @@ use super::*;
 use processors::stm32f030::STM32F030C8 as CHIP;
 
 use crate::boards::segment_pins::{
+    I2cPads::OpenDrainWithInternalPullUps,
     PanelBus,
     Pin::{Pa, Pb},
     SegmentPins, StandardI2c, TimerOutput, UartPins,
@@ -27,14 +28,17 @@ pub(super) const fn pins(keys: [crate::boards::segment_pins::Pin; 2]) -> Segment
             baud: crate::devices::PARTICLES.baud,
         },
         particle_enable: Some(Pa(8)),
-        eeprom: StandardI2c {
-            scl: Pb(10),
-            sda: Pb(11),
-            instance: 2,
-            pin_mux: stm32f0_wiring::I2cPinMux::Alternate(1),
-            device: bind_i2c(EEPROM, 0x50),
+        // Independent polled clients need separate controllers; sharing requires arbitration.
+        i2c: const {
+            &[StandardI2c {
+                scl: Pb(10),
+                sda: Pb(11),
+                instance: 2,
+                pin_mux: stm32f0_wiring::I2cPinMux::Alternate(1),
+                pads: OpenDrainWithInternalPullUps,
+                devices: &[bind_i2c(EEPROM, 0x50)],
+            }]
         },
-        climate: None,
         // GPIO display link. No hardware SPI controller drives this panel.
         panel: Some(PanelBus {
             clock: Pb(8),
@@ -89,7 +93,6 @@ pub(super) const fn assembly(
         buses,
         reservations: Reservations::NONE.with_radio_dma().with_motor_latch(),
         reset: ResetCircuit::POWER_ON,
-        climate: None,
         gas: None,
 
         particle_control: ParticleControl::Fixed,

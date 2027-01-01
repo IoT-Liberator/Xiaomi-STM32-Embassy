@@ -4,14 +4,14 @@ Fails: an_eeprom_that_never_reads_the_same_twice_is_a_storage_fault_and_the_bus_
 
 --- a/mcu/apps/purifier/src/sensors/climate.rs
 +++ b/mcu/apps/purifier/src/sensors/climate.rs
-@@ -27,6 +27,10 @@
-     let mut sensor = Climate::new(SENSOR);
-     let mut errors = 0u32;
-     let mut first = true;
-+    // The sensor waits for the whole read-out.
-+    while crate::storage::eeprom::state() == crate::storage::eeprom::NvState::Pending {
-+        Timer::after_millis(10).await;
-+    }
-     loop {
-         note_step(step::CLIMATE);
-         let now = || Instant::now().as_millis();
+@@ -49,6 +49,10 @@
+         let mut sensor = Climate::new(SENSOR);
+         let mut errors = 0u32;
+         let mut first = true;
++        // The sensor waits for the whole read-out.
++        while crate::storage::eeprom::state() == crate::storage::eeprom::NvState::Pending {
++            Timer::after_millis(10).await;
++        }
+         loop {
+             note_step(step::CLIMATE);
+             let now = || Instant::now().as_millis();

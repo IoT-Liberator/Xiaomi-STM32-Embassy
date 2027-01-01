@@ -33,7 +33,7 @@ pub enum RestartPolicy {
 /// Secondary outputs requested in the same control pass as the RPM.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct SwitchedOutputs {
-    /// Switched motor rail of the 4 and 4 Pro.
+    /// Hold request for a board with a latched motor supply.
     pub rail: bool,
     /// Ionizer or plasma stage.
     pub ionizer: bool,
@@ -48,15 +48,6 @@ pub enum Edge {
     Rising,
     /// Count a high-to-low transition.
     Falling,
-}
-
-/// How the drive's switched motor supply responds to the application.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum MotorRail {
-    /// The drive and its hardware supply sequencer govern the rail.
-    FollowsDrive,
-    /// Keep a separate rail latched after power-on until the grille opens.
-    HoldUntilGrilleOpens,
 }
 
 /// Fixed-frequency command format shared by the sampled and interrupt adapters.
@@ -98,7 +89,6 @@ impl Drive {
             Self::Pulse(pulse) => MotorProfile {
                 limits: Some(*pulse.limits),
                 minimum_start_ms: 0,
-                rail: MotorRail::FollowsDrive,
                 open: pulse.open,
                 restart: pulse.restart,
                 codec: RpmTimer::WholeHz32 {
@@ -120,8 +110,6 @@ pub struct MotorProfile {
     pub limits: Option<RpmLimits>,
     /// Initial interval at minimum speed after a new runnable request.
     pub minimum_start_ms: u16,
-    /// Policy of the fitted motor supply.
-    pub rail: MotorRail,
     /// Cancellation policy after the immediate hardware stop.
     pub open: OpeningPolicy,
     /// Accepted local acknowledgement of a fault.
@@ -170,12 +158,9 @@ const fn segment_limits(minimum: u16, maximum: u16) -> RpmLimits {
     }
 }
 
-/// Both 3C revisions accept the full direct Favorite range.
+/// Safe command envelope of the motor fitted to both 3C revisions.
 #[cfg(any(mb4, mb4a))]
-pub const MB4_LIMITS: RpmLimits = segment_limits(
-    *crate::numeric::DIRECT_FAVORITE_RPM.start() as u16,
-    *crate::numeric::DIRECT_FAVORITE_RPM.end() as u16,
-);
+pub const MB4_LIMITS: RpmLimits = segment_limits(300, 2200);
 /// 4 Lite uses the calibrated endpoints of its indexed speed table.
 #[cfg(rmb1)]
 pub const RMB1_LIMITS: RpmLimits = {
@@ -203,7 +188,6 @@ pub(crate) const fn truncated_drive(codec: RpmTimer) -> MotorProfile {
     MotorProfile {
         limits: None,
         minimum_start_ms: 0,
-        rail: MotorRail::FollowsDrive,
         open: OpeningPolicy::StopOnEdge,
         restart: RestartPolicy::ConfirmationOrPower,
         codec,

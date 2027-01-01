@@ -34,7 +34,7 @@ impl Name {
         let mut name = Self::default();
         let label = sources
             .name(id)
-            .filter(|s| !s.trim().is_empty())
+            .filter(|s| s.chars().any(|c| !c.is_whitespace()))
             .unwrap_or("Sensor");
         if let Some(bytes) = name.0.get_mut(..label.len()) {
             bytes.copy_from_slice(label.as_bytes());

@@ -79,15 +79,6 @@ pub fn tokens(words: &[&str]) -> Vec<String> {
 }
 
 impl MiioHost {
-    /// The recorded mb4a host returned an unlabelled region. This stimulus
-    /// stays with that trace. Either reply can be selected on any assembly.
-    pub(crate) fn reference(id: &str) -> Self {
-        Self {
-            bare_country: id == "mb4a",
-            ..Self::new()
-        }
-    }
-
     pub fn new() -> Self {
         MiioHost {
             carry: vec![],

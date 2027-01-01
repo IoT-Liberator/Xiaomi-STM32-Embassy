@@ -10,6 +10,41 @@ use cortexsim_core::mcu::{Mcu, Stop};
 use cortexsim_core::{chip::Model, f0};
 use std::sync::OnceLock;
 
+/// Keep the protocol-1 enumeration stable for clients that read the list
+/// before opening a board. This ordering does not affect the assembly catalogue.
+pub fn protocol_boards() -> impl Iterator<Item = &'static Product> {
+    let mut boards = PRODUCTS;
+    boards.sort_unstable_by_key(|board| match board.id {
+        "mb3" => (0, board.id),
+        "meb1" => (1, board.id),
+        _ => (2, board.id),
+    });
+    boards.into_iter()
+}
+
+/// Machine-readable registry for clients which do not link this crate.
+pub fn metadata_json() -> String {
+    use std::fmt::Write as _;
+    let mut json = String::from("{\"version\":1,\"boards\":[");
+    for (i, p) in protocol_boards().enumerate() {
+        assert!(p
+            .id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
+        if i != 0 {
+            json.push(',');
+        }
+        write!(
+            json,
+            "{{\"name\":\"{}\",\"app_vectors\":{},\"link_uart\":{},\"pm_uart\":{}}}",
+            p.id, p.vectors, p.miio, p.particles
+        )
+        .expect("write board metadata");
+    }
+    json.push_str("]}");
+    json
+}
+
 // Protocol 1 borrows these for the server lifetime. Resolve all port
 // descriptions once, from the chip and the population of each assembly.
 struct Ports {
@@ -322,6 +357,25 @@ impl CosimBoard for ProductBoard {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn metadata_names_and_values_are_stable() {
+        assert_eq!(
+            metadata_json(),
+            concat!(
+                r#"{"version":1,"boards":["#,
+                r#"{"name":"mb3","app_vectors":134267392,"link_uart":1,"pm_uart":6},"#,
+                r#"{"name":"meb1","app_vectors":134250496,"link_uart":1,"pm_uart":2},"#,
+                r#"{"name":"mb4","app_vectors":134225920,"link_uart":1,"pm_uart":2},"#,
+                r#"{"name":"mb4a","app_vectors":134225920,"link_uart":1,"pm_uart":2},"#,
+                r#"{"name":"mb5","app_vectors":134250496,"link_uart":1,"pm_uart":4},"#,
+                r#"{"name":"mb5a","app_vectors":134267392,"link_uart":1,"pm_uart":3},"#,
+                r#"{"name":"rmb1","app_vectors":134225920,"link_uart":2,"pm_uart":1},"#,
+                r#"{"name":"vb4","app_vectors":134250496,"link_uart":4,"pm_uart":2},"#,
+                r#"{"name":"za1","app_vectors":134225920,"link_uart":2,"pm_uart":4}]}"#,
+            ),
+        );
+    }
+
     use super::*;
     use crate::elf::{Elf, Segment};
 
@@ -345,7 +399,7 @@ mod tests {
     #[test]
     fn every_board_opens_and_takes_its_inputs() {
         let mut links = vec![];
-        for e in PRODUCTS {
+        for e in protocol_boards() {
             let mut b = open_product(e, spinning(e.vectors)).unwrap();
             assert_eq!(b.run_until_ns(1_000_000), Stop::Reached, "{}", e.id);
             links.push((e.id, b.link_uart()));

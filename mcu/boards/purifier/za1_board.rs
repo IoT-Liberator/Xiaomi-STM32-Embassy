@@ -8,11 +8,11 @@ pinout! {
         dma DMA1_CH5, irq DMA1_CHANNEL5
     }
     serial {
-        USART2 (tx: PA2, rx: PA3) radio,
-        UART4 (tx: PC10, rx: PC11) particle_sensor {
+        USART2 (tx: PA2, rx: PA3) radio pads Tx2MHz,
+        UART4 (tx: PC10, rx: PC11) particle_sensor pads Tx50MHz {
             control: PA15 initial Low,
         },
-        USART1 (tx: PA9, rx: PA10) GESTURES,
+        USART1 (tx: PA9, rx: PA10) GESTURES pads Tx50MHz,
     }
     i2c {
         I2C1 (scl: PB6, sda: PB7) standard slew Low internal_pullups false [
@@ -50,7 +50,6 @@ pinout! {
 
 board_catalogue! {
     use super::*;
-    // Device addresses and electrical limits live in mcu/crates/drivers/timing.rs.
     // See mcu/crates/bus-config/src/clock.rs for clock selection and spi.rs
     // for the display divider.
     use processors::gd32f30x::GD32F30X_RE as CHIP;
@@ -78,7 +77,6 @@ board_catalogue! {
         buses: routes::BUSES,
         reservations: Reservations::NONE.with_retention(crate::memory::Retention::BackupRegisters),
         reset: ResetCircuit::POWER_ON_BACKED,
-        climate: Some(Climate::Periodic),
         gas: Some(GasPort::Fitted),
 
         particle_control: ParticleControl::Scheduled {

@@ -192,7 +192,7 @@ value is **4067** (1 + 2 + 32 + 64 + 128 + 256 + 512 + 1024 + 2048) and the segm
 | 256 | [External measurements](external-air.md) | All eight profiles. Read `91:50` for capacity. The bit alone never enables participation. |
 | 512 | [Numeric domains](#numeric-domains) | One GET or SET domain per negotiated request. All eight profiles. |
 | 1024 | Activated-carbon readback | All eight profiles. Independent of gas sensor, RFID and active bindings. |
-| 2048 | [Custom Bézier response](../../apps/purifier/auto-curve.md#custom-response) | Together with bit 2, permits selector 2 for `91:31` only. |
+| 2048 | [Custom Bézier response](../../apps/purifier/auto-curve.md#custom-response) | All eight profiles once the speed table is ready. Together with bit 2, permits selector 2 for `91:31` only. |
 
 Typical masks on OLED and segment panels respectively are 4079 and 3918 for
 H42, 4083 and 3922 for an identified H43, and 4071 and 3910 for H44. A stale sample removes the reading-dependent

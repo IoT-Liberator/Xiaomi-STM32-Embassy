@@ -116,8 +116,9 @@ the STM32 side. The ESP32 receives on IO16 and transmits on IO17.
 | USART2 | PA2 / PA3 | 115200, `0xF3` | Blocking console output |
 | USART6 | PA11 / PA12 | 9600, `0x16C9` | Particle sensor, DMA RX |
 
-The [Rust board](../../../mcu/boards/purifier/ac_m6_b01/pins.rs) uses interrupt-buffered
-USART1 and USART6. The [particle sensor](../../drivers/sensors/particles.md) has two control
+The [Rust board](../../../mcu/boards/purifier/ac_m6_b01.rs) uses interrupt-buffered
+USART1 and USART6. The USART2 console above describes stock firmware.
+The board declaration does not assign that port to the candidate. The [particle sensor](../../drivers/sensors/particles.md) has two control
 outputs. A one-second low pulse on PA15 restored the `0x43` frame stream
 on the bench. The original toggles PA15 and drives PC10 high. The header labels
 include `SET`. Which of the two lines reaches that contact, and which is a

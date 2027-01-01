@@ -84,7 +84,7 @@ impl FactoryHal {
             brightness_limit,
             speeds: product.motor,
             filter_lifetime: product.filter_lifetime,
-            has_climate: product.board.climate.is_some(),
+            has_climate: product.board.climate_sensor().is_some(),
         }
     }
 
@@ -244,7 +244,7 @@ mod tests {
             brightness_limit: Some(purifier_core::BRIGHTNESS_MAX),
             speeds: product.motor,
             filter_lifetime: product.filter_lifetime,
-            has_climate: product.board.climate.is_some(),
+            has_climate: product.board.climate_sensor().is_some(),
         }
     }
 

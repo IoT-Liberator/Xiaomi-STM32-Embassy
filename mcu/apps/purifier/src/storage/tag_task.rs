@@ -196,9 +196,13 @@ async fn pulse_reset(reset: &mut Output<'static>) {
 #[embassy_executor::task]
 pub async fn reader(
     shared: &'static crate::runtime::shared_bus::SharedBus,
-    binding: RfidReader,
     mut reset: Output<'static>,
 ) {
+    // The attachment is fixed before startup. Do not retain a second copy
+    // of its probe strategy and address in the task across every await.
+    let Some(binding) = (const { crate::MODEL.product().board.rfid_reader() }) else {
+        return;
+    };
     let mut bus = purifier_sensors::bus::Shared(shared);
     start(&mut bus, binding, &mut reset).await;
     let mut reader = drv_clrc663::Clrc663::with_address(Delay, binding.route.address);

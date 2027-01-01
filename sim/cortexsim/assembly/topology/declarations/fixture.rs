@@ -48,8 +48,6 @@ pub static MB5A: Product = Product {
     treatment: &[],
     miio: 1,
     gestures: None,
-    storage: 1,
-    climate_bus: 1,
     touch: None,
     panel: Panel::Ssd1327 {
         dc: (1, 14),

@@ -20,7 +20,24 @@ use crate::drivers::{
 ))]
 use embassy_stm32::gpio::{Level, Output};
 use purifier_core::{Door, Drive, profile::Rpm};
-use purifier_profiles::motor::SwitchedOutputs;
+use purifier_profiles::{boards::MotorSupply, motor::SwitchedOutputs};
+
+// Validate the concrete pin driver against the physical topology.
+const _: () = {
+    let supply = crate::board::ACTIVE_TARGET.product().board.motor_supply();
+    assert!(
+        matches!(supply, MotorSupply::Sequenced) == cfg!(feature = "wiring-meb1"),
+        "motor supply and release require the sequenced pin adapter",
+    );
+    assert!(
+        matches!(supply, MotorSupply::Latched)
+            == cfg!(any(
+                feature = "wiring-mb5",
+                feature = "wiring-ac-m15-sc-b01"
+            )),
+        "latched motor supply requires the rail pin adapter",
+    );
+};
 
 /// Interrupt-task ownership of the drive, its safety inputs and its deadline.
 pub struct Motor {

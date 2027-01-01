@@ -3,7 +3,10 @@
 The radio and MCU exchange text lines over a UART. The protocol profile
 selects the announcement order and accepted vocabulary. Numeric MIoT
 identifies a property by service and property number. Named MiIO uses
-a key. Baud rate and pin selection belong to the board.
+a key. The board declaration selects the UART instance, pins and attached
+device. The [UART profiles](../../../mcu/crates/drivers/timing.rs) supply the
+required baud rate. The [bus resolver](../../../mcu/crates/bus-config/src/)
+derives the divider from the peripheral clock.
 
 | Application | Protocol declarations | Wire behavior |
 | --- | --- | --- |

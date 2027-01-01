@@ -13,8 +13,8 @@ pinout! {
         dma DMA1_CH4, irq DMA1_STREAM4
     }
     serial {
-        USART1 (tx: PA9, rx: PA10) radio,
-        USART6 (tx: PA11, rx: PA12) particle_sensor {
+        USART1 (tx: PA9, rx: PA10) radio pads Hal,
+        USART6 (tx: PA11, rx: PA12) particle_sensor pads Hal {
             control: PA15 initial High,
             // Possible auxiliary connection. Keep the line high.
             auxiliary: PC10 initial High,
@@ -59,7 +59,7 @@ board_catalogue! {
     // SPI2 takes APB1 from mcu/crates/bus-config/src/clock.rs. SpiPort::resolve
     // in spi.rs divides it to satisfy both the SSD1327 limits in crates/drivers/timing.rs
     // and the pad limit in processors/stm32f412/mod.rs. The HAL applies the result
-    // in purifier-boards/src/drivers/io.rs (spi_config).
+    // in purifier-boards/src/board/pinout.rs (display_config).
     use processors::stm32f412::STM32F412RE as CHIP;
 
     const SYSTEM_CLOCK_HZ: u32 = 56 * MEGAHERTZ;
@@ -88,7 +88,6 @@ board_catalogue! {
         buses: routes::BUSES,
         reservations: Reservations::NONE.with_retention(crate::memory::Retention::StartupSram),
         reset: ResetCircuit::POWER_AND_BROWNOUT,
-        climate: Some(Climate::Periodic),
         gas: None,
 
         particle_control: ParticleControl::RecoveryOnly { low_ms: 1001 },

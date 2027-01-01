@@ -97,11 +97,20 @@ pub fn a_contact_edge_before_the_motor_tick_survives_reset() {
 pub fn an_unwritable_eeprom_cannot_revive_a_cancelled_request() {
     let mut u = Unit::running();
     let sys = u.transfer().mcu.sys.clone();
-    let bus = u.transfer().product.storage;
-    let eeprom = {
-        let devices = &mut sys.p.f4.i2c_devs.borrow_mut()[bus];
-        let index = devices.iter().position(|(addr, _)| *addr == 0x50).unwrap();
-        devices.remove(index)
+    let peer: cortexsim_core::f4::I2cRef = u.transfer().ee.clone();
+    let (bus, eeprom) = {
+        let mut buses = sys.p.f4.i2c_devs.borrow_mut();
+        let (bus, index) = buses
+            .iter()
+            .enumerate()
+            .find_map(|(bus, devices)| {
+                let index = devices.iter().position(|(addr, device)| {
+                    *addr == 0x50 && std::rc::Rc::ptr_eq(device, &peer)
+                })?;
+                Some((bus, index))
+            })
+            .expect("EEPROM is attached at 0x50");
+        (bus, buses[bus].remove(index))
     };
     u.door(true);
     u.run(100);

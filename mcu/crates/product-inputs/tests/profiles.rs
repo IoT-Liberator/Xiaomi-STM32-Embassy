@@ -157,12 +157,20 @@ fn all_receivers_reject_a_nonzero_high_length_byte_then_recover() {
 }
 #[test]
 fn each_model_has_its_climate_sensor_delay_and_rounding() {
+    use purifier_profiles::sensors::ClimateSensor;
+
     for (model, delay, rh) in [
-        (Model::Meb1.expect_buffered(), 20, 565),
-        (Model::Mb5.expect_buffered(), 10, 560),
-        (Model::Vb4.expect_buffered(), 10, 560),
+        (Model::Meb1, 20, 565),
+        (Model::Mb5, 10, 560),
+        (Model::Vb4, 10, 560),
+        (Model::Rmb1, 10, 560),
     ] {
-        let sensor = on_request_climate(model).unwrap();
+        let product = model.product();
+        assert!(matches!(
+            product.board.climate_sensor(),
+            Some(ClimateSensor::Sht4x(_))
+        ));
+        let sensor = sht4x_conversion(product.sht4x_conversion);
         assert_eq!(sensor.delay_ms(), delay);
         let mut f = drv_sensirion::encode(32768, 32768);
         let sample = sensor.decode(&f).unwrap();
@@ -173,8 +181,14 @@ fn each_model_has_its_climate_sensor_delay_and_rounding() {
             f[idx] ^= 1;
         }
     }
-    for model in [Model::Mb3.expect_buffered(), Model::Za1.expect_buffered()] {
-        assert_eq!(on_request_climate(model), None);
+    for model in [Model::Mb3, Model::Za1] {
+        assert!(matches!(
+            model.product().board.climate_sensor(),
+            Some(ClimateSensor::Sht3x(_))
+        ));
+    }
+    for model in [Model::Mb4, Model::Mb4a] {
+        assert_eq!(model.product().board.climate_sensor(), None);
     }
 }
 #[test]

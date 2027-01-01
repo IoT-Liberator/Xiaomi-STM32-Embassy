@@ -6,8 +6,8 @@
 //! in docs/simulation/paired-controllers.md. The companion owns the radio clock.
 use cortexsim_host::cosim::{serve_command_line, BoardEntry, CosimBoard, Setup};
 use firmware_scenarios::{
-    assembly::{metadata_json, Product, MB5A, PRODUCTS},
-    runner::open_product,
+    assembly::{Product, MB5A},
+    runner::{metadata_json, open_product, protocol_boards},
 };
 use purifier_profiles::Model;
 use std::process::ExitCode;
@@ -42,10 +42,13 @@ fn main() -> ExitCode {
         println!("{}", metadata_json());
         return ExitCode::SUCCESS;
     }
-    serve_command_line(&PRODUCTS.map(|board| BoardEntry {
-        name: board.id,
-        about: board.name,
-        app_vectors: board.vectors,
-        open: constructor(board),
-    }))
+    let entries: Vec<_> = protocol_boards()
+        .map(|board| BoardEntry {
+            name: board.id,
+            about: board.name,
+            app_vectors: board.vectors,
+            open: constructor(board),
+        })
+        .collect();
+    serve_command_line(&entries)
 }

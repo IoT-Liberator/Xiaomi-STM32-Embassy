@@ -98,9 +98,9 @@ const _: () = {
 // A labelled reserved pad is consumed here, and the same declaration
 // exposes the role to host tools without another wiring table.
 macro_rules! reserved_pads {
-    ($p:ident, ()) => { () };
-    ($p:ident, [$($(@ $role:ident : $pad:ident =>)? $init:expr),* $(,)?]) => {
-        [$({ $(let $role = $p.$pad;)? $init }),*]
+    ($p:ident, (),) => { () };
+    ($p:ident, [$($(@ $role:ident : $pad:ident =>)? $init:expr),* $(,)?], $($diag:ident: $tx:ident, $rx:ident)?) => {
+        [$($tx, $rx,)? $({ $(let $role = $p.$pad;)? $init }),*]
     };
 }
 pub(crate) use reserved_pads;
@@ -230,17 +230,18 @@ macro_rules! pinout {
      $(
          spi {
              $spi:ident (sck: $sck:ident, mosi: $mosi:ident) pads $pads:path;
-             display $panel:ident { cs: $cs:ident, dc: $dc:ident, reset: $display_reset:ident }
+             display $panel:ident { cs: $cs:ident, dc: $dc:ident, reset: $display_reset:ident } $(pulls { cs: $pull_cs:ident, sck: $pull_sck:ident })?
              dma $dma:ident, irq $dma_irq:ident
          }
      )?
      serial {
-         $uart:ident (tx: $radio_tx:ident, rx: $radio_rx:ident) radio,
-         $pm:ident (tx: $pm_tx:ident, rx: $pm_rx:ident) particle_sensor {
+         $(@reserved $diag:ident (tx: $dtx:ident, rx: $drx:ident) diagnostic $idle:ident,)?
+         $uart:ident (tx: $radio_tx:ident, rx: $radio_rx:ident) radio pads $radio_pads:ident,
+         $pm:ident (tx: $pm_tx:ident, rx: $pm_rx:ident) particle_sensor pads $pm_pads:ident {
              control: $sensor:ident initial $sensor_start:ident,
              $(auxiliary: $sensor_aux:ident initial $aux_start:ident,)?
          },
-         $($gestures:ident (tx: $gestures_tx:ident, rx: $gestures_rx:ident) $gesture_device:ident,)?
+         $($gestures:ident (tx: $gestures_tx:ident, rx: $gestures_rx:ident) $gesture_device:ident pads $gesture_pads:ident,)?
      }
      i2c {
          $($controller:ident (scl: $scl:ident, sda: $sda:ident) $mode:ident slew $slew:ident internal_pullups $pullups:literal [
@@ -362,17 +363,20 @@ macro_rules! pinout {
         ) -> [Option<(u8, crate::drivers::i2c::Configured)>; 2] {
             use crate::drivers::i2c;
             let ($(($controller, mut $scl, mut $sda),)+) = pins;
-            let mut configured = [None, None];
-            let mut slots = configured.iter_mut();
-            $(
+            // Construct the fixed ownership slots directly. Assigning into a
+            // prefilled array would generate a drop path for a live HAL bus.
+            macro_rules! ports {
+                ($first:expr,) => { [Some($first), None] };
+                ($first:expr, $second:expr,) => { [Some($first), Some($second)] };
+            }
+            ports!($({
                 #[cfg(not(stm32f4))]
                 const { assert!(!$pullups, "This GPIO cannot enable I2C internal pull-ups") };
-                *slots.next().expect("board I2C capacity") = Some(i2c::configure!(
+                i2c::configure!(
                     ($controller, pac::$controller), $scl, $sda,
                     embassy_stm32::gpio::Speed::$slew, $pullups,
-                ));
-            )+
-            configured
+                )
+            },)+)
         }
 
         pub(crate) struct Pins {
@@ -413,16 +417,55 @@ macro_rules! pinout {
             $(pub(crate) $name: Peri<'static, peripherals::$pin>,)+
         }
 
+        // Resolve pad identities before the HAL takes ownership. Reapply the
+        // board's electrical overrides only after the peripherals are enabled.
+        pub(crate) fn pad_setup(p: &mut Pins) -> impl FnOnce(bool) + use<> {
+            use crate::drivers::io::{pin, SerialPads};
+            let radio = (pin(&mut p.miio_tx), pin(&mut p.miio_rx));
+            let particles = (pin(&mut p.pm_tx), pin(&mut p.pm_rx));
+            $(let gestures = (
+                pin::<peripherals::$gestures_tx>(&mut p.gestures_tx),
+                pin::<peripherals::$gestures_rx>(&mut p.gestures_rx),
+            );)?
+            let _display_pulls = || {};
+            $($(
+                let _display_pulls = {
+                    use embassy_stm32::pac::gpio::vals::Pupdr;
+                    let pulls = [(pin(&mut p.display.3), Pupdr::$pull_cs),
+                                 (pin(&mut p.display.1), Pupdr::$pull_sck)];
+                    move || {
+                        for ((port, n), pull) in pulls {
+                            port.pupdr().modify(|w| w.set_pupdr(n, pull));
+                        }
+                    }
+                };
+            )?)?
+            move |display_active| {
+                SerialPads::$radio_pads.apply(radio.0, radio.1);
+                SerialPads::$pm_pads.apply(particles.0, particles.1);
+                $(SerialPads::$gesture_pads.apply(gestures.0, gestures.1);)?
+                if display_active { _display_pulls(); }
+                #[cfg(not(stm32f4))]
+                crate::drivers::io::restore_swd();
+            }
+        }
+
         pub(crate) fn pins($p: embassy_stm32::Peripherals) -> Pins {
             // Sequenced tones use a preconfigured pin. The 3H waits
             // until its fixed timer is running silently before connecting the pin.
             let $tone = $p.$tone_pin;
+            $(
+                #[cfg(stm32f4)]
+                let (diagnostic_tx, diagnostic_rx) = super::idle::$idle::<peripherals::$diag>($p.$dtx, $p.$drx);
+                #[cfg(not(stm32f4))]
+                let (diagnostic_tx, diagnostic_rx) = super::idle::$idle::<peripherals::$diag, _>($p.$dtx, $p.$drx);
+            )?
             Pins {
                 #[cfg(fixed_buzzer_gate)]
                 buzzer_timer: $p.$tone_timer,
                 #[cfg(fixed_buzzer_gate)]
                 buzzer: $tone,
-                reserved: super::pinout::reserved_pads!($p, $reserved),
+                reserved: super::pinout::reserved_pads!($p, $reserved, $($diag: diagnostic_tx, diagnostic_rx)?),
                 fan_pwm: $p.$pwm,
                 tach_irq: $p.$tach,
                 contact_irq: $p.$contact,

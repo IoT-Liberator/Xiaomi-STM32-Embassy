@@ -324,7 +324,8 @@ impl ProductBoard {
         devices.extend(indicators.iter().map(|d| d.clone() as _));
 
         mcu.start_at_vector_table(start);
-        let host = MiioHost::reference(p.id);
+        let mut host = MiioHost::new();
+        host.bare_country = opts.host_bare_country;
         Ok(ProductBoard {
             product: p,
             mcu,
@@ -498,3 +499,30 @@ impl ProductBoard {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod host_stimuli {
+    use super::*;
+
+    #[test]
+    fn country_reply_format_is_selected_by_stimuli() {
+        for p in [&MB4, &MB4A] {
+            for bare in [false, true] {
+                let mut payload = Vec::new();
+                payload.extend(0x2000_1000u32.to_le_bytes());
+                payload.extend((p.vectors + 9).to_le_bytes());
+                payload.extend(0xe7feu16.to_le_bytes());
+                let options = ProductOptions {
+                    host_bare_country: bare,
+                    ..ProductOptions::default()
+                };
+                let mut board = ProductBoard::from_payload(p, &payload, options).unwrap();
+                board.host.country = Some("EU".into());
+                let expected: &[u8] = if bare { b"EU\r" } else { b"country_code EU\r" };
+                assert_eq!(board.host.pump(0, b"country_code\r"), expected, "{}", p.id);
+            }
+        }
+        assert!(!reference_stimuli(&MB4).host_bare_country);
+        assert!(reference_stimuli(&MB4A).host_bare_country);
+    }
+}

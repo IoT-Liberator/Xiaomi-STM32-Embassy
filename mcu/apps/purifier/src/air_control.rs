@@ -1,4 +1,4 @@
-//! OLED air inputs and the control decision for one pass.
+//! Buffered air inputs and the control decision for one pass.
 //!
 //! `particle_batch` receives UART bytes stamped at acquisition. `Appliance::control`
 //! passes new readings through `step_with_coarse` to `BufferedInputs` in
@@ -75,7 +75,7 @@ impl Appliance {
             .link
             .particles
             .as_mut()
-            .expect("OLED particle port")
+            .expect("buffered particle port")
             .poll(now, scheduled, updating)
     }
 

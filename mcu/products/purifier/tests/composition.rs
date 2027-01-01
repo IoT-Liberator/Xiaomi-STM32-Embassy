@@ -206,25 +206,42 @@ fn the_register_speaker_cannot_bind_a_note_sequencer() {
 #[test]
 fn the_polled_adapter_requires_an_exclusive_controller_for_each_i2c_owner() {
     use purifier_profiles::{Board, boards::Routing, catalogue::rmb1};
-    const PINS: purifier_profiles::boards::segment_pins::SegmentPins = {
+    use purifier_profiles::{
+        boards::segment_pins::{SegmentPins, StandardI2c},
+        devices::{EEPROM, SHT4X, bind_i2c},
+    };
+    const ROUTES: SegmentPins = {
         let Routing::Segment(routes) = rmb1::PRODUCT.board.routing else {
             panic!()
         };
-        let mut pins = *routes;
-        let mut sensor = pins.climate.unwrap();
-        sensor.instance = pins.eeprom.instance;
-        pins.climate = Some(sensor);
-        pins
+        *routes
+    };
+    const BUS: StandardI2c = StandardI2c {
+        devices: &[bind_i2c(EEPROM, 0x50), bind_i2c(SHT4X, 0x44)],
+        ..ROUTES.eeprom()
+    };
+    const PINS: SegmentPins = SegmentPins {
+        i2c: &[BUS],
+        ..ROUTES
     };
     const SHARED: Board = Board {
         routing: Routing::Segment(&PINS),
+        buses: bus_config::Buses {
+            i2c: &[BUS.bus()],
+            ..rmb1::PRODUCT.board.buses
+        },
         ..*rmb1::PRODUCT.board
     };
     let conflict = Product {
         board: &SHARED,
         ..rmb1::PRODUCT
     };
-    assert!(conflict.check_bindings().unwrap_err().contains("I2C"));
+    assert_eq!(
+        conflict.check_bindings(),
+        Err(
+            "each polled I2C controller needs one client; shared controllers require transaction arbitration"
+        )
+    );
 }
 
 #[test]
@@ -616,5 +633,19 @@ fn feedback_requires_a_nonzero_edge_count_for_both_waveforms() {
             "{}",
             product.identity.id
         );
+    }
+}
+
+#[test]
+fn reserved_uart_pads_have_a_direction_and_no_live_serial_consumer() {
+    for (product, instance, tx, rx) in [
+        (meb1::PRODUCT, 6, "PA11", "PA12"),
+        (mb5::PRODUCT, 2, "PA2", "PA3"),
+        (vb4::PRODUCT, 5, "PC12", "PD2"),
+    ] {
+        let routes = product.board.host_routing.unwrap();
+        assert_eq!(routes.pin("diagnostic_tx"), Some(tx));
+        assert_eq!(routes.pin("diagnostic_rx"), Some(rx));
+        assert!(routes.serial.iter().all(|port| port.instance != instance));
     }
 }

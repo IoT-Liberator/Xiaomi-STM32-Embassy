@@ -1,6 +1,7 @@
 # Settings EEPROM
 
-Each [board](../../apps/purifier/README.md) selects an I²C bus and a [field layout](../../apps/purifier/eeprom-layout.md).
+The [board declaration](../../boards/purifier/ac-m6-b01.md) supplies the EEPROM
+bus and address. The [product selects the field layout](../../apps/purifier/eeprom-layout.md).
 The five OLED profiles share a driver. The [3C and 4 Lite](#3c-and-4-lite)
 read individual records in the polling loop. The number of bytes read
 per pass describes the mapping. Physical capacity requires separate evidence.
@@ -8,12 +9,12 @@ per pass describes the mapping. Physical capacity requires separate evidence.
 | Profile | Storage bus, SCL/SDA | Rate | Bytes read per pass | Layout selection |
 | --- | --- | ---: | ---: | --- |
 | [3H](../../boards/purifier/ac-m6-b01.md) | I2C1 PB6/PB7 | 100 kHz | 8192 | `smartmi_air_ma4` + NUL at `0x0020` |
-| [Elite](../../boards/purifier/meb1-board.md) | I2C1 PB8/PB9 | 400 kHz | 368 | Selected by board |
+| [Elite](../../boards/purifier/meb1-board.md) | I2C1 PB8/PB9 | 400 kHz | 368 | Selected by product |
 | [4](../../boards/purifier/mb5-board.md) | I2C1 PB6/PB7 | 100 kHz | 256 | `smartmi_air_va2` + NUL at `0x0020` |
 | [4 Pro](../../boards/purifier/ac-m15-sc-b01.md) | I2C2 PB10/PB11 | 100 kHz | 256 | `smartmi_air_va2` + NUL at `0x0020` |
-| [Smartmi](../../boards/purifier/za1-board.md) | I2C1 PB6/PB7 | 100 kHz | 768 | Selected by board |
-| [3C](../../boards/purifier/mb4-board.md), [revision A](../../boards/purifier/mb4a-board.md) | I2C2 PB10/PB11 | 100 kHz | 19 across five records | Selected by board |
-| [4 Lite](../../boards/purifier/rmb1-board.md) | I2C1 PB8/PB9 | 100 kHz | 10 across seven records | Selected by board |
+| [Smartmi](../../boards/purifier/za1-board.md) | I2C1 PB6/PB7 | 100 kHz | 768 | Selected by product |
+| [3C](../../boards/purifier/mb4-board.md), [revision A](../../boards/purifier/mb4a-board.md) | I2C2 PB10/PB11 | 100 kHz | 19 across five records | Selected by product |
+| [4 Lite](../../boards/purifier/rmb1-board.md) | I2C1 PB8/PB9 | 100 kHz | 10 across seven records | Selected by product |
 
 On OLED boards the [RFID reader](rfid.md) shares this bus. On 3H, 4 and
 4 Pro the [climate sensor](../sensors/climate.md) shares it too.
@@ -81,7 +82,7 @@ the original startup snapshot separate from the live cells.
 Settings, speeds and MIIO-backed fields change on demand. The
 [control loop](../../../mcu/apps/purifier/src/runtime/control.rs) checkpoints the
 [filter account](../../apps/purifier/filter-life.md) and running statistics every 300 running seconds.
-The EEPROM worker and [tag reader](rfid.md) service their own buses. Control also queues use on a tag change that supplies a new
+The EEPROM worker and [tag reader](rfid.md) have separate tasks and share the physical bus. Control also queues use on a tag change that supplies a new
 value, a reset or an accepted use override. No host backup acknowledgement
 participates in the write path.
 
@@ -109,7 +110,8 @@ unknown values and neighbouring bytes intact when a setting is unchanged.
 ## 3C and 4 Lite
 
 The [I²C adapter](../../../mcu/apps/purifier/src/runtime/segments/settings.rs)
-uses address `0x50` and sends a two-byte offset, high byte first. Each
+uses the address declared with the attachment (`0x50` on all three
+profiles) and sends a two-byte offset, high byte first. Each
 visit moves at most one data byte. A transaction has a 10 ms deadline.
 A program operation waits until the tick 6 ms after STOP before read-back.
 This covers the simulated 5 ms write cycle and a partial millisecond.
@@ -170,7 +172,7 @@ restart. Page size and write timing on the physical chips remain unverified.
   blank and inconsistent images, climate polling and delayed motor start.
 - [Product scenarios](../../../sim/cortexsim/tests/link/start_and_link.rs) seed model-specific
   prefixes and check persisted byte counts, selected values and saved power.
-- The [EEPROM model](https://github.com/IoT-Liberator/CortexSim/blob/main/crates/purifier/src/devices/ee24.rs)
+- The [EEPROM model](../../../sim/cortexsim/assembly/i2c.rs)
   withholds its acknowledgement during a write cycle, wraps writes inside a page
   and supports injected read errors. Its write time is a datasheet value.
 

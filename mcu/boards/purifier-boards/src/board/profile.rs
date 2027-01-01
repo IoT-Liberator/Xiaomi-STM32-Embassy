@@ -19,6 +19,8 @@ pub struct BoardProfile {
     pub pulses_per_rev: u32,
     /// Identity exchange and radio report schedule.
     pub protocol: &'static ProtocolProfile,
+    /// Timing and rounding when the SHT4x is fitted.
+    pub sht4x_conversion: purifier_profiles::sensors::Sht4xConversion,
     /// Rating and reporting precision of the installed filter.
     pub filter_lifetime: purifier_core::filter::Lifetime,
     /// Sparse records stored on this bus, independent of the radio map.
@@ -95,6 +97,7 @@ impl BoardProfile {
             pulses_per_rev: pulse.pulses_per_rev,
             protocol,
             filter_lifetime: product.filter_lifetime,
+            sht4x_conversion: product.sht4x_conversion,
             storage,
             pins: *pins,
             clocks: product.board.clocks,

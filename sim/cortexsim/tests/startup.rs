@@ -396,3 +396,6 @@ fn physical_taps_are_applied_once_during_a_delayed_radio_reply() {
     assert_eq!(unit.clock(), 0, "contact stop was lost after the reply");
     assert_eq!(unit.resets(), 0);
 }
+
+#[path = "startup/bus_pads.rs"]
+mod bus_pads;

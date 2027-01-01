@@ -2,7 +2,7 @@
 //! consumes snapshots from independent workers. Only the motor interrupt can
 //! drive the fan. Board boot code selects the runtime vectors before driver setup.
 use super::{control, shared_bus};
-use crate::{health, sensors::climate, storage};
+use crate::{health, storage};
 use embassy_executor::Spawner;
 use purifier_profiles::{
     catalogue::{Controls, Inputs},
@@ -70,10 +70,11 @@ pub(crate) async fn start(spawner: Spawner) {
     if let Some(reader) = const { crate::MODEL.product().board.rfid_reader() } {
         let bus = shared_bus::controller(&buses, reader.route.instance);
         let reset = ports.take_reader_reset().expect("routed RFID reset");
-        spawner.spawn(storage::tag_task::reader(bus, reader, reset).expect("tag reader"));
+        spawner.spawn(storage::tag_task::reader(bus, reset).expect("tag reader"));
     }
+    #[cfg(any(climate_sensor = "sht3x", climate_sensor = "sht4x"))]
     spawner.spawn(
-        climate::climate_task(
+        crate::sensors::climate::climate_task(
             climate_bus,
             #[cfg(sgp30)]
             (gas_bus, crate::sensors::gas::GasSensor::new(store.gas())),

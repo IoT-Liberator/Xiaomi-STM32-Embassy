@@ -166,8 +166,8 @@ for the program. The OLED harness also reads the matching ELF for symbols and lo
 
 The [fan model](../../sim/cortexsim/components/fan.rs) follows the output wave of TIM5 channel 2,
 including the gate that TIM4 closes for the [3H deadline](../apps/purifier/motor-deadlines.md).
-It records each start and stop. It turns with the inertia seen on a bench and
-gives one FG pulse per clock period. A stall suppresses the feedback. The
+It records each start and stop. The direct-feedback fixture uses the measured 3H ratio of one FG pulse per
+clock period. Its start delay and rotor inertia are simulation assumptions. A stall suppresses the feedback. The
 scenarios use the motor limits and speeds of the packed application.
 
 The [safety scenarios](../../sim/cortexsim/tests/safety/fan_interlock.rs) open PB4 with EXTI4
@@ -210,11 +210,11 @@ radio cannot supply this grant. See [the transport limits](../protocols/service-
 
 | Model | What it exercises | Limit |
 | --- | --- | --- |
-| [PMS](../../sim/cortexsim/components/mod.rs) | Paced frames, selectable header, checksum corruption, silence and the [Cubic identity exchange](../drivers/sensors/particles.md#h43-identity-and-calibration) | The serial number is synthetic. |
+| [PMS and scripted UART peer](../../sim/cortexsim/tests/harness/particle_uart.rs) | Paced frames, selectable header, checksum corruption and silence. The scripted peer handles the [Cubic identity exchange](../drivers/sensors/particles.md#h43-identity-and-calibration) | The serial number is synthetic. |
 | [SHT3x](../../sim/cortexsim/components/mod.rs) | Periodic measurements on 3H and Smartmi. [Both boards](../drivers/sensors/climate.md#verification) exercise CRC rejection, silence, expiry and restart. | Synthetic values |
 | [SHT4x](../../sim/cortexsim/components/mod.rs), [gas sensor](../../sim/cortexsim/components/mod.rs) | [CRC rejection and recovery](../../sim/cortexsim/tests/sensor_bus/climate.rs) on Elite, 4 and 4 Pro, and Smartmi [gas compensation and restart](../drivers/sensors/climate.md#smartmi-gas-compensation) | The fitted parts are inferred. Synthetic values |
 | [Reader](../../sim/cortexsim/components/mod.rs) | [Reader](../drivers/storage/rfid.md) commands and a synthetic tag, off by default | Radio behaviour is not modelled. |
-| [EEPROM](../../sim/cortexsim/components/mod.rs) | 8192-byte store, page wrap, busy time after a write and injected read errors. [Layout](../apps/purifier/eeprom-layout.md) varies by model. | The write time is a datasheet value. |
+| [EEPROM](../../sim/cortexsim/assembly/i2c.rs) | The OLED model uses an 8192-byte store with page wrap and busy time after a write. The [segmented storage tests](../../sim/cortexsim/tests/segmented/storage.rs) inject faults and exercise sparse records. [Layout](../apps/purifier/eeprom-layout.md) varies by model. | The write time is a datasheet value. |
 | [3H touch](../../sim/cortexsim/components/touch.rs), [Elite touch](../../sim/cortexsim/components/touch_keys.rs) | Scripted responses and interrupt lines | [Gesture tests](../apps/purifier/controls.md) use synthetic edges and durations. |
 | [3H OLED and the other SSD1327 panels](../../sim/cortexsim/components/mod.rs) | Command state and panel memory | Checks selected [reference frames](../../sim/golden/ui/) in display RAM. |
 | [Smartmi OLED](../../sim/cortexsim/components/mod.rs) | Command prefix and data by DMA1 channel 5 through SPI2 | Checks the [model images](../../sim/cortexsim/tests/display/panel_and_lights.rs) and pairing page in display RAM. |

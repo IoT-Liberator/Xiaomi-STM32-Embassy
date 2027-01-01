@@ -3,7 +3,7 @@
 //! for the ionizer. Lid and door both stop the drive in `drivers/contacts/interrupts.rs`.
 use super::{
     Level::High,
-    idle::{self, af, latch},
+    idle::{af, latch},
     pinout::{board_catalogue, pinout},
 };
 use embassy_stm32::gpio::Pull;

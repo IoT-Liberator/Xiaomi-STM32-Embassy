@@ -42,7 +42,7 @@ impl Appliance {
         local_air: AirSample,
         requested: Option<Rpm>,
     ) {
-        if let Some(standalone) = &mut self.io.standalone_filter {
+        if let Some(standalone) = self.io.unbound_filter_mut() {
             standalone.step(now_ms, speed.is_some(), local_air);
             self.io.link.model_state.filter_days = Some(standalone.days_left());
             return;

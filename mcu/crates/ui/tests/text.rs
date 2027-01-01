@@ -15,6 +15,23 @@ use purifier_ui::screens::ModeView;
 use scene::{HOLDS, frame, st};
 
 #[test]
+fn glyph_offsets_round_trip_at_every_signed_nibble_position() {
+    use purifier_ui::gfx::{Bearings, Glyph};
+
+    assert_eq!(size_of::<Glyph>(), 8);
+    for left in -8..=7 {
+        for below in -8..=7 {
+            let b = Bearings::new(left, below);
+            assert_eq!((b.left(), b.below()), (left, below));
+        }
+    }
+    for bad in [-9, 8] {
+        assert!(std::panic::catch_unwind(|| Bearings::new(bad, 0)).is_err());
+        assert!(std::panic::catch_unwind(|| Bearings::new(0, bad)).is_err());
+    }
+}
+
+#[test]
 fn a_font_indexes_only_its_generated_unicode_points_and_pixel_spans() {
     let font = &a::TITLE;
     assert!(font.covers("A ȘȚăâîșț…"));

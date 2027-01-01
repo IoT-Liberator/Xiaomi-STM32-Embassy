@@ -1,7 +1,10 @@
 //! Bind declared board routes and fitted components to virtual devices.
 use super::*;
 
-use purifier_profiles::{boards::KeyLine, catalogue::Ui};
+use purifier_profiles::{
+    boards::{HostUart, KeyLine},
+    catalogue::Ui,
+};
 
 mod fixture;
 mod registry;
@@ -81,11 +84,36 @@ const fn i2c(routing: HostRouting) -> [Option<BusPins>; 3] {
     connections
 }
 
-const fn uart(routing: HostRouting, tx: &str, rx: &str) -> UartPins {
-    UartPins {
-        tx: pin(routing, tx),
-        rx: pin(routing, rx),
+// The host projection carries the pads alongside the UART controller number.
+const fn uart(routing: HostRouting, instance: u8) -> HostUart {
+    let mut i = 0;
+    while i < routing.serial.len() {
+        let wire = routing.serial[i];
+        if wire.instance == instance {
+            return wire;
+        }
+        i += 1;
     }
+    panic!("declared UART has no host pad attachment")
+}
+
+const fn uart_pins(wire: HostUart) -> UartPins {
+    UartPins {
+        tx: port_pad(wire.tx),
+        rx: port_pad(wire.rx),
+    }
+}
+
+const fn particle_control(wire: HostUart) -> Pin {
+    let mut i = 0;
+    while i < wire.control.len() {
+        let (role, pad) = wire.control[i];
+        if matches!(role.as_bytes(), b"control") {
+            return port_pad(pad);
+        }
+        i += 1;
+    }
+    panic!("particle UART has no control pin attachment")
 }
 
 pub(super) struct Outputs {
@@ -190,23 +218,12 @@ const fn buffered(
     let wiring = source.board;
     let loader = source.loader;
     let routing = wiring.host_routing.expect("HAL topology");
-    use purifier_profiles::{
-        devices::{CKS05T, EEPROM, SHT3X, SHT4X, TOUCH},
-        sensors::Climate,
-    };
-    let storage = wiring.i2c_route(EEPROM).expect("EEPROM I²C route").instance as usize;
-    let climate_bus = match wiring.climate {
-        Some(climate) => {
-            let device = match climate {
-                Climate::Periodic => SHT3X,
-                Climate::MilliUnits | Climate::WholePercent => SHT4X,
-            };
-            wiring
-                .i2c_route(device)
-                .expect("climate I²C route")
-                .instance as usize
-        }
-        None => storage,
+    use purifier_profiles::devices::{CKS05T, TOUCH};
+    let radio = uart(routing, routing.radio);
+    let particles = uart(routing, routing.particles);
+    let gestures = match routing.gestures {
+        Some(instance) => Some(uart(routing, instance)),
+        None => None,
     };
     let touch_device = if matches!(routing.key_line, KeyLine::DedicatedInterrupt) {
         Some(TouchDevice::Dedicated {
@@ -261,14 +278,12 @@ const fn buffered(
         vectors: loader.application.start + loader.header_bytes(),
         transfer: transfer(loader),
         hse_hz: wiring.crystal_hz(),
-        miio: routing.radio as usize,
-        particles: routing.particles as usize,
-        gestures: match routing.gestures {
-            Some(port) => Some(port as usize),
+        miio: radio.instance as usize,
+        particles: particles.instance as usize,
+        gestures: match gestures {
+            Some(wire) => Some(wire.instance as usize),
             None => None,
         },
-        storage,
-        climate_bus,
         touch,
         panel,
         reader_reset: match optional_pin(routing, "rfid_rst") {
@@ -282,7 +297,7 @@ const fn buffered(
         guard: pin(routing, "contact"),
         lid: optional_pin(routing, "lid"),
         keys: outputs.keys.split_at(outputs.key_count).0,
-        particle_control: pin(routing, "sensor"),
+        particle_control: particle_control(particles),
         buzzer: port_pad(routing.buzzer),
         strike: match optional_pin(routing, "strike") {
             Some(pad) => pad,
@@ -299,12 +314,11 @@ const fn buffered(
         oled_bus,
         i2c: i2c(routing),
         uart_pins: [
-            Some(uart(routing, "miio_tx", "miio_rx")),
-            Some(uart(routing, "pm_tx", "pm_rx")),
-            if routing.gestures.is_some() {
-                Some(uart(routing, "gestures_tx", "gestures_rx"))
-            } else {
-                None
+            Some(uart_pins(radio)),
+            Some(uart_pins(particles)),
+            match gestures {
+                Some(wire) => Some(uart_pins(wire)),
+                None => None,
             },
         ],
     }
@@ -348,15 +362,17 @@ const fn polled(
         }
         Ui::Oled(_) => panic!("no polling adapter for OLED"),
     };
-    let storage = pins.eeprom.instance as usize;
-    let climate_wires = match pins.climate {
-        Some(bus) => Some((
+    let mut buses = [None; 3];
+    let mut i = 0;
+    while i < pins.i2c.len() {
+        let bus = pins.i2c[i];
+        buses[i] = Some((
             bus.instance as usize,
             segment_pin(bus.scl),
             segment_pin(bus.sda),
-        )),
-        None => None,
-    };
+        ));
+        i += 1;
+    }
     Product {
         id: source.identity.id,
         name: source.identity.name,
@@ -368,11 +384,6 @@ const fn polled(
         miio: pins.radio_uart.instance as usize,
         particles: pins.pms_uart.instance as usize,
         gestures: None,
-        storage,
-        climate_bus: match pins.climate {
-            Some(bus) => bus.instance as usize,
-            None => storage,
-        },
         touch: None,
         panel,
         reader_reset: NONE,
@@ -398,15 +409,7 @@ const fn polled(
         loader: Some(loader),
         touch_device: None,
         oled_bus: None,
-        i2c: [
-            Some((
-                storage,
-                segment_pin(pins.eeprom.scl),
-                segment_pin(pins.eeprom.sda),
-            )),
-            climate_wires,
-            None,
-        ],
+        i2c: buses,
         uart_pins: [
             Some(to_uart(pins.radio_uart.tx, pins.radio_uart.rx)),
             Some(to_uart(pins.pms_uart.tx, pins.pms_uart.rx)),

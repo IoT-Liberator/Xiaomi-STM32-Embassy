@@ -2,14 +2,22 @@
 //! EEPROM history, radio properties and motor speeds do not select a driver.
 use crate::Hardware;
 
-/// Acquisition and conversion specified by the temperature/humidity IC.
+/// Installed temperature and humidity sensor and its I²C route.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Climate {
+pub enum ClimateSensor {
     /// Continuous SHT3x measurements.
-    Periodic,
-    /// Single-shot SHT4x with milli-unit conversion.
+    Sht3x(bus_config::I2cRoute),
+    /// Single-shot SHT4x measurements.
+    Sht4x(bus_config::I2cRoute),
+}
+
+/// SHT4x acquisition delay and rounding contract. Both variants publish
+/// temperature in tenths of a degree and humidity in permille.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Sht4xConversion {
+    /// Wait 20 ms and preserve sub-percent humidity.
     MilliUnits,
-    /// Single-shot SHT4x with whole-percent humidity.
+    /// Wait 10 ms and report whole-percent humidity.
     WholePercent,
 }
 
@@ -41,13 +49,6 @@ pub struct RfidReader {
 }
 
 impl Hardware {
-    /// Fitted climate IC and conversion contract.
-    pub const fn climate(self) -> Climate {
-        self.board()
-            .climate
-            .expect("climate port required for this board adapter")
-    }
-
     /// Presence or probing policy for the optional gas sensor.
     pub const fn gas_port(self) -> Option<GasPort> {
         self.board().gas

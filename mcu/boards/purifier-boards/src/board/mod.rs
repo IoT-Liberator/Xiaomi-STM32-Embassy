@@ -15,7 +15,7 @@ mod pinout;
 mod profile;
 
 pub use profile::{
-    BoardProfile, KeyLayout, KeyLine, PanelBus, Pin, STOCK_APPLICATION_BASE, SegmentPins,
+    BoardProfile, I2cPads, KeyLayout, KeyLine, PanelBus, Pin, STOCK_APPLICATION_BASE, SegmentPins,
     StandardI2c, TimerOutput, UartPins,
 };
 // Compose statically so the polled loop carries no registry or extra copies.

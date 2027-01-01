@@ -5,10 +5,11 @@ use drv_sht4x::{Conversion, FRAME_LEN, MEASURE};
 use purifier::{Appliance, Numeric};
 use stm32f0_wiring::I2cSetup;
 
-const ROUTE: Option<(I2cSetup, u32)> = match BOARD.pins.climate {
+const ROUTE: Option<(I2cSetup, u32, purifier_boards::I2cPads)> = match BOARD.pins.climate() {
     Some(route) => Some((
         route.setup(BOARD.clocks),
-        (route.device.address as u32) << 1,
+        (route.devices[0].address as u32) << 1,
+        route.pads,
     )),
     None => None,
 };
@@ -17,7 +18,7 @@ const START: u32 = 1 << 13;
 const AUTO_END: u32 = 1 << 25;
 const NACK: u32 = 1 << 4;
 const STOP: u32 = 1 << 5;
-const CONVERSION: Conversion = Conversion::WholePercent;
+const CONVERSION: Conversion = product_inputs::sht4x_conversion(BOARD.sht4x_conversion);
 
 enum Phase {
     Start,
@@ -34,8 +35,8 @@ pub struct Sensor {
 
 impl Sensor {
     pub fn new() -> Option<Self> {
-        let (setup, _) = ROUTE?;
-        init_i2c(setup);
+        let (setup, _, pads) = ROUTE?;
+        init_i2c(setup, pads);
         Some(Self {
             phase: Phase::Start,
             next: 0,
@@ -44,7 +45,7 @@ impl Sensor {
     }
 
     pub fn step(&mut self, now: u64, controller: &mut Appliance<Numeric>) {
-        let Some((setup, address)) = ROUTE else {
+        let Some((setup, address, _)) = ROUTE else {
             return;
         };
         let base = setup.base;

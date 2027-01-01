@@ -73,8 +73,8 @@ sensor sleep cannot extend the Auto index or its display lifetime.
 
 For boot reconciliation, start at
 [filter_mirror::restore](../../mcu/apps/purifier/src/storage/filter_mirror.rs).
-The [control pass](../../mcu/apps/purifier/src/runtime/control.rs) calls it once
-after the initial EEPROM read. When the layout includes a mirror, the
+The [control pass](../../mcu/apps/purifier/src/runtime/control.rs) advances the [settings owner](../../mcu/apps/purifier/src/storage/mod.rs),
+which calls it once after the initial EEPROM read. When the layout includes a mirror, the
 [queue adapter](../../mcu/apps/purifier/src/storage/eeprom/filter_queue.rs)
 supplies the UID, accumulated seconds and interrupted-write status.
 [TagAccount::read](../../mcu/apps/purifier/src/filter/account.rs) reconciles

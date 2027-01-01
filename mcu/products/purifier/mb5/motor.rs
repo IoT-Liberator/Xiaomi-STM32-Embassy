@@ -12,13 +12,12 @@ pub static SPEEDS: SpeedProfile = SpeedProfile {
     per_unit_calibration: false,
 };
 
-use crate::motor::{COUNTER_HZ, MotorProfile, MotorRail, truncated_drive};
+use crate::motor::{COUNTER_HZ, MotorProfile, truncated_drive};
 use purifier_core::fan::RpmTimer;
 /// 4 uses a true 1 MHz counter.
 pub const fn drive(board: &crate::Board) -> MotorProfile {
     MotorProfile {
         minimum_start_ms: 500,
-        rail: MotorRail::HoldUntilGrilleOpens,
         ..truncated_drive(RpmTimer::Truncated16 {
             psc: board.clocks.prescaler(COUNTER_HZ),
             numerator: COUNTER_HZ,
