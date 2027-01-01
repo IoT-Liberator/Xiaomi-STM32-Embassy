@@ -3,7 +3,10 @@
 //! stage individual changes without keeping a second copy of this image.
 //! `writer` calls `Storage::flush_next` in `mcu/crates/purifier-storage/src/sync.rs`.
 //! `Storage::write_verified` reads back the programmed bytes before confirming
-//! an ordinary field or grouped record. The ordered filter queue is separate.
+//! an ordinary field or grouped record. For filter wear, filter_mirror.rs
+//! restores the account in ../filter/account.rs and submits reconciled
+//! changes to eeprom/filter_queue.rs. Only the full record layout exposes
+//! the original V17 fields in purifier-storage/src/layout/mb3.rs.
 use crate::runtime::shared_bus::SharedBus;
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},

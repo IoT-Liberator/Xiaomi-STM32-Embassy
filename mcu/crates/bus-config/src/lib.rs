@@ -1,4 +1,6 @@
 //! Compile-time clock and peripheral configuration for board declarations.
+//! clock.rs resolves the bus clocks. spi.rs combines the selected clock,
+//! pad limits and device timing to determine the display divider.
 //! All rates are in Hz. Only fixed-point integer arithmetic is needed.
 #![no_std]
 #![forbid(unsafe_code)]

@@ -1,6 +1,8 @@
 //! Reconcile tag wear with an optional EEPROM mirror. A valid use page
 //! binds writes to that UID until a door opening, tag loss or replacement.
 //! model.rs supplies the lifetime and percentage rounding.
+//! See ../storage/filter_mirror.rs for the boot seed and the write back
+//! to EEPROM after reconciling the reader, contact and explicit commands.
 use super::CHECKPOINT_SECONDS;
 use crate::Appliance;
 use miio_device::profile::Tag;

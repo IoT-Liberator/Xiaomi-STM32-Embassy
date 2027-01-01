@@ -237,12 +237,12 @@ A stop or inhibit always takes precedence.
 
 | Board | Auto demand | Flash of 56,316 B | Static RAM | Stack written / untouched | Drive cutoff | GET values |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 3C mb4 | Reuse | 55,496 B | 228 B | 7,560 / 404 B | 1,407 µs | 32/32 |
-| 3C mb4 | Recompute | 55,448 B | 228 B | 7,560 / 404 B¹ | 107 µs | 0/32 |
-| 3C mb4a | Reuse | 55,488 B | 228 B | 7,560 / 404 B | 1,378 µs | 32/32 |
-| 3C mb4a | Recompute | 55,440 B | 228 B | 7,560 / 404 B¹ | 61 µs | 0/32 |
-| 4 Lite rmb1 | Reuse | 55,644 B | 228 B | 7,504 / 460 B | 1,383 µs | 32/32 |
-| 4 Lite rmb1 | Recompute | 55,596 B | 228 B | 7,504 / 460 B¹ | 58 µs | 0/32 |
+| 3C mb4 | Reuse | 54,776 B | 228 B | 7,512 / 452 B | 1,406 µs | 32/32 |
+| 3C mb4 | Recompute | 54,736 B | 228 B | 7,512 / 452 B¹ | 126 µs | 0/32 |
+| 3C mb4a | Reuse | 54,768 B | 228 B | 7,512 / 452 B | 1,393 µs | 32/32 |
+| 3C mb4a | Recompute | 54,728 B | 228 B | 7,512 / 452 B¹ | 104 µs | 0/32 |
+| 4 Lite rmb1 | Reuse | 55,580 B | 228 B | 7,352 / 612 B | 1,406 µs | 32/32 |
+| 4 Lite rmb1 | Recompute | 55,540 B | 228 B | 7,352 / 612 B¹ | 88 µs | 0/32 |
 
 ¹ [Capacity under load](../../sim/cortexsim/tests/segmented/air.rs) fills all
 three source slots and exercises curve writes, range discovery, a 32-property
@@ -253,7 +253,7 @@ The successful runs checked all 48 vector words and the motor latch.
 The separate [UART flood test](../../sim/cortexsim/tests/segmented/motor.rs)
 injects particles every 40 ms, queues a 32-property GET and opens the guard
 for 2 ms. The normal builds returned all 32 values in 60 ms.
-Recomputing saved 48 flash bytes per board but the receiver restarted and
+Recomputing saved 40 flash bytes per board but the receiver restarted and
 lost the GET. The shorter cutoff times therefore reflect different completed
 work. Each time measures one simulated opening to drive cutoff. Rotor coast,
 worst-case interrupt nesting and physical timing require separate evidence.

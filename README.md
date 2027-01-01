@@ -51,8 +51,9 @@ Follow a [3H product](mcu/products/purifier/mb3/mod.rs) to its
 [AC-M6-B01 wiring](mcu/boards/purifier/ac_m6_b01.rs) and
 [STM32F412 processor](mcu/processors/stm32f412/mod.rs). The
 [board adapter](mcu/boards/purifier-boards/src/lib.rs) turns wiring,
-[device timing](mcu/crates/drivers/timing.rs) and [bus clocks](mcu/crates/bus-config/src/)
-into working peripherals.
+[device timing](mcu/crates/drivers/timing.rs) and [bus clocks](mcu/crates/bus-config/src/clock.rs)
+into working peripherals. The [SPI divider](mcu/crates/bus-config/src/spi.rs)
+sets the OLED transfer rate.
 
 The [motor loop](mcu/crates/purifier-core/src/motor.rs) has
 [interrupt and polling adapters](mcu/apps/purifier/src/motor/) for independent protection.
@@ -60,6 +61,8 @@ See the [4 Lite declaration](mcu/products/purifier/rmb1/mod.rs) for cooperative 
 and the [architecture](docs/architecture/README.md) for shared behavior.
 The [product registry](mcu/products/purifier/registry.rs) lists what to declare,
 which independent tests to add and how distribution is qualified.
+[MIIO requests](mcu/apps/purifier/src/miio/mod.rs) expose the
+[running version](mcu/crates/link-service/src/firmware_version.rs) at 91:5.
 The [signed package verifier](mcu/xtask/src/package.rs) extracts the image
 specified by the [native loader contract](mcu/loaders/purifier.rs).
 
