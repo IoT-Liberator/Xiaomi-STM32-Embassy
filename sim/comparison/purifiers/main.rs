@@ -18,7 +18,7 @@ use cortexsim_purifier::{
 };
 use harness::sim::Machine;
 use oracle::Observation;
-use purifier_profiles::{Hardware, Model};
+use purifier_profiles::{BufferedModel, Hardware};
 use source::Source;
 
 struct Profile {
@@ -36,7 +36,7 @@ impl Profile {
         {
             Some(model) => (model, None),
             None => {
-                let model = selector.parse::<Model>().expect("product selector");
+                let model = selector.parse::<BufferedModel>().expect("product selector");
                 let product = harness::profile::product(model);
                 (product.model_line, Some(product.board))
             }
@@ -98,7 +98,7 @@ impl Profile {
                 Board::from_flash_image(image, options)
             } else {
                 use cortexsim_purifier::elf::{Elf, Segment};
-                let layout = purifier_profiles::Target::Buffered(Model::Mb3)
+                let layout = purifier_profiles::Target::Buffered(BufferedModel::Mb3)
                     .memory()
                     .slot();
                 let slot = Elf {
