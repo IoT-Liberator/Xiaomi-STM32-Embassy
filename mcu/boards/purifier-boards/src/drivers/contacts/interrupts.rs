@@ -1,5 +1,7 @@
 //! Each EXTI vector acknowledges only its own pending lines. The touch
 //! controller must never clear a simultaneous tachometer or door event.
+//! The wiring comes from the active schematic included by board/mod.rs.
+//! On a door edge the handler cuts the drive here, before the next task poll.
 use super::{EVENTS, wiring::LINES};
 use embassy_stm32::{interrupt, pac};
 

@@ -7,7 +7,8 @@
 //! linker map comes from build/linker.rs and the selected loader contract.
 //! Every OLED board passes through runtime/ports.rs for startup and task ownership.
 //! Every board uses `purifier_runtime::Cycle` and `MotorLoop::drive`.
-//! Both motor adapters in motor/ enter crates/purifier-core/src/motor.rs.
+//! Follow motor/interrupt.rs for captured edges or motor/polled.rs for sampled
+//! pins. Both adapters enter mcu/crates/purifier-core/src/motor.rs.
 //! MIIO requests enter `miio/mod.rs`, including GET 91:5 for the running
 //! version. Register products in `mcu/products/purifier/registry.rs`.
 #![no_std]

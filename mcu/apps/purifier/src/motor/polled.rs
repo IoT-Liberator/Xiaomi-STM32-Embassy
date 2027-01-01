@@ -2,7 +2,7 @@
 //! `PolledPass::apply` in `../runtime/cooperative/mod.rs` samples the feedback pin after
 //! the pass has arbitrated host requests, contacts and local keys. It supplies
 //! the level to `drive_hz`, which counts rising edges and advances supervision.
-//! The segment runtime passes each changed frequency to `waveform` in
+//! The cooperative runtime passes each changed frequency to `waveform` in
 //! `../runtime/cooperative/registers.rs`.
 //!
 //! `../segment_keys.rs` owns the local power-release acknowledgement.

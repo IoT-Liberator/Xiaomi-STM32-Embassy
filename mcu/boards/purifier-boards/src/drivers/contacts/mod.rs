@@ -7,7 +7,8 @@
 //! driving. `mcu/crates/purifier-core/src/door.rs` governs reopening the gate
 //! after closure. `mcu/crates/purifier-runtime/src/motor.rs` withdraws a latched
 //! request on boards that require a fresh command after closure.
-//! The segment runtime samples the door and tach pins in
+//! For captured edges, follow the port into mcu/apps/purifier/src/motor/interrupt.rs.
+//! The cooperative runtime samples the door and tach pins in
 //! `mcu/apps/purifier/src/runtime/cooperative/mod.rs` and
 //! `mcu/apps/purifier/src/motor/polled.rs`.
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
