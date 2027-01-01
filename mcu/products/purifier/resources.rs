@@ -190,6 +190,14 @@ const fn buffered(
 
     let (port, pin) = gpio(wiring.buzzer);
     let buzzer = claim!(r.timer_output("buzzer", port, pin, Selection::On(wiring.tone)));
+    // The tone driver implements update interrupts and clock enables for
+    // these two timer families. A valid PWM alternate alone is insufficient.
+    if !matches!(buzzer.timer.timer, 8 | 14) {
+        return Err(ResourceError::Unsupported {
+            owner: "buzzer driver",
+            resource: Resource::Timer(buzzer.timer.timer),
+        });
+    }
     let buzzer_irq = claim!(timer_vector(r, "buzzer", hal, buzzer.timer.timer));
     // The F4 HAL also installs a handler on the shared TIM8/TIM13 update
     // vector. Indicator PWM does not use this interrupt.

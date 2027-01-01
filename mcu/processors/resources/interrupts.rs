@@ -5,6 +5,28 @@ use super::{PeripheralMap, Resource, ResourceError, ResourceResolver, routes};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Irq(pub u8);
 
+impl Irq {
+    // Size the scratch plan for the largest supported vector table. Each
+    // processor keeps its own (possibly smaller) valid external IRQ range.
+    pub(super) const INDEX_COUNT: usize = {
+        let chips = [
+            crate::stm32f030::STM32F030C8,
+            crate::stm32f412::STM32F412RE,
+            crate::gd32f30x::GD32F30X_RC,
+            crate::gd32f30x::GD32F30X_RE,
+        ];
+        let mut maximum = 0;
+        let mut index = 0;
+        while index < chips.len() {
+            if chips[index].external_irqs > maximum {
+                maximum = chips[index].external_irqs;
+            }
+            index += 1;
+        }
+        maximum as usize
+    };
+}
+
 /// A GPIO interrupt line and the NVIC vector serving it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExtiRoute {
@@ -50,10 +72,7 @@ impl ResourceResolver {
         } else {
             16
         };
-        if irq.0 as u32 >= self.processor.external_irqs
-            || irq.0 as usize >= self.irqs.len()
-            || priority >= levels
-        {
+        if irq.0 as u32 >= self.processor.external_irqs || priority >= levels {
             return Err(ResourceError::Unsupported { owner, resource });
         }
         match self.irqs[irq.0 as usize] {

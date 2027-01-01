@@ -106,7 +106,7 @@ pub struct ResourceResolver {
     pins: [[Option<&'static str>; 16]; 8],
     timers: [TimerClaims; 18],
     exti_lines: [Option<&'static str>; 16],
-    irqs: [Option<IrqClaim>; 96],
+    irqs: [Option<IrqClaim>; Irq::INDEX_COUNT],
     buses: [[Option<&'static str>; 7]; 3],
     dma: [[Option<&'static str>; 8]; 2],
 }
@@ -114,13 +114,17 @@ pub struct ResourceResolver {
 impl ResourceResolver {
     /// Build a resolver for one processor and its selected clock tree.
     pub const fn new(processor: Processor, clocks: Clocks) -> Self {
+        assert!(
+            processor.external_irqs as usize <= Irq::INDEX_COUNT,
+            "include the processor vector extent in the interrupt allocator"
+        );
         let mut plan = Self {
             processor,
             clocks,
             pins: [[None; 16]; 8],
             timers: [TimerClaims::EMPTY; 18],
             exti_lines: [None; 16],
-            irqs: [None; 96],
+            irqs: [None; Irq::INDEX_COUNT],
             buses: [[None; 7]; 3],
             dma: [[None; 8]; 2],
         };

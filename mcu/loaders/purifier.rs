@@ -1,4 +1,5 @@
-//! Native image locations and handoff protocols. An observed application
+//! Native image locations and handoff protocols. See products/purifier/memory.rs
+//! for the memory regions resolved from this contract. An observed application
 //! limit constrains what may be packed. It does not qualify any flash erase.
 //! `mcu/xtask/src/purifier.rs` packs these native formats from ELF load
 //! data. `mcu/xtask/src/package.rs` verifies the separate distribution envelope.

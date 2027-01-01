@@ -1,4 +1,6 @@
-//! Select the EXTI vectors required by the board's GPIO inputs.
+//! Generate HAL bindings from the resolved plan. EXTI lines select their
+//! grouped handlers. DMA, timer triggers and priorities are already allocated
+//! in products/purifier/resources.rs.
 use processors::resources::ExtiRoute;
 #[cfg(not(test))]
 use purifier_profiles::resources::Buffered;
@@ -56,7 +58,7 @@ pub fn emit(plan: &Buffered) {
         "macro_rules! bind_schematic {{ ($($board:tt)*) => {{ super::pinout::bind_board! {{ {}; display: [{display}]; gate: ITR{}; priorities: P{INPUT}, P{DISPATCH}, P{EXECUTOR}; $($board)* }} }}; }}",
         edges.channels, plan.cutoff.trigger
     );
-    std::fs::write(out.join("exti.rs"), binding).expect("write interrupt channel bindings");
+    std::fs::write(out.join("bindings.rs"), binding).expect("write resolved hardware bindings");
 }
 
 fn resolve(pad: impl Fn(&str) -> Option<ExtiRoute>) -> Result<Edges, String> {

@@ -1,5 +1,5 @@
 //! Publication of buffered motor requests and feedback. The interrupt supervisor in
-//! `mod.rs` consumes the request, checks interlocks and applies it to the board.
+//! `interrupt.rs` consumes the request, checks interlocks and applies it to the board.
 //! The applied setpoint, measured RPM and qualified standstill are reported separately.
 use super::REQUESTS;
 use crate::status;

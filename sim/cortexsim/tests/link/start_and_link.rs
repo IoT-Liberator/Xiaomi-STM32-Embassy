@@ -329,8 +329,8 @@ fn check_update_with_saved_power(mut s: Sim) {
     s.motor(true);
     s.b.host.poll_update = true;
     s.run(1600);
-    // They go to their loader, which is not here. The Elite takes the file itself, see
-    // `elite.rs`, and first erases its place.
+    // A loader handoff resets the controller. An application receiver
+    // first erases the destination. See ../update/receiver.rs.
     s.motor(false);
     assert_eq!(s.word(0x0800_8000), before);
     assert_eq!(s.b.host.lines_since("model", 0).len(), 1);

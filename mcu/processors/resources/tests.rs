@@ -379,3 +379,26 @@ fn timer_interrupts_follow_processor_grouping() {
         .unwrap();
     assert_eq!(route.irq_name(), "DMA1_CHANNEL5");
 }
+
+#[test]
+fn the_processor_sets_the_full_extent_of_interrupt_ownership() {
+    for (chip, hz) in [
+        (STM32F412RE, 56_000_000),
+        (GD32F30X_RC, 72_000_000),
+        (crate::gd32f30x::GD32F30X_RE, 72_000_000),
+        (STM32F030C8, 48_000_000),
+    ] {
+        let mut plan = resolver(chip, hz);
+        let count = u8::try_from(chip.external_irqs).unwrap();
+        let last = Irq(count - 1);
+        assert_eq!(plan.reserve_irq("output", last, 0), Ok(()));
+        assert!(matches!(
+            plan.reserve_irq("output", last, 0),
+            Err(ResourceError::Conflict { .. })
+        ));
+        assert!(matches!(
+            plan.reserve_irq("output", Irq(count), 0),
+            Err(ResourceError::Unsupported { .. })
+        ));
+    }
+}

@@ -45,8 +45,14 @@ impl HostLink {
         };
         let mut bytes = [0; 48];
         let len = self.miio.service91_hex_write(&mut bytes);
-        self.air_session
-            .write(air, self.received_ms, piid, bytes, len, true)
+        self.air_session.write(
+            air,
+            self.received_ms,
+            piid,
+            bytes,
+            len,
+            self.miio.profile().display,
+        )
     }
 
     pub(super) fn reply_air(&mut self, now: u64, piid: u16) {

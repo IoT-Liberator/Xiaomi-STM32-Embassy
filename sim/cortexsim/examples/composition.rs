@@ -236,6 +236,13 @@ fn main() {
         .parse::<u16>()
         .expect("numeric capabilities");
     assert_eq!(caps & 1 != 0, has_oled, "pairing-code capability");
+    assert_eq!(caps & 32 != 0, has_oled, "pairing-window capability");
+    if !has_oled {
+        assert_eq!(
+            ask(&mut board, "set_properties 91 20 \"180\""),
+            "result 91 20 -4003"
+        );
+    }
     if has_oled {
         assert_eq!(ask(&mut board, "set_properties 7 2 2"), "result 7 2 0");
         assert_eq!(ask(&mut board, "get_properties 7 2"), "result 7 2 0 2");

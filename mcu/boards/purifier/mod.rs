@@ -381,11 +381,6 @@ impl Board {
             Oscillator::Crystal(hz) => hz,
         }
     }
-
-    /// Whether a key controller shares the climate I²C bus.
-    pub const fn has_shared_touch_reader(&self) -> bool {
-        matches!(self.hal_routes(), Some(routes) if routes.shared_touch_reader)
-    }
 }
 
 /// Electrical level when an interlock is open.

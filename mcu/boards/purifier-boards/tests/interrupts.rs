@@ -1,3 +1,3 @@
 //! Build-time GPIO ownership and vector selection.
-#[path = "../build/exti.rs"]
-mod exti;
+#[path = "../build/bindings.rs"]
+mod bindings;

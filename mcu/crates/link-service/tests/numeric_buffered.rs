@@ -192,7 +192,39 @@ fn headless_numeric_appliance_does_not_confirm_display_commands() {
         .parse()
         .unwrap();
     assert_eq!(capabilities & miio_device::capabilities::PAIRING_CODE, 0);
+    assert_eq!(
+        capabilities & miio_device::capabilities::WINDOW_INDICATOR,
+        0
+    );
+    assert_eq!(
+        ask(
+            &mut link,
+            &mut ctl,
+            &mut now,
+            b"down set_properties 91 20 \"180\"\r"
+        ),
+        b"result 91 20 -4003\r"
+    );
     assert_ne!(capabilities & miio_device::capabilities::IDENTIFY, 0);
+    link.air = Some(external_air::Sources::new());
+    assert_eq!(
+        ask(
+            &mut link,
+            &mut ctl,
+            &mut now,
+            b"down air_set 91 53 \"010000000100000000\"\r"
+        ),
+        b"result 91 53 0\r"
+    );
+    assert_eq!(
+        ask(
+            &mut link,
+            &mut ctl,
+            &mut now,
+            b"down air_set 91 59 \"010000000200000001\"\r"
+        ),
+        b"result 91 59 -4004\r"
+    );
     assert_eq!(
         ask(
             &mut link,

@@ -1,4 +1,6 @@
 //! Fitted air and key indicators, and their shared PWM timers.
+//! The HAL applies the resolved channels in purifier-boards/src/drivers/lights/mod.rs.
+//! Its bind_indicators! macro writes the timer registers and connects the pads.
 
 use processors::resources::{
     PwmPeriod, PwmResolution, ResourceError, ResourceResolver, Selection, TimerChannel, gpio,

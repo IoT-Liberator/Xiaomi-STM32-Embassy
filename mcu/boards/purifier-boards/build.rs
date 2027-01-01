@@ -1,8 +1,8 @@
 //! Select the product's image contract and the board's compatible PAC.
+#[path = "build/bindings.rs"]
+mod bindings;
 #[path = "build/boot.rs"]
 mod boot;
-#[path = "build/exti.rs"]
-mod exti;
 #[path = "build/retention.rs"]
 mod retention;
 #[path = "build/wiring.rs"]
@@ -91,7 +91,7 @@ fn main() {
         println!("cargo:rustc-cfg=drive_remap={remap:?}");
     }
     wiring::emit(&routes);
-    exti::emit(&plan);
+    bindings::emit(&plan);
     let processor = board.processor;
     match processor.hal {
         PeripheralMap::Stm32f412re => println!("cargo:rustc-cfg=stm32f4"),

@@ -197,3 +197,30 @@ fn no_fallback_on_an_impossible_cutoff_and_no_shared_software_vectors() {
         })
     ));
 }
+
+#[test]
+fn a_routable_pwm_pad_alone_does_not_supply_the_tone_interrupt_driver() {
+    use processors::resources::TimerChannel;
+    // Remove the indicator banks to free PA6 and TIM3 for the experiment.
+    static BOARD: Board = Board {
+        routing: BASE.routing.with_schematic(&Schematic {
+            buzzer: "PA6",
+            tone: TimerChannel {
+                timer: 3,
+                channel: 1,
+            },
+            ..ROUTES
+        }),
+        indicators: &[],
+        ..*BASE
+    };
+    let mut product = on(&BOARD);
+    product.outputs.indicators = None;
+    assert!(matches!(
+        product.resolve_resources(),
+        Err(ResourceError::Unsupported {
+            owner: "buzzer driver",
+            resource: Resource::Timer(3)
+        })
+    ));
+}

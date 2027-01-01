@@ -1,4 +1,6 @@
 //! Buses and processor shared by the two observed 3C assemblies.
+//! The physical key order completes this schematic in mb4_board.rs
+//! and mb4a_board.rs. Both revisions use the same pin roles below.
 use super::*;
 use processors::stm32f030::STM32F030C8 as CHIP;
 

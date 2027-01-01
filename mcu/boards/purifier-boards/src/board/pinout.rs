@@ -2,8 +2,8 @@
 //! Channel numbers in the maps are one-based as in the peripheral manual.
 //! The board reads bus instances from the same routing declaration. The HAL
 //! checks pin routing when `purifier-boards/src/init.rs` consumes Pins.
-// build/exti.rs supplies the PAC channel for each declared input.
-include!(concat!(env!("OUT_DIR"), "/exti.rs"));
+// build/bindings.rs projects EXTI, motor trigger, DMA and priority selections.
+include!(concat!(env!("OUT_DIR"), "/bindings.rs"));
 pub(crate) use bind_schematic;
 include!("../../../purifier/schematic.rs");
 pub(crate) use pinout;
